@@ -19,10 +19,7 @@ struct CoreTextPaintFragment {
         chunk.materializeFrameIfNeeded()
         let scale = max(1, scale)
         let lines = chunk.frame.map { CTFrameGetLines($0) as! [CTLine] } ?? []
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        if let frame = chunk.frame, !lines.isEmpty {
-            CTFrameGetLineOrigins(frame, CFRange(location: 0, length: lines.count), &origins)
-        }
+        let origins = chunk.frame.map { CoreTextVerticalTextRenderer.lineOrigins(in: $0) } ?? []
         let text = chunk.attributedString.string as NSString
         var cuts: [CGFloat] = [0]
         var ink: [CGRect] = []

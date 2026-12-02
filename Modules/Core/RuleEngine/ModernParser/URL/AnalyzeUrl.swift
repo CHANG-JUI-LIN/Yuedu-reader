@@ -1092,7 +1092,7 @@ class AnalyzeUrl {
     /// in a form value, so a base64 field reached the server with its `+` read as a space.
     private func encodeParams(_ params: String?, isQuery: Bool) -> String? {
         guard let params, !params.isEmpty else { return nil }
-        return Self.encodeParams(params, charsetName: charset, isQuery: isQuery)
+        return Self.encodeParams(params, charsetName: charset, isQuery: isQuery, speakText: speakText)
     }
 
     /// Legado's `analyzeFields` condition: a POST body is form fields unless it is JSON or
@@ -1147,7 +1147,7 @@ class AnalyzeUrl {
     }()
 
     /// - Parameter charsetName: the request's `charset` option; nil or blank is UTF-8.
-    static func encodeParams(_ params: String, charsetName: String?, isQuery: Bool) -> String {
+    static func encodeParams(_ params: String, charsetName: String?, isQuery: Bool, speakText: String? = nil) -> String {
         let charsetName = charsetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         // Legado's `checkEncoded`: only without a charset is a form value that already looks
         // encoded sent as it is.
@@ -1177,8 +1177,17 @@ class AnalyzeUrl {
         var parts: [String] = []
         for field in params.split(separator: "&", omittingEmptySubsequences: false) {
             let field = String(field)
-            func encode(_ value: String) -> String {
+            func encode(_ value: String, narration: String? = nil) -> String {
                 if checkEncoded && isEncodedForm(value) { return value }
+                // A TTS rule can encode the utterance with encodeURIComponent, which
+                // leaves ( ) and ~ literal. Re-encoding the whole mixed field makes
+                // the synthesizer read the percent escapes aloud. Confirm against
+                // this utterance and preserve the number of layers the rule chose.
+                if checkEncoded, !isQuery, let narration, value != narration, value.contains("%"),
+                   let decoded = value.removingPercentEncoding,
+                   decoded == narration || decoded.removingPercentEncoding == narration {
+                    return percentEncode(decoded, encoding: .utf8, kept: formKeptBytes, spaceAsPlus: true)
+                }
                 return isEscape
                     ? jsEscape(value)
                     : percentEncode(value, encoding: encoding, kept: formKeptBytes, spaceAsPlus: true)
@@ -1186,7 +1195,7 @@ class AnalyzeUrl {
             if let eq = field.firstIndex(of: "=") {
                 let key = String(field[..<eq])
                 let value = String(field[field.index(after: eq)...])
-                parts.append(encode(key) + "=" + encode(value))
+                parts.append(encode(key) + "=" + encode(value, narration: speakText))
             } else {
                 parts.append(encode(field))
             }

@@ -273,7 +273,7 @@ enum FetchError: LocalizedError {
         case .cloudflareChallengeRequired(let url): return "CAPTCHA required: \(url)"
         case .encodingError: return "Page encoding not recognized"
         case .emptyContent: return "Fetched empty content"
-        case .sourceAPIError(let message): return "Source API error: \(message)"
+        case .sourceAPIError(let message): return message
         case .volumeSeparator(let title): return "Volume separator has no chapter content: \(title)"
         case .responseTooLarge(let bytes, let limit):
             return "Page too large: \(bytes / 1024) KB (limit \(limit / 1024) KB)"

@@ -167,6 +167,33 @@ struct ReaderWindowObstructions: Equatable {
         return insets
     }
 
+    /// A corner housing can be cleared above or below the body. Reserving its side
+    /// across every line otherwise narrows the entire chapter (FB-271, FB-275).
+    func bodyInsets(top: CGFloat, bottom: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        var result = (top: top, bottom: bottom)
+        for rect in occlusions {
+            let onLeft = rect.midX < windowWidth / 2
+            let side = onLeft ? sideSafeArea.left : sideSafeArea.right
+            guard isCornerHousing(rect, side: side, onLeft: onLeft),
+                  rect.height < windowHeight / 2 else { continue }
+            if rect.minY <= 0.5 {
+                result.top = max(result.top, rect.maxY)
+            } else {
+                result.bottom = max(result.bottom, windowHeight - rect.minY)
+            }
+        }
+        return result
+    }
+
+    private func isCornerHousing(_ rect: CGRect, side: CGFloat, onLeft: Bool) -> Bool {
+        guard side > 0 else { return false }
+        let tolerance: CGFloat = 0.5
+        let fillsInset = onLeft
+            ? rect.minX <= tolerance && abs(rect.maxX - side) <= tolerance
+            : rect.maxX >= windowWidth - tolerance && abs(rect.minX - (windowWidth - side)) <= tolerance
+        return fillsInset && (rect.minY <= tolerance || rect.maxY >= windowHeight - tolerance)
+    }
+
     /// One side's safe area, or none where it is only there for a housing that ends short of
     /// `band`. A side with no housing reported keeps its inset as it is.
     ///
@@ -185,15 +212,7 @@ struct ReaderWindowObstructions: Equatable {
     private func inset(_ safeArea: CGFloat, onLeft: Bool, across band: ClosedRange<CGFloat>) -> CGFloat {
         guard safeArea > 0 else { return 0 }
         let onThisSide = occlusions.filter { onLeft == ($0.midX < windowWidth / 2) }
-        let tolerance: CGFloat = 0.5
-        let isHousing: (CGRect) -> Bool = { rect in
-            let fillsInset = onLeft
-                ? rect.minX <= tolerance && abs(rect.maxX - safeArea) <= tolerance
-                : rect.maxX >= windowWidth - tolerance && abs(rect.minX - (windowWidth - safeArea)) <= tolerance
-            let inCorner = rect.minY <= tolerance || rect.maxY >= windowHeight - tolerance
-            return fillsInset && inCorner
-        }
-        guard onThisSide.contains(where: isHousing),
+        guard onThisSide.contains(where: { isCornerHousing($0, side: safeArea, onLeft: onLeft) }),
               !onThisSide.contains(where: { $0.minY < band.upperBound && $0.maxY > band.lowerBound })
         else { return safeArea }
         return 0

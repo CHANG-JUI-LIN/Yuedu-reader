@@ -36,9 +36,10 @@ struct VideoPlayerView: View {
     @State private var scrubTime: Double?
     /// A drag on the picture in progress.
     @State private var pan: VideoPan?
+    @GestureState private var isDraggingPicture = false
+    @State private var dragStart = Date.distantPast
     @State private var fillsScreen = false
-    /// What the window was last turned to; nil until it is in one that turns (an iPhone's).
-    @State private var orientation: FixedLayoutOrientation?
+    @State private var showsRotationControl = false
     /// Set once the person turns the window themselves: the picture's size no longer turns it.
     @State private var turnedByHand = false
     @State private var window = ReaderWindowReference()
@@ -51,16 +52,31 @@ struct VideoPlayerView: View {
                                      onLayer: controller.attachPictureInPicture(to:))
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
-                gestureSurface(controller)
-                if showsControls {
-                    controls(controller)
-                        .transition(.opacity)
-                }
-                if controller.isLongPressing {
-                    longPressBadge(controller.effectiveRate)
-                }
-                if let pan, pan.kind == .seek, let range = controller.seekableRange {
-                    VideoSeekBadge(time: pan.value, end: range.upperBound, delta: pan.value - pan.origin)
+                GeometryReader { geometry in
+                    ZStack {
+                        gestureSurface(controller)
+                        if showsControls {
+                            controls(controller, isLandscape: geometry.size.width > geometry.size.height)
+                                .transition(.opacity)
+                        }
+                        if controller.isLongPressing {
+                            longPressBadge(controller.effectiveRate)
+                        }
+                        if let pan, pan.kind == .seek, let range = controller.seekableRange {
+                            VideoSeekBadge(time: pan.value, end: range.upperBound, delta: pan.value - pan.origin)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(pictureDrag(controller, size: geometry.size))
+                    .overlay(alignment: .bottom) {
+                        if showsControls {
+                            bottomBar(controller)
+                                .foregroundStyle(DSColor.textOnFixedFill)
+                                .padding(.horizontal, DSSpacing.lg)
+                                .padding(.vertical, DSSpacing.sm)
+                        }
+                    }
                 }
             } else {
                 ProgressView()
@@ -89,6 +105,12 @@ struct VideoPlayerView: View {
             try? await Task.sleep(for: DSAnimation.videoControlsAutoHide)
             guard !Task.isCancelled, scrubTime == nil, !showsEpisodes else { return }
             showsControls = false
+        }
+        .onChange(of: isDraggingPicture) { _, active in
+            if !active, pan != nil {
+                pan = nil
+                scrubTime = nil
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { controller?.saveProgress(force: true) }
@@ -139,7 +161,7 @@ struct VideoPlayerView: View {
         window.withWindow { uiWindow in
             guard let scene = uiWindow.windowScene, scene.traitCollection.userInterfaceIdiom == .phone else { return }
             ReaderOrientationController.shared.request(orientation, in: scene)
-            self.orientation = orientation
+            showsRotationControl = true
         }
     }
 
@@ -160,7 +182,6 @@ struct VideoPlayerView: View {
                 touched()
             },
             onLongPress: { controller.setLongPressing($0) },
-            onPan: { panned($0, controller) },
             // Pinching is not wired in yet (0ac5df7a's pieces); a pinch does nothing.
             onPinch: { _ in }
         )
@@ -168,39 +189,39 @@ struct VideoPlayerView: View {
         .accessibilityHidden(true)
     }
 
-    private func panned(_ event: VideoGestureSurface.PanEvent, _ controller: VideoPlaybackController) {
-        switch event {
-        case .began(let start, let translation, let size):
-            let kind = VideoPanKind(start: start, translation: translation, in: size)
-            // A stream with nothing to seek in (live, or still loading) ignores a swipe across.
-            guard kind != .seek || controller.seekableRange != nil else { return }
-            pan = VideoPan(kind: kind, origin: controller.currentTime, value: controller.currentTime)
-            touched()
-        case .changed(let translation, let size):
-            guard var current = pan, current.kind == .seek, let range = controller.seekableRange else { return }
-            current.value = VideoPan.seekTime(origin: current.origin, translation: translation.width,
-                                              width: size.width, in: range)
-            pan = current
-            scrubTime = current.value
-        case .ended(let translation, _):
-            guard let finished = pan else { return }
-            pan = nil
-            switch finished.kind {
-            case .seek:
-                controller.seek(to: finished.value)
-                scrubTime = nil
-            // The edges' brightness and volume are not wired in yet: an up-down drag anywhere
-            // keeps opening the episodes, as it did before the seek.
-            case .episodes, .brightness, .volume:
-                if hasEpisodes(controller), translation.height < -DSLayout.videoSwipeThreshold {
-                    showsEpisodes = true
+    /// The picture and its overlaid transport buttons share this gesture. The timeline
+    /// owns its separate slider drag in the overlay above them.
+    private func pictureDrag(_ controller: VideoPlaybackController, size: CGSize) -> some Gesture {
+        DragGesture()
+            .updating($isDraggingPicture) { _, active, _ in active = true }
+            .onChanged { drag in
+                guard !controller.isLongPressing else { return }
+                if pan == nil {
+                    let kind = VideoPanKind(start: drag.startLocation, translation: drag.translation, in: size)
+                    guard kind != .seek || controller.seekableRange != nil else { return }
+                    dragStart = drag.time
+                    pan = VideoPan(kind: kind, origin: controller.currentTime, value: controller.currentTime)
+                    touched()
+                }
+                if var current = pan, current.kind == .seek, let range = controller.seekableRange {
+                    current.value = VideoPan.seekTime(origin: current.origin, translation: drag.translation.width,
+                                                      width: size.width, in: range)
+                    pan = current
+                    scrubTime = current.value
                 }
             }
-            touched()
-        case .cancelled:
-            pan = nil
-            scrubTime = nil
-        }
+            .onEnded { drag in
+                guard let finished = pan else { return }
+                if finished.kind == .seek, let range = controller.seekableRange {
+                    controller.seek(to: VideoPan.releaseTime(origin: finished.origin, translation: drag.translation.width,
+                        width: size.width, elapsed: drag.time.timeIntervalSince(dragStart), in: range))
+                } else if finished.kind != .seek, hasEpisodes(controller), drag.translation.height < -DSLayout.videoSwipeThreshold {
+                    showsEpisodes = true
+                }
+                pan = nil
+                scrubTime = nil
+                touched()
+            }
     }
 
     /// The speed the long press actually plays at: 2× on a stream (`VideoPlaybackRate`).
@@ -223,7 +244,7 @@ struct VideoPlayerView: View {
 
     // MARK: Controls
 
-    private func controls(_ controller: VideoPlaybackController) -> some View {
+    private func controls(_ controller: VideoPlaybackController, isLandscape: Bool) -> some View {
         ZStack {
             LinearGradient(
                 stops: [
@@ -237,9 +258,8 @@ struct VideoPlayerView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
             VStack(spacing: 0) {
-                topBar(controller)
+                topBar(controller, isLandscape: isLandscape)
                 Spacer()
-                bottomBar(controller)
             }
             .padding(.horizontal, DSSpacing.lg)
             .padding(.vertical, DSSpacing.sm)
@@ -251,7 +271,7 @@ struct VideoPlayerView: View {
         .foregroundStyle(DSColor.textOnFixedFill)
     }
 
-    private func topBar(_ controller: VideoPlaybackController) -> some View {
+    private func topBar(_ controller: VideoPlaybackController, isLandscape: Bool) -> some View {
         HStack(spacing: DSSpacing.md) {
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -284,8 +304,8 @@ struct VideoPlayerView: View {
                     .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
             }
             .accessibilityLabel(fillsScreen ? localized("完整畫面") : localized("填滿螢幕"))
-            if let orientation {
-                rotateButton(from: orientation)
+            if showsRotationControl {
+                rotateButton(toPortrait: isLandscape)
             }
             if hasEpisodes(controller) {
                 Button {
@@ -301,8 +321,7 @@ struct VideoPlayerView: View {
     }
 
     /// Turns an iPhone's window the other way and keeps it there (FB-163).
-    private func rotateButton(from orientation: FixedLayoutOrientation) -> some View {
-        let toPortrait = orientation != .portrait
+    private func rotateButton(toPortrait: Bool) -> some View {
         return Button {
             turnedByHand = true
             turn(to: toPortrait ? .portrait : .landscape)
@@ -451,20 +470,24 @@ struct VideoTimelineBar: View {
 
     var body: some View {
         VStack(spacing: DSSpacing.xxs) {
-            ScrubSlider(
-                value: shown,
-                bounds: range ?? 0...max(shown, 1),
-                tint: DSColor.accent,
-                onScrub: onScrub,
-                onCommit: onSeek,
-                onIncrement: { onSkip(VideoPan.jumpSeconds) },
-                onDecrement: { onSkip(-VideoPan.jumpSeconds) }
-            )
-            // Disabled only while nothing is seekable — a live stream with no window, or one
-            // still loading. A playlist with no duration still seeks in its seekable ranges.
-            .disabled(range == nil)
-            .accessibilityLabel(localized("播放進度"))
-            .accessibilityValue(VideoPlayerFormat.position(shown, of: end))
+            HStack(spacing: DSSpacing.sm) {
+                skipButton(forward: false)
+                ScrubSlider(
+                    value: shown,
+                    bounds: range ?? 0...max(shown, 1),
+                    tint: DSColor.accent,
+                    onScrub: onScrub,
+                    onCommit: onSeek,
+                    onIncrement: { onSkip(VideoPan.jumpSeconds) },
+                    onDecrement: { onSkip(-VideoPan.jumpSeconds) }
+                )
+                // Disabled only while nothing is seekable — a live stream with no window, or one
+                // still loading. A playlist with no duration still seeks in its seekable ranges.
+                .disabled(range == nil)
+                .accessibilityLabel(localized("播放進度"))
+                .accessibilityValue(VideoPlayerFormat.position(shown, of: end))
+                skipButton(forward: true)
+            }
             HStack {
                 Text(VideoPlayerFormat.time(shown))
                 Spacer()
@@ -475,6 +498,17 @@ struct VideoTimelineBar: View {
             .accessibilityHidden(true)
         }
     }
+    private func skipButton(forward: Bool) -> some View {
+        Button {
+            onSkip(forward ? VideoPan.jumpSeconds : -VideoPan.jumpSeconds)
+        } label: {
+            Image(systemName: forward ? "goforward.10" : "gobackward.10")
+                .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
+        }
+        .disabled(range == nil)
+        .accessibilityLabel(forward ? localized("快轉 10 秒") : localized("倒退 10 秒"))
+    }
+
 }
 
 #Preview {

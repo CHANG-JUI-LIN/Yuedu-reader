@@ -74,6 +74,12 @@ struct VideoSeekTests {
         #expect(VideoPanKind(start: middle, translation: CGSize(width: 5, height: -30), in: size) == .episodes)
     }
 
+    @Test func releaseUsesTheFinalTranslationEvenWithoutAnIntermediateChange() {
+        #expect(VideoPan.releaseTime(origin: 60, translation: 100, width: 400, elapsed: 1, in: 0...600) == 90)
+        #expect(VideoPan.releaseTime(origin: 60, translation: 100, width: 400, elapsed: 0.1, in: 0...600) == 70)
+        #expect(VideoPan.releaseTime(origin: 60, translation: -100, width: 400, elapsed: 0.1, in: 0...600) == 50)
+    }
+
     @Test("the badge's delta is signed")
     func deltaFormat() {
         #expect(VideoPlayerFormat.delta(65) == "+1:05")

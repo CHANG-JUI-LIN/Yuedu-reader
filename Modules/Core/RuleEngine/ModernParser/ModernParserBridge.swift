@@ -1743,6 +1743,10 @@ class ModernParserBridge {
             ])
             content = handedOver
         }
+        if let contentRuleError, content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Keep the exception from this page. Another chapter can use the same source session.
+            throw FetchError.sourceAPIError(String(contentRuleError.prefix(240)))
+        }
         return ChapterParsePayload(
             content: content,
             title: title,

@@ -187,6 +187,9 @@ final class ExploreHomeUITests: XCTestCase {
         XCTAssertTrue(app.buttons[featuredCard].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
         let edit = app.buttons["home.edit"].firstMatch
         for _ in 0..<12 where !(edit.exists && edit.isHittable) { app.swipeUp() }
+        app.swipeUp()
+        XCTAssertTrue(showsAtTheEnd(edit, above: { app.tabBars.firstMatch.frame.minY }, app), app.debugDescription)
+        attach(app, "274-探索頁捲到底")
         edit.tap()
         let done = app.buttons["home.editDoneBar"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), app.debugDescription)

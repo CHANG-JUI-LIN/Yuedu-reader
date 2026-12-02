@@ -124,9 +124,7 @@ final class CoreTextChunk {
 
     /// The 縦中横 cells of a chunk's vertical frame, in the chunk's UIKit coordinates.
     static func combinedUprightCells(in frame: CTFrame, chunkSize: CGSize) -> [CoreTextPaginator.RenderedCombinedUpright] {
-        let count = CFArrayGetCount(CTFrameGetLines(frame))
-        var origins = [CGPoint](repeating: .zero, count: count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         return CoreTextPaginator.combinedUprightCells(in: frame, origins: origins, pathOrigin: .zero,
                                                       canvasHeight: chunkSize.height)
     }
@@ -221,8 +219,7 @@ final class CoreTextChunk {
         guard let frame else { return nil }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return nil }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         // Vertical writing lays lines out along x, right to left; the caller handles that axis
         // itself, so refuse rather than return a number in the wrong axis.
@@ -268,8 +265,7 @@ final class CoreTextChunk {
         guard let frame else { return nil }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return nil }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         for index in lines.indices {
             // Chapter-relative already, as in `topOffset(forCharacterIndex:)`.
@@ -295,8 +291,7 @@ final class CoreTextChunk {
         guard let frame else { return nil }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return nil }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         let coreY = height - y
         var nearest: Int?
         var distance = CGFloat.greatestFiniteMagnitude
@@ -330,8 +325,7 @@ final class CoreTextChunk {
         guard let frame else { return nil }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return nil }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         var nearest: Int?
         var distance = CGFloat.greatestFiniteMagnitude
         for index in lines.indices {
@@ -373,8 +367,7 @@ final class CoreTextChunk {
         guard let frame = frame else { return nil }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return nil }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         if writingMode.isVertical {
             return verticalStringIndex(point: point, lines: lines, origins: origins)

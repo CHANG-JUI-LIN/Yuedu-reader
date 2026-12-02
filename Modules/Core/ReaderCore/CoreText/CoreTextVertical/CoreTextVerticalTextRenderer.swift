@@ -1,20 +1,41 @@
 import UIKit
 import CoreText
 
-/// Vertical writing mode (vertical-rl) text rendering.
-///
-/// CoreText handles glyph rotation and right-to-left column progression
-/// automatically when kCTFrameProgressionAttributeName = .rightToLeft
-/// and kCTVerticalFormsAttributeName = true are set.
-/// We simply call CTFrameDraw — CoreText does the rest.
-///
-/// Interaction geometry for vertical pages lives in CoreTextPageView; this
-/// renderer only draws the CTFrame.
+/// CoreText shortens the first vertical column by firstLineHeadIndent but returns
+/// its origin at the unindented top. Use the same origins for painting, annotations
+/// and hit testing; the chapter string and all reading offsets stay intact.
 enum CoreTextVerticalTextRenderer {
+    private static let firstLineIndent = NSAttributedString.Key("YueduVerticalFirstLineIndent")
 
-    /// Draw a CTFrame configured for vertical-rl text.
-    /// Caller must have already applied the CoreText → UIKit coordinate flip.
-    static func draw(_ frame: CTFrame, in ctx: CGContext) {
-        CTFrameDraw(frame, ctx)
+    static func markIndentedParagraphs(in text: NSMutableAttributedString) {
+        let string = text.string as NSString
+        var start = 0
+        while start < string.length {
+            if let style = text.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle {
+                let indent = style.firstLineHeadIndent - style.headIndent
+                if indent > 0 {
+                    text.addAttribute(firstLineIndent, value: indent,
+                                      range: string.rangeOfComposedCharacterSequence(at: start))
+                }
+            }
+            start = NSMaxRange(string.paragraphRange(for: NSRange(location: start, length: 1)))
+        }
+    }
+
+    static func lineOrigins(in frame: CTFrame) -> [CGPoint] {
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        guard !lines.isEmpty else { return [] }
+        var origins = [CGPoint](repeating: .zero, count: lines.count)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: lines.count), &origins)
+        let attributes = CTFrameGetFrameAttributes(frame) as NSDictionary?
+        guard (attributes?[kCTFrameProgressionAttributeName] as? NSNumber)?.uint32Value
+                == CTFrameProgression.rightToLeft.rawValue else { return origins }
+        for (i, line) in lines.enumerated() {
+            guard let run = (CTLineGetGlyphRuns(line) as! [CTRun]).first,
+                  let indent = (CTRunGetAttributes(run) as NSDictionary)[firstLineIndent] as? NSNumber
+            else { continue }
+            origins[i].y -= CGFloat(indent.doubleValue)
+        }
+        return origins
     }
 }

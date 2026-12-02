@@ -210,6 +210,12 @@ struct ReaderModernBottomControlBar: View {
             }
             if showsMore {
                 moreButton
+            } else if #available(iOS 27, *) {
+                moreLabel.hidden()
+            } else if #available(iOS 26, *) {
+                // iOS 26 composites the menu overlay behind the capsule. Draw its
+                // ink in the capsule while the overlay owns the menu and VoiceOver.
+                moreLabel.accessibilityHidden(true).allowsHitTesting(false)
             } else {
                 moreLabel.hidden()
             }

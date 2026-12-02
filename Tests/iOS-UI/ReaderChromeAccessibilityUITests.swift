@@ -184,6 +184,28 @@ final class ReaderChromeAccessibilityUITests: XCTestCase {
         XCTAssertFalse(changeSource.exists, app.debugDescription)
     }
 
+    @MainActor
+    func testExpiredChapterShowsSourceReasonAndCanRefreshAfterLogin() throws {
+        let file = directory.appendingPathComponent("book_sources.json")
+        var sources = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        sources[0]["ruleContent"] = ["content": "<js>if (src.startsWith('{')) throw new Error(JSON.parse(src).detail); java.getString('id.content@html')</js>"]
+        sources[0]["loginUrl"] = Self.fixture + "/login"
+        try JSONSerialization.data(withJSONObject: sources).write(to: file)
+        let reset = Self.fixture + "/reset?token=" + token
+        _ = try Data(contentsOf: XCTUnwrap(URL(string: reset + "&expired=1")))
+        let app = try launch()
+        try openFromLibrary(app)
+        let reason = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "登录已失效")).firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.buttons["來源配置登入"].isHittable)
+        attachScreenshot(app, named: "章節登入失效")
+        _ = try Data(contentsOf: XCTUnwrap(URL(string: reset)))
+        app.buttons["重試"].tap()
+        let body = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "測試閱讀器工具列")).firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 30), app.debugDescription)
+    }
+
     /// AI 助手 and AI 翻譯 are in the bottom bar's 更多 — a native menu from iOS 18, a sheet of
     /// choices on iOS 17 — and no longer on the book card.
     @MainActor

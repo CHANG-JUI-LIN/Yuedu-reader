@@ -100,8 +100,7 @@ enum ReaderTextDecorationRenderer {
             NSRange(location: 0, length: attributedString.length)
         )
         guard boundedRange.length > 0 else { return }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         attributedString.enumerateAttribute(
             HTMLAttributedStringBuilder.textDecorationAttribute,

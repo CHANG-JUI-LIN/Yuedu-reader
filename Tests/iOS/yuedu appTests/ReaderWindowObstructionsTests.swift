@@ -21,6 +21,18 @@ struct ReaderWindowObstructionsTests {
         ]
     )
 
+    @Test func chapterBodyStartsBelowTheCornerInsteadOfReservingItsWholeSide() {
+        for (width, height, housingHeight) in [(466, 678, 82), (951, 669, 124)] {
+            let window = ReaderWindowObstructions(windowWidth: CGFloat(width), windowHeight: CGFloat(height),
+                sideSafeArea: .init(left: 0, right: 84),
+                occlusions: [CGRect(x: width - 84, y: 0, width: 84, height: housingHeight)])
+            let body = window.bodyInsets(top: 64, bottom: 20)
+            #expect(body.top == CGFloat(housingHeight))
+            #expect(window.sideInsets(across: body.top...(CGFloat(height) - body.bottom)) == .zero)
+            #expect(window.sideInsets(across: 20...60).right == 84)
+        }
+    }
+
     @Test func foldedDuoTextRunsFullWidthBelowTheCameraHousing() {
         #expect(Self.foldedDuo.sideInsets(across: 96...640) == .zero)
     }

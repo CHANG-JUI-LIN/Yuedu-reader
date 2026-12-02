@@ -58,6 +58,15 @@ struct VideoPan: Equatable {
         return min(max(target, range.lowerBound), range.upperBound)
     }
 
+    static func releaseTime(origin: Double, translation: CGFloat, width: CGFloat,
+                            elapsed: TimeInterval, in range: ClosedRange<Double>) -> Double {
+        if isFlick(translation: translation, elapsed: elapsed) {
+            let start = min(max(origin, range.lowerBound), range.upperBound)
+            return min(max(start + (translation < 0 ? -jumpSeconds : jumpSeconds), range.lowerBound), range.upperBound)
+        }
+        return seekTime(origin: origin, translation: translation, width: width, in: range)
+    }
+
     /// The level an edge pan sets: the picture's whole height spans the whole range, up raises.
     static func level(origin: Double, translation: CGFloat, height: CGFloat) -> Double {
         min(1, max(0, origin - Double(translation / max(height, 1))))
@@ -71,24 +80,19 @@ struct VideoPan: Equatable {
 
 // MARK: - Recognizers
 
-/// The picture's gestures, through UIKit's recognizers: a long press reports when it begins and
-/// when the finger lifts, and the recognizers keep one another apart — a pan does not start under a
-/// held long press, and two fingers pinch instead of panning.
+/// Tap, hold and pinch on the picture. Its parent handles a drag across the transport controls too.
 struct VideoGestureSurface: UIViewRepresentable {
-    enum PanEvent {
-        case began(start: CGPoint, translation: CGSize, size: CGSize)
-        case changed(translation: CGSize, size: CGSize)
-        case ended(translation: CGSize, elapsed: TimeInterval)
-        case cancelled
-    }
-
     /// Only a tap while locked: it shows or hides the unlock button.
     let isLocked: Bool
     let onTap: () -> Void
     let onLongPress: (Bool) -> Void
-    let onPan: (PanEvent) -> Void
     /// The pinch's final scale.
     let onPinch: (CGFloat) -> Void
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else { return nil }
+        return CGSize(width: width, height: height)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -101,13 +105,11 @@ struct VideoGestureSurface: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
         let longPress = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.longPressed(_:)))
         longPress.minimumPressDuration = DSAnimation.videoLongPressSeconds
-        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.panned(_:)))
-        pan.maximumNumberOfTouches = 1
         let pinch = UIPinchGestureRecognizer(target: coordinator, action: #selector(Coordinator.pinched(_:)))
-        for recognizer in [tap, longPress, pan, pinch] as [UIGestureRecognizer] {
+        for recognizer in [tap, longPress, pinch] as [UIGestureRecognizer] {
             view.addGestureRecognizer(recognizer)
         }
-        coordinator.lockable = [longPress, pan, pinch]
+        coordinator.lockable = [longPress, pinch]
         return view
     }
 
@@ -120,7 +122,6 @@ struct VideoGestureSurface: UIViewRepresentable {
     final class Coordinator: NSObject {
         var surface: VideoGestureSurface?
         var lockable: [UIGestureRecognizer] = []
-        private var panBegan: TimeInterval = 0
 
         @objc func tapped() {
             surface?.onTap()
@@ -134,36 +135,9 @@ struct VideoGestureSurface: UIViewRepresentable {
             }
         }
 
-        @objc func panned(_ recognizer: UIPanGestureRecognizer) {
-            guard let view = recognizer.view else { return }
-            let translation = CGSize(recognizer.translation(in: view))
-            switch recognizer.state {
-            case .began:
-                panBegan = ProcessInfo.processInfo.systemUptime
-                let point = recognizer.location(in: view)
-                let start = CGPoint(x: point.x - translation.width, y: point.y - translation.height)
-                surface?.onPan(.began(start: start, translation: translation, size: view.bounds.size))
-            case .changed:
-                surface?.onPan(.changed(translation: translation, size: view.bounds.size))
-            case .ended:
-                let elapsed = ProcessInfo.processInfo.systemUptime - panBegan
-                surface?.onPan(.ended(translation: translation, elapsed: elapsed))
-            case .cancelled, .failed:
-                surface?.onPan(.cancelled)
-            default:
-                break
-            }
-        }
-
         @objc func pinched(_ recognizer: UIPinchGestureRecognizer) {
             if recognizer.state == .ended { surface?.onPinch(recognizer.scale) }
         }
-    }
-}
-
-private extension CGSize {
-    init(_ point: CGPoint) {
-        self.init(width: point.x, height: point.y)
     }
 }
 

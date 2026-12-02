@@ -61,7 +61,7 @@ extension ReaderView {
             showsFooter: readerConfig.readerFooterVisible
                 && layout.reservesSpace(in: .footer, isScrolling: effectiveScrollMode)
         )
-        return ReaderLayoutMetrics.barContentInsets(
+        let insets = ReaderLayoutMetrics.barContentInsets(
             safeTop: effectiveReaderSafeTop,
             safeBottom: effectiveReaderSafeBottom,
             showsHeader: visibility.showsHeader,
@@ -77,6 +77,7 @@ extension ReaderView {
             headerInnerMargin: CGFloat(layout.headerMargins.inner),
             footerInnerMargin: CGFloat(layout.footerMargins.inner)
         )
+        return readerWindowObstructions.bodyInsets(top: insets.top, bottom: insets.bottom)
     }
 
     /// How tall each band is. Follows the bar's own font and divider rather than
@@ -124,11 +125,12 @@ extension ReaderView {
             ? readerFooterBarOffset + extents.footer + CGFloat(layout.footerMargins.inner)
             : 0
 
+        let clipped = readerWindowObstructions.bodyInsets(top: topBand, bottom: bottomBand)
         return ReaderScrollBarInsets(
-            topBand: topBand,
-            bottomBand: bottomBand,
-            topMargin: max(0, total.top - topBand),
-            bottomMargin: max(0, total.bottom - bottomBand)
+            topBand: clipped.top,
+            bottomBand: clipped.bottom,
+            topMargin: max(0, total.top - clipped.top),
+            bottomMargin: max(0, total.bottom - clipped.bottom)
         )
     }
 

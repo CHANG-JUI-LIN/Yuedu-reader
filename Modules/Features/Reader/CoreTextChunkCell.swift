@@ -590,8 +590,7 @@ final class CoreTextChunkCollectionCell: UICollectionViewCell {
         guard let frame = chunk.frame else { return [] }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return [] }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         let chunkNS = NSRange(location: chunk.charRange.location, length: chunk.charRange.length)
         let inter = NSIntersectionRange(chunkNS, chapterRange)
@@ -623,8 +622,7 @@ final class CoreTextChunkCollectionCell: UICollectionViewCell {
         }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { clearAnnotationOverlays(); return }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         let chunkNS = NSRange(location: chunk.charRange.location, length: chunk.charRange.length)
         let painted = CoreTextHorizontalLineDrawer.PaintedLines(

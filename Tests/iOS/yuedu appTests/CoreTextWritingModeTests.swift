@@ -434,6 +434,59 @@ struct CoreTextWritingModeTests {
         #expect(nsString.range(of: "曹雪芹").location != NSNotFound)
     }
 
+    @Test func paintedVerticalIndentMovesInkDownWithoutTurningTheGlyphs() async throws {
+        let style = NSMutableParagraphStyle()
+        style.firstLineHeadIndent = 36
+        let text = NSAttributedString(string: "甲乙丙丁", attributes: [
+            .font: UIFont.systemFont(ofSize: 18), .foregroundColor: UIColor.black, .paragraphStyle: style
+        ])
+        let layout = await CoreTextPaginator().paginate(spineIndex: 0, attrStr: text,
+            renderSize: CGSize(width: 200, height: 180), fontSize: 18, contentInsets: .zero,
+            writingMode: .verticalRTL)
+        let frame = try #require(layout.pageArtifacts.first?.frame)
+        func ink(_ paint: (CGContext) -> Void) throws -> CGRect {
+            let ctx = try #require(CGContext(data: nil, width: 200, height: 180, bitsPerComponent: 8,
+                bytesPerRow: 200, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 180))
+            paint(ctx)
+            let pixels = try #require(ctx.data?.assumingMemoryBound(to: UInt8.self))
+            var bounds = CGRect.null
+            for i in 0..<(200 * 180) where pixels[i] < 100 {
+                bounds = bounds.union(CGRect(x: i % 200, y: i / 200, width: 1, height: 1))
+            }
+            return bounds
+        }
+        let native = try ink { CTFrameDraw(frame, $0) }
+        let painted = try ink {
+            CoreTextPageView.drawVerticalFrame(frame, contentOffset: CTFrameGetPath(frame).boundingBoxOfPath.origin,
+                                               suppressedRanges: [], in: $0)
+        }
+        #expect(!native.isNull)
+        #expect(painted == native.offsetBy(dx: 0, dy: 36))
+    }
+
+    @Test func verticalParagraphsIndentOnlyTheirFirstColumn() async throws {
+        let style = NSMutableParagraphStyle()
+        style.firstLineHeadIndent = 36
+        let paragraph = String(repeating: "甲乙丙丁", count: 7)
+        let text = NSAttributedString(string: paragraph + "\n" + paragraph, attributes: [
+            .font: UIFont.systemFont(ofSize: 18), .paragraphStyle: style
+        ])
+        let layout = await CoreTextPaginator().paginate(spineIndex: 0, attrStr: text,
+            renderSize: CGSize(width: 420, height: 180), fontSize: 18, contentInsets: .zero,
+            writingMode: .verticalRTL)
+        let page = try #require(layout.pageArtifacts.first)
+        let lines = CTFrameGetLines(page.frame) as! [CTLine]
+        let starts = [0, paragraph.utf16.count + 1]
+        #expect(lines.contains { CTLineGetStringRange($0).location == starts[1] })
+        for (line, origin) in zip(lines, page.lineOrigins) {
+            let expected: CGFloat = starts.contains(CTLineGetStringRange(line).location) ? 144 : 180
+            #expect(abs(origin.y - expected) < 1)
+        }
+        #expect(layout.attributedString.string == text.string)
+    }
+
     @Test("vertical RTL pagination stores writing mode and vertical glyph attribute")
     func verticalPaginationStoresWritingModeAndVerticalGlyphAttribute() async {
         let font = UIFont.systemFont(ofSize: 18)

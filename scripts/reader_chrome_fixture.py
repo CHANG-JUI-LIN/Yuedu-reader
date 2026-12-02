@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 PORT = 18771
 token = "0000"
+expired_login = False
 PARAGRAPH = "這是一段用來測試閱讀器工具列的正文。" * 6
 
 
@@ -41,26 +42,30 @@ def chapter(n):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        global token
+        global token, expired_login
         url = urlparse(self.path)
         query = parse_qs(url.query)
         parts = [p for p in url.path.split("/") if p]
         page = int(query.get("page", ["1"])[0] or 1)
         if url.path == "/reset":
             token = query.get("token", ["0000"])[0]
+            expired_login = query.get("expired") == ["1"]
             self.reply("")
         elif url.path in ("/explore", "/search"):
             self.reply(book_list() if page == 1 else "<html><body><ul></ul></body></html>")
         elif len(parts) == 2 and parts[0] == "book":
             self.reply(toc())
         elif len(parts) == 3 and parts[0] == "book" and parts[2].isdigit():
-            self.reply(chapter(int(parts[2])))
+            if expired_login:
+                self.reply('{"detail":"登录已失效"}', 401)
+            else:
+                self.reply(chapter(int(parts[2])))
         else:
             self.send_error(404)
 
-    def reply(self, text):
+    def reply(self, text, status=200):
         body = text.encode("utf-8")
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

@@ -16,8 +16,7 @@ enum CoreTextChunkAttachmentExtractor {
         writingMode: ReaderWritingMode = .horizontal
     ) -> [CoreTextPaginator.RenderedAttachment] {
         let lines = CTFrameGetLines(frame) as! [CTLine]
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         let delegateKey = NSAttributedString.Key(kCTRunDelegateAttributeName as String)
         let isVertical = writingMode.isVertical
 

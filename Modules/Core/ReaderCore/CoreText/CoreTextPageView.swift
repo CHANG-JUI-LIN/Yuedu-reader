@@ -1106,14 +1106,8 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setFillColor(UIColor.clear.cgColor)
-        guard !suppressedRanges.isEmpty else {
-            CTFrameDraw(frame, ctx)
-            SyntheticBoldPass.draw(frame, vertical: true, in: ctx)
-            return
-        }
         let lines = CTFrameGetLines(frame) as! [CTLine]
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         for (index, line) in lines.enumerated() {
             let range = CTLineGetStringRange(line)
             let nsRange = NSRange(location: range.location, length: max(0, range.length))
@@ -1124,9 +1118,14 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
                 x: contentOffset.x + origins[index].x,
                 y: contentOffset.y + origins[index].y
             )
-            ctx.textPosition = origin
+            // CTFrameDraw turns a vertical line's local x axis down the column.
+            ctx.saveGState()
+            ctx.translateBy(x: origin.x, y: origin.y)
+            ctx.rotate(by: -.pi / 2)
+            ctx.textPosition = .zero
             CTLineDraw(line, ctx)
-            SyntheticBoldPass.draw(line, at: origin, vertical: true, in: ctx)
+            SyntheticBoldPass.draw(line, at: .zero, in: ctx)
+            ctx.restoreGState()
         }
     }
 
@@ -1929,9 +1928,7 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
         if layout.pageArtifacts.indices.contains(localPageIndex) {
             origins = layout.pageArtifacts[localPageIndex].lineOrigins
         } else {
-            var fallbackOrigins = [CGPoint](repeating: .zero, count: lines.count)
-            CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &fallbackOrigins)
-            origins = fallbackOrigins
+            origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         }
 
         return InteractionContext(

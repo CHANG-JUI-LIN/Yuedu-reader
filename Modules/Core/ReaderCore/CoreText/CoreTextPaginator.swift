@@ -1773,10 +1773,7 @@ final class CoreTextPaginator: Sendable {
         return zip(pageRanges, frames).enumerated().map { pageIndex, page in
             let (range, frame) = page
             let lines = CTFrameGetLines(frame) as! [CTLine]
-            var origins = [CGPoint](repeating: .zero, count: lines.count)
-            if !lines.isEmpty {
-                CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
-            }
+            var origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
             if bottomJustifiedPages.contains(pageIndex), let overflowLine = lineAfter(page: pageIndex) {
                 origins = bottomJustifiedOrigins(lines: lines, origins: origins, overflowLine: overflowLine)
             }
@@ -1932,8 +1929,7 @@ final class CoreTextPaginator: Sendable {
     static func lineTopY(in frame: CTFrame, offset: Int, contentPathRect: CGRect) -> CGFloat? {
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return nil }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         for (i, line) in lines.enumerated() {
             let r = CTLineGetStringRange(line)
             if offset >= r.location, offset < r.location + max(1, r.length) {
@@ -2059,6 +2055,7 @@ final class CoreTextPaginator: Sendable {
             alignAttachmentSideways(mutable, in: range)
         }
         CJKTypography.applyOrientation(to: mutable)
+        CoreTextVerticalTextRenderer.markIndentedParagraphs(in: mutable)
         debugAttributedPrefix(mutable, label: "prepare.final", limit: 24)
         return mutable
     }
@@ -3170,11 +3167,7 @@ final class CoreTextPaginator: Sendable {
             path: CGPath(rect: CGRect(origin: .zero, size: frameSize), transform: nil),
             writingMode: writingMode
         )
-        var origins = [CGPoint](
-            repeating: .zero,
-            count: (CTFrameGetLines(frame) as! [CTLine]).count
-        )
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, origins.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         let renderables = extractChapterTitleRenderables(
             frame: frame,
             frameRange: CFRange(location: 0, length: attributedString.length),
@@ -3207,10 +3200,7 @@ final class CoreTextPaginator: Sendable {
 
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return [] }
-        var origins = lineOrigins ?? [CGPoint](repeating: .zero, count: lines.count)
-        if lineOrigins == nil {
-            CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
-        }
+        let origins = lineOrigins ?? CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         var renderables: [RenderedBlockRenderable] = []
         attributedString.enumerateAttribute(

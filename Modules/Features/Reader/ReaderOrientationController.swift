@@ -47,7 +47,13 @@ final class ReaderOrientationController {
     // needs a decision on whether 方向 still rotates the device first.
     private func apply(mask: UIInterfaceOrientationMask?, in scene: UIWindowScene?) {
         guard let scene else { return }
-        scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        // A full-screen player can be presented above the root. UIKit asks that
+        // controller for its supported mask when deciding a geometry request.
+        var controller = scene.keyWindow?.rootViewController
+        while let current = controller {
+            current.setNeedsUpdateOfSupportedInterfaceOrientations()
+            controller = current.presentedViewController
+        }
         let targetMask = mask ?? Self.defaultMask(for: scene.traitCollection.userInterfaceIdiom)
         scene.requestGeometryUpdate(
             .iOS(interfaceOrientations: targetMask),

@@ -266,8 +266,7 @@ enum RegexHighlightDecorationRenderer {
         guard writingMode.isVertical else { return }
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return }
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
 
         let frameRange = CTFrameGetStringRange(frame)
         let boundedRange = NSIntersectionRange(

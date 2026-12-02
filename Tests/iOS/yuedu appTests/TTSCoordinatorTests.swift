@@ -5,6 +5,23 @@ import Foundation
 
 struct TTSCoordinatorTests {
 
+    @Test func encodedNarrationWithParenthesesSurvivesFormTransport() throws {
+        let chapter = "第13章 救命毫毛(求收藏！求追读！)～~"
+        // encodeURIComponent leaves ASCII parentheses and tilde as literals.
+        let encoded = try #require(chapter.addingPercentEncoding(withAllowedCharacters:
+            CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()")))
+        for layers in 1...2 {
+            let field = layers == 1 ? encoded : encoded.replacingOccurrences(of: "%", with: "%25")
+            let rule = #"https://tts.test/say,{"method":"POST","body":"tex=\#(field)"}"#
+            let request = try #require(AnalyzeUrl(ruleUrl: rule, speakText: chapter).toURLRequest())
+            let data = try #require(request.httpBody)
+            var value = String(decoding: data.dropFirst(4), as: UTF8.self)
+            value = value.replacingOccurrences(of: "+", with: " ")
+            for _ in 0..<layers { value = try #require(value.removingPercentEncoding) }
+            #expect(value == chapter)
+        }
+    }
+
     @Test func currentChunkFailureStopsPlaybackButPreloadFailureDoesNot() {
         #expect(
             HTTPTTSEngine.shouldStopAfterCurrentChunkFailure(

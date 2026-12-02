@@ -843,9 +843,7 @@ enum CoreTextChunkSlicer {
         charRange: CFRange,
         writingMode: ReaderWritingMode = .horizontal
     ) -> [CoreTextPaginator.RenderedBlockRenderable] {
-        let count = (CTFrameGetLines(frame) as! [CTLine]).count
-        var origins = [CGPoint](repeating: .zero, count: count)
-        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         return CoreTextPaginator.extractFrameBlockRenderables(
             frame: frame, range: charRange, lineOrigins: origins,
             contentPathRect: CGRect(origin: .zero, size: chunkSize),
@@ -869,8 +867,7 @@ enum CoreTextChunkSlicer {
         let lines = CTFrameGetLines(frame) as! [CTLine]
         guard !lines.isEmpty else { return [] }
 
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
+        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
         let delegateKey = NSAttributedString.Key(kCTRunDelegateAttributeName as String)
 
         var result: [CoreTextPaginator.RenderedInlineAnnotation] = []

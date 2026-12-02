@@ -659,6 +659,22 @@ struct ModernParserBridgeChapterCompatibilityTests {
         #expect(!payload.content.localizedCaseInsensitiveContains("<comment"))
     }
 
+    @Test("An expired chapter login reaches the reader with the source's reason")
+    func chapterLoginFailurePreservesReason() throws {
+        var source = BookSource()
+        source.bookSourceUrl = "https://expired.example"
+        source.ruleContent.content = "<js>throw new Error(JSON.parse(src).detail)</js>"
+        let bridge = ModernParserBridge(source: source)
+        do {
+            _ = try bridge.parseChapterResult(
+                html: #"{"detail":"登录已失效"}"#, baseURL: source.bookSourceUrl, source: source
+            )
+            Issue.record("Expected the chapter rule to report the expired login")
+        } catch FetchError.sourceAPIError(let reason) {
+            #expect(reason.contains("登录已失效"))
+        }
+    }
+
     @Test("chapter JS receives the original response as src")
     func chapterJSReceivesOriginalResponseAsSrc() throws {
         var source = BookSource()

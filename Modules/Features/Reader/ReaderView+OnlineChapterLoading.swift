@@ -320,14 +320,14 @@ extension ReaderView {
         VStack(spacing: DSSpacing.md) {
             Image(systemName: "wifi.exclamationmark")
                 .font(.system(size: 34))
-                .foregroundStyle(DSColor.textSecondary)
+                .foregroundStyle(readerTheme.textColor.opacity(0.75))
                 .accessibilityHidden(true)
             Text(localized("章節載入失敗"))
                 .font(DSFont.body.weight(.semibold))
-                .foregroundStyle(DSColor.textPrimary)
+                .foregroundStyle(readerTheme.textColor)
             Text(localized(message))
                 .font(DSFont.caption)
-                .foregroundStyle(DSColor.textSecondary)
+                .foregroundStyle(readerTheme.textColor.opacity(0.75))
                 .lineLimit(4)
                 .multilineTextAlignment(.center)
             if let repairSource {
@@ -336,7 +336,7 @@ extension ReaderView {
                 // where the failure is. See `AndroidIdentityRecovery`.
                 Text(localized("此來源配置要求裝置識別碼，目前沒有提供給它"))
                     .font(DSFont.caption)
-                    .foregroundStyle(DSColor.textSecondary)
+                    .foregroundStyle(readerTheme.textColor.opacity(0.75))
                     .multilineTextAlignment(.center)
                 Button {
                     enableAndroidIdentityAndRetry(source: repairSource)
@@ -350,17 +350,28 @@ extension ReaderView {
                 // repeats the request the source just refused.
                 retryChapterButton.buttonStyle(.bordered)
             } else {
+                if let source = readerSource,
+                   !source.loginUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button(localized("來源配置登入")) { sourceLoginTarget = source }
+                        .buttonStyle(.bordered)
+                }
                 retryChapterButton.buttonStyle(.onAccentProminent)
             }
         }
         .padding(DSSpacing.xl)
         .frame(maxWidth: 300)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DSRadius.lg, style: .continuous))
         // The reader tints its controls with the ink (`ReaderView.body`), so the prominent
         // button is filled with it; its label is chosen against the accent colour, which has
         // to be the same ink. 黑色's D9D9D9 took the system's white at 1.42:1.
         .accentColor(readerTheme.textColor)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            readerSurfaceBackground
+                .contentShape(Rectangle())
+                .onTapGesture { toggleReaderChrome() }
+                .accessibilityLabel(localized("顯示閱讀工具列"))
+                .accessibilityAddTraits(.isButton)
+        }
         .transition(.opacity)
     }
 

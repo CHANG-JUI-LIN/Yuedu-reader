@@ -4411,7 +4411,9 @@
 "%@倍" = "%@×";
 "1 小時" = "1 hour";
 "倒退 15 秒" = "Skip Back 15 Seconds";
+"倒退 10 秒" = "Skip Back 10 Seconds";
 "快轉 15 秒" = "Skip Forward 15 Seconds";
+"快轉 10 秒" = "Skip Forward 10 Seconds";
 "播放模式：%@" = "Playback Mode: %@";
 "快轉按鈕" = "Forward Button";
 "快轉按鈕：%@" = "Forward Button: %@";

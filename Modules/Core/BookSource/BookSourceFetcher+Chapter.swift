@@ -190,8 +190,7 @@ extension BookSourceFetcher {
                     content: content, title: "", sourceMatched: true, isPay: ref.isPay)
             }
             // A rule that matches nothing is the source's answer, as in Legado: no heuristic
-            // stands in for it. (A `catch` here used to read the page with the heuristic when the
-            // rule threw; `ModernParserBridge.parseChapterResult` throws nothing, so it never ran.)
+            // stands in for it. If the rule throws, its reason reaches the reader.
             let parsed = try await SourcePerfTrace.spanAsync("chapter.parse", source.bookSourceName) {
                 try await self.pipeline.parseChapterResult(
                     html: html,
