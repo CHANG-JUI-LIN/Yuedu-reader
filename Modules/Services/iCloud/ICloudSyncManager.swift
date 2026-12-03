@@ -949,10 +949,13 @@ final class ICloudSyncManager: ObservableObject {
             local: localPreferences,
             id: { $0.id },
             hash: { Self.stableHash($0) },
-            fallbackUpdatedAt: { _ in Date.distantPast },
+            fallbackUpdatedAt: { $0.editedAt ?? .distantPast },
             applyLocally: { merged in
-                await onMain("sync.apply.modulePreferences", "count=\(merged.count)") { library.applyPreferencesFromSync(merged) }
-                return true
+                await onMain("sync.apply.modulePreferences", "count=\(merged.count)") {
+                    guard library.preferenceSyncItems == localPreferences else { return false }
+                    library.applyPreferencesFromSync(merged)
+                    return true
+                }
             }
         )
 

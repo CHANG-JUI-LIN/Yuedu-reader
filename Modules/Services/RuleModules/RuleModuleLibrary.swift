@@ -47,6 +47,8 @@ final class RuleModuleLibrary: ObservableObject {
     private var availabilityChange: AnyCancellable?
     /// The newest read wins: a read that finishes after a later one is dropped.
     private var generation = 0
+    private var editDates: [String: Date]
+    private static let editDatesKey = "ruleModules.preferenceEditDates"
     private let preferences: UserDefaults
     private static let disabledKey = "ruleModules.disabled"
     private static let hiddenInLibraryKey = "ruleModules.hiddenInLibrary"
@@ -60,6 +62,7 @@ final class RuleModuleLibrary: ObservableObject {
          language: String = Bundle.main.preferredLocalizations.first ?? "en", preferences: UserDefaults = .standard) {
         self.store = store
         self.preferences = preferences
+        editDates = preferences.dictionary(forKey: Self.editDatesKey) as? [String: Date] ?? [:]
         disabled = Set(preferences.stringArray(forKey: Self.disabledKey) ?? [])
         hiddenInLibrary = Set(preferences.stringArray(forKey: Self.hiddenInLibraryKey) ?? [])
         globalValues = preferences.dictionary(forKey: Self.globalValuesKey) as? [String: [String: String]] ?? [:]
@@ -98,8 +101,10 @@ final class RuleModuleLibrary: ObservableObject {
 
     /// 停用 and its undoing: every screen that reads `modules` follows at once.
     func setEnabled(_ enabled: Bool, id: String) {
+        guard enabled == disabled.contains(id) else { return }
         if enabled { disabled.remove(id) } else { disabled.insert(id) }
         preferences.set(disabled.sorted(), forKey: Self.disabledKey)
+        recordPreferenceEdit(id)
         publish()
     }
 
@@ -107,17 +112,21 @@ final class RuleModuleLibrary: ObservableObject {
     func isShownInLibrary(_ id: String) -> Bool { isEnabled(id) && !hiddenInLibrary.contains(id) }
 
     func setShownInLibrary(_ shown: Bool, id: String) {
+        guard shown == hiddenInLibrary.contains(id) else { return }
         if shown { hiddenInLibrary.remove(id) } else { hiddenInLibrary.insert(id) }
         preferences.set(hiddenInLibrary.sorted(), forKey: Self.hiddenInLibraryKey)
+        recordPreferenceEdit(id)
     }
 
     /// Sets the reader's own value of one of the module's `globalParams`; nil goes back to the
     /// module's default. Every screen that reads `modules` follows at once.
     func setGlobalValue(_ value: String?, name: String, id: String) {
+        guard globalValues[id]?[name] != value else { return }
         var values = globalValues[id] ?? [:]
         values[name] = value
         globalValues[id] = values.isEmpty ? nil : values
         preferences.set(globalValues, forKey: Self.globalValuesKey)
+        recordPreferenceEdit(id)
         publish()
     }
 
@@ -195,6 +204,7 @@ final class RuleModuleLibrary: ObservableObject {
         if hiddenInLibrary.contains(id) { setShownInLibrary(true, id: id) }
         if globalValues[id] != nil {
             globalValues[id] = nil
+            recordPreferenceEdit(id)
             preferences.set(globalValues, forKey: Self.globalValuesKey)
         }
         await load()
@@ -202,17 +212,26 @@ final class RuleModuleLibrary: ObservableObject {
 
     // MARK: - Sync
 
+    private func recordPreferenceEdit(_ id: String) {
+        let hasPreference = disabled.contains(id) || hiddenInLibrary.contains(id) || globalValues[id] != nil
+        editDates[id] = hasPreference ? Date() : nil
+        preferences.set(editDates, forKey: Self.editDatesKey)
+    }
+
     /// What the reader set on the 模組 page, module by module, for the iCloud sync: only the
     /// modules with something set, so one put back as it came is a deletion the sync carries.
     var preferenceSyncItems: [RuleModulePreferenceSyncItem] {
         Set(disabled).union(hiddenInLibrary).union(globalValues.keys).sorted().map { id in
             RuleModulePreferenceSyncItem(id: id, disabled: disabled.contains(id), hiddenInLibrary: hiddenInLibrary.contains(id),
-                                         globalValues: globalValues[id] ?? [:])
+                                         globalValues: globalValues[id] ?? [:], editedAt: editDates[id])
         }
     }
 
     /// The other devices' 停用, 在資源庫中展示 and global values, merged with this one's.
     func applyPreferencesFromSync(_ items: [RuleModulePreferenceSyncItem]) {
+        editDates = [:]
+        for item in items { editDates[item.id] = item.editedAt }
+        preferences.set(editDates, forKey: Self.editDatesKey)
         disabled = Set(items.filter(\.disabled).map(\.id))
         hiddenInLibrary = Set(items.filter(\.hiddenInLibrary).map(\.id))
         globalValues = Dictionary(items.filter { !$0.globalValues.isEmpty }.map { ($0.id, $0.globalValues) },
@@ -238,4 +257,5 @@ struct RuleModulePreferenceSyncItem: Codable, Equatable, Sendable {
     let disabled: Bool
     let hiddenInLibrary: Bool
     let globalValues: [String: String]
+    var editedAt: Date? = nil
 }

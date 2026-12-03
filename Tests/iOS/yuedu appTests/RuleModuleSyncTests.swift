@@ -200,6 +200,30 @@ struct RuleModuleSyncTests {
         #expect(library.preferenceSyncItems.map(\.id) == ["example.b"], "back as it came: a deletion the sync carries")
     }
 
+    @Test("hiding a module again survives relaunch and its earlier cloud deletion")
+    @MainActor func hiddenAfterCloudDeletion() throws {
+        let suite = "RuleModuleSync-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func library() -> RuleModuleLibrary {
+            RuleModuleLibrary(officialFiles: { [] }, availability: nil, preferences: defaults)
+        }
+        let local = library()
+        local.setShownInLibrary(false, id: "comments")
+        local.setShownInLibrary(true, id: "comments")
+        let deletion = Date(timeIntervalSince1970: 1000)
+        local.setShownInLibrary(false, id: "comments")
+        let items = library().preferenceSyncItems
+        let merged = ICloudSyncManager.resolveMerge(
+            local: items,
+            remote: [FirestoreSyncRecord(id: "comments", value: nil, updatedAt: deletion, deleted: true)],
+            shadow: ["comments": SyncShadowEntry(updatedAt: deletion, hash: "", deleted: true)],
+            id: { $0.id }, hash: { ICloudSyncManager.stableHash($0) },
+            fallbackUpdatedAt: { $0.editedAt ?? .distantPast })
+        #expect(merged.values.map(\.id) == ["comments"])
+        #expect(merged.values.first?.hiddenInLibrary == true)
+    }
+
     @Test("subscribed repositories merge in place, and an unreadable list throws")
     func repositories() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("RuleModuleSync-\(UUID().uuidString)")
