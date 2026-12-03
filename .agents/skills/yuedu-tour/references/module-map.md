@@ -7,6 +7,7 @@ Paths below are relative to the repository root. Read only the section relevant 
 | Task area | Main folders |
 | --- | --- |
 | Reading rendering, layout, fonts, margins, paging | `Modules/Core/ReaderCore/`, `Modules/Core/ReaderCore/CoreText/`, `Modules/Features/Reader/` |
+| EPUB HTML/CSS layout engine (chosen per chapter by `BrowserLayoutFeature`) | App side `Modules/Core/ReaderCore/BrowserLayout/`; the engine itself is the YueduCoreText package, sibling checkout `../YueduCoreText` |
 | Bookshelf, book CRUD, grouping, drag sorting | `Modules/Services/LibraryStore/`, `Modules/Features/Bookshelf/` |
 | Book sources, online books, rule engine | `Modules/Core/BookSource/`, `Modules/Services/Online/`, `Modules/Core/RuleEngine/`, `Modules/Features/BookSource/`, `Modules/Features/Explore/` |
 | Global settings, themes, DI | `Targets/Yuedu/SharedApp/`, `Modules/SharedUI/DesignSystem/` |

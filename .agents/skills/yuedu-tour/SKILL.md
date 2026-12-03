@@ -18,7 +18,7 @@ Swift sources live in `Modules/` and `Targets/`; resources in `Resources/`; regr
 - [Localization](references/localization.md): adding or changing user-facing strings.
 - [Workflows](references/workflows.md): guidance when the relevant implementation path remains unclear.
 
-Follow repository AGENTS.md for regression testing, title modes, localization, and the single online-session path. Use CLAUDE.md's Build & Test section when actually running Xcode; resolve the toolchain and simulator with `scripts/sim.sh`, never a hardcoded device name. Known historical failures are diagnostic clues, not proof that a current failure is unrelated.
+Follow repository AGENTS.md for regression testing, title modes, localization, and the single online-session path. Use AGENTS.md's Build and test section when actually running Xcode; resolve the toolchain and simulator with `scripts/sim.sh`, never a hardcoded device name. Known historical failures are diagnostic clues, not proof that a current failure is unrelated.
 
 ## Maintenance
 

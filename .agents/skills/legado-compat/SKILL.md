@@ -92,7 +92,7 @@ The scripts enforce these. Do not work around them.
 - Evidence needs a diagnostic dump of the failing request (`lc diag TAG PACK#INDEX`) and the
   reason Legado fails on the same input. Never try to get past a CAPTCHA, Cloudflare or WAF
   page, and never make your own requests pretend to be a browser.
-- Root cause before fallback (CLAUDE.md, Engineering Discipline). A fallback needs a code
+- Root cause before fallback (AGENTS.md, Engineering rules). A fallback needs a code
   comment and a line in your report.
 - Never `git checkout --`, `git restore` or `git reset --hard`: they destroy the user's
   uncommitted work. Undo your own change by editing it back, hunk by hunk.

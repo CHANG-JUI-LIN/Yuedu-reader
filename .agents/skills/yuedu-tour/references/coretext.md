@@ -2,6 +2,8 @@
 
 Paths below are relative to the repository root. Read only the section relevant to the task.
 
+This file covers the app's own CoreText paginator. EPUB chapters that the HTML/CSS engine takes (`Modules/Core/ReaderCore/BrowserLayout/`, `BrowserLayoutFeature`) are laid out by the YueduCoreText package, sibling checkout `../YueduCoreText`; its rules are in its `AGENTS.md`.
+
 ## CoreText Pitfalls
 
 ### Paged Layout

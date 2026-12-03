@@ -6,9 +6,12 @@ Thanks for contributing! Here is how to get started.
 
 1. Fork the repo and create a feature branch from `main`.
 2. Make your changes. Follow the project conventions below.
-3. Build and verify locally:
+3. Build and verify locally. `scripts/sim.sh` picks a working Xcode and simulator on your machine
+   (`bash scripts/sim.sh doctor` explains its choice); run tests through `scripts/xctest.sh`:
    ```bash
-   xcodebuild -project Yuedu-Reader.xcodeproj -scheme "yuedu app" -destination 'platform=iOS Simulator' build
+   export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+   xcodebuild -project Yuedu-Reader.xcodeproj -scheme Yuedu-Reader -destination "$(bash scripts/sim.sh dest)" build
+   scripts/xctest.sh -- -only-testing:'yuedu appTests/<TestClass>'
    ```
 4. Open a PR with a clear title and description.
 5. Keep PRs focused — one logical change per PR.
@@ -17,7 +20,7 @@ Thanks for contributing! Here is how to get started.
 
 - **SwiftUI views**: Use `DSColor`, `DSFont`, `DSSpacing` design tokens.
 - **Localization**: Every user-facing string must use `localized("Key")`. Add the key to every `Resources/*.lproj` folder (`zh-Hant`, `zh-Hans`, `en`, `ja`, `ko`): `Localizable.strings` for app text, `InfoPlist.strings` for `Info.plist` text such as permission prompts. On macOS, `ruby scripts/check_localizations.rb` reports any key a language is missing; CI runs it on pull requests that change `.strings` files.
-- **Models vs Views**: Keep layout/rendering code in `Views/`. Data types and stores go in `Models/`.
+- **Source layout**: Swift sources live under `Modules/` (`Core/` domain logic, `Services/`, `Features/` SwiftUI screens, `SharedUI/`) and `Targets/`; dropping a file into a folder adds it to the target. `AGENTS.md` has the full map and the project rules.
 - **Singletons**: Prefer dependency injection via `@Environment` and `AppDependencies`. Only use singletons for caches and shared managers.
 - **File size**: Split files that exceed ~800 lines. Extract reusable components.
 - **Comments**: Comment *why*, not *what*. Use `// MARK: - Section` for organization.

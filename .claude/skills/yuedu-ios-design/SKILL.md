@@ -62,10 +62,10 @@ Run:
 ```bash
 ruby scripts/check_localizations.rb
 git diff --check
-grep -rn -E "toolbarTitleDisplayMode\(\.(automatic|large|inlineLarge)\)|navigationBarTitleDisplayMode\(\.(automatic|large)\)|rootTabTitle\(" Modules Targets --include="*.swift"
+python3 scripts/check_conventions.py
 ```
 
-The grep flags every `.automatic` / `.large` / `.inlineLarge` use, and every `rootTabTitle(` use; only the whitelisted main roots (`HomeView`, `ExploreHome`, `LibraryTabRoot`, `SettingsView`, and `BookSearchView`'s tab-root branch) and its own definition in `RootTabTitle.swift` may use `rootTabTitle(_:onScroll:)`.
+`check_conventions.py` enforces the title rule ([tab-root-title]: `rootTabTitle(` only in the five tab roots and its own definition; [title-display-mode]: no `.automatic` / `.large` / `.inlineLarge`) and catches hardcoded RGB colors and system fonts in Features/SharedUI ([hardcoded-style]); a missing `.inline` or other hardcoded styling is still on review. It fails on any new violation; `--list` shows every one, including recorded debt.
 
 For code changes, run the directly relevant regression required by AGENTS.md. Reuse results for unchanged code and environment; the static checks above do not replace that regression.
 

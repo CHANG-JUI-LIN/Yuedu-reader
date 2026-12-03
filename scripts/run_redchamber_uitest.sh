@@ -14,7 +14,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Resolve to a UDID: name-based matching picks silently among duplicates, and a
-# deleted runtime leaves same-named orphans behind. See CLAUDE.md ▸ Simulator gotchas.
+# deleted runtime leaves same-named orphans behind. See Technotes/XcodeTestRuns.md.
 SIM_UDID="$("$ROOT/scripts/sim.sh" udid "${1:-iPhone}")"
 echo "== device: $("$ROOT/scripts/sim.sh" name "${1:-iPhone}")"
 BUNDLE_ID="com.zhangruilin.yuedureader"

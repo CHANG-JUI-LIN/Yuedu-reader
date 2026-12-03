@@ -52,12 +52,8 @@ Pods/
 # Claude Code skills (local dev only)
 .claude/
 
-# Agent instructions (local dev only)
-AGENTS.md
-
 # Local SPM package forks (local dev only)
 LocalPackages/
-CLAUDE.md
 .codex/
 
 # Local theme-pack sample material (IP images, ~52MB) — not shipped; theme packs deferred

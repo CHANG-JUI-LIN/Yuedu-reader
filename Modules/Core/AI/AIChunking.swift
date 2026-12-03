@@ -7,7 +7,7 @@ import Foundation
 
 /// Where a chunk sits in the book, in the only coordinates Yuedu treats as stable.
 ///
-/// `(spineIndex, charOffset)`, never a global page index — CLAUDE.md's first critical
+/// `(spineIndex, charOffset)`, never a global page index — AGENTS.md's first
 /// convention, because pages shift as chapters load. Offsets are source UTF-16; progress is UI-only.
 struct AIChunkLocation: Codable, Hashable, Sendable {
     let spineIndex: Int

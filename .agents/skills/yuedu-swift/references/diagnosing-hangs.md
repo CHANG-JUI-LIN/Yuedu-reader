@@ -40,6 +40,14 @@ the file export instead.
 Before the 2026-10-09 build, `callStackTree` held only the first 7 000 characters of the
 JSON (root frames) — those older events cannot be symbolicated.
 
+**Swift 6 isolation traps.** Some crashes (`EXC_BREAKPOINT`) have a stack that begins
+`_dispatch_assert_queue_fail` ← `dispatch_assert_queue` ← `_swift_task_checkIsolatedSwift` ←
+`swift_task_isCurrentExecutorWithFlagsImpl`. That stack is the runtime isolation check:
+main-actor code was entered off main, from an `@objc` entry or a pre-concurrency API's
+callback. The next frame of your own code is the isolated function or closure that was
+entered; for `@objc` it comes after `_checkExpectedExecutor`. Fix where it is delivered from
+(see [concurrency.md](concurrency.md)).
+
 **Xcode Organizer.** Window → Organizer → Reports → Hangs / Disk Writes / Energy /
 Launches for the App Store build. Apple symbolicates these server-side when enough
 opted-in users report; check it before anything else.

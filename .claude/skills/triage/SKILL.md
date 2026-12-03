@@ -143,7 +143,7 @@ read `severity` and `status` from it. A problem with no Crashlytics issue at all
      Crashlytics user id. When a report sounds like a crash or a freeze, look for that
      user's events and say whether you found them.
 
-5. **Find the root cause in the code.** Follow the repo's rules (CLAUDE.md): root cause
+5. **Find the root cause in the code.** Follow the repo's rules (AGENTS.md): root cause
    before fallback, one path per concern. Name the file and line. If the evidence is not
    enough, say exactly what is missing (a stack frame, the source configuration, the book)
    instead of guessing; for feedback that is also what the reply should ask for.
@@ -197,6 +197,19 @@ read `severity` and `status` from it. A problem with no Crashlytics issue at all
    - **Only needs an explanation**: not a bug, nothing to change, the whole action is a
      reply (e.g. a sandbox purchase not showing in TestFlight). Mark it `wontfix` with the
      reason in step 7 instead of `triaged`, so it leaves the inbox.
+   - **Subjective smoothness with no anomalous log**: feedback that only says scrolling, swiping
+     or an animation feels laggy, drops frames, stutters or is 「果凍屏」, with no crash and no
+     anomalous log for that install (no MainThreadStall / hang / diagnostic signature, no ⏱
+     frameGap line), is the user's device. Mark it `wontfix` with triageNote
+     「無異常日誌，視為裝置端問題」. When such a log exists for that install, it is investigated
+     like any other item.
+   - **Not a general, reproducible bug**: a fix card needs both — general (any user, or any book
+     of that kind, would hit it) and reproducible (a concrete recipe, a crash stack, or a log that
+     pins it). Subjective complaints (feel, taste, 「不好用」), single-source feedback (reported
+     from inside one particular book source or 來源配置, even when the cause looks like the app's
+     own reader or UI) and anything the evidence at hand cannot reproduce get `wontfix` with a
+     one-line triageNote naming which: 「主觀問題，不開卡」「特定來源回報，不開卡」「無法重現，不開卡」.
+     Never ask the maintainer about them.
    - **Already fixed**: status `fixed` — a fix commit exists and the item only waits for a
      released build. An item still `triaged` whose note says 已修 <commit> gets `fixed` in
      step 0 or step 7 instead.
@@ -206,7 +219,8 @@ read `severity` and `status` from it. A problem with no Crashlytics issue at all
 
    Then list the fixes worth starting, most severe first, and propose one fix card per fix
    (`spawn_task`; or `start_session` with `initiation: "own_initiative"` where that is the tool
-   this session has). Only for items that are `new` or `triaged`; never for `fixing`/`fixed`.
+   this session has). Only for items that are `new` or `triaged` and are general, reproducible bugs
+   (see "Left out of the report"); never for `fixing`/`fixed`.
    One card may cover several items that are the same bug. Every card's prompt is
    self-contained: the evidence, the root cause, the files, how to prove the fix (a failing
    test first) — and ends with this block, filled in:
