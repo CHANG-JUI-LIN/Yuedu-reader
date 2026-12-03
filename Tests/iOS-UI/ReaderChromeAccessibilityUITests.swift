@@ -91,6 +91,49 @@ final class ReaderChromeAccessibilityUITests: XCTestCase {
         XCTAssertTrue(problems.isEmpty, problems.joined(separator: "\n") + "\n" + app.debugDescription)
     }
 
+    @MainActor
+    func testCurlTapsChangeTheVisibleChapterBody() throws {
+        let app = try launch(extra: ["-reset-reading-settings", "-yd_page_turn_style", "仿真翻書", "-yd_scroll_mode", "NO"])
+        try openFromLibrary(app)
+        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "測試閱讀器工具列")).firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 30), app.debugDescription)
+        func visibleBody() throws -> Data {
+            let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+            let width = CGFloat(image.width), height = CGFloat(image.height)
+            let rect = CGRect(x: width * 0.1, y: height * 0.2, width: width * 0.8, height: height * 0.6)
+            let crop = try XCTUnwrap(image.cropping(to: rect.integral))
+            return try XCTUnwrap(UIImage(cgImage: crop).pngData())
+        }
+        let first = try visibleBody()
+        var previous = first
+        let next = app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.55))
+        for page in 2...12 {
+            if page == 5 {
+                XCUIDevice.shared.press(.home)
+                XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.springboard").wait(for: .runningForeground, timeout: 5))
+                app.activate()
+                // activate() can return while SpringBoard is still scaling the window.
+                // Wait for the actual page pixels to be back before delivering a tap.
+                let restoredImage = previous
+                let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    (try? visibleBody()) == restoredImage
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 10), .completed)
+            }
+            let priorText = body.label
+            next.tap()
+            let landed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                body.exists && body.label != priorText
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 5), .completed)
+
+            let current = try visibleBody()
+            XCTAssertNotEqual(current, first, "Page \(page) still displays the opening page")
+            XCTAssertNotEqual(current, previous, "Page \(page) still displays the previous page")
+            previous = current
+        }
+    }
+
     /// 探索 › a section of the home › the book's page › 立即閱讀: the reader pushed onto 探索's stack
     /// (the maintainer's recording, 2026-10-20).
     @MainActor
