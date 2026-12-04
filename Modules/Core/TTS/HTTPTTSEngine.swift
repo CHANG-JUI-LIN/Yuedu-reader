@@ -59,6 +59,9 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
     /// Ruby-substituted text actually sent to the provider, derived from `segments`
     /// in one `map` so the two can never fall out of step.
     private var speechChunks: [String] = []
+    /// Which ends of each segment's clip meet another paragraph, derived from `segments`
+    /// with `speechChunks`. Every decode of a segment passes its entry (FB-280).
+    private var paragraphEdges: [TTSParagraphEdges] = []
     private var currentIndex = 0
     private var playbackToken = UUID()
     private var lastTitle = ""
@@ -175,6 +178,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
         speechChunks = segments.map {
             TTSPronunciationSpeechText(text: $0.text, hints: $0.pronunciationHints).text
         }
+        paragraphEdges = TTSParagraphEdges.edges(of: segments, in: text)
         guard !segments.isEmpty else {
             ttsLog("[TTS][HTTPEngine] speak aborted no chunks")
             return
@@ -604,6 +608,10 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
         }
     }
 
+    private func paragraphEdges(at index: Int) -> TTSParagraphEdges {
+        paragraphEdges.indices.contains(index) ? paragraphEdges[index] : []
+    }
+
     /// Queues the segment after the one playing on the player, so it follows with no gap.
     ///
     /// Not queued — and loaded at the boundary as before — when it has not downloaded yet,
@@ -617,7 +625,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
               let player = audioPlayer, player.isPlaying,
               let data = audioCache[next] else { return }
         do {
-            if try player.enqueue(data: data, trimsSilence: trimsSilence) {
+            if try player.enqueue(data: data, trimsSilence: trimsSilence, paragraphEdges: paragraphEdges(at: next)) {
                 queuedPlayerIndex = next
                 ttsLog("[TTS][HTTPEngine] queued gapless index=\(next)")
             }
@@ -723,7 +731,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
 
             let player = audioPlayer ?? TTSChunkAudioPlayer()
             player.delegate = self
-            try player.load(data: data, trimsSilence: trimsSilence)
+            try player.load(data: data, trimsSilence: trimsSilence, paragraphEdges: paragraphEdges(at: index))
             player.rate = clientPlaybackRate
             audioPlayer = player
             loadedPlayerIndex = index
@@ -762,7 +770,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
 
             let player = audioPlayer ?? TTSChunkAudioPlayer()
             player.delegate = self
-            try player.load(data: data, trimsSilence: trimsSilence)
+            try player.load(data: data, trimsSilence: trimsSilence, paragraphEdges: paragraphEdges(at: index))
             player.rate = clientPlaybackRate
             player.currentTime = min(max(0, time), max(0, player.duration - 0.05))
             audioPlayer = player
@@ -903,6 +911,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
         audioCache.removeAll()
         segments.removeAll()
         speechChunks.removeAll()
+        paragraphEdges.removeAll()
         currentIndex = 0
         isPaused = false
         pendingPlaybackIndex = nil
@@ -970,5 +979,28 @@ extension HTTPTTSEngine: TTSChunkAudioPlayerDelegate {
     func chunkAudioPlayerDidAdvanceToQueuedChunk(_ player: TTSChunkAudioPlayer) {
         guard player === audioPlayer else { return }
         handleAdvancedToQueuedChunk()
+    }
+}
+
+extension TTSParagraphEdges {
+    /// For each segment of one narration unit, the ends where a paragraph break in `text`
+    /// separates it from its neighbour. The unit's own first and last ends are not paragraph
+    /// boundaries: what follows a chapter is the host's wait. A segment cut inside a paragraph
+    /// (the length cap, a change of voice) touches its neighbour or is separated by spaces
+    /// only, and gets no edge there.
+    static func edges(of segments: [TTSSpeakableSegment], in text: String) -> [TTSParagraphEdges] {
+        var edges = [TTSParagraphEdges](repeating: [], count: segments.count)
+        let length = (text as NSString).length
+        for index in segments.indices.dropFirst() {
+            let gapStart = NSMaxRange(segments[index - 1].sourceRange)
+            let gapEnd = segments[index].sourceRange.location
+            // Ranges widened to keep a ruby base whole can touch or overlap: no gap, no break.
+            guard gapStart >= 0, gapStart < gapEnd, gapEnd <= length,
+                  let gap = Range(NSRange(location: gapStart, length: gapEnd - gapStart), in: text),
+                  text[gap].contains(where: \.isNewline) else { continue }
+            edges[index - 1].insert(.end)
+            edges[index].insert(.start)
+        }
+        return edges
     }
 }

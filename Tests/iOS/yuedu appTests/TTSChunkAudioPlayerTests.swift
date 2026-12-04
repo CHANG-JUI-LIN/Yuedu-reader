@@ -146,6 +146,93 @@ struct TTSChunkAudioPlayerTests {
         #expect(Self.channel0(again) == Array(kept.prefix(16)))
     }
 
+    /// FB-280 / FB-288: 小米 MiMo returns clips with almost no silence at either end, so two
+    /// paragraphs queued back to back met with no pause at all — trimming only ever removed
+    /// silence. A paragraph boundary is now brought up to the same ~300 ms; a split inside
+    /// one paragraph (the length cap, a change of voice) stays as the service made it.
+    @Test("two queued clips without padding meet with ~300 ms at a paragraph boundary only", arguments: [true, false])
+    func unpaddedClipsMeetWithPauseAtParagraphBoundary(paragraphBoundary: Bool) async throws {
+        let data = Self.toneWAV(seconds: 1)
+        let rate = 24_000.0
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+        let player = TTSChunkAudioPlayer(manualRenderingFormat: format)
+        try player.load(data: data, trimsSilence: true, paragraphEdges: paragraphBoundary ? .end : [])
+        player.rate = 1
+        #expect(player.play())
+        #expect(try player.enqueue(data: data, trimsSilence: true, paragraphEdges: paragraphBoundary ? .start : []))
+        let firstLength = Int(player.duration * rate)
+
+        let rendered = try await Self.render(player, frames: firstLength + Int(rate))
+        let threshold = TTSChunkDecoder.silenceThreshold
+        let lastSpeech = try #require(rendered[..<firstLength].lastIndex { abs($0) > threshold })
+        let nextSpeech = try #require(rendered[firstLength...].firstIndex { abs($0) > threshold })
+        let pauseMs = Double(nextSpeech - lastSpeech) / rate * 1000
+        print("⏱ FB280 queued boundary paragraphBoundary=\(paragraphBoundary) pause=\(String(format: "%.1f", pauseMs))ms")
+        if paragraphBoundary {
+            #expect(pauseMs >= 299)
+            #expect(pauseMs <= 320)
+        } else {
+            #expect(pauseMs < 5)
+        }
+        player.clear()
+    }
+
+    /// The floor is a floor: Edge's clips keep more than enough of their own padding, so the
+    /// FB-23 boundary is the same with the paragraph edges marked as production marks them.
+    @Test("a paragraph boundary between two Edge clips stays at ~300 ms")
+    func paddedClipsAreNotPaddedFurther() async throws {
+        let data = try Data(contentsOf: Self.chunkURL)
+        let player = TTSChunkAudioPlayer(manualRenderingFormat: try Self.sourceFormat())
+        try player.load(data: data, trimsSilence: true, paragraphEdges: .end)
+        player.rate = 1
+        #expect(player.play())
+        #expect(try player.enqueue(data: data, trimsSilence: true, paragraphEdges: .start))
+        let rate = try Self.sourceFormat().sampleRate
+        let firstLength = Int(player.duration * rate)
+
+        let rendered = try await Self.render(player, frames: firstLength + Int(2 * rate))
+        let threshold = TTSChunkDecoder.silenceThreshold
+        let lastSpeech = try #require(rendered[..<firstLength].lastIndex { abs($0) > threshold })
+        let nextSpeech = try #require(rendered[firstLength...].firstIndex { abs($0) > threshold })
+        let pauseMs = Double(nextSpeech - lastSpeech) / rate * 1000
+        #expect(pauseMs <= 320)
+        #expect(pauseMs >= 250)
+        player.clear()
+    }
+
+    @Test("a clip without padding is brought up to the kept silence at its paragraph edges, and seeks count the added frames")
+    func paragraphEdgesPadUnpaddedClip() throws {
+        let data = Self.toneWAV(seconds: 1)
+        let plain = try TTSChunkDecoder(data: data, trimsSilence: true)
+        var speech: [Float] = []
+        while let buffer = try plain.read(frameCapacity: 4096) { speech += Self.channel0(buffer) }
+        let threshold = TTSChunkDecoder.silenceThreshold
+        let first = try #require(speech.firstIndex { abs($0) > threshold })
+        let last = try #require(speech.lastIndex { abs($0) > threshold })
+
+        let padded = try TTSChunkDecoder(data: data, trimsSilence: true, paragraphEdges: [.start, .end])
+        var decoded: [Float] = []
+        // A capacity that divides neither pad, so a pad is read across several buffers.
+        while let buffer = try padded.read(frameCapacity: 1_000) { decoded += Self.channel0(buffer) }
+        let rate = padded.processingFormat.sampleRate
+        let lead = Int(TTSChunkDecoder.keptLeadingSilence * rate)
+        let trail = Int(TTSChunkDecoder.keptTrailingSilence * rate)
+        #expect(Int64(decoded.count) == padded.length)
+        try #require(decoded.firstIndex { abs($0) > threshold } == lead)
+        try #require(decoded.lastIndex { abs($0) > threshold } == decoded.count - 1 - trail)
+        #expect(Array(decoded[lead...(lead + last - first)]) == Array(speech[first...last]))
+        #expect(decoded[..<(lead - first)].allSatisfy { $0 == 0 })
+        #expect(decoded[(decoded.count - trail + (speech.count - 1 - last))...].allSatisfy { $0 == 0 })
+
+        // Inside the leading pad, inside the speech, and inside the trailing pad.
+        for frame in [lead / 2, lead + 5_000, decoded.count - trail / 2] {
+            try padded.seek(toFrame: AVAudioFramePosition(frame))
+            var rest: [Float] = []
+            while let buffer = try padded.read(frameCapacity: 1_000) { rest += Self.channel0(buffer) }
+            #expect(rest == Array(decoded[frame...]), "seek to \(frame)")
+        }
+    }
+
     @Test("seeking plays from the new position")
     func seekPlaysFromNewPosition() async throws {
         let reference = try Self.reference()

@@ -27,7 +27,8 @@ extension TTSChunkAudioPlayerDelegate {
 /// saturated silently. `AVAudioUnitTimePitch` covers the requested 5× range while preserving
 /// pitch.
 ///
-/// Consecutive chunks play without a gap: the next one can be queued (`enqueue(data:)`)
+/// Consecutive chunks play without a gap of the player's own (the pause between paragraphs
+/// is silence inside the clips, see `TTSChunkDecoder`): the next one can be queued (`enqueue(data:)`)
 /// while the current one plays, and its buffers are scheduled on the same node right behind
 /// the current chunk's last buffer. Loading a chunk instead stops the node and the engine and
 /// waits for the previous chunk's final buffer to be played back before anything new is
@@ -147,12 +148,13 @@ final class TTSChunkAudioPlayer: @unchecked Sendable {
 
     /// Replaces the source while retaining the audio graph. The chunk is decoded from memory;
     /// nothing is written to disk (see `TTSChunkDecoder`). Drops anything queued.
-    /// `trimsSilence`: synthesized speech, whose padding is cut (`TTSChunkDecoder`).
-    func load(data: Data, trimsSilence: Bool = false) throws {
+    /// `trimsSilence`: synthesized speech, whose padding is cut, and brought up to the
+    /// paragraph pause at `paragraphEdges` (`TTSChunkDecoder`).
+    func load(data: Data, trimsSilence: Bool = false, paragraphEdges: TTSParagraphEdges = []) throws {
         stop()
         clearCurrentSource()
 
-        let newDecoder = try TTSChunkDecoder(data: data, trimsSilence: trimsSilence)
+        let newDecoder = try TTSChunkDecoder(data: data, trimsSilence: trimsSilence, paragraphEdges: paragraphEdges)
         install(newDecoder)
         connectGraph(for: newDecoder.processingFormat, force: true)
 
@@ -166,9 +168,9 @@ final class TTSChunkAudioPlayer: @unchecked Sendable {
     /// nothing playing to follow or its format differs: the node is connected for one sample
     /// rate and channel count, and two imported voice sources can disagree on both.
     @discardableResult
-    func enqueue(data: Data, trimsSilence: Bool = false) throws -> Bool {
+    func enqueue(data: Data, trimsSilence: Bool = false, paragraphEdges: TTSParagraphEdges = []) throws -> Bool {
         guard decoder != nil, queued == nil else { return false }
-        let next = try TTSChunkDecoder(data: data, trimsSilence: trimsSilence)
+        let next = try TTSChunkDecoder(data: data, trimsSilence: trimsSilence, paragraphEdges: paragraphEdges)
         guard next.processingFormat.sampleRate == connectedSampleRate,
               next.processingFormat.channelCount == connectedChannelCount else {
             ttsLog("[TTS][ChunkPlayer] queued chunk format differs; it will load at the boundary")

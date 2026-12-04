@@ -2,6 +2,17 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 
+/// Which ends of a synthesized clip meet another paragraph. Those ends are brought up to the
+/// paragraph pause (`TTSChunkDecoder.keptLeadingSilence` / `keptTrailingSilence`) when the
+/// clip has less silence of its own; an end inside a paragraph is left as the service made it.
+struct TTSParagraphEdges: OptionSet, Sendable {
+    let rawValue: Int
+    /// The clip begins a paragraph that follows another one.
+    static let start = TTSParagraphEdges(rawValue: 1 << 0)
+    /// The clip ends a paragraph that another one follows.
+    static let end = TTSParagraphEdges(rawValue: 1 << 1)
+}
+
 /// Decodes a TTS chunk straight from the bytes the provider returned, a buffer at a time.
 ///
 /// `AVAudioFile` only opens URLs, so `TTSChunkAudioPlayer` used to write every chunk to tmp
@@ -18,24 +29,34 @@ final class TTSChunkDecoder {
     /// Float32, deinterleaved, at the source's sample rate and channel count.
     let processingFormat: AVAudioFormat
     /// Length in frames: as `ExtAudioFile` reports it (`AVAudioFile.length` reads the same
-    /// property), or the trimmed window's when `trimsSilence` cut the clip. The end of
-    /// playback is found by reading, not by this number.
+    /// property), or the trimmed window's plus any paragraph-edge silence when `trimsSilence`
+    /// shaped the clip. The end of playback is found by reading, not by this number.
     private(set) var length: AVAudioFramePosition
 
     private let source: Source
     private let audioFile: AudioFileID
     private let extAudioFile: ExtAudioFileRef
-    /// The window of the source this decoder plays, in source frames. Frame 0 of `seek` and
-    /// `read` is `windowStart`; reading stops at `windowEnd` (nil: the source's own end).
+    /// The window of the source this decoder plays, in source frames; reading the source
+    /// stops at `windowEnd` (nil: the source's own end).
     private var windowStart: AVAudioFramePosition = 0
     private var windowEnd: AVAudioFramePosition?
-    /// Source frame the next `read` starts at.
+    /// Silent frames played before and after the window: what a paragraph edge lacks of the
+    /// kept silence. Frame 0 of `seek` and `read` is the first leading frame, or `windowStart`
+    /// when there is none.
+    private var leadingPad: AVAudioFramePosition = 0
+    private var trailingPad: AVAudioFramePosition = 0
+    /// Source frame the next source read starts at.
     private var position: AVAudioFramePosition = 0
+    /// Frame the next `read` starts at, in the clip's own frames (the pads included).
+    private var playhead: AVAudioFramePosition = 0
 
     /// Silence a synthesized clip may keep at each end. Speech services pad every clip — 微軟
     /// 線上語音 measured 170 ms before and 600 ms after each paragraph (FB-23, 2026-11-17),
     /// ~770 ms of dead air at every paragraph boundary once clips play back to back. The
     /// maintainer chose a ~300 ms boundary: about what the system voice leaves (5 + 200 ms).
+    ///
+    /// At a paragraph edge the same two numbers are also the least a clip has: 小米 MiMo's
+    /// clips carry almost no silence, and paragraphs ran into each other (FB-280, FB-288).
     static let keptLeadingSilence: TimeInterval = 0.1
     static let keptTrailingSilence: TimeInterval = 0.2
     /// -40 dBFS. Edge's padding reads at the MP3 noise floor, far below this; speech onsets
@@ -46,12 +67,15 @@ final class TTSChunkDecoder {
     private static let trailingScanWindow: TimeInterval = 2
 
     /// `trimsSilence` cuts the clip's leading and trailing silence down to
-    /// `keptLeadingSilence` / `keptTrailingSilence`. Synthesized speech only: direct chapter
-    /// audio is a recording, possibly an hour long, and is played exactly as served.
-    convenience init(data: Data, trimsSilence: Bool) throws {
+    /// `keptLeadingSilence` / `keptTrailingSilence`, and at each of `paragraphEdges` adds
+    /// silence up to the same length when the clip has less. Synthesized speech only: direct
+    /// chapter audio is a recording, possibly an hour long, and is played exactly as served.
+    convenience init(data: Data, trimsSilence: Bool, paragraphEdges: TTSParagraphEdges = []) throws {
         try self.init(data: data)
         if trimsSilence {
-            try SourcePerfTrace.span("tts.trimSilence", thresholdMs: 5) { try trimSilence() }
+            try SourcePerfTrace.span("tts.trimSilence", thresholdMs: 5) {
+                try trimSilence(paragraphEdges: paragraphEdges)
+            }
         }
     }
 
@@ -118,13 +142,48 @@ final class TTSChunkDecoder {
     }
 
     func seek(toFrame frame: AVAudioFramePosition) throws {
-        let target = windowStart + max(0, frame)
+        let frame = max(0, frame)
+        // A frame inside the leading pad starts the source at the window's first frame; one
+        // inside the trailing pad leaves the source at its end.
+        var target = windowStart + max(0, frame - leadingPad)
+        if let windowEnd { target = min(target, windowEnd) }
         try Self.check(ExtAudioFileSeek(extAudioFile, target), "ExtAudioFileSeek")
         position = target
+        playhead = frame
     }
 
-    /// The next buffer of up to `frameCapacity` frames, or nil at the end of the window.
+    /// The next buffer of up to `frameCapacity` frames, or nil at the end of the clip: the
+    /// leading pad, then the window of the source, then the trailing pad.
     func read(frameCapacity: AVAudioFrameCount) throws -> AVAudioPCMBuffer? {
+        if playhead < leadingPad {
+            return try silence(frames: leadingPad - playhead, frameCapacity: frameCapacity)
+        }
+        if let buffer = try readSource(frameCapacity: frameCapacity) {
+            playhead += AVAudioFramePosition(buffer.frameLength)
+            return buffer
+        }
+        // The source is read to its end, so `position` is where the window really ended.
+        let end = leadingPad + (position - windowStart) + trailingPad
+        guard playhead < end else { return nil }
+        return try silence(frames: end - playhead, frameCapacity: frameCapacity)
+    }
+
+    private func silence(frames: AVAudioFramePosition, frameCapacity: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+        let count = AVAudioFrameCount(min(AVAudioFramePosition(frameCapacity), frames))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: processingFormat, frameCapacity: count),
+              let channels = buffer.floatChannelData else {
+            throw Self.error(kAudio_MemFullError, "AVAudioPCMBuffer")
+        }
+        buffer.frameLength = count
+        // A new buffer's samples are not promised to be zero.
+        for channel in 0..<Int(processingFormat.channelCount) {
+            channels[channel].update(repeating: 0, count: Int(count))
+        }
+        playhead += AVAudioFramePosition(count)
+        return buffer
+    }
+
+    private func readSource(frameCapacity: AVAudioFrameCount) throws -> AVAudioPCMBuffer? {
         var capacity = frameCapacity
         if let windowEnd {
             let remaining = windowEnd - position
@@ -147,10 +206,12 @@ final class TTSChunkDecoder {
     // MARK: - Silence trimming
 
     /// Finds the first and last audible frame and narrows the window to them plus the kept
-    /// silence. Reads from the start only until speech begins, and the end only within
-    /// `trailingScanWindow`, so a clip is never decoded twice in full. A clip with no audible
-    /// frame in either scan is left whole: there is nothing to tell speech from padding by.
-    private func trimSilence() throws {
+    /// silence; at a paragraph edge where the clip has less than the kept silence, the
+    /// difference is added as a pad. Reads from the start only until speech begins, and the
+    /// end only within `trailingScanWindow`, so a clip is never decoded twice in full. A clip
+    /// with no audible frame in either scan is left whole: there is nothing to tell speech
+    /// from padding by.
+    private func trimSilence(paragraphEdges: TTSParagraphEdges) throws {
         let rate = processingFormat.sampleRate
         guard rate > 0 else { return }
         let chunk: AVAudioFrameCount = 4_096
@@ -184,12 +245,21 @@ final class TTSChunkDecoder {
         }
         let sourceEnd = cursor
 
-        let start = max(0, firstAudible - AVAudioFramePosition(Self.keptLeadingSilence * rate))
-        let end = lastAudible.map { min(sourceEnd, $0 + 1 + AVAudioFramePosition(Self.keptTrailingSilence * rate)) }
-            ?? sourceEnd
+        let keptLeading = AVAudioFramePosition(Self.keptLeadingSilence * rate)
+        let keptTrailing = AVAudioFramePosition(Self.keptTrailingSilence * rate)
+        let start = max(0, firstAudible - keptLeading)
+        let end = lastAudible.map { min(sourceEnd, $0 + 1 + keptTrailing) } ?? sourceEnd
         windowStart = start
         windowEnd = end
-        length = end - start
+        // A floor, not an addition: only what the clip lacks of the kept silence. No audible
+        // frame in the tail scan means the clip already ends in seconds of silence.
+        if paragraphEdges.contains(.start) {
+            leadingPad = max(0, keptLeading - (firstAudible - start))
+        }
+        if paragraphEdges.contains(.end), let lastAudible {
+            trailingPad = max(0, keptTrailing - (end - (lastAudible + 1)))
+        }
+        length = leadingPad + (end - start) + trailingPad
         try seek(toFrame: 0)
     }
 
