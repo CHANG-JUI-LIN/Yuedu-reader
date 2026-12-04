@@ -182,6 +182,17 @@ final class ReaderPageTurnTrace: NSObject {
     }
 
     @objc private func builtInPanChanged(_ recognizer: UIPanGestureRecognizer) {
+        // Into the diagnostic log, not only Instruments: a report shows which native turns
+        // went back or were abandoned, and until this line nothing in it said what the
+        // finger did to start them (回饋中心 #282).
+        switch recognizer.state {
+        case .began:
+            AppLogger.render("[CurlTrace] pan began \(Self.touchDetail(of: recognizer))")
+        case .ended, .cancelled, .failed:
+            AppLogger.render("[CurlTrace] pan lift state=\(recognizer.state.rawValue) \(Self.touchDetail(of: recognizer))")
+        default:
+            break
+        }
         guard isEnabled else { return }
         switch recognizer.state {
         case .began:
@@ -195,6 +206,34 @@ final class ReaderPageTurnTrace: NSObject {
         default:
             break
         }
+    }
+
+    /// Where the finger is, how far it has moved and how fast: `at` is a percentage of
+    /// the view's width and height, the rest are points.
+    static func touchDetail(of pan: UIPanGestureRecognizer) -> String {
+        guard let view = pan.view else { return "view=nil" }
+        let location = pan.location(in: view)
+        let translation = pan.translation(in: view)
+        let velocity = pan.velocity(in: view)
+        let size = view.bounds.size
+        return "at=\(Int(location.x / max(size.width, 1) * 100)),\(Int(location.y / max(size.height, 1) * 100))"
+            + " tx=\(Int(translation.x)) ty=\(Int(translation.y))"
+            + " vx=\(Int(velocity.x)) vy=\(Int(velocity.y))"
+    }
+
+    /// What started a turn UIKit is driving, for the diagnostic log: its own pan with
+    /// where the finger is, its own tap, or nothing this can see.
+    static func nativeTurnTrigger(on pageViewController: UIPageViewController) -> String {
+        let recognizers = builtInRecognizers(of: pageViewController)
+        if let pan = recognizers.lazy.compactMap({ $0 as? UIPanGestureRecognizer })
+            .first(where: { $0.state == .began || $0.state == .changed }) {
+            return "pan \(touchDetail(of: pan))"
+        }
+        if recognizers.contains(where: { $0 is UITapGestureRecognizer && $0.state == .ended }) {
+            return "tap"
+        }
+        let states = recognizers.map { "\(type(of: $0)):\($0.state.rawValue)" }.joined(separator: ",")
+        return "none recognizers=[\(states)]"
     }
 
     func beginNativeTurn(on pageViewController: UIPageViewController, from page: Int?, ourAnimationRunning: Bool) {

@@ -2487,6 +2487,13 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 turnFrameRate.begin()
             }
             stackWriteGate.beginGesture()
+            // Which touch started this turn, and whether it began on top of another: the
+            // reports of turns that go back or fall back have had no way to say (回饋中心 #282).
+            AppLogger.render(
+                "[CurlTrace] willTransition trigger=\(ReaderPageTurnTrace.nativeTurnTrigger(on: pvc))"
+                + " inFlight=\(stackWriteGate.activeGestureCount)"
+                + " ourAnimation=\(stackWriteGate.isAnimatingTransition ? 1 : 0)"
+            )
             // The reader's swipe, not an animation of ours, puts the menu away.
             if !stackWriteGate.isAnimatingTransition { onUserPageTurnBegan() }
             if let visible = readingPage(of: pvc) {
