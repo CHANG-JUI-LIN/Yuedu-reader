@@ -4,7 +4,8 @@ import UIKit
 // MARK: - Idle content
 
 /// What the 搜索 page shows when it has no search to show: while its field is empty,
-/// 最近搜索 and 最近閱讀, and with neither to list, the page's own hint.
+/// 最近搜索 and 最近閱讀, and with neither to list, the page's own hint. 最近閱讀 is left
+/// out when its setting is off (`RecentReadingSelection.isShownStorageKey`).
 ///
 /// The lists show whether or not the field is active, not only once it is tapped as in
 /// Apple Books (FB-195). On iPad from iPadOS 26, an active search whose field is empty
@@ -25,6 +26,7 @@ struct SearchIdleContent<Hint: View>: View {
     @EnvironmentObject private var bookStore: BookStore
     @AppStorage(RecentSearchQueries.storageKey) private var recentQueries = RecentSearchQueries()
     @AppStorage(RecentReadingSelection.clearedAtStorageKey) private var readingClearedAt: Double = 0
+    @AppStorage(RecentReadingSelection.isShownStorageKey) private var showsRecentReading = true
     @AppStorage(OffShelfReadRecords.storageKey) private var offShelfReads = OffShelfReadRecords()
 
     init(
@@ -41,11 +43,11 @@ struct SearchIdleContent<Hint: View>: View {
 
     var body: some View {
         if isQueryEmpty {
-            let books = RecentReadingSelection.entries(
+            let books = showsRecentReading ? RecentReadingSelection.entries(
                 shelf: bookStore.books,
                 records: offShelfReads.records,
                 clearedAt: RecentReadingSelection.clearedAt(storedValue: readingClearedAt)
-            )
+            ) : []
             if recentQueries.queries.isEmpty, books.isEmpty {
                 hint
             } else {

@@ -3539,6 +3539,7 @@
 "最近搜索" = "Recent Searches";
 "清除最近搜索" = "Clear Recent Searches";
 "清除最近閱讀" = "Clear Recently Read";
+"搜索頁顯示最近閱讀" = "Show Recently Read in Search";
 
 /* 來源配置頁篩選 */
 "%@：%@" = "%@: %@";

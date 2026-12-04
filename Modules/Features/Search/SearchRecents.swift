@@ -66,6 +66,10 @@ extension RecentSearchQueries: RawRepresentable {
 /// and a book opened afterwards comes back.
 enum RecentReadingSelection {
     static let clearedAtStorageKey = "yd_search_recent_reading_cleared_at"
+    /// 外觀主題 › 介面 ›「搜索頁顯示最近閱讀」(FB-234), on unless switched off. Off only
+    /// leaves the list out of the 搜索 page: nothing is cleared, so it is as it was when
+    /// switched back on.
+    static let isShownStorageKey = "yd_search_shows_recent_reading"
     /// Apple Books lists three under Recently Viewed.
     static let limit = 3
 

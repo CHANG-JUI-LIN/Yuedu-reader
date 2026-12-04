@@ -16,6 +16,7 @@ struct AppearanceThemeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(RecentReadingSelection.isShownStorageKey) private var searchShowsRecentReading = true
     /// The paywall, opened on the feature the locked control belongs to.
     @State private var paywallFeature: PremiumFeature?
 
@@ -202,7 +203,8 @@ struct AppearanceThemeView: View {
 
     /// What surrounds the content: the reader's chrome, the tab bar, the bookshelf grid
     /// and its covers, the launch screen. 每列欄數 and 預設封面 moved here from 設定's
-    /// 書架顯示 (2026-09-29), where the theme they belong to could not be seen.
+    /// 書架顯示 (2026-09-29), where the theme they belong to could not be seen. What the
+    /// 搜索 page lists at rest is set here too (FB-234).
     private var interfaceSection: some View {
         Section {
             NavigationLink {
@@ -226,6 +228,10 @@ struct AppearanceThemeView: View {
             } label: {
                 SettingsRowLabel(localized("預設封面"), systemImage: "photo.stack.fill")
             }
+            Toggle(isOn: $searchShowsRecentReading) {
+                SettingsRowLabel(localized("搜索頁顯示最近閱讀"), systemImage: "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("appearance.searchShowsRecentReading")
             launchImageRow
         } header: {
             Text(localized("介面"))
