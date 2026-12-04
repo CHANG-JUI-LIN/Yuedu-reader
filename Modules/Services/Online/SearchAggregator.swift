@@ -196,6 +196,13 @@ final class SearchBook: Identifiable {
         return originPresentations[index].detailIntro
     }
 
+    /// The sanitized intro of the origin at `index` of `origins`, empty when the origin has
+    /// none: `detailIntro(for:)` without the search for the origin, for a caller that walks
+    /// every origin of a row (one row holds an origin a source, thousands of them).
+    func ownDetailIntro(at index: Int) -> String {
+        index < originPresentations.count ? originPresentations[index].detailIntro : ""
+    }
+
     /// The content kind snapshotted for one origin when it arrived; `nil` for an
     /// origin that is not part of this result.
     func contentKind(for origin: BookOrigin) -> OnlineBookContentKind? {

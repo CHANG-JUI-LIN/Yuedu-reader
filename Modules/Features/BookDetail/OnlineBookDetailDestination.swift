@@ -218,7 +218,17 @@ extension View {
 extension OnlineBook {
     /// Detail-page book for one origin of a search result.
     init(detailOrigin origin: BookOrigin, in searchBook: SearchBook) {
-        let selectedIntro = searchBook.detailIntro(for: origin)
+        self.init(detailOrigin: origin, intro: searchBook.detailIntro(for: origin), in: searchBook)
+    }
+
+    /// The same book for the origin at `index` of the result's origins, without searching them
+    /// for it: for a caller that walks every origin of every result.
+    init(detailOriginAt index: Int, in searchBook: SearchBook) {
+        self.init(detailOrigin: searchBook.origins[index], intro: searchBook.ownDetailIntro(at: index), in: searchBook)
+    }
+
+    /// - Parameter selectedIntro: the origin's own intro; one without it shows the result's.
+    private init(detailOrigin origin: BookOrigin, intro selectedIntro: String, in searchBook: SearchBook) {
         self.init(
             id: SearchResultDetailIdentity.onlineBookID(
                 searchBookID: searchBook.id,

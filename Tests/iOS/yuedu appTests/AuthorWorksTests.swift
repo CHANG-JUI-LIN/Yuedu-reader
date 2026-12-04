@@ -240,19 +240,19 @@ struct AuthorWorksModelTests {
         audioSource.bookSourceUrl = "https://audio.example"
         audioSource.bookSourceType = 1
         let sources = [text: textSource, audio: audioSource]
-        var seen = Set<String>()
-        let first = AuthorPageModel.byAuthor([
+        var intake = AuthorSearchIntake()
+        let first = intake.take(Self.results([
             Self.online("三體", "劉慈欣", "https://text.example/1", source: text),
             Self.online("劉慈欣傳", "別人", "https://text.example/2", source: text),
             Self.online("三体", "刘慈欣 著", "https://text.example/3", source: text),
             Self.online("沒有這個來源", "劉慈欣", "https://gone.example/1", source: UUID()),
-        ], author: "劉慈欣", sources: sources, seen: &seen)
+        ]), author: "劉慈欣", sources: sources)
         #expect(first.count == 1)
         // A later answer repeats what was found and adds an audiobook of the same title.
-        let second = AuthorPageModel.byAuthor([
+        let second = intake.take(Self.results([
             Self.online("三體", "劉慈欣", "https://text.example/1", source: text),
             Self.online("三體", "劉慈欣", "https://audio.example/1", source: audio),
-        ], author: "劉慈欣", sources: sources, seen: &seen)
+        ]), author: "劉慈欣", sources: sources)
         guard case .item(let record, _, _)? = second.first else {
             Issue.record("expected the audiobook, got \(second)")
             return
@@ -363,6 +363,18 @@ struct AuthorWorksModelTests {
                    lastChapter: "", kind: "", sourceId: source, sourceName: "測試來源")
     }
 
+    /// Each book as a search's result of its own, as a source's answer lands in the results.
+    @MainActor
+    private static func results(_ books: [OnlineBook]) -> [SearchBook] {
+        books.map { book in
+            SearchBook(name: book.name, author: book.author, origins: [
+                BookOrigin(sourceId: book.sourceId, sourceName: book.sourceName, bookUrl: book.bookUrl, tocUrl: book.tocUrl,
+                           coverUrl: book.coverUrl, intro: book.intro, lastChapter: book.lastChapter, wordCount: book.wordCount,
+                           kind: book.kind, runtimeVariables: book.runtimeVariables),
+            ])
+        }
+    }
+
     @Test("an author is the author by name, in either script: never a name that only holds it")
     func strictAuthor() {
         // The maintainer's page of 飞天鱼, 2026-11-14: it listed these three's works too.
@@ -387,8 +399,8 @@ struct AuthorWorksModelTests {
                 "the author's own, once: the two scripts' titles are one work")
         var source = BookSource()
         source.id = id
-        var seen = Set<String>()
-        #expect(AuthorPageModel.byAuthor(books, author: "飞天鱼", sources: [id: source], seen: &seen).count == 1)
+        var intake = AuthorSearchIntake()
+        #expect(intake.take(Self.results(books), author: "飞天鱼", sources: [id: source]).count == 1)
 
         // A source that writes the author into the title: the same work, once, written plainly.
         #expect(WorkMatchKey.title("飛天魚萬古神帝", by: ["飞天鱼"]) == WorkMatchKey.title("万古神帝"))

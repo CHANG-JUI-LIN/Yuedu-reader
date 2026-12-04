@@ -37,6 +37,10 @@ final class WorkSourceFinder: ObservableObject {
     /// Set once the page's own search started: the page coming back from one it pushed keeps
     /// what that search found instead of searching again.
     private var searchedOnOpen = false
+    /// What the search's books were made into, kept between its publications (`WorkOffers.Memo`).
+    private var offers = WorkOffers.Memo()
+    /// The aggregator's publication last read; nil before the search's first.
+    private var readPublication: Int?
 
     init() {
         // The aggregator publishes its results through `objectWillChange` alone; read them once
@@ -59,6 +63,8 @@ final class WorkSourceFinder: ObservableObject {
         self.sources = Dictionary(enabled.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         found = []
         otherForm = []
+        offers = WorkOffers.Memo()
+        readPublication = nil
         state = .searching
         aggregator.search(query: work.summary.title, sources: enabled, origin: .changeSource)
     }
@@ -96,18 +102,35 @@ final class WorkSourceFinder: ObservableObject {
 
     private func update() {
         guard state == .searching, let work else { return }
-        // The results' books once, for both readings of them.
-        let books = Self.books(in: aggregator.results)
-        let versions = keepsVersions ? WorkOffers.books(of: work, in: books, sources: sources) : []
-        if versions != found { found = versions }
-        let others = work.record.contentKind.otherForm
-            .map { WorkOffers.books(of: work, in: books, sources: sources, kind: $0) } ?? []
-        if others != otherForm { otherForm = others }
+        // The aggregator also changes when a source answers with nothing new and when it
+        // pauses or ends: only a publication has results not read yet.
+        if readPublication != aggregator.publicationRevision {
+            readPublication = aggregator.publicationRevision
+            readPublishedResults(for: work)
+        }
         guard !aggregator.isSearching else { return }
         state = Self.outcome(paused: aggregator.isPaused, progress: aggregator.progress)
         AppLogger.info("works.findSources done state=\(state) found=\(found.count) otherForm=\(otherForm.count) "
                        + "completed=\(aggregator.progress.completed) failedAsEmpty=\(aggregator.progress.failedAsEmpty) "
                        + "failed=\(aggregator.progress.failed) timedOut=\(aggregator.progress.timedOut)")
+    }
+
+    /// The work's versions and its other form among the publication's results. On the main
+    /// actor, where the results live: a book read on an earlier publication costs a lookup
+    /// (`WorkOffers.Memo`); only what the publication brought is made into a version.
+    private func readPublishedResults(for work: WorkDetailRoute) {
+        let results = aggregator.results
+        SourcePerfTrace.span("works.findSources.read",
+                             "rows=\(results.count) found=\(found.count) otherForm=\(otherForm.count) main=\(Thread.isMainThread)",
+                             thresholdMs: 4) {
+            // The results' books once, for both readings of them.
+            let books = Self.books(in: results)
+            let versions = keepsVersions ? WorkOffers.books(of: work, in: books, sources: sources, memo: &offers) : []
+            if versions != found { found = versions }
+            let others = work.record.contentKind.otherForm
+                .map { WorkOffers.books(of: work, in: books, sources: sources, kind: $0, memo: &offers) } ?? []
+            if others != otherForm { otherForm = others }
+        }
     }
 
     /// The search's books of `work`: each origin as its source's own version, kept by
@@ -120,7 +143,7 @@ final class WorkSourceFinder: ObservableObject {
 
     /// Each origin of each result as its source's own book.
     private static func books(in results: [SearchBook]) -> [OnlineBook] {
-        results.flatMap { result in result.origins.map { OnlineBook(detailOrigin: $0, in: result) } }
+        results.flatMap { result in result.origins.indices.map { OnlineBook(detailOriginAt: $0, in: result) } }
     }
 
     /// `listed` and, after them, each found book whose source none of them is from: a source

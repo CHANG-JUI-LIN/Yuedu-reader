@@ -18,6 +18,32 @@ enum WorkOffers {
     ///   book's audiobook, an audiobook's book) is matched the same way, title and author.
     static func books(of work: WorkDetailRoute, in books: [OnlineBook], sources: [UUID: BookSource],
                       kind: ContentKind? = nil) -> [WorkDetailRoute] {
+        var memo = Memo()
+        return self.books(of: work, in: books, sources: sources, kind: kind, memo: &memo)
+    }
+
+    /// What `books(of:…)` made of the books it was given, for a caller that asks about a
+    /// growing list of them again and again: 作品詳情's source search asks on every publication
+    /// of its results, twice (the work's versions, its other form). One memo serves one work.
+    ///
+    /// Without it each call folded every book's title and made every matching book's version
+    /// again — its kind from its source's stored variables, its intro through
+    /// `LegadoHTMLFormatter` — for books the call before had already read: 39.8 s of main-thread
+    /// CPU for 150 publications of 1800 books (simulator, `SearchSubscriberScalingTests`).
+    struct Memo {
+        /// Whether a title is the work's, by the title as written.
+        fileprivate var titles: [String: Bool] = [:]
+        /// A book's version by the book's id, with the intro and cover it was made from: a
+        /// search result's book keeps its id (its origin's) while those two can still change,
+        /// as an origin without them shows its result's.
+        fileprivate var versions: [UUID: (intro: String, cover: String, route: WorkDetailRoute?)] = [:]
+
+        init() {}
+    }
+
+    /// `books(of:in:sources:kind:)`, remembering in `memo` what it read of each book.
+    static func books(of work: WorkDetailRoute, in books: [OnlineBook], sources: [UUID: BookSource],
+                      kind: ContentKind? = nil, memo: inout Memo) -> [WorkDetailRoute] {
         guard let key = Key(work.summary.title, authors: work.summary.authors) else { return [] }
         let isOtherForm = kind.map { $0 != work.record.contentKind } ?? false
         var offered = Set<UUID>()
@@ -25,8 +51,18 @@ enum WorkOffers {
         var matched: [(witness: String, authors: [String])] = []
         for book in books where !offered.contains(book.sourceId) {
             // The title first: folding costs ICU transforms (7a-5), and most books differ there.
-            guard let source = sources[book.sourceId], source.enabled, key.matchesTitle(book.name),
-                  let route = WorkDetailRoute(.onlineBook(book, source: source)),
+            guard let source = sources[book.sourceId], source.enabled else { continue }
+            let titleMatches = memo.titles[book.name] ?? key.matchesTitle(book.name)
+            memo.titles[book.name] = titleMatches
+            guard titleMatches else { continue }
+            let route: WorkDetailRoute?
+            if let made = memo.versions[book.id], made.intro == book.intro, made.cover == book.coverUrl {
+                route = made.route
+            } else {
+                route = WorkDetailRoute(.onlineBook(book, source: source))
+                memo.versions[book.id] = (book.intro, book.coverUrl, route)
+            }
+            guard let route,
                   route.record.contentKind == kind ?? work.record.contentKind,
                   // A version may write its author longer or shorter. The work in its other form
                   // is another book: the same author by name, and only of a work that names one
