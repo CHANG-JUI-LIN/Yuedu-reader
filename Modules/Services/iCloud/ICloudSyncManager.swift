@@ -948,7 +948,7 @@ final class ICloudSyncManager: ObservableObject {
             shadowKey: Self.shadowRuleModulePreferences,
             local: localPreferences,
             id: { $0.id },
-            hash: { Self.stableHash($0) },
+            hash: { Self.stableHash($0.settings) },
             fallbackUpdatedAt: { $0.editedAt ?? .distantPast },
             applyLocally: { merged in
                 await onMain("sync.apply.modulePreferences", "count=\(merged.count)") {

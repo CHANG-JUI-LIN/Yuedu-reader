@@ -218,10 +218,31 @@ struct RuleModuleSyncTests {
             local: items,
             remote: [FirestoreSyncRecord(id: "comments", value: nil, updatedAt: deletion, deleted: true)],
             shadow: ["comments": SyncShadowEntry(updatedAt: deletion, hash: "", deleted: true)],
-            id: { $0.id }, hash: { ICloudSyncManager.stableHash($0) },
+            id: { $0.id }, hash: { ICloudSyncManager.stableHash($0.settings) },
             fallbackUpdatedAt: { $0.editedAt ?? .distantPast })
         #expect(merged.values.map(\.id) == ["comments"])
         #expect(merged.values.first?.hiddenInLibrary == true)
+    }
+
+    @Test("a setting switched off and back on is not an edit: another device's newer values win")
+    func settingPutBackIsNotAnEdit() {
+        let synced = RuleModulePreferenceSyncItem(id: "comments", disabled: false, hiddenInLibrary: false,
+                                                  globalValues: ["size": "small"], editedAt: Date(timeIntervalSince1970: 1000))
+        let hash: (RuleModulePreferenceSyncItem) -> String = { ICloudSyncManager.stableHash($0.settings) }
+        // This device: 停用 and back on after the sync, so the same settings with a later date.
+        var local = synced
+        local.editedAt = Date(timeIntervalSince1970: 3000)
+        // The other device changed the value in between and synced.
+        let theirs = RuleModulePreferenceSyncItem(id: "comments", disabled: false, hiddenInLibrary: false,
+                                                  globalValues: ["size": "large"], editedAt: Date(timeIntervalSince1970: 2000))
+        let merged = ICloudSyncManager.resolveMerge(
+            local: [local],
+            remote: [FirestoreSyncRecord(id: "comments", value: theirs, updatedAt: Date(timeIntervalSince1970: 2000), deleted: false)],
+            shadow: ["comments": SyncShadowEntry(updatedAt: Date(timeIntervalSince1970: 1000), hash: hash(synced), deleted: false)],
+            id: { $0.id }, hash: hash,
+            fallbackUpdatedAt: { $0.editedAt ?? .distantPast })
+        #expect(merged.values.first?.globalValues == ["size": "large"])
+        #expect(merged.shouldApplyLocally)
     }
 
     @Test("subscribed repositories merge in place, and an unreadable list throws")

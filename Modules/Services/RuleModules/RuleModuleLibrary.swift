@@ -258,4 +258,11 @@ struct RuleModulePreferenceSyncItem: Codable, Equatable, Sendable {
     let hiddenInLibrary: Bool
     let globalValues: [String: String]
     var editedAt: Date? = nil
+
+    /// The settings alone, which is what the sync hashes: `editedAt` orders two devices' copies
+    /// and is not itself a change. Hashed with it, a setting switched off and back on looked
+    /// edited at the next sync and overwrote another device's newer values.
+    var settings: RuleModulePreferenceSyncItem {
+        RuleModulePreferenceSyncItem(id: id, disabled: disabled, hiddenInLibrary: hiddenInLibrary, globalValues: globalValues)
+    }
 }
