@@ -682,6 +682,98 @@ struct ReaderRenderRefreshTests {
         #expect((pageViewController.viewControllers?.first as? any PageIndexProviding)?.globalPageIndex == 1)
     }
 
+    /// 回饋中心 #282: 仿真 lets the reader start a turn while the last one is still animating
+    /// to its end, and UIKit reports will, will, did, did. The first `didFinishAnimating`
+    /// used to open the stack to the owed write under the second turn, and to save the page
+    /// that turn was heading for — which it then abandoned.
+    @Test("a write held through overlapping turns waits for the last, and the position is the page left showing")
+    func overlappingTurnsSettleOnTheLast() async throws {
+        let renderer = EPUBPageRenderer()
+        renderer.loadTXT(
+            attributedBuilder: MutableReaderRefreshBuilder(
+                body: String(repeating: "Paged host body sentence. ", count: 400)
+            ),
+            bookIdentifier: UUID().uuidString,
+            renderSize: CGSize(width: 320, height: 480),
+            settings: Self.makeSettings(fontSize: 18)
+        )
+        await waitUntilPagedReady(renderer)
+        let engine = try #require(renderer.engine)
+        try #require(engine.totalPages > 3)
+        var reported: [CoreTextReadingPosition] = []
+        let coordinator = CoreTextPageEngineView.Coordinator(
+            engine: engine,
+            pageTurnStyle: .curl,
+            theme: .white,
+            playbackHighlight: nil,
+            isRTL: false,
+            isDoublePageSpread: false,
+            spreadGutter: 0,
+            sessionCoordinator: nil,
+            externalTargetPosition: nil,
+            clearExternalTargetPosition: {},
+            currentPage: .constant(2),
+            onPageChanged: { _, position in if let position { reported.append(position) } },
+            onTapZone: { _ in },
+            onSwipeUpExit: {}
+        )
+        let pageViewController = UIPageViewController(
+            transitionStyle: .pageCurl,
+            navigationOrientation: .horizontal
+        )
+        pageViewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+        let start = engine.pageViewController(at: 2)
+        let firstLanding = engine.pageViewController(at: 1)
+        let secondLanding = engine.pageViewController(at: 0)
+        pageViewController.setViewControllers([start], direction: .forward, animated: false)
+
+        // Two turns back, the second begun before the first has finished.
+        coordinator.pageViewController(pageViewController, willTransitionTo: [firstLanding])
+        coordinator.pageViewController(pageViewController, willTransitionTo: [secondLanding])
+        var applied: [UInt64] = []
+        coordinator.applyVisibleRefresh(
+            ReaderVisibleRefreshCommit(
+                transactionID: 5,
+                mode: .paged,
+                position: try #require(engine.readingPosition(forPage: 2))
+            ),
+            on: pageViewController
+        ) { transactionID, outcome in
+            if outcome == .applied { applied.append(transactionID) }
+        }
+
+        // The first turn finishes. UIKit's stack already names the second turn's page.
+        pageViewController.setViewControllers([secondLanding], direction: .reverse, animated: false)
+        coordinator.pageViewController(
+            pageViewController,
+            didFinishAnimating: true,
+            previousViewControllers: [start],
+            transitionCompleted: true
+        )
+        // A replay hops one main-queue turn; two have gone by here.
+        for _ in 0..<2 {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
+        #expect(applied.isEmpty)
+        #expect(pageViewController.viewControllers?.first === secondLanding)
+        #expect(reported.isEmpty)
+
+        // The second turn is abandoned: UIKit puts back the page the first one reached.
+        pageViewController.setViewControllers([firstLanding], direction: .forward, animated: false)
+        coordinator.pageViewController(
+            pageViewController,
+            didFinishAnimating: true,
+            previousViewControllers: [firstLanding],
+            transitionCompleted: false
+        )
+        try await waitUntil { !applied.isEmpty }
+        #expect(applied == [5])
+        #expect((pageViewController.viewControllers?.first as? any PageIndexProviding)?.globalPageIndex == 1)
+        #expect(reported.last == engine.readingPosition(forPage: 1))
+    }
+
     /// The same crash through the theme: a theme synced from iCloud, or the reader's
     /// dark mode following the system, can change mid-swipe.
     @Test("paged host redraws a theme change only after the swipe ends")

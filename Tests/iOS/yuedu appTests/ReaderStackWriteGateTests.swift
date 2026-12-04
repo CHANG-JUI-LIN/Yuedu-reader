@@ -55,6 +55,45 @@ struct ReaderStackWriteGateTests {
         #expect(gate.drain() == .chapterReady)
     }
 
+    /// 回饋中心 #282: 仿真 starts a second turn while the first is still animating to its
+    /// end, so UIKit sends will, will, did, did. The first `did` must not open the stack.
+    @Test func overlappingGesturesKeepTheGateClosedUntilTheLastOneFinishes() {
+        var gate = ReaderStackWriteGate()
+        gate.beginGesture(at: 100)
+        gate.beginGesture(at: 100.4)
+        #expect(gate.request(.chapterReady) == .deferred)
+
+        gate.endGesture()
+        #expect(gate.isBusy)
+        #expect(gate.drain() == nil)
+
+        gate.endGesture()
+        #expect(!gate.isBusy)
+        #expect(gate.drain() == .chapterReady)
+    }
+
+    /// A `didFinishAnimating` UIKit never sent must not hold every later write: the next
+    /// gesture, begun long after the lost one could still be settling, starts the count over.
+    @Test func gestureWhoseEndNeverCameIsForgottenByTheNextOne() {
+        var gate = ReaderStackWriteGate()
+        gate.beginGesture(at: 100)
+        gate.beginGesture(at: 110)
+        _ = gate.request(.chapterReady)
+
+        gate.endGesture()
+        #expect(!gate.isBusy)
+        #expect(gate.drain() == .chapterReady)
+    }
+
+    @Test func unbalancedEndGestureDoesNotUnderflow() {
+        var gate = ReaderStackWriteGate()
+        gate.endGesture()
+        gate.beginGesture()
+        #expect(gate.isBusy)
+        gate.endGesture()
+        #expect(!gate.isBusy)
+    }
+
     @Test func gestureAndTransitionMustBothClearBeforeADrain() {
         var gate = ReaderStackWriteGate()
         gate.beginGesture()

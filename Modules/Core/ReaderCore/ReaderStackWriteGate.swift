@@ -40,9 +40,14 @@ enum ReaderStackWriteDecision: Equatable {
 /// style was wired to all of them — slide got none of the protection and every one
 /// of the hazards. One owner, every style.
 struct ReaderStackWriteGate {
-    /// A UIKit gesture-driven transition is in flight (`willTransitionTo` →
-    /// `didFinishAnimating`).
-    private(set) var isGestureInProgress = false
+    /// UIKit gesture-driven transitions in flight (`willTransitionTo` →
+    /// `didFinishAnimating`). Counted, because the page curl starts a second turn while
+    /// the first is still animating to its end: the reader touches the page again and
+    /// UIKit sends will, will, did, did. As a flag, the first `didFinishAnimating` opened
+    /// the gate under the second turn and the owed write landed inside a running curl
+    /// (回饋中心 #282).
+    private(set) var activeGestureCount = 0
+    private var gestureStartTime: CFAbsoluteTime = 0
     /// An animation we started is in flight. Nested because a queued burst can hand
     /// off from one transition straight into the next.
     private(set) var activeTransitionCount = 0
@@ -55,6 +60,14 @@ struct ReaderStackWriteGate {
     /// still standing after it is a leak, cleared at the next `beginTransition`.
     private static let watchdogTimeout: CFAbsoluteTime = 2.5
 
+    /// The one pan recognizer drives one turn at a time, so a turn that began this long
+    /// ago and is still counted when the next begins has let go of the finger and had
+    /// its settling animation; what is left of it is a `didFinishAnimating` UIKit never
+    /// sent. Cleared at the next `beginGesture`, as the transition count is.
+    private static let gestureOverlapWindow: CFAbsoluteTime = 2.5
+
+    var isGestureInProgress: Bool { activeGestureCount > 0 }
+
     /// True while UIKit or an animation owns the page stack.
     var isBusy: Bool { isGestureInProgress || activeTransitionCount > 0 }
 
@@ -64,12 +77,18 @@ struct ReaderStackWriteGate {
 
     // MARK: - Ownership windows
 
-    mutating func beginGesture() {
-        isGestureInProgress = true
+    mutating func beginGesture(at now: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
+        if activeGestureCount > 0, now - gestureStartTime >= Self.gestureOverlapWindow {
+            AppLogger.render("⟐ stackWrite watchdog: resetting leaked gesture count=\(activeGestureCount)")
+            activeGestureCount = 0
+        }
+        activeGestureCount += 1
+        gestureStartTime = now
     }
 
     mutating func endGesture() {
-        isGestureInProgress = false
+        guard activeGestureCount > 0 else { return }
+        activeGestureCount -= 1
     }
 
     mutating func beginTransition() {
@@ -148,7 +167,8 @@ struct ReaderStackWriteGate {
     }
 
     mutating func reset() {
-        isGestureInProgress = false
+        activeGestureCount = 0
+        gestureStartTime = 0
         activeTransitionCount = 0
         transitionStartTime = 0
         pendingWrites.removeAll()
