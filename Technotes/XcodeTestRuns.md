@@ -21,6 +21,14 @@ or before changing either script.
   test caches had grown one device to 41 GB), unless another `xcodebuild` is still using that
   device. Every run starts from a clean install; anything a manual check needs inside the app
   (a theme pack, Pro) is set up again after the run.
+- **Two runs at once need two simulators, and still share the build database.** A session that
+  finds the default simulator in use creates its own (`xcrun simctl create`, same runtime,
+  another name) and passes `YUEDU_DEST=id=<UDID>`. The database under
+  `Build/Intermediates.noindex/XCBuildData/build.db` is locked only while a run is building:
+  a second run in the same checkout that starts then stops with `unable to attach DB …
+  database is locked` (seen 2026-10-29). Start it once the first run's log shows
+  `Test Suite … started`. A worktree session building through its own workspace has its own
+  DerivedData and does not hold this lock (2026-11-03).
 - **Always pass `-parallel-testing-enabled NO`** (`xctest.sh` does). This is a *separate*
   problem from the hang above, and it does not fix it — verified: a hung run with the flag set
   had left zero clones behind. What the flag prevents is Xcode cloning the destination
