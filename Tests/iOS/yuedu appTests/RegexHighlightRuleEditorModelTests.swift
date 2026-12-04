@@ -33,6 +33,31 @@ struct RegexHighlightRuleEditorModelTests {
         #expect(saved[0].lightStyle.text.colorHex == 0x123456)
     }
 
+    @Test("漸層文字 saves with the rule and survives sanitizing and storage")
+    func gradientTextSaves() throws {
+        var saved: [RegexHighlightRule] = []
+        let original = try #require(RegexHighlightRule.builtIns.first)
+        let model = RegexHighlightRuleEditorModel(rule: original) { saved.append($0) }
+        let gradient = RegexHighlightGradientDefaults.text(
+            for: .light, startingFrom: original.lightStyle.text.colorHex
+        )
+        model.lightStyle.text.gradient = gradient
+
+        #expect(model.save())
+        #expect(saved[0].lightStyle.text.gradient == gradient)
+        #expect(saved[0].darkStyle.text.gradient == nil)
+
+        // What the settings do with a saved rule: sanitize, store as JSON, read back.
+        var configuration = RegexHighlightConfiguration(
+            isEnabled: true, rules: RegexHighlightRule.builtIns, customRules: []
+        )
+        configuration.rules[0] = saved[0]
+        let stored = try JSONEncoder().encode(configuration.sanitized())
+        let loaded = try JSONDecoder().decode(RegexHighlightConfiguration.self, from: stored).sanitized()
+        #expect(loaded.rules[0].lightStyle.text.gradient == gradient)
+        #expect(loaded.rules[0].lightStyle.text.colorHex == original.lightStyle.text.colorHex)
+    }
+
     @Test("each rule editor persists its own enabled state")
     func enabledState() throws {
         var saved: [RegexHighlightRule] = []

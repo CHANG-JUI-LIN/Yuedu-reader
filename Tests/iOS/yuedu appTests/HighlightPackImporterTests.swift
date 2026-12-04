@@ -274,6 +274,19 @@ struct HighlightPackImporterTests {
         #expect(translucent == ["background-image"])
     }
 
+    @Test("a background clipped to the text imports as gradient text, with nothing reported lost")
+    func translatesGradientText() {
+        let css = "background: linear-gradient(90deg, #FF5A8A, #3D7BFF);\n-webkit-background-clip: text;\n-webkit-text-fill-color: transparent;\nfont-weight: 600;"
+        var dropped: Set<String> = []
+        let style = ReaderStyleCSSCodec.decodeLeniently(
+            HighlightPackImporter.qiDeclarations(css), context: .regexHighlight, dropped: &dropped
+        )
+        #expect(style.text.gradient?.stops.map(\.colorHex) == [0xFF5A8A, 0x3D7BFF])
+        #expect(style.decoration.backgroundGradient == nil)
+        #expect(style.text.fontWeight == 600)
+        #expect(dropped.isEmpty)
+    }
+
     // MARK: - Wearing and merging
 
     @Test("a pack is worn: one rule per pattern on, the file's own choice first")

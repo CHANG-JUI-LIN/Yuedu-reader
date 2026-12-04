@@ -94,6 +94,67 @@ struct ReaderStyleCSSCodecTests {
         ])
     }
 
+    @Test("a gradient clipped to the text is gradient text, not a box behind it")
+    func gradientClippedToText() throws {
+        let style = try ReaderStyleCSSCodec.decodeDeclarations(
+            """
+            background-image: linear-gradient(to right, #FF5A8A, #3D7BFF);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            color: transparent;
+            border-radius: 4px;
+            """,
+            context: .regexHighlight
+        )
+
+        #expect(style.text.gradient?.stops.map(\.colorHex) == [0xFF5A8A, 0x3D7BFF])
+        #expect(style.text.gradient?.angleDegrees == 90)
+        #expect(style.text.colorHex == nil)
+        #expect(style.decoration.backgroundGradient == nil)
+        #expect(style.decoration.cornerRadius == 4)
+
+        // Written back under its own name, so the rule can also carry a background.
+        var both = style
+        both.decoration.backgroundColorHex = 0x101010
+        let encoded = ReaderStyleCSSCodec.encodeDeclarations(both, context: .regexHighlight)
+        #expect(encoded.contains("-yuedu-text-gradient: linear-gradient(90deg, #FF5A8A 0%, #3D7BFF 100%);"))
+        #expect(try ReaderStyleCSSCodec.decodeDeclarations(encoded, context: .regexHighlight) == both)
+    }
+
+    @Test("without the clip a gradient stays a background and transparent text stays unreadable")
+    func gradientWithoutClipIsABackground() throws {
+        let boxed = try ReaderStyleCSSCodec.decodeDeclarations(
+            "background-image: linear-gradient(90deg, #FF5A8A, #3D7BFF); background-clip: padding-box;",
+            context: .regexHighlight
+        )
+        #expect(boxed.text.gradient == nil)
+        #expect(boxed.decoration.backgroundGradient != nil)
+
+        #expect(throws: ReaderStyleCSSCodecError.invalidValue(
+            property: "color", value: "transparent", line: 1, column: 1
+        )) {
+            try ReaderStyleCSSCodec.decodeDeclarations("color: transparent;", context: .regexHighlight)
+        }
+        #expect(throws: ReaderStyleCSSCodecError.invalidValue(
+            property: "background-clip", value: "glyphs", line: 1, column: 1
+        )) {
+            try ReaderStyleCSSCodec.decodeDeclarations("background-clip: glyphs;", context: .regexHighlight)
+        }
+    }
+
+    @Test("gradient text is a highlight rule's: a chapter-title layer does not take it")
+    func gradientTextIsRegexOnly() {
+        #expect(throws: ReaderStyleCSSCodecError.unsupportedProperty(
+            name: "-yuedu-text-gradient", line: 1, column: 1
+        )) {
+            try ReaderStyleCSSCodec.decodeDeclarations(
+                "-yuedu-text-gradient: linear-gradient(90deg, #FF5A8A, #3D7BFF);",
+                context: .chapterLayer
+            )
+        }
+    }
+
     @Test("remote background resources are rejected")
     func rejectsRemoteResource() {
         #expect(throws: ReaderStyleCSSCodecError.invalidValue(

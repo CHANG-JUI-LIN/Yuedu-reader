@@ -35,6 +35,16 @@ struct RegexHighlightRenderRefreshTests {
         #expect(RegexHighlightRefreshPolicy.classify(from: original, to: matching) == .relayout)
         #expect(RegexHighlightRefreshPolicy.classify(from: original, to: disabled) == .relayout)
         #expect(RegexHighlightRefreshPolicy.classify(from: twoRules, to: reordered) == .relayout)
+
+        // 漸層文字 cuts the text into a colour run a character, which changes how Latin
+        // letters kern: switching it is a relayout, recolouring it a redraw.
+        var gradient = original
+        gradient.customRules[0].lightStyle.text.gradient = RegexHighlightGradientDefaults.text(for: .light)
+        var regradient = gradient
+        regradient.customRules[0].lightStyle.text.gradient?.stops[0].colorHex = 0x123456
+        #expect(RegexHighlightRefreshPolicy.classify(from: original, to: gradient) == .relayout)
+        #expect(RegexHighlightRefreshPolicy.classify(from: gradient, to: original) == .relayout)
+        #expect(RegexHighlightRefreshPolicy.classify(from: gradient, to: regradient) == .redraw)
     }
 
     @Test("render settings route regex refresh through the shared policy")

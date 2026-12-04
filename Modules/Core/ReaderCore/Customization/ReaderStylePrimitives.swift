@@ -130,6 +130,29 @@ struct ReaderStyleGradient: Codable, Equatable, Sendable {
         self.angleDegrees = angleDegrees.isFinite ? angleDegrees : 0
         self.stops = stops
     }
+
+    /// The colour at `progress` (0...1) along the stops, mixed channel by channel as
+    /// `CGGradient` mixes them in device RGB, so text coloured from this matches a box
+    /// filled with the same gradient.
+    func colorHex(at progress: Double) -> UInt32? {
+        let sorted = stops.sorted { $0.location < $1.location }
+        guard let first = sorted.first, let last = sorted.last else { return nil }
+        let position = progress.isFinite ? min(max(progress, 0), 1) : 0
+        if position <= first.location { return first.colorHex }
+        if position >= last.location { return last.colorHex }
+        for (lower, upper) in zip(sorted, sorted.dropFirst()) where position <= upper.location {
+            let span = upper.location - lower.location
+            guard span > 0 else { return upper.colorHex }
+            let fraction = (position - lower.location) / span
+            func channel(_ shift: UInt32) -> UInt32 {
+                let from = Double((lower.colorHex >> shift) & 0xFF)
+                let to = Double((upper.colorHex >> shift) & 0xFF)
+                return UInt32((from + (to - from) * fraction).rounded())
+            }
+            return (channel(16) << 16) | (channel(8) << 8) | channel(0)
+        }
+        return last.colorHex
+    }
 }
 
 enum ReaderStyleImageContentMode: String, Codable, CaseIterable, Sendable {
@@ -209,6 +232,13 @@ struct ReaderStyleImagePresentation: Codable, Equatable, Sendable {
 
 struct ReaderStyleTextStyle: Codable, Equatable, Sendable {
     var colorHex: UInt32?
+    /// 漸層文字: the colours of a highlighted match from its first character to its last,
+    /// each character one colour (`RegexHighlightEngine`). It outranks `colorHex`, which
+    /// stays as it was: builds from before this field read the style without it and paint
+    /// the plain colour. The stops run along the text in either writing mode; the angle
+    /// only says which end they start from. Highlight rules only: a chapter-title layer
+    /// draws its text its own way and does not read this.
+    var gradient: ReaderStyleGradient?
     var fontPostScriptName: String?
     var fontSize: Double?
     var fontWeight: Int?
@@ -227,9 +257,11 @@ struct ReaderStyleTextStyle: Codable, Equatable, Sendable {
         letterSpacing: Double? = nil,
         lineHeight: Double? = nil,
         underline: Bool? = nil,
-        strikethrough: Bool? = nil
+        strikethrough: Bool? = nil,
+        gradient: ReaderStyleGradient? = nil
     ) {
         self.colorHex = colorHex.map { $0 & 0xFFFFFF }
+        self.gradient = gradient
         self.fontPostScriptName = fontPostScriptName
         self.fontSize = Self.nonnegative(fontSize)
         self.fontWeight = fontWeight.map { min(max($0, 1), 1_000) }
@@ -238,6 +270,12 @@ struct ReaderStyleTextStyle: Codable, Equatable, Sendable {
         self.lineHeight = Self.nonnegative(lineHeight)
         self.underline = underline
         self.strikethrough = strikethrough
+    }
+
+    /// `gradient` when it has a colour to paint with; one without stops paints nothing,
+    /// so `colorHex` stands.
+    var effectiveGradient: ReaderStyleGradient? {
+        gradient.flatMap { $0.stops.isEmpty ? nil : $0 }
     }
 
     private static func finite(_ value: Double?) -> Double? {

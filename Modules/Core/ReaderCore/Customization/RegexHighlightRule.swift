@@ -83,6 +83,27 @@ struct RegexHighlightConfiguration: Codable, Equatable, Sendable {
 }
 
 enum RegexHighlightGradientDefaults {
+    /// 漸層文字 as it is first switched on: from the text's own colour when the rule has
+    /// one, else rose, to blue. Lighter in dark mode, where the page is dark.
+    static func text(
+        for appearance: ReaderStyleAppearance,
+        startingFrom colorHex: UInt32? = nil
+    ) -> ReaderStyleGradient {
+        ReaderStyleGradient(
+            angleDegrees: 90,
+            stops: [
+                ReaderStyleGradientStop(
+                    colorHex: colorHex ?? (appearance == .light ? 0xE0457B : 0xFF7FA8),
+                    location: 0
+                ),
+                ReaderStyleGradientStop(
+                    colorHex: appearance == .light ? 0x2F78DC : 0x6FB0FF,
+                    location: 1
+                ),
+            ]
+        )
+    }
+
     static func visible(for appearance: ReaderStyleAppearance) -> ReaderStyleGradient {
         ReaderStyleGradient(
             angleDegrees: 90,

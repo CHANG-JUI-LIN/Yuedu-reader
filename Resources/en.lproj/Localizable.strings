@@ -1972,6 +1972,7 @@
 "水平位移" = "Horizontal Offset";
 "源碼" = "Code";
 "源碼錯誤：%@" = "Code error: %@";
+"漸層文字" = "Gradient Text";
 "漸層背景" = "Gradient Background";
 "漸層角度" = "Gradient Angle";
 "漸層顏色 %d" = "Gradient Color %d";

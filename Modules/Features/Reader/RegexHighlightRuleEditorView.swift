@@ -160,14 +160,30 @@ struct RegexHighlightRuleEditorView: View {
                 } label: {
                     LabeledContent(localized("字體"), value: fontDisplayName(activeStyle.text.fontPostScriptName))
                 }
-                ColorPicker(
-                    localized("文字顏色"),
-                    selection: colorBinding(
-                        hex: activeStyle.text.colorHex ?? defaultTextHex,
-                        update: { value in mutateStyle { $0.text.colorHex = value } }
-                    ),
-                    supportsOpacity: false
-                )
+                Toggle(localized("漸層文字"), isOn: textGradientBinding)
+                if let gradient = activeStyle.text.effectiveGradient {
+                    ForEach(gradient.stops.indices, id: \.self) { index in
+                        ColorPicker(
+                            String(format: localized("漸層顏色 %d"), index + 1),
+                            selection: colorBinding(hex: gradient.stops[index].colorHex) { color in
+                                mutateStyle {
+                                    guard $0.text.gradient?.stops.indices.contains(index) == true else { return }
+                                    $0.text.gradient?.stops[index].colorHex = color
+                                }
+                            },
+                            supportsOpacity: false
+                        )
+                    }
+                } else {
+                    ColorPicker(
+                        localized("文字顏色"),
+                        selection: colorBinding(
+                            hex: activeStyle.text.colorHex ?? defaultTextHex,
+                            update: { value in mutateStyle { $0.text.colorHex = value } }
+                        ),
+                        supportsOpacity: false
+                    )
+                }
                 metricSlider(
                     localized("字號"),
                     value: styleDoubleBinding(\.text.fontSize, fallback: 18),
@@ -607,6 +623,19 @@ struct RegexHighlightRuleEditorView: View {
         RegexHighlightGradientDefaults.visible(for: appearance)
     }
 
+    /// 漸層文字 for the appearance being edited. Off leaves 文字顏色 as it was: the
+    /// gradient starts from that colour, and the rule goes back to it.
+    private var textGradientBinding: Binding<Bool> {
+        Binding(get: { activeStyle.text.effectiveGradient != nil }) { isOn in
+            let appearance = appearance
+            mutateStyle { style in
+                style.text.gradient = isOn
+                    ? RegexHighlightGradientDefaults.text(for: appearance, startingFrom: style.text.colorHex)
+                    : nil
+            }
+        }
+    }
+
     private var gradientAngleBinding: Binding<Double> {
         Binding(
             get: { activeStyle.decoration.backgroundGradient?.angleDegrees ?? 90 },
@@ -773,20 +802,22 @@ struct RegexHighlightRuleEditorView: View {
     }
 
     private var currentContrastWarning: ReaderStyleContrastWarning? {
-        guard let foreground = activeStyle.text.colorHex,
-              let background = activeStyle.decoration.backgroundColorHex else { return nil }
-        return ReaderStyleContrastEvaluator.warning(foregroundHex: foreground, backgroundHex: background)
+        contrastWarning(for: activeStyle)
     }
 
     private var hasLowContrast: Bool {
-        [model.lightStyle, model.darkStyle].contains { style in
-            guard let foreground = style.text.colorHex,
-                  let background = style.decoration.backgroundColorHex else { return false }
-            return ReaderStyleContrastEvaluator.warning(
-                foregroundHex: foreground,
-                backgroundHex: background
-            ) != nil
-        }
+        [model.lightStyle, model.darkStyle].contains { contrastWarning(for: $0) != nil }
+    }
+
+    /// The weakest contrast between the rule's text and its background colour: with
+    /// 漸層文字 every stop is text colour, so the faintest one decides.
+    private func contrastWarning(for style: ReaderStyleRuleStyle) -> ReaderStyleContrastWarning? {
+        guard let background = style.decoration.backgroundColorHex else { return nil }
+        let foregrounds = style.text.effectiveGradient?.stops.map(\.colorHex)
+            ?? style.text.colorHex.map { [$0] } ?? []
+        return foregrounds
+            .compactMap { ReaderStyleContrastEvaluator.warning(foregroundHex: $0, backgroundHex: background) }
+            .min { $0.ratio < $1.ratio }
     }
 
     private func requestSave() {

@@ -16,6 +16,10 @@ struct RegexHighlightSegment: Equatable, Sendable {
     var range: NSRange
     var style: ReaderStyleRuleStyle
     var contributingRuleIDs: [String]
+    /// The whole match `style.text.gradient` runs across, when it has one. `range` is only
+    /// the stretch of that match where the same rules overlap, so the colours of a match
+    /// cut in pieces by another rule still run on from piece to piece.
+    var gradientRange: NSRange?
 }
 
 struct RegexHighlightResult: Equatable, Sendable {
@@ -160,6 +164,9 @@ enum RegexHighlightEngine {
 
         for segment in result.segments {
             applyTextStyle(segment.style.text, range: segment.range, to: attributedString)
+            if let gradient = segment.style.text.effectiveGradient, let match = segment.gradientRange {
+                applyGradient(gradient, across: match, range: segment.range, to: attributedString)
+            }
             if !segment.style.decoration.isEmpty {
                 attributedString.addAttribute(
                     decorationAttributeKey,
@@ -240,7 +247,7 @@ enum RegexHighlightEngine {
     private static func cascade(matches: [EvaluatedMatch]) -> [RegexHighlightSegment] {
         guard !matches.isEmpty else { return [] }
 
-        var starts: [Int: [Int]] = [:]
+        var starts: [Int: [(ruleIndex: Int, range: NSRange)]] = [:]
         var ends: [Int: [Int]] = [:]
         var boundaries = Set<Int>()
         var stylesByRuleIndex: [Int: ReaderStyleRuleStyle] = [:]
@@ -250,7 +257,7 @@ enum RegexHighlightEngine {
             let lower = match.range.location
             let upper = NSMaxRange(match.range)
             guard lower >= 0, upper > lower else { continue }
-            starts[lower, default: []].append(match.ruleIndex)
+            starts[lower, default: []].append((match.ruleIndex, match.range))
             ends[upper, default: []].append(match.ruleIndex)
             boundaries.insert(lower)
             boundaries.insert(upper)
@@ -262,6 +269,8 @@ enum RegexHighlightEngine {
         guard sortedBoundaries.count >= 2 else { return [] }
 
         var activeCounts: [Int: Int] = [:]
+        // One rule's matches never overlap, so each active rule has one match in play.
+        var activeRanges: [Int: NSRange] = [:]
         var segments: [RegexHighlightSegment] = []
 
         for boundaryIndex in 0..<(sortedBoundaries.count - 1) {
@@ -274,22 +283,31 @@ enum RegexHighlightEngine {
                     activeCounts[ruleIndex] = nextCount
                 } else {
                     activeCounts.removeValue(forKey: ruleIndex)
+                    activeRanges.removeValue(forKey: ruleIndex)
                 }
             }
-            for ruleIndex in starts[lower, default: []] {
-                activeCounts[ruleIndex, default: 0] += 1
+            for start in starts[lower, default: []] {
+                activeCounts[start.ruleIndex, default: 0] += 1
+                activeRanges[start.ruleIndex] = start.range
             }
 
             let activeRuleIndices = activeCounts.keys.sorted()
             guard upper > lower, !activeRuleIndices.isEmpty else { continue }
 
             var mergedStyle = ReaderStyleRuleStyle()
+            var gradientRange: NSRange?
             var contributingIDs: [String] = []
             var seenIDs = Set<String>()
             for ruleIndex in activeRuleIndices {
                 guard let style = stylesByRuleIndex[ruleIndex],
                       let ruleID = IDsByRuleIndex[ruleIndex] else { continue }
                 mergedStyle.mergeCascade(style)
+                // Whichever later rule colours the text decides, gradient or plain.
+                if style.text.effectiveGradient != nil {
+                    gradientRange = activeRanges[ruleIndex]
+                } else if style.text.colorHex != nil {
+                    gradientRange = nil
+                }
                 if seenIDs.insert(ruleID).inserted {
                     contributingIDs.append(ruleID)
                 }
@@ -298,12 +316,14 @@ enum RegexHighlightEngine {
             let segment = RegexHighlightSegment(
                 range: NSRange(location: lower, length: upper - lower),
                 style: mergedStyle,
-                contributingRuleIDs: contributingIDs
+                contributingRuleIDs: contributingIDs,
+                gradientRange: gradientRange
             )
             if let last = segments.last,
                NSMaxRange(last.range) == segment.range.location,
                last.style == segment.style,
-               last.contributingRuleIDs == segment.contributingRuleIDs {
+               last.contributingRuleIDs == segment.contributingRuleIDs,
+               last.gradientRange == segment.gradientRange {
                 segments[segments.count - 1].range.length += segment.range.length
             } else {
                 segments.append(segment)
@@ -351,7 +371,8 @@ enum RegexHighlightEngine {
                     range: run.range
                 )
             }
-            if let colorHex = style.colorHex {
+            // A gradient colours the run itself, character by character (`applyGradient`).
+            if let colorHex = style.colorHex, style.effectiveGradient == nil {
                 attributedString.addAttribute(
                     .foregroundColor,
                     value: color(hex: colorHex),
@@ -389,6 +410,68 @@ enum RegexHighlightEngine {
                 )
             }
         }
+    }
+
+    /// How many colours a gradient is cut into along one match. Neighbouring characters
+    /// that land on the same one share an attribute run, so a long match costs CoreText a
+    /// bounded number of runs however many characters it has.
+    static let gradientColorSteps = 48
+
+    /// 漸層文字: gives each character of `range` its colour along `gradient`, by where it
+    /// sits in `match` — the first character the first stop, the last the last. The
+    /// colour goes on as `.foregroundColor`, which CoreText and the browser engine both
+    /// paint themselves: justified lines, both writing modes and every page mode get it
+    /// with no drawing of ours, and a match broken over lines or pages carries on where
+    /// it left off. A character is one flat colour.
+    private static func applyGradient(
+        _ gradient: ReaderStyleGradient,
+        across match: NSRange,
+        range: NSRange,
+        to attributedString: NSMutableAttributedString
+    ) {
+        guard range.length > 0 else { return }
+        let text = attributedString.mutableString
+        let lastStep = gradientColorSteps - 1
+        let span = Double(max(match.length - 1, 1))
+        // Stops run along the text; an angle pointing back the way the text came (CSS
+        // `to left`) starts them from the far end.
+        let isReversed = sin(gradient.angleDegrees * .pi / 180) < -0.001
+        var colors: [Int: UIColor] = [:]
+
+        func paint(step: Int, from start: Int, to end: Int) {
+            guard end > start, step >= 0 else { return }
+            let painted: UIColor
+            if let cached = colors[step] {
+                painted = cached
+            } else {
+                guard let hex = gradient.colorHex(at: Double(step) / Double(lastStep)) else { return }
+                painted = color(hex: hex)
+                colors[step] = painted
+            }
+            attributedString.addAttribute(
+                .foregroundColor,
+                value: painted,
+                range: NSRange(location: start, length: end - start)
+            )
+        }
+
+        let upperBound = NSMaxRange(range)
+        var runStart = range.location
+        var runStep = -1
+        var index = range.location
+        while index < upperBound {
+            var progress = min(max(Double(index - match.location) / span, 0), 1)
+            if isReversed { progress = 1 - progress }
+            let step = Int((progress * Double(lastStep)).rounded())
+            if step != runStep {
+                paint(step: runStep, from: runStart, to: index)
+                runStart = index
+                runStep = step
+            }
+            // Whole characters: a surrogate pair or a base with its marks is one colour.
+            index = max(NSMaxRange(text.rangeOfComposedCharacterSequence(at: index)), index + 1)
+        }
+        paint(step: runStep, from: runStart, to: upperBound)
     }
 
     private static func restoreOriginalAttributes(
@@ -610,7 +693,7 @@ private extension ReaderStyleTextStyle {
     var overwrittenAttributeKeys: Set<NSAttributedString.Key> {
         var keys = Set<NSAttributedString.Key>()
         if overwritesFont { keys.insert(.font) }
-        if colorHex != nil { keys.insert(.foregroundColor) }
+        if colorHex != nil || effectiveGradient != nil { keys.insert(.foregroundColor) }
         if letterSpacing != nil { keys.insert(.kern) }
         if lineHeight != nil { keys.insert(.paragraphStyle) }
         if underline != nil { keys.insert(.underlineStyle) }
@@ -619,7 +702,12 @@ private extension ReaderStyleTextStyle {
     }
 
     mutating func mergeCascade(_ later: ReaderStyleTextStyle) {
-        if let value = later.colorHex { colorHex = value }
+        // A later rule's plain colour replaces an earlier gradient, and the other way round.
+        if let value = later.colorHex {
+            colorHex = value
+            gradient = nil
+        }
+        if let value = later.effectiveGradient { gradient = value }
         if let value = later.fontPostScriptName { fontPostScriptName = value }
         if let value = later.fontSize { fontSize = value }
         if let value = later.fontWeight { fontWeight = value }

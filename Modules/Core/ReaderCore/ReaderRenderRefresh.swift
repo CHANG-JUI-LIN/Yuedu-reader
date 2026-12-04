@@ -101,6 +101,10 @@ enum RegexHighlightRefreshPolicy {
         let italic: Bool?
         let letterSpacing: Double?
         let lineHeight: Double?
+        /// 漸層文字 gives each character its own colour run, and CoreText does not kern
+        /// or join letters across runs: turning it on or off can move Latin text, so the
+        /// lines are broken again. Its colours alone are a repaint.
+        let hasGradient: Bool
     }
 
     static func classify(
@@ -137,7 +141,8 @@ enum RegexHighlightRefreshPolicy {
             fontWeight: style.fontWeight,
             italic: style.italic,
             letterSpacing: style.letterSpacing,
-            lineHeight: style.lineHeight
+            lineHeight: style.lineHeight,
+            hasGradient: style.effectiveGradient != nil
         )
     }
 }

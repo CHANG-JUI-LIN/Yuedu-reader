@@ -294,7 +294,7 @@ struct RegexHighlightSettingsView: View {
     private func ruleLabel(_ rule: RegexHighlightRule, isBuiltIn: Bool) -> some View {
         HStack(spacing: DSSpacing.md) {
             Circle()
-                .fill(Color(uiColor: ruleColor(rule)))
+                .fill(ruleSwatch(rule))
                 .frame(width: Self.colorDotDiameter, height: Self.colorDotDiameter)
                 .accessibilityHidden(true)
 
@@ -328,9 +328,16 @@ struct RegexHighlightSettingsView: View {
 
     // MARK: - ⋯
 
-    private func ruleColor(_ rule: RegexHighlightRule) -> UIColor {
+    /// The rule's text colour, or its 漸層文字 from the first colour to the last.
+    private func ruleSwatch(_ rule: RegexHighlightRule) -> AnyShapeStyle {
+        if let gradient = rule.lightStyle.text.effectiveGradient {
+            let stops = gradient.stops.sorted { $0.location < $1.location }.map {
+                Gradient.Stop(color: Color(uiColor: GlobalSettings.uiColor(rgbHex: $0.colorHex)), location: $0.location)
+            }
+            return AnyShapeStyle(LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing))
+        }
         let hex = rule.lightStyle.text.colorHex ?? 0x808080
-        return GlobalSettings.uiColor(rgbHex: hex)
+        return AnyShapeStyle(Color(uiColor: GlobalSettings.uiColor(rgbHex: hex)))
     }
 }
 

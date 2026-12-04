@@ -179,8 +179,17 @@ enum ReaderStyleCSSCodec {
     ]
 
     static let regexOnlyProperties: Set<String> = [
-        "-yuedu-background-offset-x", "-yuedu-background-offset-y", "-yuedu-background-slice"
+        "-yuedu-background-offset-x", "-yuedu-background-offset-y", "-yuedu-background-slice",
+        "-yuedu-text-gradient", "background-clip", "-webkit-background-clip", "-webkit-text-fill-color"
     ]
+
+    /// CSS has one way to write gradient text: a gradient background clipped to the
+    /// glyphs, under text made transparent. Read as 漸層文字 (`text.gradient`), never as
+    /// a box behind the text, which is what the same `background-image` means without
+    /// the clip. Written back as `-yuedu-text-gradient`, so a rule can carry gradient
+    /// text and a background of its own.
+    private static let backgroundClipProperties: Set<String> = ["background-clip", "-webkit-background-clip"]
+    private static let boxBackgroundClips: Set<String> = ["border-box", "padding-box", "content-box"]
 
     static let chapterOnlyProperties: Set<String> = [
         "position", "left", "top", "width", "height", "box-sizing",
@@ -196,6 +205,10 @@ enum ReaderStyleCSSCodec {
         let allowed = sharedProperties.union(context == .chapterLayer ? chapterOnlyProperties : regexOnlyProperties)
         var style = ReaderStyleRuleStyle(text: .init(), decoration: .init(shadows: []))
         var deferredImageDeclarations: [ReaderStyleCSSDeclaration] = []
+        let clipsBackgroundToText = declarations.contains {
+            allowed.contains($0.name) && backgroundClipProperties.contains($0.name)
+                && normalizedWhitespace($0.value).lowercased() == "text"
+        }
         for declaration in declarations {
             guard allowed.contains(declaration.name) else {
                 throw ReaderStyleCSSCodecError.unsupportedProperty(
@@ -203,6 +216,20 @@ enum ReaderStyleCSSCodec {
                     line: declaration.line,
                     column: declaration.column
                 )
+            }
+            if backgroundClipProperties.contains(declaration.name) {
+                let clip = normalizedWhitespace(declaration.value).lowercased()
+                guard clip == "text" || boxBackgroundClips.contains(clip) else {
+                    throw invalidValue(for: declaration)
+                }
+                continue
+            }
+            // The transparent text that lets a clipped background show through. Without
+            // the clip it would hide the text, which no rule here can do, so it stays an
+            // unreadable value and an import reports it.
+            if clipsBackgroundToText, ["color", "-webkit-text-fill-color"].contains(declaration.name),
+               normalizedWhitespace(declaration.value).lowercased() == "transparent" {
+                continue
             }
             if ["background-size", "background-position", "background-repeat", "-yuedu-background-slice"]
                 .contains(declaration.name) {
@@ -213,6 +240,10 @@ enum ReaderStyleCSSCodec {
         }
         for declaration in deferredImageDeclarations {
             try apply(declaration, to: &style, context: context)
+        }
+        if clipsBackgroundToText, let gradient = style.decoration.backgroundGradient {
+            style.text.gradient = gradient
+            style.decoration.backgroundGradient = nil
         }
         return style
     }
@@ -463,6 +494,17 @@ enum ReaderStyleCSSCodec {
             style.text.lineHeight = length
         case "text-decoration":
             guard applyTextDecoration(value, to: &style.text) else { throw invalid() }
+        case "-webkit-text-fill-color":
+            guard let color = parseColor(value) else { throw invalid() }
+            style.text.colorHex = color
+        case "-yuedu-text-gradient":
+            if value.lowercased() == "none" {
+                style.text.gradient = nil
+            } else if let gradient = parseGradient(value) {
+                style.text.gradient = gradient
+            } else {
+                throw invalid()
+            }
         case "background-color":
             guard let color = parseColor(value) else { throw invalid() }
             style.decoration.backgroundColorHex = color
@@ -563,6 +605,13 @@ enum ReaderStyleCSSCodec {
         }
     }
 
+    private static func formatGradient(_ gradient: ReaderStyleGradient) -> String {
+        let stops = gradient.stops.map {
+            "\(formatColor($0.colorHex)) \(formatNumber($0.location * 100))%"
+        }.joined(separator: ", ")
+        return "linear-gradient(\(formatNumber(gradient.angleDegrees))deg, \(stops))"
+    }
+
     private static func invalidValue(for declaration: ReaderStyleCSSDeclaration) -> ReaderStyleCSSCodecError {
         .invalidValue(
             property: declaration.name,
@@ -580,6 +629,9 @@ enum ReaderStyleCSSCodec {
         var result: [String] = []
         if let color = style.text.colorHex {
             result.append("color: \(formatColor(color));")
+        }
+        if context == .regexHighlight, let gradient = style.text.effectiveGradient {
+            result.append("-yuedu-text-gradient: \(formatGradient(gradient));")
         }
         if let family = style.text.fontPostScriptName {
             result.append("font-family: \(formatFontFamily(family));")
@@ -628,10 +680,7 @@ enum ReaderStyleCSSCodec {
                 "background-position: \(formatNumber(image.focalX * 100))% \(formatNumber(image.focalY * 100))%;"
             )
         } else if let gradient = style.decoration.backgroundGradient {
-            let stops = gradient.stops.map {
-                "\(formatColor($0.colorHex)) \(formatNumber($0.location * 100))%"
-            }.joined(separator: ", ")
-            result.append("background-image: linear-gradient(\(formatNumber(gradient.angleDegrees))deg, \(stops));")
+            result.append("background-image: \(formatGradient(gradient));")
         }
         if context == .regexHighlight {
             if let slices = style.decoration.backgroundImage?.nineSlice {
