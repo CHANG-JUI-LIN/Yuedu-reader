@@ -63,12 +63,17 @@ final class IPadReaderSidebarUITests: XCTestCase {
         XCTAssertTrue(waitUntilGone(noFile), app.debugDescription)
         attachScreenshot(of: app, named: "reader pushed from 作品詳情")
 
-        // From the leading edge, as far as a swipe back goes.
+        // From the leading edge to well past the middle of the page, so that where the finger
+        // lifts decides the pop: UIKit finishes an interactive pop let go past half way, and
+        // one let go short of it only if the finger is still moving fast enough. A drag to
+        // 0.45 lifted at 41% and about 500 pt/s, the drag slowing as it ends, and UIKit
+        // finished one such pop and cancelled the next: 1 run in 5 passed on an idle iPad
+        // simulator (iOS 26.5, 2026-12-04), with the swipe recognised every time.
         let window = app.windows.firstMatch
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: 1, dy: 0))
         edge.press(forDuration: 0.05,
-                   thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)),
+                   thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)),
                    withVelocity: 900, thenHoldForDuration: 0)
 
         attachScreenshot(of: app, named: "after the leading-edge swipe")
