@@ -474,7 +474,7 @@ struct ReaderSettingsView: View {
                     systemImage: ReadingSettingsScopeItem.letterSpacing.systemImage,
                     valueText: "\(String(format: "%.1f", readerConfig.letterSpacing)) pt",
                     value: $readerConfig.letterSpacing,
-                    range: 0...12,
+                    range: GlobalSettings.readerLetterSpacingRange,
                     step: 0.5
                 )
                 SettingsSliderRow(

@@ -1854,6 +1854,11 @@ class GlobalSettings {
         min(readerFontSizeRange.upperBound, max(readerFontSizeRange.lowerBound, value))
     }
 
+    /// 字距 in points, for the slider and for imported layout presets alike. Below zero
+    /// pulls characters together: fonts with wide side bearings read loose at 0. The floor
+    /// is -3 so 10 pt text, the smallest size, still keeps its characters apart.
+    nonisolated static let readerLetterSpacingRange: ClosedRange<CGFloat> = -3...12
+
     /// Additional inter-line spacing derived from the line-height multiplier (pt).
     var lineSpacing: Double {
         max(0, (lineHeightMultiple - 1.0) * readerFontSize)

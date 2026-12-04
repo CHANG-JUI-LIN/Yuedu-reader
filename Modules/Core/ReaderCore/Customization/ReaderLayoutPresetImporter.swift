@@ -214,7 +214,11 @@ private struct LegadoReadConfig: Decodable {
             fontSize: baseFontSize,
             isBold: textBold.map { $0 != 0 },
             lineHeightMultiple: lineHeight,
-            letterSpacing: letterSpacing.map { sanitized($0, range: 0...12) },
+            // Not `sanitized` alone: its answer to an unreadable number is the range's floor,
+            // which is no longer 0 here.
+            letterSpacing: letterSpacing.map {
+                $0.isFinite ? sanitized($0, range: GlobalSettings.readerLetterSpacingRange) : 0
+            },
             paragraphSpacingMultiplier: paragraph,
             pageMarginH: horizontalInset,
             pageMarginV: verticalInset,
