@@ -257,9 +257,11 @@ struct RootTabSidebarGate: View {
             }
         }
 
-        /// Only for tabs on screen: iOS 26 sets the sidebar's animation up at the next
-        /// commit from a view of the tabs', and throws if that view is in no window
-        /// (`RootTabSidebarGateTests`, iOS 26.5 simulator). `didMoveToWindow` applies again.
+        /// Only for tabs on screen; `didMoveToWindow` applies again. iOS 26 sets the sidebar's
+        /// animation up at the next commit from a view of the tabs', and throws if the tabs
+        /// have left their window by then (iOS 26.5 simulator: `RootTabSidebarGateTests`
+        /// commits before it takes its tabs down). The app has one scene, whose root the
+        /// tabs are for as long as it lives, so nothing here waits for that commit.
         private func applySidebarVisibility(to tabs: UITabBarController) {
             guard tabs.viewIfLoaded?.window != nil else { return }
             if keepsSidebarAway {

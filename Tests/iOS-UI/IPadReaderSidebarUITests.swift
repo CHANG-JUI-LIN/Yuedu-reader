@@ -79,8 +79,11 @@ final class IPadReaderSidebarUITests: XCTestCase {
     }
 
     /// FB-279: with the tabs' sidebar open, a reader pushed in a tab's stack came up beside it
-    /// and the sidebar stayed over the page (iPadOS 26; 探索, 搜索 and every detail page push
-    /// their readers). The sidebar closes for the reader and is open again after it.
+    /// and the sidebar stayed over the page (iPadOS 26). The text and comic readers of 作品詳情,
+    /// a 線上 book's page, 青空文庫 and 公共圖書館 are pushed, which is how a book opened from
+    /// 探索 or a search result is read; 書架, 自動接續閱讀, an imported book, 搜索's 最近閱讀,
+    /// the browser, and the audiobook and video players open in a cover over the tabs.
+    /// The sidebar closes for the reader and is open again after it.
     @MainActor
     func testAnOpenSidebarClosesForAPushedReaderAndOpensAgainAfterIt() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the sidebar is an iPad's")
