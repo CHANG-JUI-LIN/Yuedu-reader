@@ -11,8 +11,10 @@ import Testing
 /// Each test replays one search both ways and prints the main-thread CPU of each. The way before
 /// grows with the square of the search, so the suite runs 120 sources; at 300 sources and 150
 /// publications (simulator, 2026-12-04) the author's page took 74 997 ms before and 529 ms
-/// after, 作品詳情's source search 41 277 ms and 1 656 ms.
-@Suite("Search subscribers scale with what arrived")
+/// after, 作品詳情's source search 41 277 ms and 1 656 ms. The source search still walks the
+/// books it holds on each publication (its versions are not append-only), a lookup a book:
+/// the last publication of the 120-source run, 720 books, takes 5 ms.
+@Suite("Search subscribers scale with what arrived", .serialized)
 @MainActor
 struct SearchSubscriberScalingTests {
     /// A search as its subscribers see it: the result list of each publication, rows merged,
@@ -203,17 +205,113 @@ struct SearchSubscriberScalingTests {
             }
         }
         // What ships: the finder's reading, one memo for the search.
+        var lastMs = 0.0
         let (found, ms) = Self.cpuMs { () -> [[WorkDetailRoute]] in
             var memo = WorkOffers.Memo()
             return feed.publications.flatMap { results in
-                let books = results.flatMap { result in result.origins.indices.map { OnlineBook(detailOriginAt: $0, in: result) } }
-                return [WorkOffers.books(of: work, in: books, sources: feed.sources, memo: &memo),
-                        WorkOffers.books(of: work, in: books, sources: feed.sources, kind: .audio, memo: &memo)]
+                let (read, readMs) = Self.cpuMs {
+                    let books = results.flatMap { result in result.origins.indices.map { OnlineBook(detailOriginAt: $0, in: result) } }
+                    return [WorkOffers.books(of: work, in: books, sources: feed.sources, memo: &memo),
+                            WorkOffers.books(of: work, in: books, sources: feed.sources, kind: .audio, memo: &memo)]
+                }
+                lastMs = readMs
+                return read
             }
         }
-        print(String(format: "WORKSOURCESEARCH origins=%d publications=%d found=%d otherForm=%d before=%.0fms after=%.0fms",
-                     feed.origins, feed.publications.count, found[found.count - 2].count, found[found.count - 1].count, beforeMs, ms))
+        print(String(format: "WORKSOURCESEARCH origins=%d publications=%d found=%d otherForm=%d before=%.0fms after=%.0fms lastPublication=%.1fms",
+                     feed.origins, feed.publications.count, found[found.count - 2].count, found[found.count - 1].count, beforeMs, ms, lastMs))
         #expect(found == before, "the same versions and other forms after every publication")
         #expect(found[found.count - 2].count > 100)
+    }
+
+    // MARK: The pages themselves, on a search that runs
+
+    /// A source whose search answers from `SearchResultCache.shared`, without the network
+    /// (`SearchFirstResultSpanTests`).
+    private static func cachedSource(_ name: String) -> BookSource {
+        var source = BookSource()
+        source.bookSourceName = "Subscribers \(name)"
+        source.bookSourceUrl = "https://subscribers.test/\(name)"
+        source.searchUrl = "https://subscribers.test/\(name)/search?q={{key}}"
+        source.ruleSearch.bookList = ".item"
+        source.ruleSearch.name = ".title"
+        source.ruleSearch.author = ".author"
+        source.ruleSearch.bookUrl = "a@href"
+        return source
+    }
+
+    private static func withCachedAnswers(_ answers: [(source: BookSource, books: [OnlineBook])], query: String,
+                                          _ body: () async throws -> Void) async throws {
+        let settings = GlobalSettings.shared
+        let savedCacheDays = settings.searchCacheDays
+        settings.searchCacheDays = 1
+        let cache = SearchResultCache.shared
+        for answer in answers { cache.store(books: answer.books, query: query, source: answer.source, days: 1) }
+        cache.waitForPendingWritesForTesting()
+        defer {
+            for answer in answers { cache.clear(query: query, source: answer.source) }
+            settings.searchCacheDays = savedCacheDays
+        }
+        try await body()
+    }
+
+    private static func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        Issue.record("Timed out waiting for the search")
+    }
+
+    private static func titles(_ entries: [CollectionEntry]) -> Set<String> {
+        Set(entries.compactMap { entry in
+            guard case .item(let record, _, _) = entry else { return nil }
+            return record.title
+        })
+    }
+
+    @Test("the author's page takes its background search's books and ends its search")
+    func authorPageOnASearch() async throws {
+        let first = Self.cachedSource("author-a"), second = Self.cachedSource("author-b")
+        try await Self.withCachedAnswers([
+            (first, [Self.book("球狀閃電", "劉慈欣", Self.intro(1), source: first, 0),
+                     Self.book("劉慈欣傳", "別人", "", source: first, 1)]),
+            (second, [Self.book("三體", "刘慈欣", "", source: second, 0),
+                      Self.book("球状闪电", "劉慈欣 著", "", source: second, 1)]),
+        ], query: "劉慈欣") {
+            let model = AuthorPageModel(readDevice: { _, _ in AuthorShelf(books: [], audiobooks: []) }, readSource: { _ in [] },
+                                        enabledSources: { [first, second] })
+            await model.load(AuthorPageRequest(name: "劉慈欣", context: .device), store: BookStore())
+            #expect(model.isSearching)
+            try await Self.waitUntil { !model.isSearching }
+            guard case .loaded(let shelf) = model.state else {
+                Issue.record("expected a loaded page, got \(model.state)")
+                return
+            }
+            #expect(Self.titles(shelf.books).count == 2 && shelf.books.count == 2, "\(Self.titles(shelf.books))")
+            #expect(Self.titles(shelf.books).isSubset(of: ["球狀閃電", "球状闪电", "三體"]) && Self.titles(shelf.books).contains("三體"))
+        }
+    }
+
+    @Test("作品詳情's source search lists the sources a search finds and ends")
+    func workSourcesOnASearch() async throws {
+        let first = Self.cachedSource("work-a"), second = Self.cachedSource("work-b")
+        var own = BookSource()
+        own.id = UUID()
+        own.bookSourceUrl = "https://subscribers.test/own"
+        let work = try #require(WorkDetailRoute(.onlineBook(Self.book("三體", "劉慈欣", "", source: own, 0), source: own)))
+        try await Self.withCachedAnswers([
+            (first, [Self.book("三體", "劉慈欣", Self.intro(1), source: first, 0), Self.book("三體X", "寶樹", "", source: first, 1)]),
+            (second, [Self.book("三体", "刘慈欣 著", "", source: second, 0)]),
+        ], query: "三體") {
+            let finder = WorkSourceFinder()
+            finder.find(work, sources: [first, second])
+            #expect(finder.state == .searching)
+            try await Self.waitUntil { finder.state != .searching }
+            #expect(finder.state == .done(more: false))
+            #expect(Set(finder.found.map(\.record.key.instance.id)) == [first.bookSourceUrl, second.bookSourceUrl])
+            #expect(finder.otherForm.isEmpty)
+        }
     }
 }

@@ -38,6 +38,10 @@ enum WorkOffers {
         /// as an origin without them shows its result's.
         fileprivate var versions: [UUID: (intro: String, cover: String, route: WorkDetailRoute?)] = [:]
 
+        /// Whether a book's authors are the work's: as a version's, and as its other form's.
+        fileprivate var versionAuthors: [[String]: Bool] = [:]
+        fileprivate var otherFormAuthors: [[String]: Bool] = [:]
+
         init() {}
     }
 
@@ -62,13 +66,20 @@ enum WorkOffers {
                 route = WorkDetailRoute(.onlineBook(book, source: source))
                 memo.versions[book.id] = (book.intro, book.coverUrl, route)
             }
-            guard let route,
-                  route.record.contentKind == kind ?? work.record.contentKind,
-                  // A version may write its author longer or shorter. The work in its other form
-                  // is another book: the same author by name, and only of a work that names one
-                  // (maintainer, 2026-11-14: stricter).
-                  isOtherForm ? WorkMatchKey.authorsSame(work.summary.authors, route.record.authors)
-                      : key.matchesAuthors(route.record.authors) else { continue }
+            guard let route, route.record.contentKind == kind ?? work.record.contentKind else { continue }
+            // A version may write its author longer or shorter. The work in its other form
+            // is another book: the same author by name, and only of a work that names one
+            // (maintainer, 2026-11-14: stricter).
+            let authors = route.record.authors
+            let authorMatches: Bool
+            if isOtherForm {
+                authorMatches = memo.otherFormAuthors[authors] ?? WorkMatchKey.authorsSame(work.summary.authors, authors)
+                memo.otherFormAuthors[authors] = authorMatches
+            } else {
+                authorMatches = memo.versionAuthors[authors] ?? key.matchesAuthors(authors)
+                memo.versionAuthors[authors] = authorMatches
+            }
+            guard authorMatches else { continue }
             offered.insert(book.sourceId)
             // The tapped book itself, met again, is not a witness to its own author.
             guard route.record.key != work.record.key else { continue }
