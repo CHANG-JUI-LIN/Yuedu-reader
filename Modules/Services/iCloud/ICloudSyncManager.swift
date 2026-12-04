@@ -950,6 +950,7 @@ final class ICloudSyncManager: ObservableObject {
             id: { $0.id },
             hash: { Self.stableHash($0.settings) },
             fallbackUpdatedAt: { $0.editedAt ?? .distantPast },
+            editedAt: { $0.editedAt },
             applyLocally: { merged in
                 await onMain("sync.apply.modulePreferences", "count=\(merged.count)") {
                     guard library.preferenceSyncItems == localPreferences else { return false }
@@ -1211,6 +1212,7 @@ final class ICloudSyncManager: ObservableObject {
         id: @escaping (T) -> String,
         hash: @escaping (T) -> String,
         fallbackUpdatedAt: @escaping (T) -> Date,
+        editedAt: ((T) -> Date?)? = nil,
         kept: ([T]) -> [T] = { $0 },
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         leavesAlone: (([T]) -> Bool)? = nil,
@@ -1232,6 +1234,7 @@ final class ICloudSyncManager: ObservableObject {
             id: id,
             hash: hash,
             fallbackUpdatedAt: fallbackUpdatedAt,
+            editedAt: editedAt,
             kept: kept,
             firstMergeKeepsRemote: firstMergeKeepsRemote
         )
@@ -1380,6 +1383,7 @@ final class ICloudSyncManager: ObservableObject {
         id: (T) -> String,
         hash: (T) -> String,
         fallbackUpdatedAt: (T) -> Date,
+        editedAt: ((T) -> Date?)? = nil,
         kept: ([T]) -> [T] = { $0 },
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         now: Date = Date()
@@ -1412,13 +1416,23 @@ final class ICloudSyncManager: ObservableObject {
         // the fresh local one.
         for value in local {
             let key = id(value)
-            guard let updated = updatedShadowEntry(
+            if let updated = updatedShadowEntry(
                 existing: shadow[key],
                 currentHash: hash(value),
                 fallbackUpdatedAt: fallbackUpdatedAt(value),
                 now: now
-            ) else { continue }
-            shadow[key] = updated
+            ) {
+                shadow[key] = updated
+                continue
+            }
+            // An item that keeps its own edit date (`editedAt`) and was changed and put back
+            // since the last sync: its hash is the synced one, so nothing above saw an edit,
+            // yet its owner touched it at that date. The date is its merge timestamp, so the
+            // item outlives a deletion another device made before it and yields to a value
+            // another device set after it.
+            if let edited = editedAt?(value), let entry = shadow[key], !entry.deleted, edited > entry.updatedAt {
+                shadow[key] = SyncShadowEntry(updatedAt: edited, hash: entry.hash, deleted: false)
+            }
         }
         let result = FirestoreSyncMerge.merge(
             local: local, remote: remote, shadow: shadow,

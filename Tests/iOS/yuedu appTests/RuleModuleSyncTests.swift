@@ -219,30 +219,43 @@ struct RuleModuleSyncTests {
             remote: [FirestoreSyncRecord(id: "comments", value: nil, updatedAt: deletion, deleted: true)],
             shadow: ["comments": SyncShadowEntry(updatedAt: deletion, hash: "", deleted: true)],
             id: { $0.id }, hash: { ICloudSyncManager.stableHash($0.settings) },
-            fallbackUpdatedAt: { $0.editedAt ?? .distantPast })
+            fallbackUpdatedAt: { $0.editedAt ?? .distantPast }, editedAt: { $0.editedAt })
         #expect(merged.values.map(\.id) == ["comments"])
         #expect(merged.values.first?.hiddenInLibrary == true)
     }
 
-    @Test("a setting switched off and back on is not an edit: another device's newer values win")
-    func settingPutBackIsNotAnEdit() {
-        let synced = RuleModulePreferenceSyncItem(id: "comments", disabled: false, hiddenInLibrary: false,
-                                                  globalValues: ["size": "small"], editedAt: Date(timeIntervalSince1970: 1000))
+    /// One module's preference as both devices synced it at 1000, then touched on this device
+    /// at `localEdit` without changing a setting (停用 and back on), merged with `remote`.
+    private func mergeAfterPuttingBack(
+        localEdit: TimeInterval, remote: FirestoreSyncRecord<RuleModulePreferenceSyncItem>
+    ) -> [RuleModulePreferenceSyncItem] {
         let hash: (RuleModulePreferenceSyncItem) -> String = { ICloudSyncManager.stableHash($0.settings) }
-        // This device: 停用 and back on after the sync, so the same settings with a later date.
-        var local = synced
-        local.editedAt = Date(timeIntervalSince1970: 3000)
-        // The other device changed the value in between and synced.
-        let theirs = RuleModulePreferenceSyncItem(id: "comments", disabled: false, hiddenInLibrary: false,
-                                                  globalValues: ["size": "large"], editedAt: Date(timeIntervalSince1970: 2000))
-        let merged = ICloudSyncManager.resolveMerge(
-            local: [local],
-            remote: [FirestoreSyncRecord(id: "comments", value: theirs, updatedAt: Date(timeIntervalSince1970: 2000), deleted: false)],
-            shadow: ["comments": SyncShadowEntry(updatedAt: Date(timeIntervalSince1970: 1000), hash: hash(synced), deleted: false)],
+        var local = RuleModulePreferenceSyncItem(id: "comments", disabled: false, hiddenInLibrary: true,
+                                                 globalValues: ["size": "small"], editedAt: Date(timeIntervalSince1970: 1000))
+        let synced = SyncShadowEntry(updatedAt: Date(timeIntervalSince1970: 1000), hash: hash(local), deleted: false)
+        local.editedAt = Date(timeIntervalSince1970: localEdit)
+        return ICloudSyncManager.resolveMerge(
+            local: [local], remote: [remote], shadow: ["comments": synced],
             id: { $0.id }, hash: hash,
-            fallbackUpdatedAt: { $0.editedAt ?? .distantPast })
-        #expect(merged.values.first?.globalValues == ["size": "large"])
-        #expect(merged.shouldApplyLocally)
+            fallbackUpdatedAt: { $0.editedAt ?? .distantPast }, editedAt: { $0.editedAt }).values
+    }
+
+    @Test("a setting put back as it was yields to a value another device set after it")
+    func settingPutBackYieldsToANewerValue() {
+        let theirs = RuleModulePreferenceSyncItem(id: "comments", disabled: false, hiddenInLibrary: true,
+                                                  globalValues: ["size": "large"], editedAt: Date(timeIntervalSince1970: 2000))
+        let record = FirestoreSyncRecord(id: "comments", value: theirs, updatedAt: Date(timeIntervalSince1970: 2000), deleted: false)
+        #expect(mergeAfterPuttingBack(localEdit: 1500, remote: record).first?.globalValues == ["size": "large"])
+        #expect(mergeAfterPuttingBack(localEdit: 2500, remote: record).first?.globalValues == ["size": "small"],
+                "touched after theirs: this device's is the newest word on the module")
+    }
+
+    @Test("a setting put back after another device deleted it survives; put back before, it goes")
+    func settingPutBackAgainstADeletion() {
+        let deletion = FirestoreSyncRecord<RuleModulePreferenceSyncItem>(
+            id: "comments", value: nil, updatedAt: Date(timeIntervalSince1970: 2000), deleted: true)
+        #expect(mergeAfterPuttingBack(localEdit: 2500, remote: deletion).map(\.id) == ["comments"])
+        #expect(mergeAfterPuttingBack(localEdit: 1500, remote: deletion).isEmpty)
     }
 
     @Test("subscribed repositories merge in place, and an unreadable list throws")
