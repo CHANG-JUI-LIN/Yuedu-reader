@@ -1,5 +1,6 @@
 import CoreText
 import UIKit
+import YueduCoreText
 
 /// Keeps a 段評 bubble on the line its text ends on by squeezing that line's full-width
 /// punctuation, as 起点 and 微信讀書 squeeze theirs.
@@ -21,6 +22,13 @@ import UIKit
 /// the chapter breaks the squeezed line the same way. Only `.kern` and, over a grown line, its
 /// paragraph style change, never the text, so character offsets — reading positions,
 /// highlights, selection — are untouched.
+///
+/// What it typesets is the stretch of the paragraph a bubble is in, between forced line breaks
+/// (`BrokenLines`), once, and again only after a squeeze changed it. A chapter whose lines are
+/// `<br>` apart is one paragraph to CoreText, and a module puts a bubble on each of those
+/// lines: typesetting the paragraph for every bubble typeset the whole chapter two or three
+/// times per bubble, 1–3.4 s on the main thread for a 6 500–8 200 character chapter
+/// (Crashlytics f67947f6, 3.0.3).
 enum ReviewBubbleLineFit {
     /// The blank a mark always keeps, in ems, so squeezed marks never touch their neighbours.
     private static let keptBlank: CGFloat = 0.08
@@ -38,6 +46,32 @@ enum ReviewBubbleLineFit {
         "“", "‘", "「", "『", "（", "【", "《", "〈", "〔", "［", "｛",
     ]
 
+    /// `chapter` with its 段評 bubbles fitted to the column it is laid out in, or nil when it
+    /// has none to fit and stays as it is. The one way a chapter's bubbles are fitted, whoever
+    /// drew them: a 來源配置's own (`OnlineProviderAttributedStringBuilder`) and a module's
+    /// (`ChapterDocumentStore`), `origin` naming which in the trace.
+    ///
+    /// Off the caller's executor: the work grows with the chapter's length and its bubbles.
+    /// Vertical text keeps CoreText's breaks: its marks stand in a different box.
+    @concurrent
+    static func fitted(
+        _ chapter: LayoutShared<NSAttributedString>,
+        columnWidth: CGFloat,
+        writingMode: ReaderWritingMode,
+        origin: String
+    ) async -> LayoutShared<NSAttributedString>? {
+        guard !writingMode.isVertical,
+              chapter.wrappedValue.string.contains(NodeAttributedStringRenderer.textSizedImageGlue)
+        else { return nil }
+        let mutable = NSMutableAttributedString(attributedString: chapter.wrappedValue)
+        let changed = SourcePerfTrace.span(
+            "reader.reviewBubbleLineFit", "\(origin) chars=\(mutable.length) main=\(Thread.isMainThread)"
+        ) {
+            fit(mutable, lineWidth: columnWidth)
+        }
+        return changed > 0 ? LayoutShared(mutable) : nil
+    }
+
     /// Squeezes the line before every bubble whose glue took its paragraph's tail down, where
     /// squeezing makes room, then grows the line of every bubble taller than it. Returns how
     /// many bubbles it changed anything for.
@@ -47,12 +81,13 @@ enum ReviewBubbleLineFit {
         let marker = NodeAttributedStringRenderer.textSizedImageGlue + "\u{FFFC}"
         var changed = 0
         var searchFrom = 0
+        var broken = BrokenLines()
         while searchFrom < text.length {
             let found = text.range(of: marker, range: NSRange(location: searchFrom, length: text.length - searchFrom))
             guard found.location != NSNotFound else { break }
             let bubble = NSMaxRange(found) - 1
-            let keptUp = keepUp(bubble: bubble, in: string, text: text, lineWidth: lineWidth)
-            let grown = growLine(of: bubble, in: string, text: text, lineWidth: lineWidth)
+            let keptUp = keepUp(bubble: bubble, in: string, text: text, lineWidth: lineWidth, broken: &broken)
+            let grown = growLine(of: bubble, in: string, text: text, lineWidth: lineWidth, broken: &broken)
             if keptUp || grown {
                 changed += 1
             }
@@ -78,7 +113,9 @@ enum ReviewBubbleLineFit {
     /// (feedback #249). So the line is measured as it is without the bubble, and the bubble
     /// claims what puts the grown line's baseline half the growth up from where it was. Runs
     /// after the squeeze, on the lines it leaves.
-    private static func growLine(of bubble: Int, in string: NSMutableAttributedString, text: NSString, lineWidth: CGFloat) -> Bool {
+    private static func growLine(
+        of bubble: Int, in string: NSMutableAttributedString, text: NSString, lineWidth: CGFloat, broken: inout BrokenLines
+    ) -> Bool {
         let delegateKey = NSAttributedString.Key(kCTRunDelegateAttributeName as String)
         guard let delegate = string.attribute(delegateKey, at: bubble, effectiveRange: nil) else { return false }
         let info = Unmanaged<ImageRunInfo>
@@ -90,7 +127,7 @@ enum ReviewBubbleLineFit {
               paragraphStyle.maximumLineHeight > 0,
               info.drawHeight > paragraphStyle.maximumLineHeight
         else { return false }
-        let lines = lineRanges(of: paragraph, in: string, style: paragraphStyle, lineWidth: lineWidth)
+        let lines = broken.lines(holding: bubble, of: paragraph, in: string, text: text, style: paragraphStyle, lineWidth: lineWidth)
         guard let line = lines.first(where: { NSLocationInRange(bubble, $0) }),
               let style = string.attribute(.paragraphStyle, at: line.location, effectiveRange: nil) as? NSParagraphStyle,
               style.maximumLineHeight > 0,
@@ -121,6 +158,9 @@ enum ReviewBubbleLineFit {
         grown.minimumLineHeight = grownHeight
         grown.maximumLineHeight = grownHeight
         string.addAttribute(.paragraphStyle, value: grown, range: line)
+        // The breaks are read again from the string as it now is, should the stretch hold
+        // another bubble.
+        broken.forget()
         return true
     }
 
@@ -147,10 +187,14 @@ enum ReviewBubbleLineFit {
         return (origin.y - (frameHeight - height), CoreTextPaginator.textFace(of: text))
     }
 
-    private static func keepUp(bubble: Int, in string: NSMutableAttributedString, text: NSString, lineWidth: CGFloat) -> Bool {
+    private static func keepUp(
+        bubble: Int, in string: NSMutableAttributedString, text: NSString, lineWidth: CGFloat, broken: inout BrokenLines
+    ) -> Bool {
         let paragraph = text.paragraphRange(for: NSRange(location: bubble, length: 1))
         let style = string.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle
-        let lines = lineRanges(of: paragraph, in: string, style: style, lineWidth: lineWidth)
+        let lines = broken.lines(holding: bubble, of: paragraph, in: string, text: text, style: style, lineWidth: lineWidth)
+        // The first line after a forced break has no line above to stay on: the line before it
+        // ends at that break whatever is squeezed.
         guard let bubbleLine = lines.firstIndex(where: { NSLocationInRange(bubble, $0) }), bubbleLine > 0 else {
             return false
         }
@@ -168,7 +212,7 @@ enum ReviewBubbleLineFit {
         let overflow = CGFloat(CTLineGetTypographicBounds(natural, nil, nil, nil)) - available + margin
         guard overflow > 0 else { return false }
 
-        let squeezes = squeezableBlanks(of: natural, lineStart: lineStart, glue: bubble - 1, in: string)
+        let squeezes = squeezableBlanks(of: natural, lineStart: lineStart, glue: bubble - 1, text: text)
         let room = squeezes.reduce(0) { $0 + $1.amount }
         guard room >= overflow else { return false }
 
@@ -179,10 +223,12 @@ enum ReviewBubbleLineFit {
             string.addAttribute(.kern, value: kern(at: index, in: string) - squeeze.amount * share, range: NSRange(location: index, length: 1))
         }
         // The typesetter has the last word: keep the squeeze only where it now breaks after the bubble.
-        let refit = lineRanges(of: paragraph, in: string, style: style, lineWidth: lineWidth)
+        let refit = BrokenLines.breaking(broken.stretch, of: paragraph, in: string, style: style, lineWidth: lineWidth)
         if refit.contains(where: { $0.location == lineStart && NSLocationInRange(bubble, $0) }) {
+            broken.lines = refit
             return true
         }
+        // Put back as it was, the stretch breaks as it did.
         for (index, kern) in previous {
             if kern == 0 {
                 string.removeAttribute(.kern, range: NSRange(location: index, length: 1))
@@ -198,25 +244,65 @@ enum ReviewBubbleLineFit {
         return false
     }
 
-    /// The lines CoreText breaks `paragraph` into: the same breaks the framesetter makes,
-    /// with the paragraph's first-line, head and tail indents taken off the column.
-    private static func lineRanges(
-        of paragraph: NSRange,
-        in string: NSAttributedString,
-        style: NSParagraphStyle?,
-        lineWidth: CGFloat
-    ) -> [NSRange] {
-        let typesetter = CTTypesetterCreateWithAttributedString(string.attributedSubstring(from: paragraph))
+    /// The lines CoreText breaks one stretch of a paragraph into — the text between two forced
+    /// line breaks (U+2028, what `<br>` becomes), or the whole paragraph when it has none —
+    /// kept until another stretch is asked for. A line starts afresh after a forced break
+    /// whatever came before it, so a stretch breaks as it does inside its paragraph, and a
+    /// paragraph of many short stretches is typeset once, not once per bubble.
+    private struct BrokenLines {
+        private(set) var stretch = NSRange(location: NSNotFound, length: 0)
         var lines: [NSRange] = []
-        var start = 0
-        while start < paragraph.length {
-            let width = availableWidth(lineStart: paragraph.location + start, paragraph: paragraph, style: style, lineWidth: lineWidth)
-            let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(max(1, width)))
-            guard count > 0 else { break }
-            lines.append(NSRange(location: paragraph.location + start, length: count))
-            start += count
+
+        mutating func forget() {
+            stretch = NSRange(location: NSNotFound, length: 0)
+            lines = []
         }
-        return lines
+
+        /// The lines of the stretch of `paragraph` that holds `index`.
+        mutating func lines(
+            holding index: Int,
+            of paragraph: NSRange,
+            in string: NSAttributedString,
+            text: NSString,
+            style: NSParagraphStyle?,
+            lineWidth: CGFloat
+        ) -> [NSRange] {
+            let forcedBreak = "\u{2028}"
+            let before = text.range(of: forcedBreak, options: [.backwards, .literal],
+                                    range: NSRange(location: paragraph.location, length: index - paragraph.location))
+            let after = text.range(of: forcedBreak, options: .literal,
+                                   range: NSRange(location: index, length: NSMaxRange(paragraph) - index))
+            let start = before.location == NSNotFound ? paragraph.location : NSMaxRange(before)
+            let end = after.location == NSNotFound ? NSMaxRange(paragraph) : NSMaxRange(after)
+            let holding = NSRange(location: start, length: end - start)
+            if holding != stretch {
+                stretch = holding
+                lines = Self.breaking(holding, of: paragraph, in: string, style: style, lineWidth: lineWidth)
+            }
+            return lines
+        }
+
+        /// The same breaks the framesetter makes, with the paragraph's first-line, head and
+        /// tail indents taken off the column.
+        static func breaking(
+            _ stretch: NSRange,
+            of paragraph: NSRange,
+            in string: NSAttributedString,
+            style: NSParagraphStyle?,
+            lineWidth: CGFloat
+        ) -> [NSRange] {
+            let typesetter = CTTypesetterCreateWithAttributedString(string.attributedSubstring(from: stretch))
+            var lines: [NSRange] = []
+            var start = 0
+            while start < stretch.length {
+                let width = availableWidth(lineStart: stretch.location + start, paragraph: paragraph, style: style, lineWidth: lineWidth)
+                let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(max(1, width)))
+                guard count > 0 else { break }
+                lines.append(NSRange(location: stretch.location + start, length: count))
+                start += count
+            }
+            return lines
+        }
     }
 
     private static func availableWidth(
@@ -238,9 +324,8 @@ enum ReviewBubbleLineFit {
         of line: CTLine,
         lineStart: Int,
         glue: Int,
-        in string: NSAttributedString
+        text: NSString
     ) -> [(kernIndex: Int, amount: CGFloat)] {
-        let text = string.string as NSString
         var squeezes: [(kernIndex: Int, amount: CGFloat)] = []
         for run in CTLineGetGlyphRuns(line) as! [CTRun] {
             let count = CTRunGetGlyphCount(run)

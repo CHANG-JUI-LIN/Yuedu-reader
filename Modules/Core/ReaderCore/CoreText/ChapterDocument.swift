@@ -153,12 +153,11 @@ final class ChapterDocumentStore {
                 // (`fittingReviewBubbles`): the line a bubble's tail would leave short, or a
                 // bubble taller than its line, is fitted here, in the column it is laid out in.
                 // Only `.kern` and paragraph styles change, never the text, so `layout` holds.
-                if decorations != nil, let columnWidth, !request.settings.writingMode.isVertical, let display = spliced?.display {
-                    let fitted = NSMutableAttributedString(attributedString: display)
-                    let changed = SourcePerfTrace.span("reader.reviewBubbleLineFit", "module chars=\(fitted.length)") {
-                        ReviewBubbleLineFit.fit(fitted, lineWidth: columnWidth)
-                    }
-                    if changed > 0 { spliced?.display = fitted }
+                if decorations != nil, let columnWidth, let display = spliced?.display,
+                   let fitted = await ReviewBubbleLineFit.fitted(
+                       LayoutShared(display), columnWidth: columnWidth,
+                       writingMode: request.settings.writingMode, origin: "module") {
+                    spliced?.display = fitted.wrappedValue
                 }
                 return ChapterDocument(spineIndex: request.spineIndex, buildResult: result, translated: spliced)
             }
