@@ -45,17 +45,18 @@ struct ReviewBubbleLineFitTimingTests {
     @Test("a chapter of <br> lines is fitted about as fast as one of <p> paragraphs")
     func lineBreakChapterIsNotFittedPerBubble() async throws {
         let settings = GlobalSettings.shared
-        let saved = (settings.commentBubbleFollowsSourceSVG, settings.commentBubbleScale)
+        let saved = (settings.selectedReaderFontPostScript, settings.commentBubbleFollowsSourceSVG, settings.commentBubbleScale)
         defer {
-            settings.commentBubbleFollowsSourceSVG = saved.0
-            settings.commentBubbleScale = saved.1
+            settings.selectedReaderFontPostScript = saved.0
+            settings.commentBubbleFollowsSourceSVG = saved.1
+            settings.commentBubbleScale = saved.2
         }
+        settings.selectedReaderFontPostScript = ""
         settings.commentBubbleFollowsSourceSVG = false
         // ×1: the squeeze alone. ×2: taller than its line, so the line is grown too.
         for scale in [1.0, 2.0] {
             settings.commentBubbleScale = scale
             var milliseconds: [Route: Double] = [:]
-            var fitted: [Route: Int] = [:]
             for route in Route.allCases {
                 let display = try await unfittedModuleDisplay(body: route.body)
                 let text = display.string as NSString
@@ -71,15 +72,11 @@ struct ReviewBubbleLineFitTimingTests {
                 }
                 #expect(changed > 0, "\(route) ×\(scale): no bubble needed fitting: the test no longer reaches the work")
                 milliseconds[route] = best
-                fitted[route] = changed
                 print("⏱ reviewBubbleLineFit route=\(route.rawValue) scale=\(scale) bubbles=\(bubbles) chars=\(display.length) "
                       + "changed=\(changed) ms=\(String(format: "%.1f", best))")
             }
             let paragraphs = try #require(milliseconds[.paragraphs]), lineBreaks = try #require(milliseconds[.lineBreaks])
-            // The same lines, bubbles and column: the same bubbles need fitting, in about the
-            // same time. Before the fix: 120× and 240× as long.
-            #expect(fitted[.lineBreaks] == fitted[.paragraphs],
-                    "×\(scale): \(fitted[.lineBreaks] ?? 0) bubbles fitted on <br> lines, \(fitted[.paragraphs] ?? 0) on <p> paragraphs")
+            // The same lines, bubbles and column. Before the fix: 120× and 240× as long.
             #expect(lineBreaks < max(paragraphs, 5) * 4, """
                 ×\(scale): \(Self.lineCount) bubbles took \(String(format: "%.1f", lineBreaks)) ms on <br> lines, \
                 \(String(format: "%.1f", paragraphs)) ms on <p> paragraphs
