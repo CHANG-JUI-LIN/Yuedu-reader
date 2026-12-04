@@ -161,13 +161,14 @@ extension View {
     /// For a reader: while it is on screen, the root tabs' sidebar cannot be opened over it.
     ///
     /// Hiding the tab bar does not do that. On an iPad the root tabs are `.sidebarAdaptable`
-    /// (iOS 18+), and on iOS 27 the sidebar still slid in over the page from a swipe at the
-    /// leading edge, where a reader's swipe back is (FB-206: iOS 27.2 iPad simulator, a
-    /// reader pushed from 作品詳情 or 探索; on iOS 26.5 the same swipe already went back).
+    /// (iOS 18+). A sidebar that was open stayed over the reader pushed beside it (FB-279:
+    /// iPadOS 26.6, a book opened from 探索; iOS 26.5 iPad simulator), and on iOS 27 a closed
+    /// one still slid in over the page from a swipe at the leading edge, where a reader's
+    /// swipe back is (FB-206: iOS 27.2 iPad simulator, a reader pushed from 作品詳情 or 探索;
+    /// on iOS 26.5 the same swipe already went back).
     /// With the sidebar away that swipe leaves the reader, and a sidebar that was open
     /// beside the page closes for the reader and opens again after it. Only readers ask; the
     /// other pages that hide the tab bar keep the sidebar (`IPadReaderSidebarUITests`).
-    /// Nothing changes before iOS 27 (`RootTabSidebarGate`).
     func keepsRootTabSidebarAway() -> some View {
         modifier(RootTabSidebarKeptAwayModifier())
     }
@@ -180,20 +181,32 @@ extension View {
 /// own to set (`.toolbar(_:for:)` has no sidebar placement; iOS 27's
 /// `isTabViewSidebarAvailable` is read-only), and the style cannot be swapped for
 /// `.tabBarOnly` under a condition without rebuilding the tabs and every stack in them.
-/// `UITabBarController.mode` is the public switch for the same thing.
+/// `UITabBarController` has the public switches for the same thing, one for each need:
 ///
-/// iOS 27 only, where the swipe opens the sidebar: before it the tabs are left as they were.
+/// - iOS 27, where a swipe at the leading edge opens a closed sidebar: `mode` becomes
+///   `.tabBar`, and the tabs have no sidebar to open.
+/// - iOS 18 to 26, where that swipe already goes back and only an open sidebar is in the
+///   way: `sidebar.isHidden` closes it, on an iPad. The tabs keep their mode, so a reader
+///   opened with the sidebar closed changes nothing there, as before FB-279. An iPhone has
+///   no sidebar to close, and its tabs are left as they were.
+///
+/// iOS 17 has no sidebar (`IPadAdaptiveRootTabStyle`).
 struct RootTabSidebarGate: View {
     @ObservedObject var visibility: RootTabBarVisibility
 
     var body: some View {
-        if #available(iOS 27.0, *) {
+        if #available(iOS 18.0, *), Self.hasSidebarToTakeAway {
             Representable(keepsSidebarAway: visibility.isSidebarKeptAway)
                 .frame(width: 0, height: 0)
         }
     }
 
-    @available(iOS 27.0, *)
+    private static var hasSidebarToTakeAway: Bool {
+        if #available(iOS 27.0, *) { return true }
+        return UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    @available(iOS 18.0, *)
     private struct Representable: UIViewRepresentable {
         let keepsSidebarAway: Bool
 
@@ -204,14 +217,16 @@ struct RootTabSidebarGate: View {
         }
     }
 
-    @available(iOS 27.0, *)
+    @available(iOS 18.0, *)
     final class GateView: UIView {
         var keepsSidebarAway = false {
             didSet { if keepsSidebarAway != oldValue { apply() } }
         }
 
-        /// The mode SwiftUI gave the tabs, held while the sidebar is away.
+        /// The mode SwiftUI gave the tabs, held while the sidebar is away (iOS 27).
         private var modeToRestore: UITabBarController.Mode?
+        /// The sidebar was open when the reader came, and opens again after it (iOS 18–26).
+        private var reopensSidebar = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -224,6 +239,14 @@ struct RootTabSidebarGate: View {
                 AppLogger.error("RootTabSidebarGate: no root tab bar controller under the window")
                 return
             }
+            if #available(iOS 27.0, *) {
+                applyMode(to: tabs)
+            } else {
+                applySidebarVisibility(to: tabs)
+            }
+        }
+
+        private func applyMode(to tabs: UITabBarController) {
             if keepsSidebarAway {
                 guard modeToRestore == nil, tabs.mode != .tabBar else { return }
                 modeToRestore = tabs.mode
@@ -231,6 +254,21 @@ struct RootTabSidebarGate: View {
             } else if let mode = modeToRestore {
                 modeToRestore = nil
                 tabs.mode = mode
+            }
+        }
+
+        /// Only for tabs on screen: iOS 26 sets the sidebar's animation up at the next
+        /// commit from a view of the tabs', and throws if that view is in no window
+        /// (`RootTabSidebarGateTests`, iOS 26.5 simulator). `didMoveToWindow` applies again.
+        private func applySidebarVisibility(to tabs: UITabBarController) {
+            guard tabs.viewIfLoaded?.window != nil else { return }
+            if keepsSidebarAway {
+                guard !reopensSidebar, !tabs.sidebar.isHidden else { return }
+                reopensSidebar = true
+                tabs.sidebar.isHidden = true
+            } else if reopensSidebar {
+                reopensSidebar = false
+                tabs.sidebar.isHidden = false
             }
         }
     }
