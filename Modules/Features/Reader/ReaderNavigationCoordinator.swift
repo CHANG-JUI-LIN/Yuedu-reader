@@ -305,6 +305,7 @@ final class ReaderNavigationCoordinator: ObservableObject {
     private func armReaderContentReadyCeiling() {
         readerContentReadyCeilingTask?.cancel()
         readerContentReadyCeilingTask = Task { @MainActor [weak self] in
+            // convention-allow: timing-wait ceiling on the content-ready signal, so a reader that never lays out still animates in
             try? await Task.sleep(for: Self.readerContentReadyCeiling)
             guard !Task.isCancelled, let self, !self.isReaderContentReady else { return }
             AppLogger.info("⟐ reader-nav content-ready ceiling fired; starting animation on the loading chrome")

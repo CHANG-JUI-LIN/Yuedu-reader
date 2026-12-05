@@ -469,6 +469,7 @@ final class SVGWebViewRasterizer: NSObject {
         worker.currentNavigation = worker.webView.loadHTMLString(html, baseURL: item.baseURL)
         // Watchdog: if this navigation never completes, finish it (nil) and free the lane so a
         // single bad SVG can't stall its worker and hang the chapter.
+        // convention-allow: timing-wait watchdog for a navigation that never finishes
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.itemTimeout) { [weak self, weak item, weak worker] in
             guard let self, let item, let worker, !item.finished, worker.currentItem === item else { return }
             self.drainTimeouts += 1
@@ -507,6 +508,7 @@ final class SVGWebViewRasterizer: NSObject {
                 return nil
             }
             do {
+                // convention-allow: timing-wait backoff before retrying a snapshot WebKit refused; the out-of-process paint has no completion to await
                 try await Task.sleep(nanoseconds: 150_000_000)
             } catch {
                 return nil

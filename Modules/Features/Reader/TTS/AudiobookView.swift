@@ -661,6 +661,7 @@ struct AudiobookReaderView: View {
                 // How long the bubble is shown — a display time, not a wait for state to settle:
                 // each skip restarts it, and a cancelled sleep leaves the bubble to the newer skip.
                 do {
+                    // convention-allow: timing-wait how long the skip bubble stays on screen, a display duration
                     try await Task.sleep(for: .seconds(DSLayout.audiobookPlayerSkipBubbleDuration))
                     withAnimation { self.skippedSeconds = nil }
                 } catch {}

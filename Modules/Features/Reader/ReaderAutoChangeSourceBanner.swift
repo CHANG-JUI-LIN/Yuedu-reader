@@ -36,6 +36,7 @@ struct ReaderAutoChangeSourceBanner: View {
             UIAccessibility.post(notification: .announcement, argument: text)
             guard case .failed = notice else { return }
             do {
+                // convention-allow: timing-wait how long the failure banner stays on screen, a display duration
                 try await Task.sleep(for: Self.failureDisplayDuration)
             } catch {
                 // Cancelled: a newer notice replaced this one, or the reader closed.

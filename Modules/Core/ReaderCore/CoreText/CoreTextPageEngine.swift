@@ -319,6 +319,8 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
     private(set) var renderSize: CGSize = .zero
     private var preloadTasks: [Int: Task<ChapterLayoutOutcome, Never>] = [:]
     private var preloadTaskIDs: [Int: UUID] = [:]
+    /// `start()` callers waiting for a spine's first installed layout (`awaitFirstLayout`).
+    private var firstLayoutWaiters: [Int: [CheckedContinuation<Void, Never>]] = [:]
     /// spine → the background restyle of its installed layout after a theme change.
     private var appearanceTasks: [Int: Task<Void, Never>] = [:]
     private var layoutGeneration: Int = 0
@@ -543,13 +545,45 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
     /// counts. Used by `start()` so the reader's first paint isn't gated on
     /// paginating a huge opening chapter fully; the running preload task keeps
     /// completing the layout in the background.
+    ///
+    /// Two signals end the wait: `installLayout` installing any layout for the spine (the
+    /// partial first page arrives long before its preload task ends), or the spine's
+    /// preload work ending with nothing installed (failure, cancellation, teardown).
     private func awaitFirstLayout(at spineIndex: Int) async {
         guard (0..<chapterCount).contains(spineIndex) else { return }
         if _layouts[spineIndex] != nil { return }
         schedulePreloadChapter(at: spineIndex)
-        // Installs happen on the main actor between awaits; poll at frame pace.
-        while _layouts[spineIndex] == nil, preloadTasks[spineIndex] != nil {
-            try? await Task.sleep(nanoseconds: 16_000_000)
+        guard preloadTasks[spineIndex] != nil else { return }
+        await withCheckedContinuation { continuation in
+            firstLayoutWaiters[spineIndex, default: []].append(continuation)
+            releaseFirstLayoutWaitersWhenPreloadEnds(spineIndex: spineIndex)
+        }
+    }
+
+    /// Follows the spine's preload task, and any retry that replaces it, until one installs
+    /// a layout or none is left; then releases the spine's first-layout waiters.
+    private func releaseFirstLayoutWaitersWhenPreloadEnds(spineIndex: Int) {
+        Task { @MainActor [weak self] in
+            var finished: Task<ChapterLayoutOutcome, Never>?
+            while let self,
+                  self._layouts[spineIndex] == nil,
+                  let task = self.preloadTasks[spineIndex],
+                  task != finished {
+                _ = await task.value
+                finished = task
+            }
+            self?.resumeFirstLayoutWaiters(for: spineIndex)
+        }
+    }
+
+    private func resumeFirstLayoutWaiters(for spineIndex: Int) {
+        guard let waiters = firstLayoutWaiters.removeValue(forKey: spineIndex) else { return }
+        for waiter in waiters { waiter.resume() }
+    }
+
+    private func resumeAllFirstLayoutWaiters() {
+        for spineIndex in Array(firstLayoutWaiters.keys) {
+            resumeFirstLayoutWaiters(for: spineIndex)
         }
     }
 
@@ -723,6 +757,8 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
         }
         preloadTasks.removeAll()
         preloadTaskIDs.removeAll()
+        // No preload is left to install a layout, so nobody may keep waiting for one.
+        resumeAllFirstLayoutWaiters()
     }
 
     /// Why this attempt must stop, or nil to carry on.
@@ -1123,6 +1159,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
         generateSnapshot(for: spineIndex)
         rebuildPageOffsets()
         onChapterReady?(spineIndex)
+        resumeFirstLayoutWaiters(for: spineIndex)
     }
 
     private func currentLayoutAppearance() -> CoreTextPaginator.ChapterLayout.Appearance {

@@ -289,6 +289,7 @@ final class ReaderNavigator: ObservableObject {
         let bookId = bookId
         let position = location.coreTextPosition
         saveTask = Task {
+            // convention-allow: timing-wait debounce: coalesces position saves while the reader moves
             try? await Task.sleep(nanoseconds: debounceInterval)
             guard !Task.isCancelled else { return }
             await positionStore.save(position, for: bookId)
