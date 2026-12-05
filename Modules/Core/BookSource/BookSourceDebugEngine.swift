@@ -276,7 +276,13 @@ final class BookSourceDebugEngine: ObservableObject {
             .replacingOccurrences(of: ":", with: "-")
         let filename = "yuedu_pipeline_\(ts).txt"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try? lines.write(to: url, atomically: true, encoding: .utf8)
+        do {
+            try lines.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            AppLogger.error("Pipeline log export could not be written", error: error, context: [
+                "file": filename,
+            ])
+        }
         return url
     }
 

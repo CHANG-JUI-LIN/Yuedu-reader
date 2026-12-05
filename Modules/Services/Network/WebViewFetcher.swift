@@ -171,16 +171,60 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
         let intervalMs = AppConfig.webViewPollingIntervalMs
         let maxAttempts = maxWaitMs / intervalMs
         let intervalNs = UInt64(intervalMs) * 1_000_000
+        // A probe can throw while a navigation swaps the page's context; the next probe
+        // usually succeeds, so only the last failure is kept and logged if none ever did.
+        var lastProbeError: Error?
+        var reachedLength = false
         for _ in 0..<maxAttempts {
-            if let len = try? await webView.evaluateJavaScript("document.body ? document.body.innerText.length : 0") as? Int,
-               len >= minLength {
-                break
+            do {
+                let len = try await webView.evaluateJavaScript("document.body ? document.body.innerText.length : 0") as? Int
+                lastProbeError = nil
+                if let len, len >= minLength {
+                    reachedLength = true
+                    break
+                }
+            } catch {
+                lastProbeError = error
             }
-            try? await Task.sleep(nanoseconds: intervalNs)
+            do {
+                try await Task.sleep(nanoseconds: intervalNs)
+            } catch {
+                break  // Cancelled: the caller no longer wants the page.
+            }
         }
-        return (try? await webView.evaluateJavaScript(
-            "document.documentElement.outerHTML") as? String) ?? ""
+        if !reachedLength, let lastProbeError {
+            AppLogger.network("WebView content probe kept failing", error: lastProbeError, context: [
+                "url": webView.url?.absoluteString ?? "",
+            ], level: .warning)
+        }
+        do {
+            return try await webView.evaluateJavaScript("document.documentElement.outerHTML") as? String ?? ""
+        } catch {
+            AppLogger.network("WebView outerHTML could not be read", error: error, context: [
+                "url": webView.url?.absoluteString ?? "",
+            ])
+            return ""
+        }
     }
+
+    /// Runs a script for its effect (a scroll, a source's `js` after load); its value is not read.
+    /// A script whose last expression is `undefined` makes WebKit throw
+    /// `javaScriptResultTypeIsUnsupported`, which only says there was no value. Anything else,
+    /// such as an exception in a source's own script, is logged.
+    @MainActor
+    private static func runForEffect(_ script: String, in webView: WKWebView, purpose: String) async {
+        do {
+            _ = try await webView.evaluateJavaScript(script)
+        } catch let error as WKError where error.code == .javaScriptResultTypeIsUnsupported {
+            return
+        } catch {
+            AppLogger.network("WebView script failed: \(purpose)", error: error, context: [
+                "url": webView.url?.absoluteString ?? "",
+            ], level: .warning)
+        }
+    }
+
+    private static let scrollToEndScript = "window.scrollTo(0, document.body.scrollHeight);"
 
 
     /// The rendered page's `outerHTML`, held to `WebFetcher.responseByteLimit` as an HTTP body is:
@@ -292,7 +336,7 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
                 }
                 await PageRequestDrain.wait(in: webView)
                 if !jsAfterLoad.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    _ = try? await webView.evaluateJavaScript(jsAfterLoad)
+                    await Self.runForEffect(jsAfterLoad, in: webView, purpose: "source js after load")
                 }
                 let html = try await Self.boundedOuterHTML(of: webView, url: url)
                 if LegadoJSBridge.isCloudflareChallengedBody(html) {
@@ -375,7 +419,7 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
                 try await Task.sleep(nanoseconds: UInt64(jsWait * 1_000_000_000))
 
                 if scrollToEndDelay > 0 {
-                    _ = try? await webView.evaluateJavaScript("window.scrollTo(0, document.body.scrollHeight);")
+                    await Self.runForEffect(Self.scrollToEndScript, in: webView, purpose: "scroll to end")
                     try await Task.sleep(nanoseconds: UInt64(scrollToEndDelay * 1_000_000_000))
                 }
 
@@ -540,7 +584,7 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
                     throw FetchError.cloudflareChallengeRequired(url.absoluteString)
                 }
 
-                _ = try? await webView.evaluateJavaScript("window.scrollTo(0, document.body.scrollHeight);")
+                await Self.runForEffect(Self.scrollToEndScript, in: webView, purpose: "scroll to end")
 
                 let first = try await webView.evaluateJavaScript(Self.contentExtractJS) as? String ?? ""
                 return first.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -591,12 +635,24 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
                 if LegadoJSBridge.isCloudflareChallengedBody(polledHTML) {
                     throw FetchError.cloudflareChallengeRequired(url.absoluteString)
                 }
-                _ = try? await webView.evaluateJavaScript("window.scrollTo(0, document.body.scrollHeight);")
+                await Self.runForEffect(Self.scrollToEndScript, in: webView, purpose: "scroll to end")
 
                 let jsonStr = try await webView.evaluateJavaScript(Self.contentAndNextPageJS) as? String ?? "{}"
-                guard let data = jsonStr.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-                else {
+                let json: [String: Any]
+                do {
+                    guard let object = try JSONSerialization.jsonObject(with: Data(jsonStr.utf8)) as? [String: Any] else {
+                        AppLogger.network("Content-and-next-page script returned no object", context: [
+                            "url": url.absoluteString,
+                            "head": String(jsonStr.prefix(120)),
+                        ], level: .warning)
+                        return PageResult(content: "", nextPageURL: nil)
+                    }
+                    json = object
+                } catch {
+                    AppLogger.network("Content-and-next-page script returned no JSON", error: error, context: [
+                        "url": url.absoluteString,
+                        "head": String(jsonStr.prefix(120)),
+                    ], level: .warning)
                     return PageResult(content: "", nextPageURL: nil)
                 }
                 let content = (json["c"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -696,11 +752,18 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
     /// Reads a JS file from the app bundle (Assets/Readability.js, Assets/legado-engine.js).
     private func loadBundleScript(name: String, ext: String) -> String? {
         let bundle = Bundle.main
-        if let url = bundle.url(forResource: name, withExtension: ext, subdirectory: "Assets"),
-           let s = try? String(contentsOf: url, encoding: .utf8) { return s }
-        if let url = bundle.url(forResource: name, withExtension: ext),
-           let s = try? String(contentsOf: url, encoding: .utf8) { return s }
-        return nil
+        guard let url = bundle.url(forResource: name, withExtension: ext, subdirectory: "Assets")
+            ?? bundle.url(forResource: name, withExtension: ext)
+        else {
+            AppLogger.error("Bundled script is missing", context: ["name": "\(name).\(ext)"])
+            return nil
+        }
+        do {
+            return try String(contentsOf: url, encoding: .utf8)
+        } catch {
+            AppLogger.error("Bundled script could not be read", error: error, context: ["name": "\(name).\(ext)"])
+            return nil
+        }
     }
 
     // MARK: - WebView Pool Management

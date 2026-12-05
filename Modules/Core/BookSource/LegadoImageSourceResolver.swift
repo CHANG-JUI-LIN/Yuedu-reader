@@ -177,6 +177,7 @@ enum LegadoImageSourceResolver {
         let raw = bridge.evaluateSourceScript(program)
         guard let raw,
               let data = raw.data(using: .utf8),
+              // convention-allow: silent-try the else branch below logs this failure with the raw result
               let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: String]],
               entries.count == expressions.count
         else {

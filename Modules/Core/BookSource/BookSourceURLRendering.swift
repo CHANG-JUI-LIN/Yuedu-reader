@@ -250,6 +250,9 @@ extension BookSource {
         return .dictionary(map)
     }
 
+    /// A `{{…}}` template; the captured group is the expression.
+    private static let templateRegex = try! NSRegularExpression(pattern: #"\{\{([\s\S]*?)\}\}"#)
+
     /// Process remaining `{{...}}` JavaScript template expressions in URLs.
     /// Legado book source URLs often contain `{{cookie.removeCookie(source.key)}}` and similar JS
     /// fragments: side effects whose value is empty. Each expression runs in the source's session
@@ -262,7 +265,7 @@ extension BookSource {
         bindings: [String: Any]
     ) -> String {
         guard input.contains("{{") else { return input }
-        guard let regex = try? NSRegularExpression(pattern: #"\{\{([\s\S]*?)\}\}"#) else { return input }
+        let regex = templateRegex
         let nsRange = NSRange(input.startIndex..., in: input)
         let matches = regex.matches(in: input, range: nsRange)
         guard !matches.isEmpty else { return input }

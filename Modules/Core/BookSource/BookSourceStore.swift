@@ -456,16 +456,35 @@ class BookSourceStore: @MainActor ObservableObject {
     // MARK: Pin Persistence
 
     private func savePins() {
-        if let data = try? JSONEncoder().encode(pinRecords) {
-            try? data.write(to: pinsFileURL)
+        do {
+            try JSONEncoder().encode(pinRecords).write(to: pinsFileURL, options: .atomic)
+        } catch {
+            AppLogger.error("Book source pins could not be saved", error: error, context: [
+                "count": pinRecords.count,
+            ])
         }
     }
 
+    /// The saved pins. No file means nothing was ever pinned; a file that cannot be read or
+    /// decoded is logged, because the pins it held are lost from the list.
     private nonisolated static func readPins(at url: URL) -> [UUID: SourcePinRecord] {
-        guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([UUID: SourcePinRecord].self, from: data)
-        else { return [:] }
-        return decoded
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:]
+        } catch {
+            AppLogger.error("Book source pins could not be read", error: error)
+            return [:]
+        }
+        do {
+            return try JSONDecoder().decode([UUID: SourcePinRecord].self, from: data)
+        } catch {
+            AppLogger.error("Book source pins file does not decode", error: error, context: [
+                "bytes": data.count,
+            ])
+            return [:]
+        }
     }
 
     /// Drops pins whose source no longer exists (deleted locally, deduped by sync, etc.).
@@ -805,18 +824,36 @@ class BookSourceStore: @MainActor ObservableObject {
     nonisolated static func parseSources(_ json: String) -> [BookSource]? {
         guard let data = json.data(using: .utf8) else { return nil }
         let decoder = JSONDecoder()
-        if let arr = try? decoder.decode([BookSource].self, from: data) {
-            return arr
+        // Three accepted shapes, tried in order. Each failure is kept so that, when none of
+        // them fits, the log names the reason for the shape the text actually has.
+        let arrayError: Error
+        do {
+            return try decoder.decode([BookSource].self, from: data)
+        } catch {
+            arrayError = error
         }
-        if let single = try? decoder.decode(BookSource.self, from: data) {
-            return [single]
+        let singleError: Error
+        do {
+            return [try decoder.decode(BookSource.self, from: data)]
+        } catch {
+            singleError = error
         }
-        if let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let raw = dict["bookSources"],
-           let subData = try? JSONSerialization.data(withJSONObject: raw),
-           let arr = try? decoder.decode([BookSource].self, from: subData) {
-            return arr
+        var backupError: Error?
+        do {
+            if let dict = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let raw = dict["bookSources"] {
+                let subData = try JSONSerialization.data(withJSONObject: raw)
+                return try decoder.decode([BookSource].self, from: subData)
+            }
+        } catch {
+            backupError = error
         }
+        let head = json.drop { $0.isWhitespace }.prefix(1)
+        let error = head == "[" ? arrayError : (backupError ?? singleError)
+        AppLogger.parse("Text is not book-source JSON", error: error, context: [
+            "bytes": data.count,
+            "head": String(json.drop { $0.isWhitespace }.prefix(80)),
+        ], level: .warning)
         return nil
     }
 
@@ -1006,7 +1043,17 @@ class BookSourceStore: @MainActor ObservableObject {
     /// .yds is a JSON dictionary keyed by source display name.
     /// Each value uses different field names from Legado; convert to BookSource.
     private nonisolated func parseYDS(_ data: Data) throws -> [BookSource] {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            AppLogger.parse(".yds file is not JSON", error: error, context: ["bytes": data.count], level: .warning)
+            throw ImportError.invalidData
+        }
+        guard let root = parsed as? [String: Any] else {
+            AppLogger.parse(".yds root is not a dictionary", context: [
+                "type": String(describing: type(of: parsed)),
+            ], level: .warning)
             throw ImportError.invalidData
         }
         var results: [BookSource] = []
@@ -1084,8 +1131,7 @@ class BookSourceStore: @MainActor ObservableObject {
         if s.hasPrefix("@js:") || s.hasPrefix("@JS:") { return s }
 
         // Try JSON object with "url" key
-        if s.hasPrefix("{"), let d = s.data(using: .utf8),
-           let dict = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+        if s.hasPrefix("{"), let dict = ydsJSONObject(s),
            let path = dict["url"] as? String {
             let trimmedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmedPath.hasPrefix("http") { return trimmedPath }
@@ -1094,6 +1140,19 @@ class BookSourceStore: @MainActor ObservableObject {
         // Plain URL or template
         if s.hasPrefix("http") { return s }
         return host + s
+    }
+
+    /// A .yds URL field written as a `{"url": …}` object. One that does not parse is logged
+    /// and then read as a plain path, as it always was.
+    private nonisolated func ydsJSONObject(_ text: String) -> [String: Any]? {
+        do {
+            return try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        } catch {
+            AppLogger.parse(".yds URL object is not JSON; read as a path", error: error, context: [
+                "head": String(text.prefix(80)),
+            ], level: .warning)
+            return nil
+        }
     }
 
     /// Compose a Legado `ruleBookInfo.tocUrl` from the .yds two-step chain:
@@ -1117,20 +1176,26 @@ class BookSourceStore: @MainActor ObservableObject {
     // MARK: Export
 
     nonisolated func exportToJSON() -> String {
-        guard let data = try? JSONEncoder().encode(sources),
-              let str = String(data: data, encoding: .utf8)
-        else { return "[]" }
-        return str
+        Self.exportJSON(sources)
     }
 
     nonisolated func exportToJSON(ids: [UUID]) -> String {
         // Set, not `Array.contains`: 匯出選中／匯出該分組 over a large pack was O(sources × ids).
         let wanted = Set(ids)
         let selected = sources.filter { wanted.contains($0.id) }
-        guard let data = try? JSONEncoder().encode(selected),
-              let str = String(data: data, encoding: .utf8)
-        else { return "[]" }
-        return str
+        return Self.exportJSON(selected)
+    }
+
+    /// The export text for `sources`, or `[]` with the reason logged when they do not encode.
+    private nonisolated static func exportJSON(_ sources: [BookSource]) -> String {
+        do {
+            return String(decoding: try JSONEncoder().encode(sources), as: UTF8.self)
+        } catch {
+            AppLogger.error("Book source export did not encode", error: error, context: [
+                "count": sources.count,
+            ])
+            return "[]"
+        }
     }
 
     @discardableResult

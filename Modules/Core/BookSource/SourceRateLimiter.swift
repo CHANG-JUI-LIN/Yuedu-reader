@@ -94,6 +94,7 @@ enum SourceRateLimit {
                 }
                 windowStamps[key] = stamps
                 let waitSeconds = windowSeconds - now.timeIntervalSince(stamps[0])
+                // convention-allow: silent-try sleep throws only on cancellation, which the loop's isCancelled check handles
                 try? await Task.sleep(
                     nanoseconds: UInt64(Swift.max(0.01, waitSeconds) * 1_000_000_000)
                 )

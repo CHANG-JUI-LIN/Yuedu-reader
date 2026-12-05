@@ -33,8 +33,7 @@ struct LegadoRequestParser {
         )
 
         guard let endBrace = optionsText.lastIndex(of: "}"),
-            let data = optionsText[..<optionsText.index(after: endBrace)].data(using: .utf8),
-            let options = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let options = optionsObject(String(optionsText[..<optionsText.index(after: endBrace)]))
         else {
             return ChapterRequestSpec(
                 url: urlPart,
@@ -61,17 +60,43 @@ struct LegadoRequestParser {
         )
     }
 
+    /// The request options after the URL's `,`. Options that still fail to parse after
+    /// normalization (a JS expression, a stray quote) leave the request a plain GET without
+    /// its headers or body, which is worth a line in the log when a chapter then fails.
+    private static func optionsObject(_ text: String) -> [String: Any]? {
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        } catch {
+            AppLogger.parse("Chapter request options are not JSON; requesting as a plain GET", error: error, context: [
+                "options": String(text.prefix(160)),
+            ], level: .warning)
+            return nil
+        }
+        guard let options = parsed as? [String: Any] else {
+            AppLogger.parse("Chapter request options are not an object; requesting as a plain GET", context: [
+                "options": String(text.prefix(160)),
+            ], level: .warning)
+            return nil
+        }
+        return options
+    }
+
     private static func stringifyJSONValue(_ value: Any?) -> String? {
         guard let value else { return nil }
         if value is NSNull { return nil }
         if let string = value as? String { return string }
-        guard JSONSerialization.isValidJSONObject(value),
-              let data = try? JSONSerialization.data(withJSONObject: value),
-              let string = String(data: data, encoding: .utf8)
-        else {
+        guard JSONSerialization.isValidJSONObject(value) else {
             return String(describing: value)
         }
-        return string
+        do {
+            return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+        } catch {
+            AppLogger.parse("Chapter request option value did not re-encode", error: error, context: [
+                "type": String(describing: type(of: value)),
+            ], level: .warning)
+            return String(describing: value)
+        }
     }
 
     private static func stringDictionary(from value: Any?) -> [String: String] {

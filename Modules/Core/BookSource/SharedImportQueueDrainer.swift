@@ -435,7 +435,7 @@ final class SharedImportQueueDrainer: ObservableObject {
             guard FileManager.default.fileExists(atPath: fileURL.path) else {
                 throw ImportError.missingQueuedFile(fileURL.path)
             }
-            defer { try? FileManager.default.removeItem(at: fileURL) }
+            defer { Self.removeStagedItem(at: fileURL) }
             return try await importFilePayload(fileURL, suggestedFilename: payload.suggestedFilename)
 
         case .remoteURL:
@@ -482,7 +482,7 @@ final class SharedImportQueueDrainer: ObservableObject {
             guard let staged else {
                 return try await importBookFile(url)
             }
-            defer { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent()) }
+            defer { Self.removeStagedItem(at: staged.deletingLastPathComponent()) }
             return try await importBookFile(staged)
         }
     }
@@ -563,7 +563,7 @@ final class SharedImportQueueDrainer: ObservableObject {
                 fileExtension: ext,
                 suggestedFilename: suggestedFilename
             )
-            defer { try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent()) }
+            defer { Self.removeStagedItem(at: tempURL.deletingLastPathComponent()) }
             return try await importBookFile(tempURL)
         }
     }
@@ -607,6 +607,20 @@ final class SharedImportQueueDrainer: ObservableObject {
     /// carries no title of its own, so writing the payload as `<UUID>.pdf` put a
     /// UUID on the shelf instead of the shared file's name. Each payload gets its
     /// own directory so the real name can be used verbatim.
+    /// Removes a queued file or a staging directory once its import is over. One already gone
+    /// is fine; one that stays behind keeps a whole book in the app's storage, so it is logged.
+    private nonisolated static func removeStagedItem(at url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            AppLogger.error("Shared import left a staged item behind", error: error, context: [
+                "item": url.lastPathComponent,
+            ])
+        }
+    }
+
     private func writeTemporaryPayload(
         _ data: Data,
         fileExtension: String,
@@ -643,7 +657,7 @@ final class SharedImportQueueDrainer: ObservableObject {
             return destination
         } catch {
             AppLogger.error("Shared import could not restage \(suggestedFilename)", error: error)
-            try? FileManager.default.removeItem(at: directory)
+            Self.removeStagedItem(at: directory)
             throw error
         }
     }
@@ -807,6 +821,7 @@ enum SharedImportPayloadClassifier {
 
     private static func readSample(from url: URL) throws -> Data {
         let handle = try FileHandle(forReadingFrom: url)
+        // convention-allow: silent-try closing a read-only handle after the read has nothing left to lose
         defer { try? handle.close() }
         return try handle.read(upToCount: 4096) ?? Data()
     }

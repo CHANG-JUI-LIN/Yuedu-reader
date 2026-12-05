@@ -4,39 +4,47 @@ import Foundation
 // MARK: - Safe Decoding Extensions (null / missing key / type mismatch tolerance)
 
 extension KeyedDecodingContainer {
+    /// One candidate type of a tolerant decode. Legado packs write the same field as a string,
+    /// a number or a bool depending on the exporter, so a type mismatch here means "try the
+    /// next candidate", and each `safe*` caller has its documented default when none fits.
+    func probe<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        // convention-allow: silent-try a mismatch only hands the field to the next candidate type
+        try? decodeIfPresent(type, forKey: key)
+    }
+
     /// Returns "" when encountering null or missing key, without throwing
     func safeString(forKey key: Key) -> String {
-        if let s = try? decodeIfPresent(String.self, forKey: key) { return s }
+        if let s = probe(String.self, forKey: key) { return s }
         // Some Legado fields may be serialized as numbers instead of strings
-        if let i = try? decodeIfPresent(Int.self, forKey: key) { return String(i) }
-        if let d = try? decodeIfPresent(Double.self, forKey: key) { return String(d) }
-        if let b = try? decodeIfPresent(Bool.self, forKey: key) { return b ? "true" : "false" }
+        if let i = probe(Int.self, forKey: key) { return String(i) }
+        if let d = probe(Double.self, forKey: key) { return String(d) }
+        if let b = probe(Bool.self, forKey: key) { return b ? "true" : "false" }
         return ""
     }
 
     /// Int tolerant decoding: accepts Int, String("0"), Double, Bool
     func safeInt(forKey key: Key) -> Int {
-        if let i = try? decodeIfPresent(Int.self, forKey: key) { return i }
-        if let s = try? decodeIfPresent(String.self, forKey: key), let i = Int(s) { return i }
-        if let d = try? decodeIfPresent(Double.self, forKey: key) { return Int(d) }
-        if let b = try? decodeIfPresent(Bool.self, forKey: key) { return b ? 1 : 0 }
+        if let i = probe(Int.self, forKey: key) { return i }
+        if let s = probe(String.self, forKey: key), let i = Int(s) { return i }
+        if let d = probe(Double.self, forKey: key) { return Int(d) }
+        if let b = probe(Bool.self, forKey: key) { return b ? 1 : 0 }
         return 0
     }
 
     /// Int64 tolerant decoding: accepts Int64, Int, String, Double
     func safeInt64(forKey key: Key) -> Int64 {
-        if let i = try? decodeIfPresent(Int64.self, forKey: key) { return i }
-        if let i = try? decodeIfPresent(Int.self, forKey: key) { return Int64(i) }
-        if let s = try? decodeIfPresent(String.self, forKey: key), let i = Int64(s) { return i }
-        if let d = try? decodeIfPresent(Double.self, forKey: key) { return Int64(d) }
+        if let i = probe(Int64.self, forKey: key) { return i }
+        if let i = probe(Int.self, forKey: key) { return Int64(i) }
+        if let s = probe(String.self, forKey: key), let i = Int64(s) { return i }
+        if let d = probe(Double.self, forKey: key) { return Int64(d) }
         return 0
     }
 
     /// Bool tolerant decoding: accepts Bool, Int(0/1), String("true"/"false"/"0"/"1")
     func safeBool(forKey key: Key, defaultValue: Bool = false) -> Bool {
-        if let b = try? decodeIfPresent(Bool.self, forKey: key) { return b }
-        if let i = try? decodeIfPresent(Int.self, forKey: key) { return i != 0 }
-        if let s = try? decodeIfPresent(String.self, forKey: key) {
+        if let b = probe(Bool.self, forKey: key) { return b }
+        if let i = probe(Int.self, forKey: key) { return i != 0 }
+        if let s = probe(String.self, forKey: key) {
             let lower = s.lowercased()
             if lower == "true" || lower == "1" { return true }
             if lower == "false" || lower == "0" { return false }
@@ -44,13 +52,39 @@ extension KeyedDecodingContainer {
         return defaultValue
     }
 
-    /// Legado rules may be objects or JSON strings (double-encoded during backup/export)
+    /// Legado rules may be objects or JSON strings (double-encoded during backup/export).
+    ///
+    /// A missing, null or blank rule is legitimately absent and returns nil quietly. A rule
+    /// that is present but decodes neither way is a malformed source: it still returns nil,
+    /// so one bad rule does not reject the whole source, but the reason is logged.
     func decodeRule<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
-        if let obj = try? decodeIfPresent(T.self, forKey: key) { return obj }
-        if let str = try? decodeIfPresent(String.self, forKey: key),
-           let data = str.data(using: .utf8),
-           let obj = try? JSONDecoder().decode(T.self, from: data) { return obj }
-        return nil
+        let objectError: Error
+        do {
+            return try decodeIfPresent(T.self, forKey: key)
+        } catch {
+            objectError = error
+        }
+        guard let text = probe(String.self, forKey: key) else {
+            // Some exporters write an unset rule as `[]`; that is absent, not malformed.
+            if probe([String].self, forKey: key)?.isEmpty == true { return nil }
+            AppLogger.parse("Book source rule is neither an object nor a JSON string", error: objectError, context: [
+                "key": key.stringValue,
+                "type": String(describing: T.self),
+            ], level: .warning)
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            return try JSONDecoder().decode(T.self, from: Data(trimmed.utf8))
+        } catch {
+            AppLogger.parse("Book source rule string is not valid rule JSON", error: error, context: [
+                "key": key.stringValue,
+                "type": String(describing: T.self),
+                "head": String(trimmed.prefix(120)),
+            ], level: .warning)
+            return nil
+        }
     }
 }
 
@@ -351,7 +385,8 @@ struct BookSource: Identifiable, Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id               = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        // Legado sources carry no id; ours do. Anything else gets a fresh one, as before.
+        id               = c.probe(UUID.self, forKey: .id) ?? UUID()
         bookSourceName   = c.safeString(forKey: .bookSourceName)
         bookSourceUrl    = c.safeString(forKey: .bookSourceUrl)
         bookSourceGroup  = c.safeString(forKey: .bookSourceGroup)
@@ -607,6 +642,7 @@ enum OnlineBookContentInference {
         let json = text[text.index(before: comma.upperBound)...]
         guard let data = json.data(using: .utf8) else { return nil }
         // Many options are JS object literals rather than JSON; those name no kind here.
+        // convention-allow: silent-try a JS object literal is expected here and names no kind
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
@@ -627,6 +663,7 @@ enum OnlineBookContentInference {
             let rawBase64 = String(text[base64Start..<base64End])
             let decodedBase64 = rawBase64.removingPercentEncoding ?? rawBase64
             if let data = Data(base64Encoded: decodedBase64),
+               // convention-allow: silent-try a payload that is not a JSON object names no kind
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 payloads.append(json)
             }
@@ -760,6 +797,7 @@ enum OnlineBookContentInference {
               let json = BookSourceRuntimeStateStore.shared
                   .sourceVariableJSON(for: sourceURL),
               let data = json.data(using: .utf8),
+              // convention-allow: silent-try a source's variable may be any string; only a JSON object carries mode markers
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
 
@@ -1000,12 +1038,12 @@ extension BookSource {
             || (urlContainsRuntimeTemplate(url) && !Self.isLegacyPostSearchURL(url))
     }
 
+    /// A `{{…}}` template; the captured group is the expression.
+    private static let runtimeTemplateRegex = try! NSRegularExpression(pattern: #"\{\{([\s\S]*?)\}\}"#)
+
     private func urlContainsRuntimeTemplate(_ url: String) -> Bool {
         guard url.contains("{{") else { return false }
-        guard let regex = try? NSRegularExpression(pattern: #"\{\{([\s\S]*?)\}\}"#) else {
-            return false
-        }
-
+        let regex = Self.runtimeTemplateRegex
         let nsRange = NSRange(url.startIndex..., in: url)
         return regex.matches(in: url, range: nsRange).contains { match in
             guard let range = Range(match.range(at: 1), in: url) else { return false }
