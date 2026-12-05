@@ -1,6 +1,36 @@
-# Swift 6 語言模式遷移計畫（2026-10-17，草案，未開始）
+# Swift 6 語言模式遷移計畫（2026-10-17 草案；2026-10-26 已完成）
 
-背景：`project.pbxproj` 5 個 target × Debug/Release 共 10 處都是 `SWIFT_VERSION = 5.0`；`xcconfig/Yuedu-reader_common.xcconfig`（寫著 6.0）沒被引用，是死設定。詳見 `Technotes/AppleSkillsAudit-2026-10-17.md` 第 1 項。使用者於 2026-10-17 選擇「規劃 Swift 6 遷移」。
+## 現況（2026-12-05 對照 pbxproj 與 git log 更新）
+
+**遷移已完成。** 5 個 target 的 Debug／Release 都是 `SWIFT_VERSION = 6.0`；`yuedu app` 另有 `SWIFT_STRICT_CONCURRENCY = complete` 和 9 個 upcoming feature 旗標。`AGENTS.md`（Project 一節）已寫明「Swift 6.0 language mode with strict concurrency `complete`」。下面「合約」以後是動工前的原計畫，留作紀錄；實際走法與它不同處以這一節為準。
+
+實際順序（commit 訊息裡的階段編號沿用當時的工作清單，不完全對應下面的 0–5）：
+
+| 日期 | commit | 內容 |
+|---|---|---|
+| 2026-10-17 | `0d455c1b` | app target 改 `SWIFT_STRICT_CONCURRENCY = targeted` |
+| 2026-10-18 | `0ff58ed5` | 打開四個零語意風險旗標：DeprecateApplicationMain、NonfrozenEnumExhaustivity、ImportObjcForwardDeclarations、ForwardTrailingClosures |
+| 2026-10-18 | `33a9cab2` | GlobalConcurrency，隔離 15 個全域可變變數 |
+| 2026-10-18 | `d7d176c2` | IsolatedDefaultValues、DisableOutwardActorInference |
+| 2026-10-18 | `73ea3300`…`24b10a16` | 6a–6c：BookStore／iCloud 上主執行緒、各服務改成受檢的 Sendable、RegionBasedIsolation |
+| 2026-10-19 | `be0b0e04`…`56074f03` | 6d：清掉 complete 才有的診斷，app target 改 `complete`（33 個警告、0 錯誤） |
+| 2026-10-19 | `98cfc4d9`…`a77a22d7` | 6e：`JSConfined` 包 JavaScriptCore 交接、TTS 引擎上主執行緒、每個來源一個 script host、`GlobalSettings` 上主執行緒並給 Sendable 快照 |
+| 2026-10-19 | `c36715f0` | Widget、ShareExtension 改 Swift 6（先導，對應原第 4 階段） |
+| 2026-10-21 | `d1f7acbd` | appTests、appUITests 改 Swift 6 |
+| 2026-10-26 | `77799adb` | `yuedu app` 改 Swift 6；修掉 SE-0423 執行期隔離陷阱（`AudiobookPlayer`、`TTSCoordinator` 的 MediaPlayer handler、`GlobalSettings` 的樣式資產訂閱、`SystemVoicePickerView`）。全套單元測試無崩潰，剩 26 個失敗在 Swift 5 下一樣失敗；app 警告 16 → 6，無並發相關 |
+
+原計畫裡還沒做、或結果跟合約不符的：
+
+- **第 0 階段沒做**：`xcconfig/Yuedu-reader_common.xcconfig` 仍未被 pbxproj 引用（base configuration 只有 `Yuedu-reader_version.xcconfig`）。它寫的 `SWIFT_VERSION = 6.0` 現在剛好與實際一致，但仍是死設定；刪或接上要維護者決定。
+- **`NonisolatedNonsendingByDefault` 刻意沒開**（`77799adb`）：它會改變 `nonisolated async` 的執行位置，要另外量測與驗證。
+- **app 與測試的並發模式仍不一致**：appTests／appUITests 有 `SWIFT_APPROACHABLE_CONCURRENCY = YES`，app target 沒有。
+- **合約的「只減不增」沒守住**（`git grep` 計 `Modules/`＋`Targets/` 的 `.swift`，含註解）：`@unchecked Sendable` 65 → 78、`nonisolated(unsafe)` 22 → 25、`@preconcurrency` 9 → 19（2026-10-17 `6467dd9a` → 2026-12-05 `10f09a0`）。新增的是否都照規定寫了擋什麼、何時可刪，沒有逐一查。
+- 驗收要求的 `SourcePerfTrace` 翻頁／開書前後毫秒數，commit 訊息裡沒有記錄。
+
+---
+
+
+背景（2026-10-17 當時）：`project.pbxproj` 5 個 target × Debug/Release 共 10 處都是 `SWIFT_VERSION = 5.0`；`xcconfig/Yuedu-reader_common.xcconfig`（寫著 6.0）沒被引用，是死設定。詳見 `Technotes/AppleSkillsAudit-2026-10-17.md` 第 1 項。使用者於 2026-10-17 選擇「規劃 Swift 6 遷移」。
 
 ## 合約
 
