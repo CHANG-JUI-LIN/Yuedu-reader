@@ -1157,8 +1157,9 @@ enum DSLayout {
     static let interfaceGlowOuterOpacity: Double = 0.5
     /// Inner glow opacity at 光暈強度 100%.
     static let interfaceGlowInnerOpacity: Double = 0.3
-    /// How far a grouped-section row's glass overhangs the row top and bottom, so the
-    /// glass rim lands in the clipped-off overhang rather than between rows (FB-205).
+    /// How far a list row's glass overhangs the row top and bottom, so the glass rim
+    /// lands in the overhang the row background clips off rather than between rows
+    /// (FB-205).
     /// Comfortably wider than the rim and its edge refraction.
     static let interfaceSectionGlassBleed: CGFloat = 40
     /// Height of the 界面效果 live preview card.

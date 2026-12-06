@@ -246,10 +246,13 @@ private struct InterfaceCardSurfaceModifier<SurfaceShape: Shape>: ViewModifier {
 /// a bright rim on the bottom of one row and the top of the next — a glowing groove
 /// between every pair of rows instead of a hairline (FB-205; `glassEffectUnion` cannot
 /// merge them, the rows are in different cells). So the row's glass overhangs the row
-/// top and bottom by `DSLayout.interfaceSectionGlassBleed`: the cell clips the
-/// overhang, the rims fall outside what is drawn, and adjacent rows read as one
-/// continuous surface with the list's own separator between them. This relies on the
-/// list clipping each row's background to the row, which iOS 26 and 27 both do.
+/// top and bottom by `DSLayout.interfaceSectionGlassBleed` and the row background clips
+/// the overhang itself: the rims fall outside what is drawn, and adjacent rows read as
+/// one continuous surface with the list's own separator between them.
+///
+/// The clip is ours, not the list's. An inset-grouped list clips each row's background
+/// to the row; a `.plain` list does not, so there the next row's overhang was drawn
+/// over the row above it and blurred its text and switch (FB-301, 替換規則).
 private struct InterfaceSectionSurfaceModifier: ViewModifier {
     let fill: Color
 
@@ -265,6 +268,7 @@ private struct InterfaceSectionSurfaceModifier: ViewModifier {
                     glassVerticalBleed: DSLayout.interfaceSectionGlassBleed
                 )
             )
+            .clipped()
         )
     }
 }
@@ -459,4 +463,19 @@ private struct InterfaceGlowModifier<SurfaceShape: Shape>: ViewModifier {
         .softScrollEdges()
         .scrollContentBackground(.hidden)
     }
+}
+
+/// A `.plain` list does not clip a row's background, so the surface clips its own
+/// overhang: each row's text stays readable with 分組卡片 on (FB-301).
+#Preview("界面效果 — plain 清單") {
+    List {
+        ForEach(0..<4, id: \.self) { index in
+            Text("第 \(index + 1) 列")
+                .font(DSFont.body)
+                .interfaceSectionSurface()
+        }
+    }
+    .listStyle(.plain)
+    .scrollContentBackground(.hidden)
+    .background(DSColor.groupedBackground)
 }
