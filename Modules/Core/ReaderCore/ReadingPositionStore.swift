@@ -2,10 +2,9 @@ import Foundation
 
 protocol ReadingPositionStore: AnyObject, Sendable {
     func save(_ position: CoreTextReadingPosition, for bookId: String) async
-    /// Saves a place the reader chose: a 目錄 entry, a link. It is reading wherever it
-    /// lands, where `save` takes a place equal to the saved one, or the book's start, for a
-    /// reader settling where it opened.
-    func saveChosen(_ position: CoreTextReadingPosition, for bookId: String) async
+    /// Saves a place saying how the reader came to it (`ReadingPositionArrival`); `save`
+    /// alone is a reader resting where it was put.
+    func save(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) async
     func load(for bookId: String) async -> CoreTextReadingPosition?
     func loadSync(for bookId: String) -> CoreTextReadingPosition?
     func flush(for bookId: String) async
@@ -26,7 +25,9 @@ protocol ReadingPositionStore: AnyObject, Sendable {
 }
 
 extension ReadingPositionStore {
-    func saveChosen(_ position: CoreTextReadingPosition, for bookId: String) async { await save(position, for: bookId) }
+    func save(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) async {
+        await save(position, for: bookId)
+    }
     func txtIndexStamp(for bookId: String) -> String? { nil }
     /// A store that holds no TXT places has none to convert.
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
@@ -49,32 +50,34 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     }
 
     func save(_ position: CoreTextReadingPosition, for bookId: String) async {
-        write(position, for: bookId, chosen: false)
+        write(position, for: bookId, arrival: .resting)
     }
 
-    func saveChosen(_ position: CoreTextReadingPosition, for bookId: String) async {
-        write(position, for: bookId, chosen: true)
+    func save(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) async {
+        write(position, for: bookId, arrival: arrival)
     }
 
-    private func write(_ position: CoreTextReadingPosition, for bookId: String, chosen: Bool) {
+    private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) {
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
         let identities = TXTIndexIdentities.shared
         let replacesApart = identities.positionIsApart(bookId: bookId)
-        if replacesApart, !chosen {
+        if replacesApart, arrival != .chosen {
             // The saved position is another device's, in another chapter index. The place this
-            // reader opened at is not reading: only a place read to replaces it (FB-296).
+            // reader opened at is not reading, and its first page settles like any page: only
+            // a place read to, or the start when the reader chose it, replaces it (FB-296).
             guard position.spineIndex != 0 || position.charOffset != 0 else { return }
             // Nor is that device's own place, which a session that restored it before the
             // index was known may still hold: saved again, it would go out as this index's.
-            if let data = try? Data(contentsOf: fileURL(for: bookId)),
+            // A page turned to is reading, the same coordinates or not.
+            if arrival == .resting, let data = try? Data(contentsOf: fileURL(for: bookId)),
                let stored = try? decoder.decode(CoreTextReadingPosition.self, from: data),
                stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return }
         }
         let txtIndex = identities.stamp(for: bookId)
         let stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
         let url = fileURL(for: bookId)
-        if !chosen, !replacesApart, let txtIndex, let data = try? Data(contentsOf: url),
+        if arrival == .resting, !replacesApart, let txtIndex, let data = try? Data(contentsOf: url),
            let saved = try? decoder.decode(StoredPosition.self, from: data) {
             // A TXT place saved again where it stands is not reading: the reader saves as it
             // closes, read or not. Written, an unstamped place would carry this device's
@@ -321,6 +324,18 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         }
         return written
     }
+}
+
+/// How the reader came to the place being saved. A TXT place is only coordinates, and
+/// another device's count in another index (FB-296): what the coordinates cannot tell, the
+/// arrival does.
+enum ReadingPositionArrival: Sendable {
+    /// Where a restore or a mode switch put them, saved as the reader closes.
+    case resting
+    /// A page turned to, a scroll.
+    case read
+    /// A 目錄 entry, a link, a chapter picked on 作品詳情.
+    case chosen
 }
 
 /// One book's saved text-reader position as iCloud syncs it: what its file holds, the stamps

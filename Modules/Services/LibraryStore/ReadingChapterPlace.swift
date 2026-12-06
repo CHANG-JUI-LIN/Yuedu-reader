@@ -22,7 +22,7 @@ struct ReadingChapterPlace {
         case .audio, .video:
             store.updateAudioPosition(bookId: bookId, chapter: index, time: 0, totalChapters: total, forceSave: true)
         default:
-            await positionStore.saveChosen(CoreTextReadingPosition(spineIndex: index, charOffset: 0), for: bookId.uuidString)
+            await positionStore.save(CoreTextReadingPosition(spineIndex: index, charOffset: 0), for: bookId.uuidString, arrival: .chosen)
         }
     }
 

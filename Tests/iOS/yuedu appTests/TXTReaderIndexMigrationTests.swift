@@ -490,8 +490,8 @@ struct TXTReaderIndexMigrationTests {
     /// of the same number as the one kept apart, or the book's start. Told from a reader
     /// settling where it opened only by its coordinates, it was not saved, and the book
     /// opened at its start again.
-    @Test(arguments: [CoreTextReadingPosition(spineIndex: 8, charOffset: 0), .chapterStart(0)])
-    func aPlaceChosenReplacesOneKeptApart(chosen: CoreTextReadingPosition) async throws {
+    @Test(arguments: [CoreTextReadingPosition(spineIndex: 8, charOffset: 0), .chapterStart(0)], [false, true])
+    func aPlaceGoneToReplacesOneKeptApart(chosen: CoreTextReadingPosition, turnsPage: Bool) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -510,11 +510,52 @@ struct TXTReaderIndexMigrationTests {
                     footerHeight: 0, writingMode: .horizontal),
                 pagingStyle: .curl),
             positionStore: positions, bookId: id)
-        navigator.jump(to: chosen)
+        if turnsPage {
+            // A first chapter of one page: the page turned to is the other device's coordinates.
+            navigator.settle(at: chosen, pageIndex: 1, totalPages: 9)
+        } else {
+            navigator.jump(to: chosen)
+        }
         await navigator.flush()
+        // The first page of a book opened at its start settles like any page: not reading.
+        if turnsPage, chosen == .chapterStart(0) {
+            #expect(TXTIndexIdentities.shared.positionIsApart(bookId: id))
+            #expect(positions.txtIndexStamp(for: id) == "theirs")
+            return
+        }
         #expect(positions.loadSync(for: id) == chosen)
         #expect(positions.txtIndexStamp(for: id) == "ours")
         #expect(!TXTIndexIdentities.shared.positionIsApart(bookId: id))
+    }
+
+    /// A reader resting where the restore put it saves as it closes, and that is not reading:
+    /// the place kept apart stays, and so does an unstamped one, unstamped.
+    @Test func aRestoredReaderClosingSavesNoReading() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        defer { TXTIndexIdentities.shared.close(bookId: id) }
+        let place = CoreTextReadingPosition(spineIndex: 2, charOffset: 7)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: place)])
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "ours")
+        let navigator = ReaderNavigator(
+            initialState: ReaderPresentationState(
+                location: .chapterStart(0), direction: .ltr, spreadMode: .singlePage,
+                viewportSize: CGSize(width: 320, height: 480),
+                appearance: ReaderAppearance(theme: .sepia, fontSize: 17, lineHeightMultiple: 1.5,
+                    lineSpacing: 0, paragraphSpacing: 8, letterSpacing: 0, marginH: 0, marginV: 0,
+                    footerHeight: 0, writingMode: .horizontal),
+                pagingStyle: .curl),
+            positionStore: positions, bookId: id)
+        #expect(navigator.restoreSync().coreTextPosition == place)
+        // The page showing it settles, unpersisted, and the restore lands on it.
+        navigator.settle(at: .chapterStart(2), pageIndex: 3, totalPages: 9, persist: false)
+        navigator.restore(to: place)
+        await navigator.flush()
+        #expect(positions.txtIndexStamp(for: id) == nil)
+        #expect(positions.loadSync(for: id) == place)
     }
 
     /// A save that fails leaves the record as it was, and with it what reads it: the

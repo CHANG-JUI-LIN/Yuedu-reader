@@ -542,8 +542,11 @@ extension ReaderView {
         guard ReaderProgressSyncPolicy.canPublishIndexPosition(
             isTXT: book?.resolvedPipelineKind == .txt, indexReady: txtIndexReady
         ) else { return }
+        // Where the session already is, there is nothing to commit: a commit is somewhere
+        // the reader scrolled to, and one made of a book closed unread was saved as reading.
         if usesSessionLocalScrollProgress,
-           let position = autoScrollHandle.positionForPersistence?() {
+           let position = autoScrollHandle.positionForPersistence?(),
+           position != readerSessionCoordinator?.state.location.coreTextPosition {
             moveReaderSession(to: position, source: .scrollCommit)
         }
         let wasRestoring = isRestoringPosition
