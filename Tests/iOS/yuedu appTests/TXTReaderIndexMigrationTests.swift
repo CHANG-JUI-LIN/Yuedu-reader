@@ -498,6 +498,28 @@ struct TXTReaderIndexMigrationTests {
         #expect(positions.txtIndexStamp(for: id) == nil)
     }
 
+    /// A place of another index synced in after the reader opened is not replaced by closing unread.
+    @Test func aPlaceSyncedIntoAnOpenReaderOutlivesClosingUnread() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        defer { TXTIndexIdentities.shared.close(bookId: id) }
+        let opened = CoreTextReadingPosition(spineIndex: 3, charOffset: 7)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: opened)])
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "ours")
+        let theirs = CoreTextReadingPosition(spineIndex: 40, charOffset: 2)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: theirs, txtIndex: "theirs")])
+        await positions.save(opened, for: id, arrival: .resting)
+        #expect(positions.syncItems().first?.item.position == theirs)
+        #expect(positions.txtIndexStamp(for: id) == "theirs")
+        // Reading here replaces it.
+        await positions.save(opened, for: id, arrival: .read)
+        #expect(positions.syncItems().first?.item.position == opened)
+        #expect(positions.txtIndexStamp(for: id) == "ours")
+    }
+
     @Test func aPositionKeptApartIsReplacedOnlyByReading() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

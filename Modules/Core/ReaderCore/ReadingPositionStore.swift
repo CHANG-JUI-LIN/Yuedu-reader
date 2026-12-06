@@ -88,6 +88,10 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             let reading = localReading(of: data, bookId: bookId)
             if reading?.txtIndex == txtIndex, reading?.position == position { return }
             if reading == nil, saved.txtIndex == nil, saved.position == position { return }
+            // A sync replaced the record while the reader stayed open, with a place another
+            // device read through another index: what the open found apart no longer says so.
+            // Where the reader rests is the older place, and not reading.
+            if let theirs = reading?.txtIndex ?? saved.txtIndex, theirs != txtIndex { return }
         }
         do {
             try encoder.encode(stored).write(to: url, options: .atomic)
