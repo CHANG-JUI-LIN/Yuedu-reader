@@ -177,6 +177,16 @@ struct TXTChapterRuleTests {
             }
         }
         func txtIndexStamp(for bookId: String) -> String? { lock.withLock { stamp } }
+        func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
+                                  to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool {
+            try lock.withLock {
+                if value == position, stamp == txtIndex { return true }
+                guard value == original, stamp == originalStamp else { return false }
+                value = position
+                stamp = txtIndex
+                return true
+            }
+        }
         func load(for bookId: String) async -> CoreTextReadingPosition? { loadSync(for: bookId) }
         func loadSync(for bookId: String) -> CoreTextReadingPosition? { lock.withLock { value } }
         func flush(for bookId: String) async {}

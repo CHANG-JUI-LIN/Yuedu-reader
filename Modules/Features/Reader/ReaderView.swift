@@ -1295,6 +1295,15 @@ struct ReaderView: View {
             }
         }
 
+        // The page that shows the saved position is where the reader was put, not a page
+        // turned to. A TXT is past `isRestoringPosition` by now, and this saved the page's
+        // start over the offset: a book opened and closed unread went to the other devices
+        // as read here (FB-296).
+        guard deliveredRestore == nil else {
+            progressTrace("onPageChanged skipPersist page=\(newPage) reason=restoreDelivered")
+            return
+        }
+
         guard ReaderProgressSyncPolicy.shouldPersistOnPageChanged(
             isCoreTextReady: epubRenderer.isCoreTextReady,
             totalPages: engine.totalPages,

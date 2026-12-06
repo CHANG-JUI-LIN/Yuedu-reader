@@ -478,7 +478,9 @@ struct CoreTextScrollTests {
         #expect(abs(column.rightEdge - (reader.window.bounds.width - inset)) <= 1,
                 "column \(column) offset=\(reader.collectionView.contentOffset.x)")
         let saved = try #require(reader.controller.positionForPersistence())
-        #expect(saved == CoreTextReadingPosition(spineIndex: 0, charOffset: column.start), "target \(target)")
+        // Nobody scrolled: the place is the one the reader was put at, not its column's start,
+        // which would save a book opened and closed unread somewhere new (FB-296).
+        #expect(saved == CoreTextReadingPosition(spineIndex: 0, charOffset: target), "column \(column.start)")
 
         let reopened = try await Self.openVertical([chapter], at: saved.charOffset, sides: .init(left: inset, right: inset))
         defer { reopened.window.isHidden = true }

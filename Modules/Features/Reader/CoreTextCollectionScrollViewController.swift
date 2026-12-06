@@ -138,6 +138,12 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     private var autoScrollRemainder: CGFloat = 0
     /// The previous committed position, so each commit can record how far it moved.
     private var lastCommittedPosition: CoreTextReadingPosition?
+    /// The position last put on screen, the offset that put it there and the content it was
+    /// an offset into. While both stand, the reader is where they were put, and their position
+    /// is the one applied, not the start of the line it fell in (`positionForPersistence`).
+    /// A chapter inserted in front leaves the offset and changes what it shows: the content
+    /// is another size, and the screen is read again.
+    private var appliedLanding: (target: CoreTextReadingPosition, axisOffset: CGFloat, contentSize: CGSize)?
     private var hasKickedOffEngine = false
     private var pendingInitialChapter: Int = 0
     /// Set once a gesture has crossed into another segment, until the next gesture begins.
@@ -1311,6 +1317,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         // Checking it here rather than at each caller is deliberate: every structural
         // change funnels through this one call, so a new one cannot be added without
         // being covered.
+        appliedLanding = (expected, axisOffset, collectionView.contentSize)
         ReaderPositionSentry.shared.observeScrollGeometryChange(
             expected: expected,
             landed: visibleCanonicalPosition(),
@@ -2418,7 +2425,17 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
         guard hasAppliedReadingPosition, !isApplyingReadingPosition, !isResolvingViewport else { return nil }
         // On the way to another segment or axis: the reader's session already holds where they are going.
         guard segmentCrossStart == nil, !awaitsAxisReset else { return nil }
-        return visibleCanonicalPosition()
+        let visible = visibleCanonicalPosition()
+        // A saved offset falls inside a line at another width, and the line's start is what
+        // the screen reads back. Reported as the reader's place, a book opened and closed
+        // unread was saved somewhere new each time, and went to the other devices as read
+        // (FB-296). Nothing moved while the screen reads what the restore left on it.
+        // Sub-point differences are device-pixel quantisation, as in `noteScrollAttribution`.
+        if visible != nil, let applied = appliedLanding, applied.target == readingPosition,
+           abs(applied.axisOffset - axisOffset) <= 1, applied.contentSize == collectionView.contentSize {
+            return applied.target
+        }
+        return visible
     }
 
     private func commitProgress(readerDriven: Bool, reason: String) {
@@ -2465,6 +2482,10 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
         // are released. Bounding materialized frames by distance replaces the eviction
         // that used to ride on cell reuse.
         engine.trimMaterializedChunks(around: row)
+    }
+
+    private var axisOffset: CGFloat {
+        scrollAxis == .vertical ? collectionView.contentOffset.y : collectionView.contentOffset.x
     }
 
     private func visibleCanonicalPosition() -> CoreTextReadingPosition? {

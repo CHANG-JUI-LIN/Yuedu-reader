@@ -40,10 +40,13 @@ enum TXTReaderIndexMigrationService {
         /// v3: the chapter rules `indexes` came from. nil in v1/v2 journals, whose indexes
         /// the hard-coded patterns built, so the next open re-splits them again.
         let rulesFingerprint: String?
-        /// The position was read through the index this one replaces, so it is saved as this
-        /// index's even where it did not move; a later open would take the old stamp for
-        /// another device's. nil in journals from before stamps.
-        var restampsPosition: Bool?
+        /// The index `originalPosition` counted in when the journal was written; nil for an
+        /// unstamped one, and in journals from before stamps, whose positions all were.
+        var originalStamp: String?
+        /// The position was read through the index this one replaces, so it is this index's
+        /// from here on, moved or not (`ReadingPositionStore.convertSavedPosition`). nil in
+        /// journals from before conversions, which saved a position where it moved.
+        var convertsPosition: Bool?
     }
 
     /// Journal version written now; v1 and v2 remain replayable.
@@ -110,6 +113,7 @@ enum TXTReaderIndexMigrationService {
         }
         let bookId = preparation.bookId.uuidString
         let originalPosition = positions.loadSync(for: bookId)
+        let originalStamp = positions.txtIndexStamp(for: bookId)
         let target = TXTIndexIdentity.stamp(of: indexes, version: TXTChapterParser.indexVersion)
         let previous = TXTIndexIdentity.stamp(of: old, version: preparation.previousIndexVersion ?? TXTChapterParser.indexVersion)
         /// Only a place read through the old index moves: an unstamped one (every build before
@@ -158,7 +162,7 @@ enum TXTReaderIndexMigrationService {
         }
 
         let position: CoreTextReadingPosition?
-        let movesPosition = originalPosition != nil && countsInOldIndex(positions.txtIndexStamp(for: bookId))
+        let movesPosition = originalPosition != nil && countsInOldIndex(originalStamp)
         if let originalPosition, movesPosition {
             position = try await remap(originalPosition)
         } else {
@@ -194,8 +198,9 @@ enum TXTReaderIndexMigrationService {
                               fileSize: preparation.fileSize, encoding: preparation.encoding.rawValue, indexes: indexes,
                               originalPosition: originalPosition, position: position,
                               originalBookmarks: book.bookmarks, bookmarks: bookmarks,
-                              rulesFingerprint: preparation.ruleSet.fingerprint, restampsPosition: movesPosition)
-        guard positions.loadSync(for: preparation.bookId.uuidString) == originalPosition,
+                              rulesFingerprint: preparation.ruleSet.fingerprint,
+                              originalStamp: originalStamp, convertsPosition: movesPosition)
+        guard positions.loadSync(for: bookId) == originalPosition, positions.txtIndexStamp(for: bookId) == originalStamp,
               store.readingBook(id: preparation.bookId)?.bookmarks == book.bookmarks else {
             throw TXTLocationMigration.Failure.missingSourceIdentity
         }
@@ -238,9 +243,9 @@ enum TXTReaderIndexMigrationService {
                                       fileSize: preparation.fileSize, encoding: preparation.encoding.rawValue, indexes: indexes,
                                       originalPosition: position, position: position,
                                       originalBookmarks: book.bookmarks, bookmarks: book.bookmarks,
-                                      rulesFingerprint: preparation.ruleSet.fingerprint)
-                // A sync can have brought newer places while the chapters rendered. A journal
-                // of the older ones would be refused by `commit` at every later open.
+                                      rulesFingerprint: preparation.ruleSet.fingerprint, convertsPosition: false)
+                // A sync can have brought newer places while the chapters rendered. A
+                // journal of the older ones would be refused by `commit` at every later open.
                 guard positions.loadSync(for: bookId) == position,
                       store.readingBook(id: preparation.bookId)?.bookmarks == book.bookmarks else {
                     throw TXTLocationMigration.Failure.missingSourceIdentity
@@ -384,7 +389,7 @@ enum TXTReaderIndexMigrationService {
         let journal = Journal(version: journalVersion, bookId: preparation.bookId, fingerprint: preparation.fingerprint,
                               fileSize: preparation.fileSize, encoding: preparation.encoding.rawValue, indexes: indexes,
                               originalPosition: nil, position: nil, originalBookmarks: [], bookmarks: [],
-                              rulesFingerprint: preparation.ruleSet.fingerprint)
+                              rulesFingerprint: preparation.ruleSet.fingerprint, convertsPosition: false)
         try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
         return try await commit(journal, preparation: preparation, store: store, positions: positions, url: journalURL).indexes
     }
@@ -405,34 +410,20 @@ enum TXTReaderIndexMigrationService {
 
     private static func commit(_ journal: Journal, preparation: TXTReaderPreparation, store: BookStore,
                                positions: any ReadingPositionStore, url: URL) async throws -> Result {
-        let current = positions.loadSync(for: journal.bookId.uuidString)
-        guard current == journal.originalPosition || current == journal.position else {
-            throw TXTLocationMigration.Failure.missingSourceIdentity
-        }
         _ = try TXTLocationMigration(file: preparation.mappedTextFile, oldIndexes: journal.indexes, newIndexes: journal.indexes)
         try await store.commitTXTBookmarks(bookId: journal.bookId, original: journal.originalBookmarks, migrated: journal.bookmarks)
-        // A position that moved is saved at its new place. One that did not is saved again
-        // only to replace the stamp of the index this one replaces, which a later open would
-        // take for another device's. An unstamped one that did not move is left as it is: it
-        // reads as this device's either way, and a save would send it to the other devices
-        // as newly read, over what they read since.
+        // The position is not saved at its new place: it is read there (`convertSavedPosition`).
+        // The record that syncs stays as it is, so no merge takes the conversion for reading
+        // done now, and a place a sync brings at any moment is simply the one saved: it is
+        // kept, and `opened` tells whose it is, as for any synced place.
         let bookId = journal.bookId.uuidString
-        let replacesStamp = journal.restampsPosition == true && positions.txtIndexStamp(for: bookId) != nil
-        TXTIndexIdentities.shared.open(bookId: bookId, stamp: TXTIndexIdentity.stamp(of: journal.indexes,
-                                                                                   version: TXTChapterParser.indexVersion))
-        if let position = journal.position,
-           replacesStamp || position != journal.originalPosition || current != position {
-            // A sync can have brought another device's newer place while the bookmarks were
-            // written. It stays: `opened` tells whose it is, as for any synced place.
-            if positions.loadSync(for: bookId) == current {
-                await positions.save(position, for: bookId)
-                await positions.flush(for: bookId)
-                guard positions.loadSync(for: bookId) == position,
-                      !replacesStamp || positions.txtIndexStamp(for: bookId) == TXTIndexIdentities.shared.stamp(for: bookId) else {
-                    throw TXTLocationMigration.Failure.invalidPosition
-                }
-            } else {
-                AppLogger.cache("TXT index migration kept a position synced during the commit bookId=\(bookId)", level: .notice)
+        let stamp = TXTIndexIdentity.stamp(of: journal.indexes, version: TXTChapterParser.indexVersion)
+        TXTIndexIdentities.shared.open(bookId: bookId, stamp: stamp)
+        if let original = journal.originalPosition, let position = journal.position,
+           journal.convertsPosition ?? (position != original) {
+            if try !positions.convertSavedPosition(for: bookId, from: original, txtIndex: journal.originalStamp,
+                                                   to: position, txtIndex: stamp) {
+                AppLogger.cache("TXT index migration kept a position saved since bookId=\(bookId)", level: .notice)
             }
         }
         try TXTChapterParser.writeCachedIndexes(journal.indexes, bookId: journal.bookId,

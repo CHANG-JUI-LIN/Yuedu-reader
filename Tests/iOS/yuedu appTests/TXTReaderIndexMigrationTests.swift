@@ -30,6 +30,17 @@ struct TXTReaderIndexMigrationTests {
             }
         }
         func txtIndexStamp(for bookId: String) -> String? { lock.withLock { stamp } }
+        func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
+                                  to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool {
+            try lock.withLock {
+                guard !failWrites else { throw TXTLocationMigration.Failure.invalidPosition }
+                if value == position, stamp == txtIndex { return true }
+                guard value == original, stamp == originalStamp else { return false }
+                value = position
+                stamp = txtIndex
+                return true
+            }
+        }
         func load(for bookId: String) async -> CoreTextReadingPosition? { loadSync(for: bookId) }
         func loadSync(for bookId: String) -> CoreTextReadingPosition? { lock.withLock { value } }
         func flush(for bookId: String) async {}
@@ -265,9 +276,10 @@ struct TXTReaderIndexMigrationTests {
     }
 
     /// A parser version that splits the book as before moves nothing, and the position is
-    /// this index's all the same: left with the old stamp, the next open took it for another
-    /// device's and opened the book at its start.
-    @Test func aPositionThatDidNotMoveIsRestamped() async throws {
+    /// this index's all the same: read with the old stamp, the next open took it for another
+    /// device's and opened the book at its start. It is converted, never saved: a save would
+    /// reach the other devices as newly read, over what they read since.
+    @Test func aPositionThatDidNotMoveIsConvertedNotSaved() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -295,13 +307,14 @@ struct TXTReaderIndexMigrationTests {
         let place = CoreTextReadingPosition(spineIndex: 1, charOffset: 2)
         let positions = Positions(place, stamp: TXTIndexIdentity.stamp(of: first.indexes, version: 6))
         #expect(try await open(positions).restoredPosition == place)
-        #expect(positions.stamp == TXTIndexIdentity.stamp(of: first.indexes, version: TXTChapterParser.indexVersion))
+        let current = TXTIndexIdentity.stamp(of: first.indexes, version: TXTChapterParser.indexVersion)
+        #expect(positions.stamp == current)
+        #expect(positions.saves == 0)
         let again = try await open(positions)
         #expect(again.restoredPosition == place)
         #expect(!again.positionIsApart)
 
-        // An unstamped one that did not move is this device's either way. Saved again it
-        // would reach the other devices as newly read, over what they read since.
+        // So is an unstamped one.
         older["version"] = 6
         try JSONSerialization.data(withJSONObject: older).write(to: cache)
         let unstamped = Positions(place)
@@ -309,7 +322,141 @@ struct TXTReaderIndexMigrationTests {
         #expect(reopened.restoredPosition == place)
         #expect(!reopened.positionIsApart)
         #expect(unstamped.saves == 0)
-        #expect(unstamped.stamp == nil)
+        #expect(unstamped.stamp == current)
+    }
+
+    /// A sync can bring another device's place between a re-split's journal and its commit.
+    /// It is the place saved: kept, told apart by the open, and the index is published all
+    /// the same. The commit used to refuse it, and the book did not open again.
+    @Test func aPlaceSyncedDuringAResplitIsKeptAndTheIndexPublished() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("book.txt")
+        try Data("第1章 起\n內容一。\n第2章 承\n內容二。".utf8).write(to: file)
+        let book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+        let settings = EPUBTestFixtures.renderSettings()
+        let id = book.id.uuidString
+        let journal = StorageLocations.readingPosition.appendingPathComponent("\(id).txt-reindex.json")
+        defer {
+            TXTIndexIdentities.shared.close(bookId: id)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+            try? FileManager.default.removeItem(at: journal)
+        }
+        func open(_ positions: Positions) async throws -> TXTReaderIndexMigrationService.Result {
+            let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+            return try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions, settings: settings)
+        }
+        let first = try await open(Positions(nil))
+        let cache = StorageLocations.txtChapterCache.appendingPathComponent("\(id).json")
+        var older = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: cache)) as? [String: Any])
+        older["version"] = 6
+        try JSONSerialization.data(withJSONObject: older).write(to: cache)
+
+        let place = CoreTextReadingPosition(spineIndex: 1, charOffset: 2)
+        let positions = Positions(place, stamp: TXTIndexIdentity.stamp(of: first.indexes, version: 6))
+        positions.failWrites = true
+        await #expect(throws: TXTLocationMigration.Failure.self) { _ = try await open(positions) }
+        #expect(FileManager.default.fileExists(atPath: journal.path))
+        positions.failWrites = false
+        // The same chapter and offset, counted in another device's index: not this record.
+        positions.stamp = "theirs"
+
+        let result = try await open(positions)
+        #expect(result.positionIsApart)
+        #expect(result.restoredPosition == nil)
+        #expect(positions.value == place)
+        #expect(positions.stamp == "theirs")
+        #expect(positions.saves == 0)
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        let reopened = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        #expect(reopened.cachedChapterIndexes == first.indexes)
+    }
+
+    /// A re-split's conversion is read on this device and saved nowhere: the record that
+    /// syncs keeps its bytes and its time, so no merge ranks the conversion as reading done
+    /// now, over what another device read since. Reading replaces both.
+    @Test func aConvertedPositionIsReadWithoutBeingSaved() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        defer { TXTIndexIdentities.shared.close(bookId: id) }
+        let old = CoreTextReadingPosition(spineIndex: 2, charOffset: 7)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: old, txtIndex: "old")])
+        let file = directory.appendingPathComponent("\(id).json")
+        let past = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: file.path)
+        let bytes = try Data(contentsOf: file)
+        let synced = try #require(positions.syncItems().first)
+        func recordIsUntouched() throws -> Bool {
+            let now = try #require(positions.syncItems().first)
+            return try Data(contentsOf: file) == bytes && now.item == synced.item && now.savedAt == past
+                && positions.syncItems().count == 1
+        }
+
+        let moved = CoreTextReadingPosition(spineIndex: 0, charOffset: 90)
+        #expect(try positions.convertSavedPosition(for: id, from: old, txtIndex: "old", to: moved, txtIndex: "new"))
+        #expect(positions.loadSync(for: id) == moved)
+        #expect(positions.txtIndexStamp(for: id) == "new")
+        #expect(try recordIsUntouched())
+        // A commit replayed after an interruption finds it done.
+        #expect(try positions.convertSavedPosition(for: id, from: old, txtIndex: "old", to: moved, txtIndex: "new"))
+
+        // The reader restores it and closes unread.
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "new")
+        await positions.save(moved, for: id)
+        #expect(try recordIsUntouched())
+
+        // A second re-split starts from where the first one put it.
+        let again = CoreTextReadingPosition(spineIndex: 1, charOffset: 4)
+        #expect(try positions.convertSavedPosition(for: id, from: moved, txtIndex: "new", to: again, txtIndex: "newer"))
+        #expect(positions.loadSync(for: id) == again)
+        #expect(positions.txtIndexStamp(for: id) == "newer")
+        #expect(try recordIsUntouched())
+
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "newer")
+        let read = CoreTextReadingPosition(spineIndex: 1, charOffset: 300)
+        await positions.save(read, for: id)
+        #expect(positions.loadSync(for: id) == read)
+        #expect(positions.txtIndexStamp(for: id) == "newer")
+        #expect(positions.syncItems().first?.item == ReadingPositionSyncItem(bookId: id, position: read, countsPictures: true,
+                                                                             txtIndex: "newer"))
+        #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(id).txt-place.json").path))
+    }
+
+    /// A conversion is of one record. Another device's place that a sync writes before it or
+    /// after it is the place saved, the same chapter and offset in another index included.
+    @Test func aConversionHoldsOnlyForTheRecordItWasMadeFor() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        let old = CoreTextReadingPosition(spineIndex: 2, charOffset: 7)
+        let moved = CoreTextReadingPosition(spineIndex: 0, charOffset: 90)
+        func sync(_ position: CoreTextReadingPosition, _ stamp: String?) {
+            positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: position, txtIndex: stamp)])
+        }
+        // Before: the re-split spoke of the place counted in "old".
+        sync(old, "theirs")
+        #expect(try !positions.convertSavedPosition(for: id, from: old, txtIndex: "old", to: moved, txtIndex: "new"))
+        #expect(positions.loadSync(for: id) == old)
+        #expect(positions.txtIndexStamp(for: id) == "theirs")
+        // After.
+        sync(old, "old")
+        #expect(try positions.convertSavedPosition(for: id, from: old, txtIndex: "old", to: moved, txtIndex: "new"))
+        #expect(positions.loadSync(for: id) == moved)
+        sync(old, "theirs")
+        #expect(positions.loadSync(for: id) == old)
+        #expect(positions.txtIndexStamp(for: id) == "theirs")
+        let newer = CoreTextReadingPosition(spineIndex: 5, charOffset: 1)
+        sync(newer, nil)
+        #expect(positions.loadSync(for: id) == newer)
+        #expect(positions.txtIndexStamp(for: id) == nil)
     }
 
     @Test func aPositionKeptApartIsReplacedOnlyByReading() async throws {
@@ -340,8 +487,10 @@ struct TXTReaderIndexMigrationTests {
 
     /// The reader saves as it closes, read or not. An unstamped place it only restored, one
     /// taken from another device because it fits this index among them, keeps its file: no
-    /// stamp of this device, no new time for the merge to rank it by.
-    @Test func anUnstampedPlaceIsStampedOnlyByReading() async throws {
+    /// stamp of this device, no new time for the merge to rank it by. So does one from a
+    /// build before pictures were counted, whose record lacks that stamp too.
+    @Test(arguments: [true, false])
+    func anUnstampedPlaceIsStampedOnlyByReading(countsPictures: Bool) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -349,7 +498,7 @@ struct TXTReaderIndexMigrationTests {
         let id = UUID().uuidString
         defer { TXTIndexIdentities.shared.close(bookId: id) }
         let synced = CoreTextReadingPosition(spineIndex: 2, charOffset: 7)
-        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: synced, countsPictures: true)])
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: synced, countsPictures: countsPictures ? true : nil)])
         let file = directory.appendingPathComponent("\(id).json")
         let past = Date(timeIntervalSince1970: 1_700_000_000)
         try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: file.path)
