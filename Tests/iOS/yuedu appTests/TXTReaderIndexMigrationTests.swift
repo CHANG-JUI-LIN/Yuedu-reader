@@ -239,6 +239,13 @@ struct TXTReaderIndexMigrationTests {
         _ = try await open(Positions(nil))
         #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).map(\.id) == [agreeing.id])
 
+        // Moved by the other device under the same id, it is no longer the one looked at.
+        let shifted = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: words.charOffset + 1),
+                               excerpt: "內容二", id: agreeing.id, txtIndex: "another-index")
+        book.bookmarks = [moved, shifted, elsewhere]
+        store.replaceBooksFromSync([book])
+        #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).isEmpty == true)
+
         // One a sync merges in while the reader stays open has had no such look.
         let late = Bookmark(chapterIndex: 0, chapterTitle: "別的目錄", position: .init(spineIndex: 0, charOffset: 1),
                             length: 2, kind: .highlight, note: "Theirs", excerpt: "別處", txtIndex: "third-index")

@@ -314,7 +314,10 @@ enum TXTReaderIndexMigrationService {
                 // Looked for where the place points, not anywhere in the chapter: the words can
                 // stand at another offset here (a replace rule dropped a line before them).
                 let text = text as NSString
-                let offset = bookmark.position.charOffset
+                // An excerpt starts at a whole character (`ReaderDisplayedPosition.excerpt`).
+                let offset = bookmark.position.charOffset < text.length
+                    ? text.rangeOfComposedCharacterSequence(at: bookmark.position.charOffset).location
+                    : bookmark.position.charOffset
                 if excerpt.isEmpty {
                     agrees = true
                 } else if bookmark.length > 0 {
