@@ -460,6 +460,44 @@ struct TXTReaderIndexMigrationTests {
         #expect(positions.txtIndexStamp(for: id) == nil)
     }
 
+    /// A build before stamps syncs the record back without its stamp: the same place still.
+    @Test func aConversionOutlivesAnOlderBuildDroppingTheStamp() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        let old = CoreTextReadingPosition(spineIndex: 2, charOffset: 7)
+        let moved = CoreTextReadingPosition(spineIndex: 0, charOffset: 90)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: old, txtIndex: "old")])
+        #expect(try positions.convertSavedPosition(for: id, from: old, txtIndex: "old", to: moved, txtIndex: "new"))
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: old, txtIndex: nil)])
+        #expect(positions.loadSync(for: id) == moved)
+        #expect(positions.txtIndexStamp(for: id) == "new")
+        // Read on by the older build, it is another place.
+        let newer = CoreTextReadingPosition(spineIndex: 2, charOffset: 8)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: newer, txtIndex: nil)])
+        #expect(positions.loadSync(for: id) == newer)
+        #expect(positions.txtIndexStamp(for: id) == nil)
+    }
+
+    /// A chapter picked on 作品詳情 before any reader opened counts in the index that list showed.
+    @Test func aChapterChosenFromAListedIndexCarriesItsStamp() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: CoreTextReadingPosition(spineIndex: 40, charOffset: 7))])
+        TXTIndexIdentities.shared.list(bookId: id, stamp: "listed")
+        await positions.save(.chapterStart(5), for: id, arrival: .chosen)
+        #expect(positions.syncItems().first?.item.position == .chapterStart(5))
+        #expect(positions.txtIndexStamp(for: id) == "listed")
+        // Reading saves with the open reader's index, never the list's.
+        await positions.save(CoreTextReadingPosition(spineIndex: 5, charOffset: 3), for: id, arrival: .read)
+        #expect(positions.txtIndexStamp(for: id) == nil)
+    }
+
     @Test func aPositionKeptApartIsReplacedOnlyByReading() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -358,6 +358,19 @@ enum TXTReaderIndexMigrationService {
         store: BookStore,
         positions: any ReadingPositionStore
     ) async throws -> [TXTMappedChapterIndex]? {
+        guard let indexes = try await listableIndex(preparation, store: store, positions: positions) else { return nil }
+        // A chapter picked from this list is saved before any reader opens (`ReadingChapterPlace`).
+        // Unstamped, it would reach a device that splits the book otherwise as its own (FB-296).
+        TXTIndexIdentities.shared.list(bookId: preparation.bookId.uuidString,
+                                       stamp: TXTIndexIdentity.stamp(of: indexes, version: TXTChapterParser.indexVersion))
+        return indexes
+    }
+
+    private static func listableIndex(
+        _ preparation: TXTReaderPreparation,
+        store: BookStore,
+        positions: any ReadingPositionStore
+    ) async throws -> [TXTMappedChapterIndex]? {
         let journalURL = StorageLocations.readingPosition
             .appendingPathComponent("\(preparation.bookId.uuidString).txt-reindex.json")
         guard !FileManager.default.fileExists(atPath: journalURL.path) else { return nil }

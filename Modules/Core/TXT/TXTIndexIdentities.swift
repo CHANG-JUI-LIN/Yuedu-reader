@@ -44,6 +44,19 @@ final class TXTIndexIdentities: Sendable {
     }
 
     private let entries = OSAllocatedUnfairLock<[String: Entry]>(initialState: [:])
+    /// The index 作品詳情's 目錄 last listed for a book with no reader open: a chapter picked
+    /// from that list counts in it, whether or not it is published yet.
+    private let listed = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
+
+    func list(bookId: String, stamp: String) {
+        listed.withLock { $0[bookId] = stamp }
+    }
+
+    /// The stamp for a chapter chosen outside the reader: the open reader's index, or the
+    /// one the list it was picked from showed.
+    func stampForChosenChapter(of bookId: String) -> String? {
+        stamp(for: bookId) ?? listed.withLock { $0[bookId] }
+    }
 
     /// The stamp for a place saved now.
     func stamp(for bookId: String) -> String? {

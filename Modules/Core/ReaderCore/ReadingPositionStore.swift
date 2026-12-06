@@ -74,7 +74,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
                let stored = try? decoder.decode(CoreTextReadingPosition.self, from: data),
                stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return }
         }
-        let txtIndex = identities.stamp(for: bookId)
+        let txtIndex = arrival == .chosen ? identities.stampForChosenChapter(of: bookId) : identities.stamp(for: bookId)
         let stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
         let url = fileURL(for: bookId)
         if arrival == .resting, !replacesApart, let txtIndex, let data = try? Data(contentsOf: url),
@@ -185,7 +185,15 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         do {
             let reading = try decoder.decode(LocalReading.self, from: Data(contentsOf: url))
-            return try decoder.decode(StoredPosition.self, from: data) == reading.from ? reading : nil
+            let saved = try decoder.decode(StoredPosition.self, from: data)
+            if saved == reading.from { return reading }
+            // Builds before 3.0.3 do not know the stamp: one that syncs re-encodes every
+            // record without it, and the record comes back the same place, unstamped. Read as
+            // another record, the conversion would be dropped and the old chapter number read
+            // through the new index. Can go when no build before 3.0.3 syncs any more.
+            var stripped = reading.from
+            stripped.txtIndex = nil
+            return reading.from.txtIndex != nil && saved == stripped ? reading : nil
         } catch {
             AppLogger.cache("[TXTIndex] unreadable position conversion bookId=\(bookId): \(error)", level: .error)
             return nil
