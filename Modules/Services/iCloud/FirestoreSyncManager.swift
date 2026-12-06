@@ -224,8 +224,10 @@ final class FirestoreSyncManager: ObservableObject {
     // MARK: - Reading position (debounced)
 
     /// `textVersion`: the converted text the position indexes (`ConvertedTextVersions`).
-    func scheduleReadingPositionPush(_ position: CoreTextReadingPosition, for bookId: String, textVersion: Int? = nil) {
-        pendingPositions[bookId] = SyncedReadingPosition(position: position, textVersion: textVersion)
+    /// `txtIndex`: the TXT chapter index it counts in (`TXTIndexIdentity`).
+    func scheduleReadingPositionPush(_ position: CoreTextReadingPosition, for bookId: String, textVersion: Int? = nil,
+                                     txtIndex: String? = nil) {
+        pendingPositions[bookId] = SyncedReadingPosition(position: position, textVersion: textVersion, txtIndex: txtIndex)
         schedulePush("position-\(bookId)") { [weak self] in
             guard let self, let pending = self.pendingPositions[bookId] else { return }
             self.pendingPositions[bookId] = nil
@@ -237,11 +239,13 @@ final class FirestoreSyncManager: ObservableObject {
     /// Awaiting `setData`'s async form would wait for the server's ack, which offline never comes.
     private func writeReadingPosition(_ position: SyncedReadingPosition, for bookId: String) throws {
         guard let uid = FirebaseAuthManager.shared.uid else { return }
-        let envelope = SyncEnvelope(id: bookId, value: position.position, updatedAt: Date(), textVersion: position.textVersion)
+        let envelope = SyncEnvelope(id: bookId, value: position.position, updatedAt: Date(), textVersion: position.textVersion,
+                                    txtIndex: position.txtIndex)
         var payload = try Firestore.Encoder().encode(envelope)
         // A merge keeps keys the write leaves out: an unstamped position must not inherit the
         // stamp of the one it replaces.
         payload["textVersion"] = position.textVersion.map { $0 as Any } ?? FieldValue.delete()
+        payload["txtIndex"] = position.txtIndex.map { $0 as Any } ?? FieldValue.delete()
         userDocument(uid).collection("readingPositions").document(bookId).setData(payload, merge: true, completion: nil)
     }
 
@@ -397,7 +401,7 @@ final class FirestoreSyncManager: ObservableObject {
 
         if let positions = try await fetchEnvelopes(CoreTextReadingPosition.self, at: userRef.collection("readingPositions")) {
             JSONFileReadingPositionStore.replacePositionsFromSync(positions.mapValues {
-                SyncedReadingPosition(position: $0.value, textVersion: $0.textVersion)
+                SyncedReadingPosition(position: $0.value, textVersion: $0.textVersion, txtIndex: $0.txtIndex)
             })
         }
 
@@ -620,16 +624,16 @@ final class FirestoreSyncManager: ObservableObject {
     }
 
     private func fetchEnvelopes<T: Codable>(_ type: T.Type, at collection: CollectionReference) async throws
-        -> [String: (value: T, textVersion: Int?)]? {
+        -> [String: (value: T, textVersion: Int?, txtIndex: String?)]? {
         let snapshot = try await collection.getDocuments()
         guard !snapshot.documents.isEmpty else { return nil }
-        var result: [String: (value: T, textVersion: Int?)] = [:]
+        var result: [String: (value: T, textVersion: Int?, txtIndex: String?)] = [:]
         for document in snapshot.documents {
             if (document.get("deleted") as? Bool) == true { continue }
             if let envelope = try? document.data(as: SyncEnvelope<T>.self) {
-                result[document.documentID] = (envelope.value, envelope.textVersion)
+                result[document.documentID] = (envelope.value, envelope.textVersion, envelope.txtIndex)
             } else if let value = try? document.data(as: T.self) {
-                result[document.documentID] = (value, nil)
+                result[document.documentID] = (value, nil, nil)
             }
         }
         return result
@@ -685,6 +689,8 @@ private struct SyncEnvelope<T: Codable>: Codable {
     /// A reading position's converted text version (`ConvertedTextVersions`); absent from
     /// every other envelope, and from a position that is not stamped.
     var textVersion: Int? = nil
+    /// A TXT reading position's chapter index (`TXTIndexIdentity`), as `textVersion`.
+    var txtIndex: String? = nil
 }
 
 struct FirestoreSyncRecord<Value> {

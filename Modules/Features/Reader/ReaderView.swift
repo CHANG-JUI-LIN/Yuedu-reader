@@ -1861,7 +1861,8 @@ struct ReaderView: View {
     /// and swapping the real page in now would land the whole first layout in
     /// the animation's render pass. See `isHoldingContentForOpeningTransition`.
     private var showsLoadingChrome: Bool {
-        chapters.isEmpty || isHoldingContentForOpeningTransition
+        // 「無法開啟書籍」 replaces the spinner: a TXT that failed to open has no chapters.
+        (chapters.isEmpty && bookOpenFailure == nil) || isHoldingContentForOpeningTransition
     }
 
     /// 「無法開啟書籍」 is on screen. The book has no engine and so nothing to page, scroll
@@ -2966,7 +2967,10 @@ struct ReaderView: View {
                         jumpToChapter(index)
                     },
                     onDelete: { deleteBookmarkEntry($0) },
-                    indexesReadText: { ConvertedTextVersions.shared.indexesReadText($0.textVersion, bookId: bookId.uuidString) },
+                    indexesReadText: { $0.indexesReadText(of: bookId) },
+                    unreadableCaption: book?.resolvedPipelineKind == .txt
+                        ? localized("建立在另一台裝置的目錄上，無法跳轉")
+                        : localized("建立在這本書另一版的轉換文字上，無法跳轉"),
                     isPresented: $showBookmarkList
                 )
             }
@@ -3388,6 +3392,23 @@ struct ReaderView: View {
                 }
             }
         }
+    }
+
+    /// A TXT whose saved position counts in another device's chapter index
+    /// (`TXTIndexIdentities`) opens at its start. The position stays saved as it is until a
+    /// place is read to here.
+    func openAtBookStartKeepingSavedPosition() {
+        let start = CoreTextReadingPosition.chapterStart(0)
+        savedCoreTextRestoreTarget = nil
+        isApplyingCoreTextRestore = false
+        // The session restored that other place before the index was known: scroll mode opens
+        // from it, and a flush on the way to the background would save it as read here.
+        readerSessionCoordinator?.send(.settlePage(position: start, pageIndex: nil, totalPages: nil, persist: false))
+        setCoreTextExternalTarget(start)
+        currentChapterIndex = 0
+        scrollVisibleChapter = 0
+        pendingScrollJumpTarget = nil
+        progressTrace("openAtBookStartKeepingSavedPosition")
     }
 
     func refreshInitialRestoreState() {

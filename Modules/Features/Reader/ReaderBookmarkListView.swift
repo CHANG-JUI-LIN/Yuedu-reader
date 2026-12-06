@@ -26,6 +26,7 @@ struct ReaderBookmarkListView: View {
     let onDelete: (Bookmark) -> Void
     /// 見 `BookmarkSelectionList.indexesReadText`。
     var indexesReadText: (Bookmark) -> Bool = { _ in true }
+    var unreadableCaption: String = localized("建立在這本書另一版的轉換文字上，無法跳轉")
 
     @Binding var isPresented: Bool
 
@@ -142,6 +143,7 @@ struct ReaderBookmarkListView: View {
             onSelectChapter: onSelectChapter,
             onDelete: onDelete,
             indexesReadText: indexesReadText,
+            unreadableCaption: unreadableCaption,
             selection: $selection
         )
     }
@@ -173,6 +175,7 @@ struct BookmarkListSection: View {
     let onSelectChapter: (Int) -> Void
     let onDelete: (Bookmark) -> Void
     var indexesReadText: (Bookmark) -> Bool = { _ in true }
+    var unreadableCaption: String = localized("建立在這本書另一版的轉換文字上，無法跳轉")
 
     @Binding var selection: Set<UUID>
 
@@ -224,7 +227,8 @@ struct BookmarkListSection: View {
                 onSelect: onSelect,
                 onSelectChapter: { onSelectChapter($0.chapterIndex) },
                 onDelete: onDelete,
-                indexesReadText: indexesReadText
+                indexesReadText: indexesReadText,
+                unreadableCaption: unreadableCaption
             )
         }
     }

@@ -159,10 +159,10 @@ extension ReaderView {
     func jumpToBookmark(_ bookmark: Bookmark) {
         let position = bookmark.position
         guard spineChapters.indices.contains(position.spineIndex) else { return }
-        // Its offset indexes another converted text version: here it would land on other words.
-        // How the list shows such a bookmark is the MOBI plan's step 5.
-        guard ConvertedTextVersions.shared.indexesReadText(bookmark.textVersion, bookId: bookId.uuidString) else {
-            AppLogger.cache("[ConvertedText] bookmark of another text version not jumped to bookId=\(bookId) stamp=\(bookmark.textVersion.map(String.init) ?? "none")", level: .notice)
+        // Its offset indexes another converted text version, or another device's TXT chapter
+        // index: here it would land on other words. The list shows such a bookmark greyed.
+        guard bookmark.indexesReadText(of: bookId) else {
+            AppLogger.cache("[ConvertedText] bookmark of another text version or chapter index not jumped to bookId=\(bookId) stamp=\(bookmark.textVersion.map(String.init) ?? "none")", level: .notice)
             return
         }
         if effectiveScrollMode, epubRenderer.scrollEngine != nil {
@@ -485,6 +485,9 @@ extension ReaderView {
             isTXT: book?.resolvedPipelineKind == .txt, indexReady: txtIndexReady
         ) else { return }
         guard !isRestoringPosition else { return }
+        // The saved position is another device's chapter index's, and the book opened at its
+        // start: until a place is read to here, the shelf's progress is that device's too.
+        guard !TXTIndexIdentities.shared.positionIsApart(bookId: bookId.uuidString) else { return }
 
         // Only a laid-out book has a position to save. With no engine yet — a local EPUB
         // still opening, or one that failed to — the chapter and page lists are one-entry

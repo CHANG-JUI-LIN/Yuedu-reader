@@ -47,6 +47,9 @@ struct Bookmark: Identifiable, Codable, Equatable {
     /// book that is not converted. Encoded only when present, so other books' records keep
     /// their bytes and their sync hash.
     var textVersion: Int?
+    /// The TXT chapter index its place counts in (`TXTIndexIdentity`); nil for one saved
+    /// before places were stamped, and for a book that is not a TXT. Encoded only when present.
+    var txtIndex: String?
 
     init(
         chapterIndex: Int,
@@ -60,7 +63,8 @@ struct Bookmark: Identifiable, Codable, Equatable {
         date: Date = Date(),
         annotationStyle: AnnotationStyle? = nil,
         annotationColor: AnnotationColor? = nil,
-        textVersion: Int? = nil
+        textVersion: Int? = nil,
+        txtIndex: String? = nil
     ) {
         self.id = id
         self.chapterIndex = chapterIndex
@@ -74,6 +78,15 @@ struct Bookmark: Identifiable, Codable, Equatable {
         self.annotationStyle = annotationStyle
         self.annotationColor = annotationColor
         self.textVersion = textVersion
+        self.txtIndex = txtIndex
+    }
+
+    /// Whether its place is one this device's reader can show: in the converted text it reads
+    /// (`ConvertedTextVersions`) and in the TXT chapter index it opened with
+    /// (`TXTIndexIdentities`). One that is not is listed, greyed, and never jumped to or drawn.
+    func indexesReadText(of bookId: UUID) -> Bool {
+        ConvertedTextVersions.shared.indexesReadText(textVersion, bookId: bookId.uuidString)
+            && !TXTIndexIdentities.shared.isApart(self, bookId: bookId.uuidString)
     }
 
     /// 書籤卡片摘錄的字數上限。卡片給摘錄兩行，而章首那一頁的開頭是排進版面的
@@ -103,7 +116,7 @@ struct Bookmark: Identifiable, Codable, Equatable {
         case id, chapterIndex, chapterTitle, position, length, kind, date, note, excerpt
         case spineIndex, charOffset, pageIndex
         case annotationStyle, annotationColor
-        case textVersion
+        case textVersion, txtIndex
     }
 
     init(from decoder: Decoder) throws {
@@ -126,6 +139,7 @@ struct Bookmark: Identifiable, Codable, Equatable {
         annotationStyle = try? c.decode(AnnotationStyle.self, forKey: .annotationStyle)
         annotationColor = try? c.decode(AnnotationColor.self, forKey: .annotationColor)
         textVersion = try? c.decode(Int.self, forKey: .textVersion)
+        txtIndex = try? c.decode(String.self, forKey: .txtIndex)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -142,15 +156,15 @@ struct Bookmark: Identifiable, Codable, Equatable {
         try c.encodeIfPresent(annotationStyle, forKey: .annotationStyle)
         try c.encodeIfPresent(annotationColor, forKey: .annotationColor)
         try c.encodeIfPresent(textVersion, forKey: .textVersion)
+        try c.encodeIfPresent(txtIndex, forKey: .txtIndex)
     }
 }
 
 extension Array where Element == Bookmark {
-    /// Those whose place indexes the text this device reads the book from
-    /// (`ConvertedTextVersions`): all of them, unless the book is converted.
+    /// Those whose place this device's reader can show (`Bookmark.indexesReadText`): all of
+    /// them, unless the book is converted or a TXT with places from another chapter index.
     func indexingReadText(of bookId: UUID) -> [Bookmark] {
-        guard ConvertedTextVersions.shared.version(for: bookId.uuidString) != nil else { return self }
-        return filter { ConvertedTextVersions.shared.indexesReadText($0.textVersion, bookId: bookId.uuidString) }
+        filter { $0.indexesReadText(of: bookId) }
     }
 
     func sortedByStablePosition() -> [Bookmark] {

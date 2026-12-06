@@ -8,6 +8,21 @@ import Foundation
 struct BookOpenFailure: Equatable {
     let message: String
 
+    /// A TXT or Markdown file that could not be read, or a TXT whose chapter index could not
+    /// be published without moving saved places (`TXTReaderIndexMigrationService`): every
+    /// other failure of that pipeline is one of the index's.
+    init(textFileError error: Error, indexesChapters: Bool) {
+        let code = (error as? CocoaError)?.code
+        if let unreadable = error as? TXTFileReaderError {
+            message = unreadable.localizedDescription
+        } else if !indexesChapters || code == .fileReadNoSuchFile || code == .fileNoSuchFile {
+            // Markdown only reads its file; nothing else of it throws.
+            message = localized("找不到這本書的檔案。")
+        } else {
+            message = localized("為避免閱讀進度或書籤錯移，尚未套用新目錄。原有位置資料已保留。請保留原始 TXT，並匯出診斷記錄以供檢查。")
+        }
+    }
+
     init(error: Error) {
         if let remote = error as? RemoteLibraryError {
             // Already written for readers, in every language.

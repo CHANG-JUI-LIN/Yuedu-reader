@@ -23,6 +23,8 @@ struct BookmarkSelectionList: View {
     /// 這條書籤的位置是不是對著這台裝置讀的文字（`ConvertedTextVersions`）。轉換書換了
     /// 轉換版本後，另一版的書籤照列、變灰、不能跳，編輯模式照樣能選取刪除。
     var indexesReadText: (Bookmark) -> Bool = { _ in true }
+    /// 變灰的書籤底下那一行：為什麼跳不過去。
+    var unreadableCaption: String = localized("建立在這本書另一版的轉換文字上，無法跳轉")
 
     @Environment(\.editMode) private var editMode
 
@@ -42,6 +44,7 @@ struct BookmarkSelectionList: View {
                             page: pageText(bm),
                             note: noteText(bm),
                             indexesReadText: indexesReadText(bm),
+                            unreadableCaption: unreadableCaption,
                             isEditing: isEditing,
                             onSelect: { onSelect(bm) },
                             onDelete: { onDelete(bm) }
@@ -114,6 +117,7 @@ private struct BookmarkCardRow: View {
     let page: String?
     let note: String?
     let indexesReadText: Bool
+    let unreadableCaption: String
     let isEditing: Bool
     let onSelect: () -> Void
     let onDelete: () -> Void
@@ -141,7 +145,7 @@ private struct BookmarkCardRow: View {
                 .multilineTextAlignment(.leading)
 
             if !indexesReadText {
-                Text(localized("建立在這本書另一版的轉換文字上，無法跳轉"))
+                Text(unreadableCaption)
                     .font(DSFont.footnote)
                     .foregroundStyle(DSColor.textSecondary)
             }

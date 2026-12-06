@@ -1206,9 +1206,13 @@ class BookStore: @MainActor ObservableObject, BookProvider {
         if bookmark.textVersion == nil {
             bookmark.textVersion = ConvertedTextVersions.shared.version(for: bookId.uuidString)
         }
+        if bookmark.txtIndex == nil {
+            bookmark.txtIndex = TXTIndexIdentities.shared.stamp(for: bookId.uuidString)
+        }
         // Prevent duplicate bookmarks at the same stable position.
         // Top-bar bookmarks write chapter-start positions, so they share one per chapter.
-        if records[idx].bookmarks.contains(where: { $0.hasSameStableLocation(as: bookmark) }) { return }
+        // One of another text version or chapter index stands at other words: no duplicate of it.
+        if records[idx].bookmarks.indexingReadText(of: bookId).contains(where: { $0.hasSameStableLocation(as: bookmark) }) { return }
         records[idx].bookmarks.append(bookmark)
         records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
         saveMeta()
@@ -1245,7 +1249,8 @@ class BookStore: @MainActor ObservableObject, BookProvider {
                 chapterTitle: chapterTitle,
                 position: range.bookmarkPosition,
                 excerpt: excerpt,
-                textVersion: ConvertedTextVersions.shared.version(for: bookId.uuidString)
+                textVersion: ConvertedTextVersions.shared.version(for: bookId.uuidString),
+                txtIndex: TXTIndexIdentities.shared.stamp(for: bookId.uuidString)
             ))
             records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
             saveMeta()
@@ -1344,7 +1349,8 @@ class BookStore: @MainActor ObservableObject, BookProvider {
             date: consumed.map(\.date).min() ?? Date(),
             annotationStyle: annotation.style,
             annotationColor: annotation.color,
-            textVersion: ConvertedTextVersions.shared.version(for: bookId.uuidString)
+            textVersion: ConvertedTextVersions.shared.version(for: bookId.uuidString),
+            txtIndex: TXTIndexIdentities.shared.stamp(for: bookId.uuidString)
         ))
         records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
         saveMeta()
@@ -1362,7 +1368,8 @@ class BookStore: @MainActor ObservableObject, BookProvider {
         let (_, removedIDs) = AnnotationStore.removeExact(
             spineIndex: position.spineIndex,
             range: range,
-            from: records[idx].bookmarks.compactMap(\.coreTextTextAnnotation)
+            // Only what the page draws: a highlight kept apart can share this range (FB-296).
+            from: records[idx].bookmarks.indexingReadText(of: bookId).compactMap(\.coreTextTextAnnotation)
         )
         guard !removedIDs.isEmpty else {
             AppLogger.cache("劃線：要刪除的範圍沒有完全相同的標註 spine=\(position.spineIndex) range=\(range)")
@@ -1383,7 +1390,7 @@ class BookStore: @MainActor ObservableObject, BookProvider {
         guard let book = records.first(where: { $0.id == bookId }) else { return nil }
         let start = range.location
         let end = range.location + range.length
-        return book.bookmarks.first { bm in
+        return book.bookmarks.indexingReadText(of: bookId).first { bm in
             guard bm.kind == .underline || bm.kind == .highlight else { return false }
             guard bm.position.spineIndex == spineIndex else { return false }
             return bm.position.charOffset <= start
@@ -1401,7 +1408,7 @@ class BookStore: @MainActor ObservableObject, BookProvider {
     }
 
     func isBookmark(bookId: UUID, position: CoreTextReadingPosition) -> Bool {
-        records.first(where: { $0.id == bookId })?.bookmarks.contains(where: {
+        records.first(where: { $0.id == bookId })?.bookmarks.indexingReadText(of: bookId).contains(where: {
             $0.position == position
         }) ?? false
     }

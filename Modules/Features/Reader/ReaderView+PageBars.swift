@@ -135,7 +135,7 @@ extension ReaderView {
                     charOffset: position.charOffset
                 ),
                 in: engine
-            ).pageBookmarks(in: book?.bookmarks ?? []).isEmpty
+            ).pageBookmarks(in: (book?.bookmarks ?? []).indexingReadText(of: bookId)).isEmpty
         )
     }
 
@@ -143,7 +143,7 @@ extension ReaderView {
     /// whichever way — top bar, touch zone, pull-down, the list, a sync — and that
     /// is the moment the pages on screen have to hang or drop their ribbon.
     var pageBookmarkPositions: [CoreTextReadingPosition] {
-        (book?.bookmarks ?? []).filter { $0.kind == .bookmark }.map(\.position)
+        (book?.bookmarks ?? []).indexingReadText(of: bookId).filter { $0.kind == .bookmark }.map(\.position)
     }
 
     /// Hands the engine a closure it can ask for any page's bars.

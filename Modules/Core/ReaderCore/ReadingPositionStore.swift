@@ -9,9 +9,13 @@ protocol ReadingPositionStore: AnyObject, Sendable {
     /// picture one character of a chapter's source text (YueduCoreText 0.11). A position
     /// written before is moved once by `PictureOffsetMigration`.
     func countsPictures(for bookId: String) -> Bool
+    /// The TXT chapter index the saved position counts in (`TXTIndexIdentity`); nil for one
+    /// saved before positions were stamped, by an older build, or for a book that is not a TXT.
+    func txtIndexStamp(for bookId: String) -> String?
 }
 
 extension ReadingPositionStore {
+    func txtIndexStamp(for bookId: String) -> String? { nil }
     /// A store with no files from before 0.11 holds nothing to move.
     func countsPictures(for bookId: String) -> Bool { true }
 }
@@ -32,13 +36,27 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     func save(_ position: CoreTextReadingPosition, for bookId: String) async {
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
-        guard let data = try? encoder.encode(StoredPosition(position, textVersion: textVersion)) else { return }
+        let identities = TXTIndexIdentities.shared
+        if identities.positionIsApart(bookId: bookId) {
+            // The saved position is another device's, in another chapter index. The place this
+            // reader opened at is not reading: only a place read to replaces it (FB-296).
+            guard position.spineIndex != 0 || position.charOffset != 0 else { return }
+            // Nor is that device's own place, which a session that restored it before the
+            // index was known may still hold: saved again, it would go out as this index's.
+            if let data = try? Data(contentsOf: fileURL(for: bookId)),
+               let stored = try? decoder.decode(CoreTextReadingPosition.self, from: data),
+               stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return }
+            identities.positionWasReplaced(bookId: bookId)
+        }
+        let txtIndex = identities.stamp(for: bookId)
+        guard let data = try? encoder.encode(StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)) else { return }
         let url = fileURL(for: bookId)
         try? data.write(to: url, options: .atomic)
         // Debounce the cloud push: positions save on every page turn, so writing
         // each one directly would flood Firestore.
         Task { @MainActor in
-            FirestoreSyncManager.shared.scheduleReadingPositionPush(position, for: bookId, textVersion: textVersion)
+            FirestoreSyncManager.shared.scheduleReadingPositionPush(position, for: bookId, textVersion: textVersion,
+                                                                    txtIndex: txtIndex)
         }
         AppLogger.cache("[ProgressTrace][PositionStore] save bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(position.charOffset)")
     }
@@ -48,6 +66,10 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     }
 
     func loadSync(for bookId: String) -> CoreTextReadingPosition? {
+        if TXTIndexIdentities.shared.positionIsApart(bookId: bookId) {
+            AppLogger.cache("[TXTIndex] position of another chapter index not restored bookId=\(bookId)", level: .notice)
+            return nil
+        }
         let url = fileURL(for: bookId)
         guard FileManager.default.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url) else {
@@ -71,6 +93,16 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     func flush(for bookId: String) async {
     }
 
+    func txtIndexStamp(for bookId: String) -> String? {
+        guard let data = try? Data(contentsOf: fileURL(for: bookId)) else { return nil }
+        do {
+            return try decoder.decode(StoredPosition.self, from: data).txtIndex
+        } catch {
+            AppLogger.cache("[TXTIndex] unreadable position file bookId=\(bookId): \(error)", level: .error)
+            return nil
+        }
+    }
+
     func countsPictures(for bookId: String) -> Bool {
         guard let data = try? Data(contentsOf: fileURL(for: bookId)) else { return true }
         do {
@@ -91,20 +123,24 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         var translationOffset: Int?
         var countsPictures: Bool?
         var textVersion: Int?
+        /// The TXT chapter index it counts in (`TXTIndexIdentity`); encoded only when present.
+        var txtIndex: String?
 
-        init(_ position: CoreTextReadingPosition, countsPictures: Bool? = true, textVersion: Int?) {
+        init(_ position: CoreTextReadingPosition, countsPictures: Bool? = true, textVersion: Int?, txtIndex: String? = nil) {
             spineIndex = position.spineIndex
             charOffset = position.charOffset
             translationOffset = position.translationOffset
             self.countsPictures = countsPictures
             self.textVersion = textVersion
+            self.txtIndex = txtIndex
         }
     }
 
     /// Another device's positions, from Firestore. They carry no 0.11 stamp.
     static func replacePositionsFromSync(_ positions: [String: SyncedReadingPosition]) {
         JSONFileReadingPositionStore().applySyncItems(positions.map { bookId, synced in
-            ReadingPositionSyncItem(bookId: bookId, position: synced.position, textVersion: synced.textVersion)
+            ReadingPositionSyncItem(bookId: bookId, position: synced.position, textVersion: synced.textVersion,
+                                    txtIndex: synced.txtIndex)
         })
     }
 
@@ -158,7 +194,11 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
                     AppLogger.cache("[PositionSync] unreadable position file bookId=\(item.bookId), replaced: \(error)", level: .error)
                 }
             }
-            let stored = StoredPosition(item.position, countsPictures: item.countsPictures, textVersion: item.textVersion)
+            // A TXT's is written whichever index it counts in: its reader decides as it opens
+            // (`TXTReaderIndexMigrationService`). Left out here, the file and the merge's
+            // shadow would disagree, and the next sync would upload the older place as new.
+            let stored = StoredPosition(item.position, countsPictures: item.countsPictures, textVersion: item.textVersion,
+                                        txtIndex: item.txtIndex)
             do {
                 try encoder.encode(stored).write(to: url, options: .atomic)
                 written += 1
@@ -185,21 +225,26 @@ struct ReadingPositionSyncItem: Codable, Equatable, Sendable {
     var countsPictures: Bool?
     /// A converted book's text version (`ConvertedTextVersions`).
     var textVersion: Int?
+    /// A TXT's chapter index (`TXTIndexIdentity`); absent from one saved unstamped, so its
+    /// item keeps its bytes and its sync hash.
+    var txtIndex: String?
 
-    init(bookId: String, position: CoreTextReadingPosition, countsPictures: Bool? = nil, textVersion: Int? = nil) {
+    init(bookId: String, position: CoreTextReadingPosition, countsPictures: Bool? = nil, textVersion: Int? = nil,
+         txtIndex: String? = nil) {
         self.bookId = bookId
         spineIndex = position.spineIndex
         charOffset = position.charOffset
         translationOffset = position.translationOffset
         self.countsPictures = countsPictures
         self.textVersion = textVersion
+        self.txtIndex = txtIndex
     }
 
     fileprivate init(bookId: String, _ saved: JSONFileReadingPositionStore.StoredPosition) {
         self.init(bookId: bookId,
                   position: CoreTextReadingPosition(spineIndex: saved.spineIndex, charOffset: saved.charOffset,
                                                     translationOffset: saved.translationOffset),
-                  countsPictures: saved.countsPictures, textVersion: saved.textVersion)
+                  countsPictures: saved.countsPictures, textVersion: saved.textVersion, txtIndex: saved.txtIndex)
     }
 
     var position: CoreTextReadingPosition {
@@ -212,4 +257,6 @@ struct ReadingPositionSyncItem: Codable, Equatable, Sendable {
 struct SyncedReadingPosition: Equatable, Sendable {
     var position: CoreTextReadingPosition
     var textVersion: Int? = nil
+    /// A TXT's chapter index (`TXTIndexIdentity`).
+    var txtIndex: String? = nil
 }

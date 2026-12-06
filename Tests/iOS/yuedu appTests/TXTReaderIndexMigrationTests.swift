@@ -15,10 +15,19 @@ struct TXTReaderIndexMigrationTests {
         let lock = NSLock()
         var value: CoreTextReadingPosition?
         var failWrites = false
-        init(_ position: CoreTextReadingPosition?) { value = position }
-        func save(_ position: CoreTextReadingPosition, for bookId: String) async {
-            lock.withLock { if !failWrites { value = position } }
+        var stamp: String?
+        init(_ position: CoreTextReadingPosition?, stamp: String? = nil) {
+            value = position
+            self.stamp = stamp
         }
+        func save(_ position: CoreTextReadingPosition, for bookId: String) async {
+            lock.withLock {
+                guard !failWrites else { return }
+                value = position
+                stamp = TXTIndexIdentities.shared.stamp(for: bookId)
+            }
+        }
+        func txtIndexStamp(for bookId: String) -> String? { lock.withLock { stamp } }
         func load(for bookId: String) async -> CoreTextReadingPosition? { loadSync(for: bookId) }
         func loadSync(for bookId: String) -> CoreTextReadingPosition? { lock.withLock { value } }
         func flush(for bookId: String) async {}
@@ -137,7 +146,10 @@ struct TXTReaderIndexMigrationTests {
         #expect(reopened.previewText.isEmpty)
     }
 
-    @Test func missingOldIndexPreservesSavedData() async throws {
+    /// Places that fit no chapter of this device's index (another device's rules split the
+    /// book otherwise) do not stop the book opening: it opens at its start, and they stay
+    /// saved as they are, unread, with no index published for a later open to trust them by.
+    @Test func placesOfAnotherIndexAreKeptApart() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -145,20 +157,237 @@ struct TXTReaderIndexMigrationTests {
         try Data("第1章 正文\n內容。\n第2章 正文\n內容。".utf8).write(to: file)
         var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
         let position = CoreTextReadingPosition(spineIndex: 5, charOffset: 123)
-        book.bookmarks = [Bookmark(chapterIndex: 5, chapterTitle: "Old", position: position)]
+        let outOfRange = Bookmark(chapterIndex: 5, chapterTitle: "Old", position: position)
+        // In range, under a title this index gives another chapter.
+        let retitled = Bookmark(chapterIndex: 1, chapterTitle: "第3章 正文", position: .chapterStart(1))
+        book.bookmarks = [retitled, outOfRange]
         let metadata = directory.appendingPathComponent("books.json")
         let store = BookStore(metadataFileURL: metadata)
         store.replaceBooksFromSync([book])
         let original = try Data(contentsOf: metadata)
         let positions = Positions(position)
+        let id = book.id.uuidString
+        defer {
+            TXTIndexIdentities.shared.close(bookId: id)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+        let cache = StorageLocations.txtChapterCache.appendingPathComponent("\(id).json")
+        for _ in 0..<2 {
+            let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+            let result = try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions, settings: EPUBTestFixtures.renderSettings())
+            #expect(result.indexes.count == 2)
+            #expect(result.restoredPosition == nil)
+            #expect(result.positionIsApart)
+            #expect(try Data(contentsOf: metadata) == original)
+            #expect(positions.value == position)
+            #expect(!FileManager.default.fileExists(atPath: cache.path))
+            #expect(TXTIndexIdentities.shared.positionIsApart(bookId: id))
+            #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).isEmpty == true)
+        }
+    }
+
+    /// A stamp settles what fit cannot: on a device that holds an index, an unstamped place is
+    /// its own, one stamped with its index is its own, and a position stamped with another
+    /// index is kept apart even where its numbers fit.
+    @Test func stampedPlacesAreReadByTheirIndex() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("book.txt")
+        try Data("第1章 起\n內容一。\n第2章 承\n內容二。".utf8).write(to: file)
+        var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+        let settings = EPUBTestFixtures.renderSettings()
+        let id = book.id.uuidString
+        defer {
+            TXTIndexIdentities.shared.close(bookId: id)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+        func open(_ positions: Positions) async throws -> TXTReaderIndexMigrationService.Result {
+            let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+            return try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions, settings: settings)
+        }
+        // First open publishes the index; what is saved from then on carries its stamp.
+        let fresh = Positions(nil)
+        let first = try await open(fresh)
+        let target = try #require(TXTIndexIdentities.shared.stamp(for: id))
+        #expect(target == TXTIndexIdentity.stamp(of: first.indexes, version: TXTChapterParser.indexVersion))
+        await fresh.save(.chapterStart(1), for: id)
+        #expect(fresh.stamp == target)
+        #expect(try await open(fresh).restoredPosition == .chapterStart(1))
+
+        let place = CoreTextReadingPosition(spineIndex: 1, charOffset: 2)
+        #expect(try await open(Positions(place)).restoredPosition == place)
+        let foreign = try await open(Positions(place, stamp: "another-index"))
+        #expect(foreign.restoredPosition == nil)
+        #expect(foreign.positionIsApart)
+
+        // A bookmark stamped with another index is its own where its chapter still agrees.
+        // Its excerpt is what stands at its offset, not merely somewhere in the chapter.
+        let prepared = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        let rendered = try await TXTLazyAttributedStringBuilder(mappedTextFile: prepared.mappedTextFile, chapterIndexes: first.indexes)
+            .buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
+            .attributedString.string as NSString
+        let words = CoreTextReadingPosition(spineIndex: 1, charOffset: rendered.range(of: "內容二").location)
+        let agreeing = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: words, excerpt: "內容二", txtIndex: "another-index")
+        let elsewhere = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: words.charOffset + 2),
+                                 excerpt: "內容二", txtIndex: "another-index")
+        let moved = Bookmark(chapterIndex: 0, chapterTitle: "第2章 承", position: .chapterStart(0), txtIndex: "another-index")
+        book.bookmarks = [moved, agreeing, elsewhere]
+        store.replaceBooksFromSync([book])
+        _ = try await open(Positions(nil))
+        #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).map(\.id) == [agreeing.id])
+
+        // One a sync merges in while the reader stays open has had no such look.
+        let late = Bookmark(chapterIndex: 0, chapterTitle: "別的目錄", position: .init(spineIndex: 0, charOffset: 1),
+                            length: 2, kind: .highlight, note: "Theirs", excerpt: "別處", txtIndex: "third-index")
+        book.bookmarks = [moved, agreeing, elsewhere, late]
+        store.replaceBooksFromSync([book])
+        #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).map(\.id) == [agreeing.id])
+        // A highlight drawn here over the same range is added beside it and removed alone.
+        store.addTextAnnotation(bookId: book.id, chapterIndex: 0, chapterTitle: "第1章 起", position: late.position,
+                                length: late.length, excerpt: "內容")
+        #expect(store.books.first?.bookmarks.count == 5)
+        #expect(store.textAnnotationBookmark(bookId: book.id, spineIndex: 0, range: NSRange(location: 1, length: 2))?.id != late.id)
+        store.removeTextAnnotation(bookId: book.id, position: late.position, length: late.length)
+        #expect(store.books.first?.bookmarks.first { $0.id == late.id } == late)
+        #expect(store.books.first?.bookmarks.count == 4)
+    }
+
+    /// A parser version that splits the book as before moves nothing, and the position is
+    /// this index's all the same: left with the old stamp, the next open took it for another
+    /// device's and opened the book at its start.
+    @Test func aPositionThatDidNotMoveIsRestamped() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("book.txt")
+        try Data("第1章 起\n內容一。\n第2章 承\n內容二。".utf8).write(to: file)
+        let book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+        let settings = EPUBTestFixtures.renderSettings()
+        let id = book.id.uuidString
+        defer {
+            TXTIndexIdentities.shared.close(bookId: id)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+        func open(_ positions: Positions) async throws -> TXTReaderIndexMigrationService.Result {
+            let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+            return try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions, settings: settings)
+        }
+        let first = try await open(Positions(nil))
+        let cache = StorageLocations.txtChapterCache.appendingPathComponent("\(id).json")
+        var older = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: cache)) as? [String: Any])
+        older["version"] = 6
+        try JSONSerialization.data(withJSONObject: older).write(to: cache)
+
+        let place = CoreTextReadingPosition(spineIndex: 1, charOffset: 2)
+        let positions = Positions(place, stamp: TXTIndexIdentity.stamp(of: first.indexes, version: 6))
+        #expect(try await open(positions).restoredPosition == place)
+        #expect(positions.stamp == TXTIndexIdentity.stamp(of: first.indexes, version: TXTChapterParser.indexVersion))
+        let again = try await open(positions)
+        #expect(again.restoredPosition == place)
+        #expect(!again.positionIsApart)
+    }
+
+    @Test func aPositionKeptApartIsReplacedOnlyByReading() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        defer { TXTIndexIdentities.shared.close(bookId: id) }
+        let synced = CoreTextReadingPosition(spineIndex: 40, charOffset: 7)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: synced, txtIndex: "theirs")])
+        #expect(positions.txtIndexStamp(for: id) == "theirs")
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "ours", positionIsApart: true)
+        #expect(positions.loadSync(for: id) == nil)
+        // The reader settles where it opened: not reading, so the synced place stays.
+        await positions.save(.chapterStart(0), for: id)
+        #expect(positions.syncItems().first?.item.position == synced)
+        #expect(positions.txtIndexStamp(for: id) == "theirs")
+        // Nor is the synced place itself, flushed by a session that restored it too early.
+        await positions.save(synced, for: id)
+        #expect(positions.txtIndexStamp(for: id) == "theirs")
+        #expect(TXTIndexIdentities.shared.positionIsApart(bookId: id))
+        let read = CoreTextReadingPosition(spineIndex: 0, charOffset: 300)
+        await positions.save(read, for: id)
+        #expect(positions.loadSync(for: id) == read)
+        #expect(positions.txtIndexStamp(for: id) == "ours")
+    }
+
+    /// An unstamped record keeps its bytes, and with them its sync hash.
+    @Test func unstampedRecordsEncodeAsBefore() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let bookmark = Bookmark(chapterIndex: 0, chapterTitle: "A", position: .chapterStart(0))
+        #expect(!String(decoding: try encoder.encode(bookmark), as: UTF8.self).contains("txtIndex"))
+        let item = ReadingPositionSyncItem(bookId: "b", position: .chapterStart(0))
+        #expect(!String(decoding: try encoder.encode(item), as: UTF8.self).contains("txtIndex"))
+        var stamped = bookmark
+        stamped.txtIndex = "x"
+        #expect(try JSONDecoder().decode(Bookmark.self, from: encoder.encode(stamped)).txtIndex == "x")
+    }
+
+    /// FB-296: a TXT that reached this device by sync has the other device's reading position
+    /// and bookmarks, and no chapter index: the index cache never leaves the device that built it.
+    @Test(arguments: [false, true])
+    func syncedBookWithoutLocalIndexOpens(hasBookmark: Bool) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("book.txt")
+        try Data("第1章 起\n內容一。\n第2章 承\n內容二。\n第3章 轉\n內容三。".utf8).write(to: file)
+        var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let settings = EPUBTestFixtures.renderSettings()
+        defer {
+            TXTIndexIdentities.shared.close(bookId: book.id.uuidString)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+
+        // What the other device saved: a place in 第2章, read through the index the same
+        // rules build here.
+        let sender = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        let senderIndexes = TXTReaderPreparationService.buildChapterIndexes(for: sender)
+        #expect(senderIndexes.map(\.title) == ["第1章 起", "第2章 承", "第3章 轉"])
+        let rendered = try await TXTLazyAttributedStringBuilder(
+            mappedTextFile: sender.mappedTextFile, chapterIndexes: senderIndexes
+        ).buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
+            .attributedString.string as NSString
+        let selected = rendered.range(of: "內容二")
+        #expect(selected.location != NSNotFound)
+        let position = CoreTextReadingPosition(spineIndex: 1, charOffset: selected.location)
+        if hasBookmark {
+            book.bookmarks = [Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: position,
+                                       length: selected.length, kind: .highlight, excerpt: "內容二")]
+        }
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+        let positions = Positions(position)
+        let journal = StorageLocations.readingPosition.appendingPathComponent("\(book.id.uuidString).txt-reindex.json")
+        defer { try? FileManager.default.removeItem(at: journal) }
+
         let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
-        do {
-            _ = try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions, settings: EPUBTestFixtures.renderSettings())
-            Issue.record("Missing old index must not silently reinterpret a saved position")
-        } catch TXTLocationMigration.Failure.missingSourceIdentity {}
-        #expect(try Data(contentsOf: metadata) == original)
+        #expect(preparation.cachedChapterIndexes == nil)
+        #expect(preparation.previousChapterIndexes == nil)
+        // 作品詳情's 目錄 lists the same book without waiting on its reader.
+        let listed = try await TXTReaderIndexMigrationService.indexForListing(preparation, store: store, positions: positions)
+        #expect(listed == senderIndexes)
+
+        let result = try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions, settings: settings)
+        #expect(result.indexes == senderIndexes)
+        #expect(result.restoredPosition == position)
+        #expect(!result.positionIsApart)
+        // Nothing moved, so nothing was saved again as this device's reading.
+        #expect(positions.stamp == nil)
+        #expect(store.books.first?.bookmarks.indexingReadText(of: book.id) == book.bookmarks)
         #expect(positions.loadSync(for: book.id.uuidString) == position)
-        #expect(!FileManager.default.fileExists(atPath: StorageLocations.txtChapterCache.appendingPathComponent("\(book.id.uuidString).json").path))
+        #expect(store.books.first?.bookmarks == book.bookmarks)
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        let reopened = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        #expect(reopened.cachedChapterIndexes == senderIndexes)
     }
 
     @Test func fileMismatchDoesNotOverwriteTheOldIndex() throws {

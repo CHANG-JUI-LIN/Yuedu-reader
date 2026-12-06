@@ -10,6 +10,20 @@ enum TXTReaderIndexMigrationService {
     struct Result {
         let indexes: [TXTMappedChapterIndex]
         let restoredPosition: CoreTextReadingPosition?
+        /// The saved position counts in another device's chapter index (`TXTIndexIdentities`):
+        /// the reader opens at the book's start and leaves it saved as it is.
+        var positionIsApart = false
+    }
+
+    /// The saved places that are not this index's, by what says so.
+    private struct Apart {
+        var position = false
+        var bookmarks: Set<UUID> = []
+        /// Stamped with another index, and fitting this one.
+        var fitting: [UUID: Bookmark] = [:]
+        /// One of them carries no stamp: nothing but the fit that failed tells it from a
+        /// place of this index, so the index is not published for a later open to trust it by.
+        var unstamped = false
     }
 
     private struct Journal: Codable {
@@ -26,6 +40,10 @@ enum TXTReaderIndexMigrationService {
         /// v3: the chapter rules `indexes` came from. nil in v1/v2 journals, whose indexes
         /// the hard-coded patterns built, so the next open re-splits them again.
         let rulesFingerprint: String?
+        /// The position was read through the index this one replaces, so it is saved as this
+        /// index's even where it did not move; a later open would take the old stamp for
+        /// another device's. nil in journals from before stamps.
+        var restampsPosition: Bool?
     }
 
     /// Journal version written now; v1 and v2 remain replayable.
@@ -39,6 +57,9 @@ enum TXTReaderIndexMigrationService {
     ) async throws -> Result {
         let journalURL = StorageLocations.readingPosition
             .appendingPathComponent("\(preparation.bookId.uuidString).txt-reindex.json")
+        // Until this open has decided, the saved places are read as they are stored: an
+        // earlier open's entry would hide a position it kept apart.
+        TXTIndexIdentities.shared.close(bookId: preparation.bookId.uuidString)
         if FileManager.default.fileExists(atPath: journalURL.path) {
             let journal = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: journalURL))
             guard [1, 2, journalVersion].contains(journal.version), journal.bookId == preparation.bookId,
@@ -59,28 +80,42 @@ enum TXTReaderIndexMigrationService {
                     throw TXTLocationMigration.Failure.missingSourceIdentity
                 }
             }
-            return try await commit(journal, preparation: preparation, store: store, positions: positions, url: journalURL)
+            let replayed = try await commit(journal, preparation: preparation, store: store, positions: positions, url: journalURL)
+            return try await opened(replayed.indexes, preparation: preparation, store: store, positions: positions,
+                                    settings: settings, verifiesUnstamped: false)
         }
-        guard let book = store.readingBook(id: preparation.bookId) else {
+        guard store.readingBook(id: preparation.bookId) != nil else {
             throw TXTLocationMigration.Failure.missingSourceIdentity
         }
-        let originalPosition = positions.loadSync(for: preparation.bookId.uuidString)
         if let current = preparation.cachedChapterIndexes {
-            return Result(indexes: current, restoredPosition: originalPosition)
-        }
-        // An absent old index is harmless only for an unread/unannotated import.
-        // Never guess which historical parser produced persisted chapter numbers.
-        guard preparation.previousChapterIndexes != nil
-                || (originalPosition == nil && book.bookmarks.isEmpty) else {
-            throw TXTLocationMigration.Failure.missingSourceIdentity
+            return try await opened(current, preparation: preparation, store: store, positions: positions,
+                                    settings: settings, verifiesUnstamped: false)
         }
         let indexes = await Task.detached(priority: .userInitiated) {
             TXTReaderPreparationService.buildChapterIndexes(for: preparation)
         }.value
-        if let unchanged = try publishIfUnchanged(indexes, preparation: preparation) {
-            return Result(indexes: unchanged, restoredPosition: originalPosition)
+        guard let old = preparation.previousChapterIndexes else {
+            // No index on this device says what the saved places count in: a new import has
+            // none, and a book that arrived by sync has another device's (FB-296). Those that
+            // fit this index are its own; the rest are kept apart, never renumbered.
+            return try await opened(indexes, preparation: preparation, store: store, positions: positions,
+                                    settings: settings, verifiesUnstamped: true)
         }
-        let old = preparation.previousChapterIndexes ?? indexes
+        if let unchanged = try publishIfUnchanged(indexes, preparation: preparation) {
+            return try await opened(unchanged, preparation: preparation, store: store, positions: positions,
+                                    settings: settings, verifiesUnstamped: false)
+        }
+        guard let book = store.readingBook(id: preparation.bookId) else {
+            throw TXTLocationMigration.Failure.missingSourceIdentity
+        }
+        let bookId = preparation.bookId.uuidString
+        let originalPosition = positions.loadSync(for: bookId)
+        let target = TXTIndexIdentity.stamp(of: indexes, version: TXTChapterParser.indexVersion)
+        let previous = TXTIndexIdentity.stamp(of: old, version: preparation.previousIndexVersion ?? TXTChapterParser.indexVersion)
+        /// Only a place read through the old index moves: an unstamped one (every build before
+        /// stamps saved through the index on its own device) or one stamped as it. One another
+        /// device already saved through the new index stays; any other is settled in `opened`.
+        func countsInOldIndex(_ stamp: String?) -> Bool { stamp == nil || stamp == previous }
         // v7 indexes (re-split because the chapter rules changed) rendered with Aozora markup
         // removed, as the current builder does; v5/v6 rendered the markup as text.
         let oldParsesAozora = preparation.previousIndexVersion == TXTChapterParser.indexVersion
@@ -123,9 +158,18 @@ enum TXTReaderIndexMigrationService {
         }
 
         let position: CoreTextReadingPosition?
-        if let originalPosition { position = try await remap(originalPosition) } else { position = nil }
+        let movesPosition = originalPosition != nil && countsInOldIndex(positions.txtIndexStamp(for: bookId))
+        if let originalPosition, movesPosition {
+            position = try await remap(originalPosition)
+        } else {
+            position = originalPosition
+        }
         var bookmarks: [Bookmark] = []
         for bookmark in book.bookmarks {
+            guard countsInOldIndex(bookmark.txtIndex) else {
+                bookmarks.append(bookmark)
+                continue
+            }
             let start = try await remap(bookmark.position)
             let (endOffset, overflow) = bookmark.position.charOffset.addingReportingOverflow(bookmark.length)
             guard !overflow else { throw TXTLocationMigration.Failure.invalidPosition }
@@ -142,26 +186,165 @@ enum TXTReaderIndexMigrationService {
                 chapterIndex: start.spineIndex, chapterTitle: indexes[start.spineIndex].title,
                 position: start, length: end.charOffset - start.charOffset, kind: bookmark.kind,
                 note: bookmark.note, excerpt: bookmark.excerpt, id: bookmark.id, date: bookmark.date,
-                annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor
+                annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor,
+                textVersion: bookmark.textVersion, txtIndex: target
             ))
         }
         let journal = Journal(version: journalVersion, bookId: preparation.bookId, fingerprint: preparation.fingerprint,
                               fileSize: preparation.fileSize, encoding: preparation.encoding.rawValue, indexes: indexes,
                               originalPosition: originalPosition, position: position,
                               originalBookmarks: book.bookmarks, bookmarks: bookmarks,
-                              rulesFingerprint: preparation.ruleSet.fingerprint)
+                              rulesFingerprint: preparation.ruleSet.fingerprint, restampsPosition: movesPosition)
         guard positions.loadSync(for: preparation.bookId.uuidString) == originalPosition,
               store.readingBook(id: preparation.bookId)?.bookmarks == book.bookmarks else {
             throw TXTLocationMigration.Failure.missingSourceIdentity
         }
         try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
-        return try await commit(journal, preparation: preparation, store: store, positions: positions, url: journalURL)
+        _ = try await commit(journal, preparation: preparation, store: store, positions: positions, url: journalURL)
+        return try await opened(indexes, preparation: preparation, store: store, positions: positions,
+                                settings: settings, verifiesUnstamped: false)
+    }
+
+    /// The last step of every open: tells which saved places are this index's, publishes the
+    /// index when none was (`verifiesUnstamped`), and enters the book in `TXTIndexIdentities`,
+    /// so what its reader saves from here on is stamped and what is kept apart stays unread.
+    ///
+    /// A place stamped with this index is its own. An unstamped one is too when the device
+    /// already held an index (every build before stamps read it through that); with none
+    /// (`verifiesUnstamped`), and for one stamped with another index, the place must fit.
+    private static func opened(
+        _ indexes: [TXTMappedChapterIndex], preparation: TXTReaderPreparation, store: BookStore,
+        positions: any ReadingPositionStore, settings: ReaderRenderSettings, verifiesUnstamped: Bool
+    ) async throws -> Result {
+        let bookId = preparation.bookId.uuidString
+        guard let book = store.readingBook(id: preparation.bookId) else {
+            throw TXTLocationMigration.Failure.missingSourceIdentity
+        }
+        let target = TXTIndexIdentity.stamp(of: indexes, version: TXTChapterParser.indexVersion)
+        let position = positions.loadSync(for: bookId)
+        let apart = try await placesApart(from: indexes, target: target, position: position,
+                                          positionStamp: positions.txtIndexStamp(for: bookId), bookmarks: book.bookmarks,
+                                          preparation: preparation, settings: settings, verifiesUnstamped: verifiesUnstamped)
+        if verifiesUnstamped {
+            if apart.unstamped {
+                // Published, the next open would find an index here and read these unstamped
+                // places as its own. The index is rebuilt each open until they are gone.
+                AppLogger.cache("TXT index not published: saved places of another index bookId=\(bookId) position=\(apart.position) bookmarks=\(apart.bookmarks.count)", level: .notice)
+            } else {
+                // Nothing moves: the journal carries the places as they are, and the commit
+                // owner publishes the index.
+                let journalURL = StorageLocations.readingPosition.appendingPathComponent("\(bookId).txt-reindex.json")
+                let journal = Journal(version: journalVersion, bookId: preparation.bookId, fingerprint: preparation.fingerprint,
+                                      fileSize: preparation.fileSize, encoding: preparation.encoding.rawValue, indexes: indexes,
+                                      originalPosition: position, position: position,
+                                      originalBookmarks: book.bookmarks, bookmarks: book.bookmarks,
+                                      rulesFingerprint: preparation.ruleSet.fingerprint)
+                // A sync can have brought newer places while the chapters rendered. A journal
+                // of the older ones would be refused by `commit` at every later open.
+                guard positions.loadSync(for: bookId) == position,
+                      store.readingBook(id: preparation.bookId)?.bookmarks == book.bookmarks else {
+                    throw TXTLocationMigration.Failure.missingSourceIdentity
+                }
+                try JSONEncoder().encode(journal).write(to: journalURL, options: .atomic)
+                _ = try await commit(journal, preparation: preparation, store: store, positions: positions, url: journalURL)
+            }
+        }
+        if apart.position || !apart.bookmarks.isEmpty {
+            AppLogger.cache("TXT places of another chapter index kept apart bookId=\(bookId) position=\(apart.position) bookmarks=\(apart.bookmarks.count)", level: .notice)
+        }
+        TXTIndexIdentities.shared.open(bookId: bookId, stamp: target, positionIsApart: apart.position,
+                                       apartBookmarks: apart.bookmarks, fittingBookmarks: apart.fitting)
+        return Result(indexes: indexes, restoredPosition: apart.position ? nil : position, positionIsApart: apart.position)
+    }
+
+    /// Which saved places do not count in `indexes`. Nothing but a stamp proves a place does;
+    /// one without this index's stamp is taken as this index's only when it fits it:
+    /// - a position, when its chapter exists and its offset is inside that chapter;
+    /// - a bookmark or highlight, when also the chapter's title is the one it was saved under
+    ///   and its excerpt is what stands at its offset.
+    /// A position stamped with another index is apart without a look: that index is known to
+    /// differ, and a position has no title or excerpt to tell which chapters still agree.
+    private static func placesApart(
+        from indexes: [TXTMappedChapterIndex], target: String, position: CoreTextReadingPosition?, positionStamp: String?,
+        bookmarks: [Bookmark], preparation: TXTReaderPreparation, settings: ReaderRenderSettings, verifiesUnstamped: Bool
+    ) async throws -> Apart {
+        func isChecked(_ stamp: String?) -> Bool { stamp == nil ? verifiesUnstamped : stamp != target }
+        var apart = Apart()
+        guard (position != nil && isChecked(positionStamp)) || bookmarks.contains(where: { isChecked($0.txtIndex) }) else {
+            return apart
+        }
+        let builder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+        var rendered: [Int: String] = [:]
+        func chapter(_ index: Int) async throws -> String? {
+            guard indexes.indices.contains(index) else { return nil }
+            if let built = rendered[index] { return built }
+            let built = try await builder.buildChapter(
+                at: index, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground
+            ).attributedString.string
+            rendered[index] = built
+            return built
+        }
+        func fits(_ place: CoreTextReadingPosition, length: Int) async throws -> String? {
+            guard let text = try await chapter(place.spineIndex), place.charOffset >= 0, length >= 0 else { return nil }
+            let (end, overflow) = place.charOffset.addingReportingOverflow(length)
+            return !overflow && end <= (text as NSString).length ? text : nil
+        }
+        /// As a title or an excerpt compares: the page lays a heading out with other spaces
+        /// than its index entry has, and an excerpt keeps a picture's U+FFFC.
+        func comparable(_ text: String) -> String {
+            String(text.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{FFFC}" })
+        }
+
+        if let position, isChecked(positionStamp) {
+            let isApart: Bool
+            if positionStamp != nil {
+                isApart = true
+            } else {
+                isApart = try await fits(position, length: 0) == nil
+            }
+            apart.position = isApart
+            if isApart, positionStamp == nil { apart.unstamped = true }
+        }
+        for bookmark in bookmarks where isChecked(bookmark.txtIndex) {
+            var agrees = false
+            if let text = try await fits(bookmark.position, length: bookmark.length),
+               indexes.indices.contains(bookmark.chapterIndex),
+               comparable(indexes[bookmark.chapterIndex].title) == comparable(bookmark.chapterTitle) {
+                let excerpt = comparable(bookmark.excerpt)
+                // Looked for where the place points, not anywhere in the chapter: the words can
+                // stand at another offset here (a replace rule dropped a line before them).
+                let text = text as NSString
+                let offset = bookmark.position.charOffset
+                if excerpt.isEmpty {
+                    agrees = true
+                } else if bookmark.length > 0 {
+                    // A highlight's excerpt is the words it covers; one grown by a merge
+                    // keeps the excerpt of its first part.
+                    agrees = comparable(text.substring(with: NSRange(location: offset, length: bookmark.length))).contains(excerpt)
+                } else {
+                    // A page bookmark's excerpt is how its page begins.
+                    let reach = min(text.length - offset, (bookmark.excerpt as NSString).length * 2 + 64)
+                    agrees = comparable(text.substring(with: NSRange(location: offset, length: reach))).hasPrefix(excerpt)
+                        // The top bar's bookmark once stood at its chapter's start with the
+                        // excerpt of the page it was made on, anywhere in the chapter.
+                        || (offset == 0 && comparable(text as String).contains(excerpt))
+                }
+            }
+            if agrees {
+                if bookmark.txtIndex != nil { apart.fitting[bookmark.id] = bookmark }
+            } else {
+                apart.bookmarks.insert(bookmark.id)
+                if bookmark.txtIndex == nil { apart.unstamped = true }
+            }
+        }
+        return apart
     }
 
     /// The index a page outside the reader may list (作品詳情's 目錄): the published one, or
     /// the first one of a book neither read nor annotated, published as `complete` publishes
-    /// it, so a position saved at one of its chapters is one the reader can open. nil when
-    /// publishing needs the reader: a journal to replay, or locations to map onto a new index.
+    /// it, so a position saved at one of its chapters is one the reader can open; or, for a
+    /// book whose places came from another device, the one this device builds, unpublished.
+    /// nil when listing needs the reader: a journal to replay, or locations to map onto a new index.
     static func indexForListing(
         _ preparation: TXTReaderPreparation,
         store: BookStore,
@@ -178,11 +361,19 @@ enum TXTReaderIndexMigrationService {
             // Locations need no mapping when the new rules split the book the same way.
             return try publishIfUnchanged(indexes, preparation: preparation)
         }
-        guard let book = store.readingBook(id: preparation.bookId),
-              book.bookmarks.isEmpty, positions.loadSync(for: preparation.bookId.uuidString) == nil else { return nil }
+        guard let book = store.readingBook(id: preparation.bookId) else { return nil }
         let indexes = await Task.detached(priority: .userInitiated) {
             TXTReaderPreparationService.buildChapterIndexes(for: preparation)
         }.value
+        // `loadSync` hides a position an open reader keeps apart; it is a saved place all the same.
+        guard book.bookmarks.isEmpty, !TXTIndexIdentities.shared.positionIsApart(bookId: preparation.bookId.uuidString),
+              positions.loadSync(for: preparation.bookId.uuidString) == nil else {
+            // Places from another device (FB-296): listed from the index this device's rules
+            // build, which is the one its reader opens with. Publishing waits for the reader,
+            // which first tells which of those places are this index's (`opened`).
+            AppLogger.cache("Work TOC lists an unpublished TXT index bookId=\(preparation.bookId) chapters=\(indexes.count)")
+            return indexes
+        }
         // A reader opened meanwhile owns the publication from here.
         guard !FileManager.default.fileExists(atPath: journalURL.path),
               store.readingBook(id: preparation.bookId)?.bookmarks.isEmpty == true,
@@ -217,10 +408,19 @@ enum TXTReaderIndexMigrationService {
         }
         _ = try TXTLocationMigration(file: preparation.mappedTextFile, oldIndexes: journal.indexes, newIndexes: journal.indexes)
         try await store.commitTXTBookmarks(bookId: journal.bookId, original: journal.originalBookmarks, migrated: journal.bookmarks)
-        if let position = journal.position {
+        // The position read through the replaced index is saved as this index's, moved or not.
+        // Any other that did not move is not saved again: a save restamps it and sends it to
+        // the other devices as newly read.
+        let bookId = journal.bookId.uuidString
+        TXTIndexIdentities.shared.open(bookId: bookId, stamp: TXTIndexIdentity.stamp(of: journal.indexes,
+                                                                                   version: TXTChapterParser.indexVersion))
+        if let position = journal.position,
+           journal.restampsPosition == true || position != journal.originalPosition || current != position {
             await positions.save(position, for: journal.bookId.uuidString)
             await positions.flush(for: journal.bookId.uuidString)
-            guard positions.loadSync(for: journal.bookId.uuidString) == position else {
+            guard positions.loadSync(for: journal.bookId.uuidString) == position,
+                  journal.restampsPosition != true
+                    || positions.txtIndexStamp(for: bookId) == TXTIndexIdentities.shared.stamp(for: bookId) else {
                 throw TXTLocationMigration.Failure.invalidPosition
             }
         }

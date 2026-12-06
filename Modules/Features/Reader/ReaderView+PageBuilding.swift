@@ -443,11 +443,14 @@ extension ReaderView {
                     do {
                         markdownText = try TXTFileReader.readTextFile(url: txtURL)
                     } catch {
+                        AppLogger.error("Markdown file unreadable", error: error)
                         Task { @MainActor in
                             guard self.book?.id == targetBook.id else { return }
                             self.applyDocument(nil)
                             self.isLoadingPipeline = false
                             self.isRestoringPosition = false
+                            self.bookOpenFailure = BookOpenFailure(textFileError: error, indexesChapters: false)
+                            self.setReaderChromeVisible(false)
                         }
                         return
                     }
@@ -556,6 +559,10 @@ extension ReaderView {
                     // engine can restore/settle against the corrected index.
                     if completion.restoredPosition != nil {
                         refreshInitialRestoreState()
+                    } else if completion.positionIsApart {
+                        // Read before the index said so, the saved place was taken as the
+                        // restore target: it is another device's chapter index's (FB-296).
+                        openAtBookStartKeepingSavedPosition()
                     }
                     let finalBuilder = TXTLazyAttributedStringBuilder(
                         mappedTextFile: preparation.mappedTextFile,
@@ -575,12 +582,22 @@ extension ReaderView {
                     )
                 } catch {
                     guard self.book?.id == targetBook.id else { return }
-                    AppLogger.error("TXT reader preparation failed", error: error)
-                    showTXTIndexFailure = true
-                    setReaderChromeVisible(true)
+                    // The case by name: a bare enum reaches the log as "error 1".
+                    AppLogger.error("TXT reader preparation failed", error: error,
+                                    context: ["reason": String(describing: error)])
                     self.applyDocument(nil)
                     self.isLoadingPipeline = false
                     self.isRestoringPosition = false
+                    if usesCoreTextEPUB {
+                        // The preview is on screen and stays readable: say why its index is not final.
+                        showTXTIndexFailure = true
+                        setReaderChromeVisible(true)
+                    } else {
+                        // Nothing to read (FB-296 sat on 「載入中…」 here): 「無法開啟書籍」, with
+                        // its own 重試 and 關閉.
+                        bookOpenFailure = BookOpenFailure(textFileError: error, indexesChapters: true)
+                        setReaderChromeVisible(false)
+                    }
                 }
             }
             return
