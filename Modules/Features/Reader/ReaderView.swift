@@ -2255,6 +2255,7 @@ struct ReaderView: View {
                 .zIndex(70)
                 .task(id: toast.id) {
                     do {
+                        // convention-allow: timing-wait how long the bookmark toast stays on screen, a display duration
                         try await Task.sleep(for: ReaderBookmarkToast.displayDuration)
                     } catch {
                         // Cancelled: a newer toast replaced this one, or the reader

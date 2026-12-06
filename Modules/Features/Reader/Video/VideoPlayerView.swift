@@ -102,6 +102,7 @@ struct VideoPlayerView: View {
         // way, as every video player's do. VoiceOver keeps them, as it cannot find a hidden one.
         .task(id: interaction) {
             guard showsControls, !voiceOverEnabled, controller?.phase == .playing else { return }
+            // convention-allow: timing-wait inactivity timeout that hides the controls
             try? await Task.sleep(for: DSAnimation.videoControlsAutoHide)
             guard !Task.isCancelled, scrubTime == nil, !showsEpisodes else { return }
             showsControls = false

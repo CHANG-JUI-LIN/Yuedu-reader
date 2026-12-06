@@ -22,8 +22,7 @@ extension BookSourceFetcher {
         maximumAge: TimeInterval? = AppConfig.tocCacheTTL
     ) -> TOCPackage? {
         let path = tocPackagePath(tocUrl: tocUrl, source: source)
-        guard let data = try? Data(contentsOf: path),
-            let package = try? JSONDecoder().decode(TOCPackage.self, from: data),
+        guard let package = readCachedPackage(TOCPackage.self, at: path),
             normalizedURLKey(package.tocURL) == normalizedURLKey(tocUrl),
             package.sourceId == source.id
         else {
@@ -60,16 +59,51 @@ extension BookSourceFetcher {
         bookURL: String?,
         source: BookSource
     ) {
-        let manager = FileManager.default
         if let tocUrl, !tocUrl.isEmpty {
-            try? manager.removeItem(at: tocPackagePath(tocUrl: tocUrl, source: source))
-            try? manager.removeItem(at: tocFingerprintPath(tocUrl: tocUrl, source: source))
+            removeCacheFile(at: tocPackagePath(tocUrl: tocUrl, source: source))
+            removeCacheFile(at: tocFingerprintPath(tocUrl: tocUrl, source: source))
             // Written by builds before 2026-10; nothing reads it.
-            try? manager.removeItem(at: tocRawHTMLPath(tocUrl: tocUrl, source: source))
+            removeCacheFile(at: tocRawHTMLPath(tocUrl: tocUrl, source: source))
         }
         if let bookURL, !bookURL.isEmpty {
-            try? manager.removeItem(at: bookInfoPackagePath(url: bookURL, source: source))
-            try? manager.removeItem(at: bookInfoRawHTMLPath(url: bookURL, source: source))
+            removeCacheFile(at: bookInfoPackagePath(url: bookURL, source: source))
+            removeCacheFile(at: bookInfoRawHTMLPath(url: bookURL, source: source))
+        }
+    }
+
+    /// A cached package, or nil when there is none. No file is the ordinary miss; a file that
+    /// cannot be read or no longer decodes (a schema change, a torn write) is logged, and still
+    /// reads as a miss so the caller refetches.
+    private nonisolated func readCachedPackage<Package: Decodable>(_ type: Package.Type, at path: URL) -> Package? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: path)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            AppLogger.cache("Source cache file unreadable", error: error, context: ["file": path.lastPathComponent])
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            AppLogger.cache("Source cache file no longer decodes", error: error, context: [
+                "file": path.lastPathComponent,
+                "type": String(describing: type),
+            ], level: .warning)
+            return nil
+        }
+    }
+
+    /// Removes one cache file. A file that was never written is already gone; any other
+    /// failure leaves a stale package behind, which is worth knowing about.
+    private nonisolated func removeCacheFile(at path: URL) {
+        do {
+            try FileManager.default.removeItem(at: path)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            AppLogger.cache("Source cache file could not be removed", error: error, context: ["file": path.lastPathComponent])
         }
     }
 
@@ -79,8 +113,7 @@ extension BookSourceFetcher {
         maximumAge: TimeInterval? = AppConfig.tocCacheTTL
     ) -> BookInfoPackage? {
         let path = bookInfoPackagePath(url: url, source: source)
-        guard let data = try? Data(contentsOf: path),
-            let package = try? JSONDecoder().decode(BookInfoPackage.self, from: data),
+        guard let package = readCachedPackage(BookInfoPackage.self, at: path),
             normalizedURLKey(package.bookURL) == normalizedURLKey(url),
             package.sourceId == source.id
         else {

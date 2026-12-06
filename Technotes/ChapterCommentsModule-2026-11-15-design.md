@@ -1,6 +1,6 @@
-# 本章說／段評模組設計（草案）
+# 本章說／段評模組設計
 
-> 日期：2026-11-15　狀態：**已實作、未提交**——模組 JS、正文內的段評氣泡／熱評卡／作者說卡／本章說卡（TXT、線上來源、模組的書走 CoreText 路徑；EPUB 走新引擎，要套件 0.19.0，見下）、點擊開原生清單。**下面 §5–§7 是動工前的草案，與實作不同處以這一段為準。**
+> 日期：2026-11-15　狀態：**已實作並提交**（2026-12-05 對照 git log 更新）——主體 `22ff5680`（2026-11-16），之後 `67c7f101`（EPUB 顯示模組評論、重開回到卡片頁）、`361c386a`（章名的段評）、`1a30c991`（App 評論列表、主題包樣式）、`e2db61b2`（拆掉開書還原等卡片）、`7262ec3d`（開關打開時來源評論一律進 App 列表）。功能內容：模組 JS、正文內的段評氣泡／熱評卡／作者說卡／本章說卡（TXT、線上來源、模組的書走 CoreText 路徑；EPUB 走新引擎，要套件 0.19.0，見下）、點擊開原生清單。**下面 §5–§7 是動工前的草案，與實作不同處以這一段為準。**
 >
 > 實作摘要（維護者 2026-11-15 更正：這四種都在正文裡，不是另開的清單）：
 > - 插入走整章翻譯的 `ReaderTranslationLayout.splice`（一般化成每個區塊自己標記、可加 `Decorations`），氣泡和卡片**不佔原文字元**，書籤／高亮／進度不動。§6-1 的風險因此不存在。
@@ -9,7 +9,7 @@
 > - 點擊：`ydreview://` 的 payload 多一個 `m`（`ModuleCommentTargets` 的 token），`ReaderReviewSheetContent` 開 `ChapterCommentsSheet`。
 > - 段落對位 `ChapterParagraphMatch`：`quote` 文字唯一命中，或 `index`＋`paragraphCount` 與本機段數相同。
 > - EPUB（維護者 2026-11-15：「直接做新引擎的吧」，原本「有評論的章改用舊引擎」作廢並已拆掉）：
->   - **套件** YueduCoreText 0.19.0（`f3f34dc`，2026-11-16 已發佈，專案釘 0.19.0）：帶 `data-added-content` 的 `<img>` 在原文**不佔字元**（`SourceTextBuilder.addedPictureRange()`，長度 0 的範圍）；`BrowserPageGeometry.buildPageAddedStarts`／`pageIndex(forCharOffset:addedIndex:…)` 讓「整頁只有卡片」的頁找得到。
+>   - **套件** YueduCoreText 0.19.0（`f3f34dc`，2026-11-16 已發佈；這個功能最低要 0.19.0，專案 2026-12-05 已釘到 0.30.1）：帶 `data-added-content` 的 `<img>` 在原文**不佔字元**（`SourceTextBuilder.addedPictureRange()`，長度 0 的範圍）；`BrowserPageGeometry.buildPageAddedStarts`／`pageIndex(forCharOffset:addedIndex:…)` 讓「整頁只有卡片」的頁找得到。
 >   - **App**：`BrowserChapterAdditions` 包住書的資源，把氣泡／卡片當 `<a href="ydreview://…"><img src="yd-added:…" data-added-content></a>` 塞進章節 HTML，圖片由它供應（同一個 `ReviewCardRaster`、同一套氣泡畫法）。位置沿用 `CoreTextReadingPosition.translationOffset`＝該頁第一張外加圖片的序號（維護者選的「位置多記第幾張卡片」）；開書還原（`ReaderOpeningRestore.target`）也帶著它，否則還原會落到後一頁。點擊由引擎的 `onLinkActivate` 轉給 `presentReview`。
 >   - 卡片的玻璃底：`BrowserLayoutPageView` 對顯示清單裡每張有玻璃的卡片放一個 `ReviewCardGlassView`（跟 CoreText 頁同一個），分頁的整頁和捲動的磚格都是；底下的繪製（頁面自己的 `draw`、捲動的片段點陣圖）略過卡片（`ReaderDisplayListDrawer.draw(glassCards: .liveViews)`）。翻頁用的快照畫靜態替身（`.baked`）。
 >   - 冷啟動重開在卡片頁：評論比第一次排版晚到，還原當下那一頁還不存在，先落在同一位移的正文頁。分頁 Coordinator 放上讀者所在那一頁時保留存下來的精確位置（`ReaderSettledPosition`，FB-247），不換成那頁的頁首；評論到了、章節重排時就照這個位置放回卡片頁。讀者自己翻過頁，位置就是新頁的頁首，不會被蓋回去（feedback #112 的規矩）。原本的 `ReaderOpeningRestore.awaitingAdditions` 已刪除。
@@ -45,7 +45,7 @@
 
 最後一列是整個設計最大的限制，見 §6。
 
-## 3. 模組格式（提議 3.0.3：頂層 `comments`）
+## 3. 模組格式（頂層 `comments`，最後算在格式 3.0.2，見 §3.1 末條）
 
 跟 `reviews` 一樣掛在模組自己的 `search`／`lookup` 紀錄上，所以「找哪一本書」完全沿用現有三步，不新增第二套配對。三段鏈對應字幕／彈幕模組的「找作品 → 找集數 → 拿內容」：
 
@@ -84,7 +84,7 @@
 - `counts.list` 至少要有 `quote`（那一段的原文，或開頭一截）或 `index`（第幾段）其中一個；兩個都給最好。
 - 評論一則的欄位（`text`／`author`／`date`／`likes`）和 `reviews.list` 完全相同，共用同一個解析與長度上限。
 - 所有請求只能連到模組宣告的 `hosts`，`{{chapterId}}`／`{{paragraphId}}` 只來自模組自己上一段回的值——跟彈幕鏈一樣，上一段吐出什麼 id，下一段就收到什麼 id。
-- 驗證器（`RuleModuleValidator`）：`requiredVersion` ≥ 3.0.3；必須有 `search` 或 `lookup`；`chapter` 與 `counts+paragraph` 至少一組；用了 JS 而沒宣告 `javascript` 照舊拒絕。
+- 驗證器（`RuleModuleValidator`）：`requiredVersion` ≥ 3.0.2（草案原寫 3.0.3，後改，見 §3.1）；必須有 `search` 或 `lookup`；`chapter` 與 `counts+paragraph` 至少一組；用了 JS 而沒宣告 `javascript` 照舊拒絕。
 - 模組 `description` 必須寫明：打開本章說時會把**書名、作者（或 ISBN）**送到它的網站。章名只在本機比對，不送出。
 
 ### 3.1 JavaScript

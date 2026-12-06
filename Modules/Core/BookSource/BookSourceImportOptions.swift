@@ -145,11 +145,14 @@ extension BookSource: ImportableSource {
     var importEditableJSON: String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(self),
-              let json = String(data: data, encoding: .utf8) else {
+        do {
+            return String(decoding: try encoder.encode(self), as: UTF8.self)
+        } catch {
+            AppLogger.parse("Book source did not encode for the import editor", error: error, context: [
+                "source": bookSourceName,
+            ], level: .error)
             return ""
         }
-        return json
     }
 
     static func importParse(editedJSON: String) -> BookSource? {

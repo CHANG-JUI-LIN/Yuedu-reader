@@ -141,6 +141,7 @@ final class SourceAPIErrorLog: @unchecked Sendable {
         // including multi-megabyte chapter bodies.
         guard let body, body.utf8.count <= 4096,
               let data = body.data(using: .utf8),
+              // convention-allow: silent-try most bodies are not JSON; a body that is not a JSON object has no envelope
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
         for key in errorKeys {
@@ -161,6 +162,7 @@ final class SourceAPIErrorLog: @unchecked Sendable {
         }
         guard let body, body.utf8.count <= 4096,
               let data = body.data(using: .utf8),
+              // convention-allow: silent-try most bodies are not JSON; a body that is not a JSON object has no envelope
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               !hasChapterPayload(object)
         else { return nil }

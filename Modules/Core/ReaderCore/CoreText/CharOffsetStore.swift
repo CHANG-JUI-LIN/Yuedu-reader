@@ -43,6 +43,7 @@ final class CharOffsetStore: Sendable {
                 state.generation += 1
                 return state.generation
             }
+            // convention-allow: timing-wait debounce: coalesces position saves while the reader scrolls
             self.queue.asyncAfter(deadline: .now() + self.debounceInterval) { [weak self] in
                 guard let self else { return }
                 let due = self.pending.withLock { state -> CharOffsetRecord? in

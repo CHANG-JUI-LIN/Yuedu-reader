@@ -80,7 +80,7 @@ enum VideoStillExtractor {
             asset.cancelLoading()
         }
 
-        try await ItemReadiness().wait(for: item)
+        try await PlayerItemReadiness().wait(for: item)
         let duration = item.duration.isNumeric && item.duration.seconds > 0 ? item.duration.seconds : nil
         // A file's video track says how it is turned. An HLS asset lists no tracks (the player
         // item's are its), and its segments are encoded upright.
@@ -122,17 +122,19 @@ enum VideoStillExtractor {
 }
 
 /// Waits for a player item's status to turn ready, or its failure, through KVO itself.
+/// Throws the item's error when it fails, `CancellationError` when the waiting task is cancelled.
 /// `publisher(for: \.status).values` never delivered the ready status on iOS (measured
 /// 2026-11-01: still `.unknown` after 20 s, a local file included, where reading the status
 /// directly saw it ready). The async sequence asks the KVO publisher for one value at a
 /// time, and a KVO publisher does not keep a change that arrives while nothing is asked.
-private final class ItemReadiness: @unchecked Sendable {
+final class PlayerItemReadiness: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Void, Error>?
     private var observation: NSKeyValueObservation?
     private var result: Result<Void, Error>?
 
-    func wait(for item: AVPlayerItem) async throws {
+    /// Runs on the caller's isolation, so a main-actor caller's item never crosses actors.
+    func wait(for item: AVPlayerItem, isolation: isolated (any Actor)? = #isolation) async throws {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 lock.withLock { self.continuation = continuation }

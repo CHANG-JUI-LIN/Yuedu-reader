@@ -602,6 +602,7 @@ final class ReaderNavigationTransitionDriver: NSObject {
             }
         }
         pendingReconciliationWorkItem = workItem
+        // convention-allow: timing-wait watchdog for a transition UIKit dropped, whose completion never comes
         DispatchQueue.main.asyncAfter(
             deadline: .now() + Self.reconciliationGraceInterval,
             execute: workItem

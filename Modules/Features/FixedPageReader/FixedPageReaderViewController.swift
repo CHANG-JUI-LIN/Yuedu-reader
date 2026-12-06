@@ -855,6 +855,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         saveTask?.cancel()
         let index = chapterIndex
         saveTask = Task { [weak self] in
+            // convention-allow: timing-wait debounce: coalesces position saves while pages turn
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard let self, !Task.isCancelled else { return }
             FixedPageFrameGapProbe.span("fixedPage.savePosition", thresholdMs: 4) {

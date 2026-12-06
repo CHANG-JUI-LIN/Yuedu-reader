@@ -136,33 +136,27 @@ struct EPUBMediaPlayerView: View {
         }
 
         let item = AVPlayerItem(asset: HeaderedMediaAsset.make(url: request.url, headers: request.headers))
-        observeFailure(of: item)
         let nextPlayer = AVPlayer(playerItem: item)
         player = nextPlayer
         if media.kind == .video {
             nextPlayer.play()
             isPlaying = true
         }
+        await surfaceFailure(of: item)
     }
 
     /// Surfaces an AVPlayerItem that fails to load/play (codec unsupported, corrupt extraction, …)
-    /// instead of leaving a silent black screen. Polls status briefly because AVPlayerItem has no
-    /// async status stream, and asset-load failures surface a short while after play() is called.
+    /// instead of leaving a silent black screen. Waits on the item's KVO status for as long as
+    /// the view's `.task` lives, so a failure that arrives late is still reported.
     @MainActor
-    private func observeFailure(of item: AVPlayerItem) {
-        Task { @MainActor in
-            for _ in 0..<20 {
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                switch item.status {
-                case .failed:
-                    errorMessage = localized("無法播放此影片")
-                    return
-                case .readyToPlay:
-                    return
-                default:
-                    continue
-                }
-            }
+    private func surfaceFailure(of item: AVPlayerItem) async {
+        do {
+            try await PlayerItemReadiness().wait(for: item)
+        } catch is CancellationError {
+            return
+        } catch {
+            AppLogger.error("EPUB media item failed", error: error)
+            errorMessage = localized("無法播放此影片")
         }
     }
 

@@ -94,7 +94,17 @@ enum AndroidIdentityRecovery {
     private static func requestsAndroidId(_ source: BookSource) -> Bool {
         let key = "\(source.bookSourceUrl)#\(source.lastUpdateTime)"
         if let cached = cacheLock.withLock({ requestsCache[key] }) { return cached }
-        let encoded = (try? JSONEncoder().encode(source)) ?? Data()
+        let encoded: Data
+        do {
+            encoded = try JSONEncoder().encode(source)
+        } catch {
+            // Unreachable for our own Codable type; if it ever happens the source reads as
+            // not asking, which only means no recovery is offered.
+            AppLogger.parse("Book source did not encode for the androidId scan", error: error, context: [
+                "source": source.bookSourceName,
+            ], level: .error)
+            encoded = Data()
+        }
         let ownKey = "\"\(BookSource.CodingKeys.presentsAndroidIdentity.stringValue)\""
         let answer = String(decoding: encoded, as: UTF8.self)
             .replacingOccurrences(of: ownKey, with: "")

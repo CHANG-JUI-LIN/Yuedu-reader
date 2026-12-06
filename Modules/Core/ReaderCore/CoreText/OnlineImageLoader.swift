@@ -143,6 +143,7 @@ enum OnlineImageLoader {
         await withTaskGroup(of: UIImage?.self) { group in
             group.addTask { await operation() }
             group.addTask {
+                // convention-allow: timing-wait the timeout side of a race, for loads that ignore cancellation
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 return nil
             }

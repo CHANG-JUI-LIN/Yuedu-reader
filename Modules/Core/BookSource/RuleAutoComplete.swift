@@ -20,18 +20,21 @@ enum RuleAutoComplete {
 
     // 需要補全: a `&&`/`%%`/`||` separator (or end of string) that is NOT preceded by
     // a completed attribute token like `a@href` / `//div`.
-    private static let needCompletePattern =
-        #"(?<!(@|/|^|[|%&]{2})(attr|text|ownText|textNodes|href|content|html|alt|all|value|src)(\(\))?)(?<seq>\&{2}|%%|\|{2}|$)"#
+    // The patterns are constants, so they compile once here; `RuleAutoCompleteTests` runs every one.
+    private static let needCompletePattern = try! NSRegularExpression(pattern:
+        #"(?<!(@|/|^|[|%&]{2})(attr|text|ownText|textNodes|href|content|html|alt|all|value|src)(\(\))?)(?<seq>\&{2}|%%|\|{2}|$)"#)
 
     // 不能補全: complex rules (js/json/{{xx}}/jpath) are returned unchanged.
-    private static let notCompletePattern = #"^:|^##|\{\{|@js:|<js>|@Json:|\$\."#
+    private static let notCompletePattern = try! NSRegularExpression(pattern: #"^:|^##|\{\{|@js:|<js>|@Json:|\$\."#)
 
     // 修正從圖片獲取信息: `img[/]text` → `img@alt` (a text fetch on an img node is
     // almost always meant to read its alt text).
-    private static let fixImgInfoPattern =
-        #"(?<=(^|tag\.|[\+/@>~| &]))img(?<at>(\[@?.+\]|\.[-\w]+)?)[@/]+text(\(\))?(?<seq>\&{2}|%%|\|{2}|$)"#
+    private static let fixImgInfoPattern = try! NSRegularExpression(pattern:
+        #"(?<=(^|tag\.|[\+/@>~| &]))img(?<at>(\[@?.+\]|\.[-\w]+)?)[@/]+text(\(\))?(?<seq>\&{2}|%%|\|{2}|$)"#)
 
-    private static let isXpathPattern = #"^//|^@Xpath:"#
+    private static let isXpathPattern = try! NSRegularExpression(pattern: #"^//|^@Xpath:"#)
+
+    private static let tailSeparatorPattern = try! NSRegularExpression(pattern: #"##|,\{"#)
 
     /// Completes `rules` per Legado semantics. Returns the input unchanged when it is
     /// blank, already complete, or too complex (JS / JSON / `{{}}`), and when `preRule`
@@ -90,16 +93,14 @@ enum RuleAutoComplete {
 
     // MARK: - Private
 
-    private static func contains(_ text: String, _ pattern: String) -> Bool {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+    private static func contains(_ text: String, _ regex: NSRegularExpression) -> Bool {
         return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     /// Splits `rules` at the first `##` or `,{` occurrence. Returns the cleaned head and
     /// the separator+tail (empty when there is no tail).
     private static func splitTail(of rules: String) -> (cleaned: String, tail: String) {
-        guard let regex = try? NSRegularExpression(pattern: #"##|,\{"#),
-              let match = regex.firstMatch(in: rules, range: NSRange(rules.startIndex..., in: rules)),
+        guard let match = tailSeparatorPattern.firstMatch(in: rules, range: NSRange(rules.startIndex..., in: rules)),
               let matchRange = Range(match.range, in: rules)
         else { return (rules, "") }
         let splitStr = String(rules[matchRange])
@@ -112,7 +113,7 @@ enum RuleAutoComplete {
     /// `needComplete.replace(rule, textRule)` — the lookbehind in the pattern rejects
     /// already-complete segments, so only missing attributes get filled in.
     private static func replaceNeedComplete(_ rule: String, insertion: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: needCompletePattern) else { return rule }
+        let regex = needCompletePattern
         let ns = rule as NSString
         let matches = regex.matches(in: rule, range: NSRange(location: 0, length: ns.length))
         guard !matches.isEmpty else { return rule }
@@ -128,11 +129,10 @@ enum RuleAutoComplete {
 }
 
 private extension String {
-    /// Applies `transform` to every match of `pattern`, replacing each match with the
+    /// Applies `transform` to every match of `regex`, replacing each match with the
     /// transform's output. Used for the img→alt fix where the replacement is composed
     /// from a captured group.
-    func replacingMatches(_ pattern: String, transform: (NSTextCheckingResult) -> String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return self }
+    func replacingMatches(_ regex: NSRegularExpression, transform: (NSTextCheckingResult) -> String) -> String {
         let ns = self as NSString
         let matches = regex.matches(in: self, range: NSRange(location: 0, length: ns.length))
         guard !matches.isEmpty else { return self }
