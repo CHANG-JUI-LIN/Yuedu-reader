@@ -2,6 +2,10 @@ import Foundation
 
 protocol ReadingPositionStore: AnyObject, Sendable {
     func save(_ position: CoreTextReadingPosition, for bookId: String) async
+    /// Saves a place the reader chose: a 目錄 entry, a link. It is reading wherever it
+    /// lands, where `save` takes a place equal to the saved one, or the book's start, for a
+    /// reader settling where it opened.
+    func saveChosen(_ position: CoreTextReadingPosition, for bookId: String) async
     func load(for bookId: String) async -> CoreTextReadingPosition?
     func loadSync(for bookId: String) -> CoreTextReadingPosition?
     func flush(for bookId: String) async
@@ -22,6 +26,7 @@ protocol ReadingPositionStore: AnyObject, Sendable {
 }
 
 extension ReadingPositionStore {
+    func saveChosen(_ position: CoreTextReadingPosition, for bookId: String) async { await save(position, for: bookId) }
     func txtIndexStamp(for bookId: String) -> String? { nil }
     /// A store that holds no TXT places has none to convert.
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
@@ -44,10 +49,19 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     }
 
     func save(_ position: CoreTextReadingPosition, for bookId: String) async {
+        write(position, for: bookId, chosen: false)
+    }
+
+    func saveChosen(_ position: CoreTextReadingPosition, for bookId: String) async {
+        write(position, for: bookId, chosen: true)
+    }
+
+    private func write(_ position: CoreTextReadingPosition, for bookId: String, chosen: Bool) {
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
         let identities = TXTIndexIdentities.shared
-        if identities.positionIsApart(bookId: bookId) {
+        let replacesApart = identities.positionIsApart(bookId: bookId)
+        if replacesApart, !chosen {
             // The saved position is another device's, in another chapter index. The place this
             // reader opened at is not reading: only a place read to replaces it (FB-296).
             guard position.spineIndex != 0 || position.charOffset != 0 else { return }
@@ -56,12 +70,11 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             if let data = try? Data(contentsOf: fileURL(for: bookId)),
                let stored = try? decoder.decode(CoreTextReadingPosition.self, from: data),
                stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return }
-            identities.positionWasReplaced(bookId: bookId)
         }
         let txtIndex = identities.stamp(for: bookId)
         let stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
         let url = fileURL(for: bookId)
-        if let txtIndex, let data = try? Data(contentsOf: url),
+        if !chosen, !replacesApart, let txtIndex, let data = try? Data(contentsOf: url),
            let saved = try? decoder.decode(StoredPosition.self, from: data) {
             // A TXT place saved again where it stands is not reading: the reader saves as it
             // closes, read or not. Written, an unstamped place would carry this device's
@@ -73,8 +86,15 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             if reading?.txtIndex == txtIndex, reading?.position == position { return }
             if reading == nil, saved.txtIndex == nil, saved.position == position { return }
         }
-        guard let data = try? encoder.encode(stored) else { return }
-        try? data.write(to: url, options: .atomic)
+        do {
+            try encoder.encode(stored).write(to: url, options: .atomic)
+        } catch {
+            // The record stands as it was, and so does what reads it: its conversion, and
+            // the open's finding that it is another index's.
+            AppLogger.cache("[ProgressTrace][PositionStore] save failed bookId=\(bookId): \(error)", level: .error)
+            return
+        }
+        if replacesApart { identities.positionWasReplaced(bookId: bookId) }
         removeLocalReading(for: bookId)
         // Debounce the cloud push: positions save on every page turn, so writing
         // each one directly would flood Firestore.

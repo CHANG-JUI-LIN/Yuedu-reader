@@ -69,6 +69,9 @@ final class ReaderNavigator: ObservableObject {
     private let positionStore: (any ReadingPositionStore)?
     private let bookId: String
     private var saveTask: Task<Void, Never>?
+    /// A place the reader chose (目錄, a link) is not saved yet: the next save says so
+    /// (`ReadingPositionStore.saveChosen`), whichever position it carries by then.
+    private var owesChosenSave = false
     private let debounceInterval: UInt64 = 300_000_000
 
     // In-flight transition tracking
@@ -256,7 +259,7 @@ final class ReaderNavigator: ObservableObject {
     func flush() async {
         saveTask?.cancel()
         guard let positionStore else { return }
-        await positionStore.save(state.location.coreTextPosition, for: bookId)
+        await save(state.location.coreTextPosition, to: positionStore)
         await positionStore.flush(for: bookId)
     }
 
@@ -286,12 +289,21 @@ final class ReaderNavigator: ObservableObject {
         sessionStore.move(to: location)
         guard persist, let positionStore else { return }
         saveTask?.cancel()
-        let bookId = bookId
+        if location.source == .jump || location.source == .internalLink { owesChosenSave = true }
         let position = location.coreTextPosition
         saveTask = Task {
             // convention-allow: timing-wait debounce: coalesces position saves while the reader moves
             try? await Task.sleep(nanoseconds: debounceInterval)
             guard !Task.isCancelled else { return }
+            await save(position, to: positionStore)
+        }
+    }
+
+    private func save(_ position: CoreTextReadingPosition, to positionStore: any ReadingPositionStore) async {
+        if owesChosenSave {
+            owesChosenSave = false
+            await positionStore.saveChosen(position, for: bookId)
+        } else {
             await positionStore.save(position, for: bookId)
         }
     }

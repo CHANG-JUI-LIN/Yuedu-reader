@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import YueduCoreText
 import UIKit
 @testable import yuedu_app
 
@@ -483,6 +484,61 @@ struct TXTReaderIndexMigrationTests {
         await positions.save(read, for: id)
         #expect(positions.loadSync(for: id) == read)
         #expect(positions.txtIndexStamp(for: id) == "ours")
+    }
+
+    /// The reader's own choice of a place is reading wherever it lands: this index's chapter
+    /// of the same number as the one kept apart, or the book's start. Told from a reader
+    /// settling where it opened only by its coordinates, it was not saved, and the book
+    /// opened at its start again.
+    @Test(arguments: [CoreTextReadingPosition(spineIndex: 8, charOffset: 0), .chapterStart(0)])
+    func aPlaceChosenReplacesOneKeptApart(chosen: CoreTextReadingPosition) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        defer { TXTIndexIdentities.shared.close(bookId: id) }
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: .chapterStart(8), txtIndex: "theirs")])
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "ours", positionIsApart: true)
+
+        let navigator = ReaderNavigator(
+            initialState: ReaderPresentationState(
+                location: .chapterStart(0), direction: .ltr, spreadMode: .singlePage,
+                viewportSize: CGSize(width: 320, height: 480),
+                appearance: ReaderAppearance(theme: .sepia, fontSize: 17, lineHeightMultiple: 1.5,
+                    lineSpacing: 0, paragraphSpacing: 8, letterSpacing: 0, marginH: 0, marginV: 0,
+                    footerHeight: 0, writingMode: .horizontal),
+                pagingStyle: .curl),
+            positionStore: positions, bookId: id)
+        navigator.jump(to: chosen)
+        await navigator.flush()
+        #expect(positions.loadSync(for: id) == chosen)
+        #expect(positions.txtIndexStamp(for: id) == "ours")
+        #expect(!TXTIndexIdentities.shared.positionIsApart(bookId: id))
+    }
+
+    /// A save that fails leaves the record as it was, and with it what reads it: the
+    /// conversion a re-split made of it. Removed, the record was read in the old index again.
+    @Test func aFailedSaveKeepsTheConversion() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        defer { TXTIndexIdentities.shared.close(bookId: id) }
+        let old = CoreTextReadingPosition(spineIndex: 2, charOffset: 7)
+        let moved = CoreTextReadingPosition(spineIndex: 0, charOffset: 90)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: old, txtIndex: "old")])
+        #expect(try positions.convertSavedPosition(for: id, from: old, txtIndex: "old", to: moved, txtIndex: "new"))
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "new")
+        // An atomic write needs a new file in the folder.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        await positions.save(CoreTextReadingPosition(spineIndex: 0, charOffset: 400), for: id)
+        #expect(positions.loadSync(for: id) == moved)
+        #expect(positions.txtIndexStamp(for: id) == "new")
     }
 
     /// The reader saves as it closes, read or not. An unstamped place it only restored, one

@@ -138,12 +138,13 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     private var autoScrollRemainder: CGFloat = 0
     /// The previous committed position, so each commit can record how far it moved.
     private var lastCommittedPosition: CoreTextReadingPosition?
-    /// The position last put on screen, the offset that put it there and the content it was
-    /// an offset into. While both stand, the reader is where they were put, and their position
-    /// is the one applied, not the start of the line it fell in (`positionForPersistence`).
-    /// A chapter inserted in front leaves the offset and changes what it shows: the content
-    /// is another size, and the screen is read again.
-    private var appliedLanding: (target: CoreTextReadingPosition, axisOffset: CGFloat, contentSize: CGSize)?
+    /// The position last put on screen and how far the viewport then stood from the row
+    /// holding it. While that distance stands, the reader is where they were put, and their
+    /// position is the one applied, not the start of the line it fell in
+    /// (`positionForPersistence`). Measured from the row, not as an offset: a chapter loading
+    /// behind changes nothing of it, and one inserted in front, until the reader is put back,
+    /// leaves the offset and moves the row.
+    private var appliedLanding: (target: CoreTextReadingPosition, fromRow: CGFloat)?
     private var hasKickedOffEngine = false
     private var pendingInitialChapter: Int = 0
     /// Set once a gesture has crossed into another segment, until the next gesture begins.
@@ -1317,7 +1318,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         // Checking it here rather than at each caller is deliberate: every structural
         // change funnels through this one call, so a new one cannot be added without
         // being covered.
-        appliedLanding = (expected, axisOffset, collectionView.contentSize)
+        appliedLanding = viewportDistance(fromRowHolding: expected).map { (expected, $0) }
         ReaderPositionSentry.shared.observeScrollGeometryChange(
             expected: expected,
             landed: visibleCanonicalPosition(),
@@ -2432,7 +2433,7 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
         // (FB-296). Nothing moved while the screen reads what the restore left on it.
         // Sub-point differences are device-pixel quantisation, as in `noteScrollAttribution`.
         if visible != nil, let applied = appliedLanding, applied.target == readingPosition,
-           abs(applied.axisOffset - axisOffset) <= 1, applied.contentSize == collectionView.contentSize {
+           let distance = viewportDistance(fromRowHolding: applied.target), abs(applied.fromRow - distance) <= 1 {
             return applied.target
         }
         return visible
@@ -2484,8 +2485,15 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
         engine.trimMaterializedChunks(around: row)
     }
 
-    private var axisOffset: CGFloat {
-        scrollAxis == .vertical ? collectionView.contentOffset.y : collectionView.contentOffset.x
+    /// The scroll offset measured from the leading edge of the row holding `position`.
+    private func viewportDistance(fromRowHolding position: CoreTextReadingPosition) -> CGFloat? {
+        guard let row = engine.chunkIndex(forChapter: position.spineIndex, charOffset: engine.displayOffset(for: position)),
+              row < collectionView.numberOfItems(inSection: 0),
+              let frame = collectionView.layoutAttributesForItem(at: IndexPath(item: row, section: 0))?.frame
+        else { return nil }
+        return scrollAxis == .vertical
+            ? collectionView.contentOffset.y - frame.minY
+            : collectionView.contentOffset.x - frame.minX
     }
 
     private func visibleCanonicalPosition() -> CoreTextReadingPosition? {
