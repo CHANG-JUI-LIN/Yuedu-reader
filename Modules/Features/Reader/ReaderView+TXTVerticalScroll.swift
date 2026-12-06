@@ -70,9 +70,17 @@ extension ReaderView {
                     }
                     // Persist progress on every settled gesture as before. Only
                     // broad UI invalidation is omitted; bars observe the session.
-                    let pct = epubRenderer.engine?.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset) ?? 0
-                    store.updatePosition(bookId: bookId, position: pct,
-                                         notifyLibraryViews: !usesSessionLocalScrollProgress)
+                    // A book whose saved position is another device's index's opened at its
+                    // start, and a pull there and back settles at the start again: the position
+                    // store keeps that device's place (`ReadingPositionStore.save`), and the
+                    // shelf's progress is that place's too.
+                    let restsAtApartStart = TXTIndexIdentities.shared.positionIsApart(bookId: bookId.uuidString)
+                        && position.spineIndex == 0 && position.charOffset == 0
+                    if !restsAtApartStart {
+                        let pct = epubRenderer.engine?.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset) ?? 0
+                        store.updatePosition(bookId: bookId, position: pct,
+                                             notifyLibraryViews: !usesSessionLocalScrollProgress)
+                    }
                 },
                 onInternalLinkTap: { href in
                     if let target = ReaderHTMLUtilities.reviewTarget(fromHref: href) {

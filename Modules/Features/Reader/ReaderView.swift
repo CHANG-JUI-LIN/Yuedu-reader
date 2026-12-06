@@ -1212,13 +1212,23 @@ struct ReaderView: View {
         let chapterChanged = newChapter != currentChapterIndex
 
         currentChapterIndex = newChapter
-        moveReaderSession(
-            to: settledPosition,
-            source: .settledPage,
-            pageIndex: newPage,
-            totalPages: engine.totalPages,
-            shouldPersist: false
-        )
+        // The page that holds the session's position is where the reader already is: laid
+        // out again (a theme, a font, a chapter loading), not turned to. The position stays
+        // the one held, not this page's start, and is not saved as a page read to: an
+        // unread TXT went to the other devices stamped with this device's index (FB-296).
+        let staysOnPage = readerSessionCoordinator.map { coordinator in
+            let held = coordinator.state.location.coreTextPosition
+            return engine.pageIndex(forSpine: held.spineIndex, charOffset: held.charOffset) == newPage
+        } ?? false
+        if !staysOnPage {
+            moveReaderSession(
+                to: settledPosition,
+                source: .settledPage,
+                pageIndex: newPage,
+                totalPages: engine.totalPages,
+                shouldPersist: false
+            )
+        }
         // The executor showing the saved position delivers the restore. Left owed, a later
         // run of it (`applyInitialProgressIfNeeded`) took the reader back there over every
         // turn made since (feedback #112). It settles once this page change is handled, so
@@ -1322,6 +1332,10 @@ struct ReaderView: View {
 
         epubRenderer.updateCurrentPosition(globalPage: newPage, engine: engine)
 
+        guard !staysOnPage else {
+            progressTrace("onPageChanged skipPersist page=\(newPage) reason=samePage")
+            return
+        }
         readerSessionCoordinator?.send(.settlePage(
             position: settledPosition,
             pageIndex: newPage,

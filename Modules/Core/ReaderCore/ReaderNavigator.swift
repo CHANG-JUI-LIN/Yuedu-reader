@@ -259,7 +259,8 @@ final class ReaderNavigator: ObservableObject {
     func flush() async {
         saveTask?.cancel()
         guard let positionStore else { return }
-        note(state.location.source)
+        // With the arrival the moves since the last save left, not one read off the
+        // location: a page laid out again reports itself settled, and nobody turned it.
         await save(state.location.coreTextPosition, to: positionStore)
         await positionStore.flush(for: bookId)
     }
