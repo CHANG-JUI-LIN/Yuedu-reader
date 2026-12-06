@@ -96,6 +96,11 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
     private var preloadWindow: Int { max(3, maxConcurrentDownloads) }
     private var maxConcurrentDownloads = 2
     private let maxDownloadRetries = 2
+    /// Transport failures that sending the same text again can get past. A TLS failure is
+    /// one of them: it also happens mid-session on a host whose handshake normally works.
+    private static let transientTransportFailures: Set<URLError.Code> = [
+        .timedOut, .networkConnectionLost, .cannotConnectToHost, .secureConnectionFailed
+    ]
     // Read by paragraph. Larger than before so a normal paragraph is one continuous
     // request instead of being chopped at every sentence; still bounded to keep each
     // cloud-TTS request (and its first-audio latency) reasonable.
@@ -548,11 +553,13 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
         rate: Float,
         index: Int
     ) async throws -> Data {
-        // Edge returns explicit protocol/service failures. Surface them without the legacy
-        // imported-source retry delay; retrying an incompatible handshake cannot repair it.
-        if provider is EdgeTTSAudioProvider {
-            return try await provider.audioData(for: text, title: title, rate: rate)
-        }
+        // Bounded retry for a genuinely external failure, the same for every provider.
+        // Guards FB-297: Edge opens one websocket per segment, and a single TLS failure on
+        // it (NSURLErrorDomain -1200, minutes into a chapter) paused the whole reading.
+        // What a provider reports explicitly is not a `URLError` and is never retried:
+        // Edge's `EdgeTTSError` (a refused handshake arrives as `.serviceStatus`), invalid
+        // credentials, source scripts, undecodable payloads.
+        // Delete when the providers own their transport retries.
         var lastError: Error?
         for attempt in 0...maxDownloadRetries {
             do {
@@ -567,9 +574,20 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
                 // again. Invalid credentials, source scripts and undecodable payloads need
                 // correction, not repeated requests followed by an omitted paragraph.
                 guard let networkError = error as? URLError,
-                      [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(networkError.code),
+                      Self.transientTransportFailures.contains(networkError.code),
                       attempt < maxDownloadRetries else { break }
-                ttsLog("[TTS][HTTPEngine] provider retry index=\(index) attempt=\(attempt + 1)/\(maxDownloadRetries) error=\(error.localizedDescription)")
+                // At warning level so a diagnostic report shows how often the transport
+                // drops, also when the retry recovers and nothing pauses.
+                AppLogger.error(
+                    "[TTS] 段落取得失敗，重試同一段",
+                    context: [
+                        "index": index,
+                        "provider": provider.displayName,
+                        "attempt": "\(attempt + 1)/\(maxDownloadRetries)",
+                        "reason": String(describing: error)
+                    ],
+                    level: .warning
+                )
                 // Bounded backoff for the transport failures above, not a state-settling
                 // delay. Remove if the provider takes ownership of transport retries.
                 try await Task.sleep(nanoseconds: 700_000_000)

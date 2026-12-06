@@ -175,6 +175,91 @@ struct EdgeTTSTests {
         engine.stop()
     }
 
+    /// FB-297: one TLS failure on the websocket used to pause the chapter. The same segment
+    /// is requested again and playback stays on.
+    @Test @MainActor func transientTransportFailureRequestsTheSameSegmentAgain() async {
+        let gs = GlobalSettings.shared
+        let previousTemplate = gs.httpTtsUrlTemplate
+        defer { gs.httpTtsUrlTemplate = previousTemplate }
+        gs.httpTtsUrlTemplate = EdgeTTSVoice.defaultVoice.sourceIdentifier
+        // The second request is held open: the engine is observed mid-retry, with no audio
+        // graph started.
+        let transport = FailingEdgeTransport(failures: [URLError(.secureConnectionFailed)], thenHold: true)
+        let engine = HTTPTTSEngine(audioProvider: EdgeTTSAudioProvider(voice: .defaultVoice, transport: transport))
+        defer { engine.stop() }
+        var errors: [Error] = []
+        engine.onError = { errors.append($0) }
+        engine.speak(text: "第一段測試。", title: "", rate: 0.5)
+        await transport.waitForCall(2)
+        let sent = await transport.sent
+        #expect(sent.count == 2)
+        #expect(sent[0] == sent[1])
+        #expect(errors.isEmpty)
+        #expect(engine.isPlaying)
+    }
+
+    @Test @MainActor func explicitServiceFailureIsNotRetried() async {
+        let outcome = await Self.failedSegment(transportFailure: EdgeTTSError.serviceStatus(403))
+        #expect(outcome.retainedIndex == 0)
+        #expect(outcome.underlying as? EdgeTTSError == .serviceStatus(403))
+        #expect(outcome.calls == 1)
+        #expect(!outcome.isPlaying)
+        #expect(!outcome.stopped)
+    }
+
+    @Test @MainActor func persistentTransportFailurePausesAfterTheBoundedRetries() async {
+        let outcome = await Self.failedSegment(transportFailure: URLError(.secureConnectionFailed))
+        #expect(outcome.retainedIndex == 0)
+        #expect((outcome.underlying as? URLError)?.code == .secureConnectionFailed)
+        #expect(outcome.calls == 3)
+        #expect(!outcome.isPlaying)
+        #expect(!outcome.stopped)
+    }
+
+    private struct FailedSegment {
+        var retainedIndex: Int?
+        var underlying: Error?
+        var calls: Int
+        var isPlaying: Bool
+        var stopped: Bool
+    }
+
+    /// Speaks one segment through a transport that fails every request the same way and
+    /// reports how the engine ended up.
+    @MainActor
+    private static func failedSegment(transportFailure: Error) async -> FailedSegment {
+        let gs = GlobalSettings.shared
+        let previousTemplate = gs.httpTtsUrlTemplate
+        defer { gs.httpTtsUrlTemplate = previousTemplate }
+        gs.httpTtsUrlTemplate = EdgeTTSVoice.defaultVoice.sourceIdentifier
+        let transport = FailingEdgeTransport(failures: Array(repeating: transportFailure, count: 10), thenHold: true)
+        let engine = HTTPTTSEngine(audioProvider: EdgeTTSAudioProvider(voice: .defaultVoice, transport: transport))
+        defer { engine.stop() }
+        var stopped = false
+        engine.onPageFinished = {
+            stopped = true
+            return .finished
+        }
+        engine.onStop = { stopped = true }
+        let failure: (Int, Error)? = await withCheckedContinuation { continuation in
+            engine.onError = { error in
+                guard case let .chunkUnavailable(index, underlying) = error as? TTSPlaybackError else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: (index, underlying))
+            }
+            engine.speak(text: "第一段測試。", title: "", rate: 0.5)
+        }
+        return FailedSegment(
+            retainedIndex: failure?.0,
+            underlying: failure?.1,
+            calls: await transport.sent.count,
+            isPlaying: engine.isPlaying,
+            stopped: stopped
+        )
+    }
+
     @Test func cancellationAfterReceivingAudioDoesNotRequestAnotherChunk() async throws {
         let transport = SuspendedEdgeTransport()
         let provider = EdgeTTSAudioProvider(voice: .defaultVoice, transport: transport)
@@ -234,5 +319,51 @@ private actor SuspendedEdgeTransport: EdgeTTSTransport {
     func finish() {
         response?.resume(returning: Data([0xFF, 0xF3, 0x44, 0xC0]))
         response = nil
+    }
+}
+
+/// Fails the first requests with the given errors, then holds every later one open.
+private actor FailingEdgeTransport: EdgeTTSTransport {
+    private var failures: [Error]
+    private let thenHold: Bool
+    private(set) var sent: [[String]] = []
+    private var callWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private var held: [UUID: CheckedContinuation<Data, Error>] = [:]
+
+    init(failures: [Error], thenHold: Bool) {
+        self.failures = failures
+        self.thenHold = thenHold
+    }
+
+    func waitForCall(_ count: Int) async {
+        if sent.count >= count { return }
+        await withCheckedContinuation { callWaiters.append((count, $0)) }
+    }
+
+    func synthesize(request: URLRequest, messages: [String]) async throws -> Data {
+        // The request ID differs per request; the SSML is what must repeat.
+        sent.append([messages.last ?? ""].map(Self.withoutRequestID))
+        let ready = callWaiters.filter { $0.count <= sent.count }
+        callWaiters.removeAll { $0.count <= sent.count }
+        ready.forEach { $0.continuation.resume() }
+        if !failures.isEmpty { throw failures.removeFirst() }
+        guard thenHold else { return Data() }
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { held[id] = $0 }
+        } onCancel: {
+            Task { await self.release(id) }
+        }
+    }
+
+    private func release(_ id: UUID) {
+        held.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+
+    private static func withoutRequestID(_ message: String) -> String {
+        message.split(separator: "\r\n", omittingEmptySubsequences: false)
+            .filter { !$0.hasPrefix("X-RequestId:") && !$0.hasPrefix("X-Timestamp:") }
+            .joined(separator: "\r\n")
     }
 }

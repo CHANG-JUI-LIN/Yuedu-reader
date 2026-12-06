@@ -103,7 +103,8 @@ struct EdgeTTSWebSocketTransport: EdgeTTSTransport {
 }
 
 /// An absolute network deadline: URLSession's request timeout alone does not bound a
-/// WebSocket peer that opens successfully but never sends turn.end. No retries or state waits.
+/// WebSocket peer that opens successfully but never sends turn.end. No retries or state waits
+/// here: `HTTPTTSEngine.fetchAudioDataWithRetry` owns the bounded retry, on a new socket.
 private final class EdgeTTSRequestDeadline: @unchecked Sendable {
     private let lock = NSLock()
     private var expired = false
