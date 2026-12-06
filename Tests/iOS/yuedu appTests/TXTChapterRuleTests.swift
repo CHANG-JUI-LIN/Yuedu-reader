@@ -167,8 +167,16 @@ struct TXTChapterRuleTests {
     private final class Positions: ReadingPositionStore, @unchecked Sendable {
         let lock = NSLock()
         var value: CoreTextReadingPosition?
+        /// The index the saved position counts in, as the file store keeps it (FB-296).
+        var stamp: String?
         init(_ position: CoreTextReadingPosition?) { value = position }
-        func save(_ position: CoreTextReadingPosition, for bookId: String) async { lock.withLock { value = position } }
+        func save(_ position: CoreTextReadingPosition, for bookId: String) async {
+            lock.withLock {
+                value = position
+                stamp = TXTIndexIdentities.shared.stamp(for: bookId)
+            }
+        }
+        func txtIndexStamp(for bookId: String) -> String? { lock.withLock { stamp } }
         func load(for bookId: String) async -> CoreTextReadingPosition? { loadSync(for: bookId) }
         func loadSync(for bookId: String) -> CoreTextReadingPosition? { lock.withLock { value } }
         func flush(for bookId: String) async {}

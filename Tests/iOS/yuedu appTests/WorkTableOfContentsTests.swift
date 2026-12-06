@@ -170,16 +170,23 @@ struct WorkTableOfContentsTests {
         #expect(opened.restoredPosition == CoreTextReadingPosition(spineIndex: 1, charOffset: 0))
     }
 
-    @Test("a TXT read before it had an index waits on its reader")
-    func txtWithAPositionWaits() async throws {
+    /// FB-296: the place can be another device's. The page lists what this device's rules
+    /// build; telling whose the place is, and publishing the index, stay with the reader.
+    @Test("a TXT with a place and no index lists its chapters and leaves the rest to its reader")
+    func txtWithAPositionListsUnpublished() async throws {
         let store = try store()
         let book = try txtCopy(in: store)
         defer { cleanUp(book) }
         let library = Library(copy: book, session: try await PublicationSession.open(sourceURL: try await epub()))
+        let saved = CoreTextReadingPosition(spineIndex: 0, charOffset: 3)
+        let positions = Positions(saved)
         let chapters = try await WorkTableOfContents.chapters(
-            of: book, store: store, remoteLibrary: library,
-            positions: Positions(CoreTextReadingPosition(spineIndex: 0, charOffset: 3)))
-        #expect(chapters == nil)
+            of: book, store: store, remoteLibrary: library, positions: positions)
+        #expect(chapters?.count == 2)
+        #expect(positions.loadSync(for: book.id.uuidString) == saved)
+        let preparation = try TXTReaderPreparationService.prepare(url: StorageLocations.bookFile(book.contentFilename),
+                                                                  bookId: book.id, bookTitle: book.title)
+        #expect(preparation.cachedChapterIndexes == nil)
     }
 
     @Test("a PDF has no 目錄")

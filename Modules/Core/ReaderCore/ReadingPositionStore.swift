@@ -49,8 +49,19 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             identities.positionWasReplaced(bookId: bookId)
         }
         let txtIndex = identities.stamp(for: bookId)
-        guard let data = try? encoder.encode(StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)) else { return }
+        let stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
         let url = fileURL(for: bookId)
+        if txtIndex != nil, let data = try? Data(contentsOf: url),
+           var saved = try? decoder.decode(StoredPosition.self, from: data), saved.txtIndex == nil {
+            // An unstamped TXT place saved again where it stands is not reading: the reader
+            // saves as it closes, read or not. Written, it would carry this device's stamp
+            // and a new time, and a place taken from another device because it fits this
+            // index (FB-296) would go back to that device as one it cannot read. It is
+            // stamped when a place read to replaces it.
+            saved.txtIndex = txtIndex
+            if saved == stored { return }
+        }
+        guard let data = try? encoder.encode(stored) else { return }
         try? data.write(to: url, options: .atomic)
         // Debounce the cloud push: positions save on every page turn, so writing
         // each one directly would flood Firestore.
@@ -117,7 +128,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     /// ignore — 0.11's, and a converted book's text version (`ConvertedTextVersions`). A
     /// position written through `replacePositionsFromSync` carries no 0.11 stamp: another
     /// device's build wrote it. It keeps the text version that device stamped.
-    fileprivate struct StoredPosition: Codable {
+    fileprivate struct StoredPosition: Codable, Equatable {
         let spineIndex: Int
         let charOffset: Int
         var translationOffset: Int?

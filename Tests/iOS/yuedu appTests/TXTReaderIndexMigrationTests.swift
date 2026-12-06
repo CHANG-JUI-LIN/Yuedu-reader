@@ -16,6 +16,7 @@ struct TXTReaderIndexMigrationTests {
         var value: CoreTextReadingPosition?
         var failWrites = false
         var stamp: String?
+        var saves = 0
         init(_ position: CoreTextReadingPosition?, stamp: String? = nil) {
             value = position
             self.stamp = stamp
@@ -23,6 +24,7 @@ struct TXTReaderIndexMigrationTests {
         func save(_ position: CoreTextReadingPosition, for bookId: String) async {
             lock.withLock {
                 guard !failWrites else { return }
+                saves += 1
                 value = position
                 stamp = TXTIndexIdentities.shared.stamp(for: bookId)
             }
@@ -297,6 +299,17 @@ struct TXTReaderIndexMigrationTests {
         let again = try await open(positions)
         #expect(again.restoredPosition == place)
         #expect(!again.positionIsApart)
+
+        // An unstamped one that did not move is this device's either way. Saved again it
+        // would reach the other devices as newly read, over what they read since.
+        older["version"] = 6
+        try JSONSerialization.data(withJSONObject: older).write(to: cache)
+        let unstamped = Positions(place)
+        let reopened = try await open(unstamped)
+        #expect(reopened.restoredPosition == place)
+        #expect(!reopened.positionIsApart)
+        #expect(unstamped.saves == 0)
+        #expect(unstamped.stamp == nil)
     }
 
     @Test func aPositionKeptApartIsReplacedOnlyByReading() async throws {
@@ -323,6 +336,39 @@ struct TXTReaderIndexMigrationTests {
         await positions.save(read, for: id)
         #expect(positions.loadSync(for: id) == read)
         #expect(positions.txtIndexStamp(for: id) == "ours")
+    }
+
+    /// The reader saves as it closes, read or not. An unstamped place it only restored, one
+    /// taken from another device because it fits this index among them, keeps its file: no
+    /// stamp of this device, no new time for the merge to rank it by.
+    @Test func anUnstampedPlaceIsStampedOnlyByReading() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        let id = UUID().uuidString
+        defer { TXTIndexIdentities.shared.close(bookId: id) }
+        let synced = CoreTextReadingPosition(spineIndex: 2, charOffset: 7)
+        positions.applySyncItems([ReadingPositionSyncItem(bookId: id, position: synced, countsPictures: true)])
+        let file = directory.appendingPathComponent("\(id).json")
+        let past = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: file.path)
+        let bytes = try Data(contentsOf: file)
+        TXTIndexIdentities.shared.open(bookId: id, stamp: "ours")
+
+        await positions.save(synced, for: id)
+        #expect(try Data(contentsOf: file) == bytes)
+        #expect(positions.syncItems().first?.savedAt == past)
+        #expect(positions.txtIndexStamp(for: id) == nil)
+
+        let read = CoreTextReadingPosition(spineIndex: 2, charOffset: 300)
+        await positions.save(read, for: id)
+        #expect(positions.loadSync(for: id) == read)
+        #expect(positions.txtIndexStamp(for: id) == "ours")
+        // Stamped, a save where it stands is an ordinary save again.
+        try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: file.path)
+        await positions.save(read, for: id)
+        #expect(positions.syncItems().first?.savedAt != past)
     }
 
     /// An unstamped record keeps its bytes, and with them its sync hash.

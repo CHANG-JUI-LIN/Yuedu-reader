@@ -411,20 +411,28 @@ enum TXTReaderIndexMigrationService {
         }
         _ = try TXTLocationMigration(file: preparation.mappedTextFile, oldIndexes: journal.indexes, newIndexes: journal.indexes)
         try await store.commitTXTBookmarks(bookId: journal.bookId, original: journal.originalBookmarks, migrated: journal.bookmarks)
-        // The position read through the replaced index is saved as this index's, moved or not.
-        // Any other that did not move is not saved again: a save restamps it and sends it to
-        // the other devices as newly read.
+        // A position that moved is saved at its new place. One that did not is saved again
+        // only to replace the stamp of the index this one replaces, which a later open would
+        // take for another device's. An unstamped one that did not move is left as it is: it
+        // reads as this device's either way, and a save would send it to the other devices
+        // as newly read, over what they read since.
         let bookId = journal.bookId.uuidString
+        let replacesStamp = journal.restampsPosition == true && positions.txtIndexStamp(for: bookId) != nil
         TXTIndexIdentities.shared.open(bookId: bookId, stamp: TXTIndexIdentity.stamp(of: journal.indexes,
                                                                                    version: TXTChapterParser.indexVersion))
         if let position = journal.position,
-           journal.restampsPosition == true || position != journal.originalPosition || current != position {
-            await positions.save(position, for: journal.bookId.uuidString)
-            await positions.flush(for: journal.bookId.uuidString)
-            guard positions.loadSync(for: journal.bookId.uuidString) == position,
-                  journal.restampsPosition != true
-                    || positions.txtIndexStamp(for: bookId) == TXTIndexIdentities.shared.stamp(for: bookId) else {
-                throw TXTLocationMigration.Failure.invalidPosition
+           replacesStamp || position != journal.originalPosition || current != position {
+            // A sync can have brought another device's newer place while the bookmarks were
+            // written. It stays: `opened` tells whose it is, as for any synced place.
+            if positions.loadSync(for: bookId) == current {
+                await positions.save(position, for: bookId)
+                await positions.flush(for: bookId)
+                guard positions.loadSync(for: bookId) == position,
+                      !replacesStamp || positions.txtIndexStamp(for: bookId) == TXTIndexIdentities.shared.stamp(for: bookId) else {
+                    throw TXTLocationMigration.Failure.invalidPosition
+                }
+            } else {
+                AppLogger.cache("TXT index migration kept a position synced during the commit bookId=\(bookId)", level: .notice)
             }
         }
         try TXTChapterParser.writeCachedIndexes(journal.indexes, bookId: journal.bookId,

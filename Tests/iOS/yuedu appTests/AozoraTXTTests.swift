@@ -211,10 +211,17 @@ struct AozoraTXTTests {
         private let lock = NSLock()
         var value: CoreTextReadingPosition?
         var failWrites = false
+        /// The index the saved position counts in, as the file store keeps it (FB-296).
+        var stamp: String?
         init(_ position: CoreTextReadingPosition) { value = position }
         func save(_ position: CoreTextReadingPosition, for bookId: String) async {
-            lock.withLock { if !failWrites { value = position } }
+            lock.withLock {
+                guard !failWrites else { return }
+                value = position
+                stamp = TXTIndexIdentities.shared.stamp(for: bookId)
+            }
         }
+        func txtIndexStamp(for bookId: String) -> String? { lock.withLock { stamp } }
         func load(for bookId: String) async -> CoreTextReadingPosition? { loadSync(for: bookId) }
         func loadSync(for bookId: String) -> CoreTextReadingPosition? { lock.withLock { value } }
         func flush(for bookId: String) async {}
