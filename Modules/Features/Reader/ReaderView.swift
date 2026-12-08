@@ -1740,21 +1740,23 @@ struct ReaderView: View {
         return title.converted(to: settings.textConversion)
     }
 
-    var ttsNowPlayingBookTitle: String {
+    /// The book's title, or for a book without one the title of the chapter being started:
+    /// the start passes it before it commits that chapter as the one being read.
+    func ttsNowPlayingBookTitle(chapterTitle: String) -> String {
         let title = book?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return title.isEmpty ? activeTTSChapterTitle : title
+        return title.isEmpty ? chapterTitle : title
     }
 
     var ttsNowPlayingAuthor: String {
         book?.author.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    func ttsNowPlayingArtwork() -> UIImage? {
+    func ttsNowPlayingArtwork(bookTitle: String) -> UIImage? {
         if let coverPath = book?.coverImagePath,
            let image = loadTOCStyleCoverImage(filename: coverPath) {
             return image
         }
-        return makeTOCStyleTitleCardArtwork(title: ttsNowPlayingBookTitle)
+        return makeTOCStyleTitleCardArtwork(title: bookTitle)
     }
 
     func loadTOCStyleCoverImage(filename: String) -> UIImage? {
