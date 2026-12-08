@@ -40,6 +40,8 @@ import Foundation
 ///   library.tab.appear / library.tab.firstFrame  (a tap on 資源庫's tab to its root appearing,
 ///     and to the main run loop going idle after drawing it — `LibraryTabTiming`)
 ///   library.sourceGroups  (資源庫's discover sources and their groups, worked out on a change)
+///   browser.webView.create  (the in-app browser's WKWebView, made by its first page: WebKit
+///     starts a WebContent process on the main thread as it is made)
 ///   module.entries  (a module list's items made into entries, off the main actor; wall clock:
 ///     lists landing together wait on ICU's transliterator lock in `WorkMatchKey`, so it reads
 ///     more than the work)
