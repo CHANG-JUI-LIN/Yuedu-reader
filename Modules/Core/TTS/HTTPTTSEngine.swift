@@ -255,6 +255,15 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
             let success = audioPlayer.play()
             isPlaying = success
             ttsLog("[TTS][HTTPEngine] resume player success=\(success) currentTime=\(audioPlayer.currentTime)")
+            if !success {
+                // Stay paused where we were so the next play retries, instead of a state that
+                // is neither playing nor paused and ignores every later resume.
+                isPaused = true
+                resumePlaybackTime = resumeTime
+                endBackgroundTask()
+                onError?(TTSPlaybackError.playbackFailed(index: currentIndex))
+                return
+            }
         } else if let data = audioCache[currentIndex], resumeTime > 0.1 {
             // The player was gone but the chunk audio is still cached: rebuild and seek back to
             // where we paused instead of re-reading the sentence from the top.

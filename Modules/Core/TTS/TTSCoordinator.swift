@@ -648,6 +648,12 @@ final class TTSCoordinator: ObservableObject {
 
     private var sleepTimer: Timer?
     private var audioSessionActive = false
+    /// This coordinator still holds its playback session, but iOS deactivated the audio
+    /// session for an interruption (a call, Siri, another app). The next activation calls
+    /// `setActive(true)` again: starting the audio engine against the inactive session crashed
+    /// in `AVAudioPlayerNode.play()` (Crashlytics 36e8b03c, "player did not see an IO cycle").
+    /// `audioSessionActive` stays true, so a paused session can still be resumed.
+    private var audioSessionInterrupted = false
     private var nowPlayingBookTitle = ""
     private var nowPlayingAuthor = ""
     private var nowPlayingChapterTitle = ""
@@ -689,7 +695,10 @@ final class TTSCoordinator: ObservableObject {
         return max(minSpeechRate, min(stored, maxSpeechRate))
     }
 
-    init() {
+    private let audioSession: TTSNarrationAudioSession
+
+    init(audioSession: TTSNarrationAudioSession = SharedTTSNarrationAudioSession()) {
+        self.audioSession = audioSession
         if UserDefaults.standard.object(forKey: Self.speechRateDefaultsKey) != nil {
             let stored = UserDefaults.standard.float(forKey: Self.speechRateDefaultsKey)
             speechRate = max(Self.minSpeechRate, min(stored, Self.maxSpeechRate))
@@ -838,6 +847,7 @@ final class TTSCoordinator: ObservableObject {
             publishFloatingPlayerState()
             return
         }
+        guard reactivateInterruptedAudioSession() else { return }
         currentEngine.skipForward()
         isPlaying = currentEngine.isPlaying
         playbackState = isPlaying ? .playing : .paused
@@ -855,6 +865,7 @@ final class TTSCoordinator: ObservableObject {
             publishFloatingPlayerState()
             return
         }
+        guard reactivateInterruptedAudioSession() else { return }
         currentEngine.skipBackward()
         isPlaying = currentEngine.isPlaying
         playbackState = isPlaying ? .playing : .paused
@@ -1103,7 +1114,7 @@ final class TTSCoordinator: ObservableObject {
 
     @discardableResult
     private func activateAudioSession() -> Bool {
-        guard !audioSessionActive else {
+        guard !audioSessionActive || audioSessionInterrupted else {
             ttsLog("[TTS][Coordinator] audio session already active")
             claimSystemMediaSession()
             setupRemoteCommands()
@@ -1114,25 +1125,27 @@ final class TTSCoordinator: ObservableObject {
         claimSystemMediaSession()
         setupRemoteCommands()
         setRemoteCommandsEnabled(true)
-        let s = AVAudioSession.sharedInstance()
         do {
-            try s.setCategory(
-                .playback,
-                mode: .spokenAudio,
-                policy: .longFormAudio,
-                options: []
-            )
-            try s.setActive(true)
+            try audioSession.activate()
             audioSessionActive = true
+            audioSessionInterrupted = false
             UIApplication.shared.beginReceivingRemoteControlEvents()
-            ttsLog("[TTS][Coordinator] audio session active category=\(s.category.rawValue) mode=\(s.mode.rawValue) secondarySilenced=\(s.secondaryAudioShouldBeSilencedHint)")
             return true
         } catch {
-            audioSessionActive = false
+            // `audioSessionActive` keeps its value: false when starting from idle, still true
+            // when iOS refuses an interrupted session back, so the next play tries again.
             errorMessage = String(format: localized("朗讀失敗：%@"), error.localizedDescription)
             ttsLog("[TTS] Failed to activate audio session: \(error.localizedDescription)")
             return false
         }
+    }
+
+    /// A skip plays the new segment even from a paused narration, so after an interruption it
+    /// activates the session first, as a resume does. Otherwise nothing changes: a skip that
+    /// does not follow an interruption runs on the session it already has.
+    private func reactivateInterruptedAudioSession() -> Bool {
+        guard audioSessionInterrupted else { return true }
+        return activateAudioSession()
     }
 
     private func deactivateAudioSession() {
@@ -1142,8 +1155,9 @@ final class TTSCoordinator: ObservableObject {
         }
         ttsLog("[TTS][Coordinator] deactivating audio session")
         UIApplication.shared.endReceivingRemoteControlEvents()
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        audioSession.deactivateNotifyingOthers()
         audioSessionActive = false
+        audioSessionInterrupted = false
     }
 
     private func claimSystemMediaSession() {
@@ -1249,6 +1263,7 @@ final class TTSCoordinator: ObservableObject {
 
         switch type {
         case .began:
+            audioSessionInterrupted = true
             shouldResumeAfterInterruption = isPlaying
             ttsLog("[TTS][Coordinator] audio interruption began shouldResume=\(shouldResumeAfterInterruption)")
             // A call, Siri, or another app taking the session. This is the innocent explanation

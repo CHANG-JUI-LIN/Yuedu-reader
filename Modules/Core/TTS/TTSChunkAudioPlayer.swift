@@ -210,6 +210,12 @@ final class TTSChunkAudioPlayer: @unchecked Sendable {
             ttsLog("[TTS][ChunkPlayer] engine start failed error=\(error.localizedDescription)")
             return false
         }
+        // `playerNode.play()` on a stopped engine raises an Objective-C exception ("player
+        // started when engine not running") that Swift cannot catch: check, not trust `start()`.
+        guard engine.isRunning else {
+            AppLogger.error("[TTS] 音訊引擎啟動後沒有在執行，不播放", level: .warning)
+            return false
+        }
         if !hasStarted {
             do {
                 try scheduleFromCurrentStartFrame()

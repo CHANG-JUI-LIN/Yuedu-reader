@@ -1,4 +1,5 @@
 import Testing
+import AVFoundation
 import CoreGraphics
 import Foundation
 @testable import yuedu_app
@@ -41,6 +42,113 @@ struct TTSCoordinatorTests {
                 isPendingPlayback: false
             )
         )
+    }
+
+    // MARK: - Audio interruptions
+
+    // iOS deactivates the session for a call, Siri or another app. Starting the audio engine
+    // again without activating it crashed in the background: `AVAudioPlayerNode.play()` raised
+    // "player did not see an IO cycle" (Crashlytics 36e8b03ce030bc0d76e455b60a7ed924).
+
+    @Test @MainActor func interruptionThatEndsWithResumeActivatesTheSessionAgain() async {
+        let session = RecordingNarrationAudioSession()
+        let coordinator = TTSCoordinator(audioSession: session)
+        let previousUseSystemVoice = GlobalSettings.shared.ttsUseSystemVoice
+        GlobalSettings.shared.ttsUseSystemVoice = true
+        defer {
+            coordinator.stop()
+            GlobalSettings.shared.ttsUseSystemVoice = previousUseSystemVoice
+        }
+
+        coordinator.speak(text: interruptionTestNarration)
+        #expect(coordinator.isPlaying)
+        #expect(session.activationAttempts == 1)
+
+        await postAudioInterruption(.began)
+        #expect(!coordinator.isPlaying)
+        await postAudioInterruption(.ended, options: .shouldResume)
+
+        #expect(session.activationAttempts == 2)
+        #expect(coordinator.isPlaying)
+    }
+
+    /// The listener taps play after an interruption iOS did not hand back, or after one that
+    /// came while they had paused.
+    @Test(arguments: [false, true]) @MainActor
+    func playAfterAnInterruptionActivatesTheSessionAgain(pausedBeforeInterruption: Bool) async {
+        let session = RecordingNarrationAudioSession()
+        let coordinator = TTSCoordinator(audioSession: session)
+        let previousUseSystemVoice = GlobalSettings.shared.ttsUseSystemVoice
+        GlobalSettings.shared.ttsUseSystemVoice = true
+        defer {
+            coordinator.stop()
+            GlobalSettings.shared.ttsUseSystemVoice = previousUseSystemVoice
+        }
+
+        coordinator.speak(text: interruptionTestNarration)
+        #expect(coordinator.isPlaying)
+        if pausedBeforeInterruption {
+            coordinator.pause()
+        }
+        await postAudioInterruption(.began)
+        await postAudioInterruption(.ended, options: [])
+        #expect(!coordinator.isPlaying)
+        #expect(session.activationAttempts == 1)
+
+        coordinator.resume()
+
+        #expect(session.activationAttempts == 2)
+        #expect(coordinator.isPlaying)
+    }
+
+    /// A skip starts the next segment even from a paused narration.
+    @Test @MainActor func skipAfterAnInterruptionActivatesTheSessionAgain() async {
+        let session = RecordingNarrationAudioSession()
+        let coordinator = TTSCoordinator(audioSession: session)
+        let previousUseSystemVoice = GlobalSettings.shared.ttsUseSystemVoice
+        GlobalSettings.shared.ttsUseSystemVoice = true
+        defer {
+            coordinator.stop()
+            GlobalSettings.shared.ttsUseSystemVoice = previousUseSystemVoice
+        }
+
+        coordinator.speak(text: interruptionTestNarration)
+        #expect(coordinator.isPlaying)
+        await postAudioInterruption(.began)
+        await postAudioInterruption(.ended, options: [])
+        #expect(session.activationAttempts == 1)
+
+        coordinator.skipForward()
+
+        #expect(session.activationAttempts == 2)
+        #expect(coordinator.isPlaying)
+    }
+
+    /// iOS can refuse the session when the interruption ends. The narration stays paused and
+    /// the next play tries again, instead of being treated as gone.
+    @Test @MainActor func refusedActivationAfterAnInterruptionIsRetriedOnPlay() async {
+        let session = RecordingNarrationAudioSession()
+        let coordinator = TTSCoordinator(audioSession: session)
+        let previousUseSystemVoice = GlobalSettings.shared.ttsUseSystemVoice
+        GlobalSettings.shared.ttsUseSystemVoice = true
+        defer {
+            coordinator.stop()
+            GlobalSettings.shared.ttsUseSystemVoice = previousUseSystemVoice
+        }
+
+        coordinator.speak(text: interruptionTestNarration)
+        #expect(coordinator.isPlaying)
+        await postAudioInterruption(.began)
+        session.refusesActivation = true
+        await postAudioInterruption(.ended, options: .shouldResume)
+        #expect(session.activationAttempts == 2)
+        #expect(!coordinator.isPlaying)
+
+        session.refusesActivation = false
+        coordinator.resume()
+
+        #expect(session.activationAttempts == 3)
+        #expect(coordinator.isPlaying)
     }
 
     // MARK: - CustomHTTPProvider.buildURL
@@ -240,6 +348,49 @@ struct TTSCoordinatorTests {
         let fast = try #require(JSONSerialization.jsonObject(with: fastBody) as? [String: Any])
         let fastMessages = try #require(fast["messages"] as? [[String: String]])
         #expect(fastMessages.last?["content"] == "<style>语速很快 开心</style>你好")
+    }
+}
+
+/// Records what the coordinator asks of the audio session; the real session is never touched.
+@MainActor
+private final class RecordingNarrationAudioSession: TTSNarrationAudioSession {
+    struct Refused: Error {}
+
+    private(set) var activationAttempts = 0
+    var refusesActivation = false
+
+    func activate() throws {
+        activationAttempts += 1
+        if refusesActivation { throw Refused() }
+    }
+
+    func deactivateNotifyingOthers() {}
+}
+
+/// Plain English so the system voice for the test host's language reads it, and long enough
+/// that it is still being read when the test ends.
+private let interruptionTestNarration = Array(
+    repeating: "The rain kept falling on the old harbour while the lamps came on one by one.",
+    count: 40
+).joined(separator: "\n")
+
+/// Posts an interruption the way iOS does, then waits until the coordinator has handled it:
+/// it receives session notifications on the main queue, so a block queued after the post
+/// runs after its handler.
+@MainActor
+private func postAudioInterruption(
+    _ type: AVAudioSession.InterruptionType,
+    options: AVAudioSession.InterruptionOptions? = nil
+) async {
+    var userInfo: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
+    if let options { userInfo[AVAudioSessionInterruptionOptionKey] = options.rawValue }
+    NotificationCenter.default.post(
+        name: AVAudioSession.interruptionNotification,
+        object: AVAudioSession.sharedInstance(),
+        userInfo: userInfo
+    )
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+        DispatchQueue.main.async { done.resume() }
     }
 }
 
