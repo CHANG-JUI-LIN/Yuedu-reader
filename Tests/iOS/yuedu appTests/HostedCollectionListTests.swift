@@ -91,6 +91,53 @@ struct HostedCollectionListTests {
         #expect(!collection.indexPathsForVisibleItems.isEmpty)
     }
 
+    /// The page resizes the list's view on every frame while the keyboard moves, and the
+    /// keyboard moves during the search bar's transition, when the navigation bar holds the
+    /// drawn bounds of the scroll view it tracks (FB-303). The collection view keeps its
+    /// height; the part the view no longer shows becomes a bottom inset.
+    @Test("a shrinking list keeps its scroll view's height and insets what it hides")
+    func shrinkingKeepsScrollViewHeight() throws {
+        let scene = try #require(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let row: (Int) -> Text = { Text("Row \($0)") }
+        let controller = HostedCollectionListController<Int, Text>(
+            row: row, showsSeparator: { _ in true })
+        let page = UIViewController()
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = page
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        page.addChild(controller)
+        controller.view.frame = page.view.bounds
+        page.view.addSubview(controller.view)
+        controller.didMove(toParent: page)
+        controller.update(
+            items: Array(0..<200), contentVersion: 0, animated: false, row: row,
+            showsSeparator: { _ in true }, usesSystemMargins: { _ in false },
+            drawsCellSurface: { _ in false })
+        controller.view.layoutIfNeeded()
+        let collection = try #require(controller.collectionView)
+        let fullHeight = collection.frame.height
+
+        // The keyboard comes up: the page gives the list 300 points less.
+        controller.view.frame.size.height -= 300
+        controller.view.layoutIfNeeded()
+        let view = try #require(controller.view)
+        #expect(collection.frame.height == fullHeight)
+        #expect(view.clipsToBounds)
+        let scrollableBottom = collection.frame.maxY - collection.adjustedContentInset.bottom
+        #expect(abs(scrollableBottom - (view.bounds.maxY - view.safeAreaInsets.bottom)) < 0.5)
+
+        controller.scroll(to: HostedCollectionListScrollRequest(item: 199, serial: 1), animated: false)
+        collection.layoutIfNeeded()
+        let last = try #require(collection.cellForItem(at: IndexPath(item: 199, section: 0)))
+        #expect(last.convert(last.bounds, to: view).maxY <= scrollableBottom + 0.5)
+    }
+
     @Test("a row drawn on the surface paints the whole cell, not just its content")
     func surfaceFillsTheCell() throws {
         let scene = try #require(

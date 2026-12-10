@@ -127,13 +127,16 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         }
         let layout = UICollectionViewCompositionalLayout.list(using: configuration)
 
-        let collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
-        collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let collectionView = HostedListCollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.backgroundColor = .clear
         // Rows own their controls (checkbox, switch, menus); a cell-level selection
         // highlight would fire on every tap between them.
         collectionView.allowsSelection = false
         collectionView.keyboardDismissMode = .onDrag
+        collectionView.onSafeAreaInsetsChange = { [weak self] in self?.insetBottomToVisibleHeight() }
+        // The collection view keeps one height (`viewDidLayoutSubviews`); this view shows
+        // the part of it the page gives the list.
+        view.clipsToBounds = true
         view.addSubview(collectionView)
         self.collectionView = collectionView
 
@@ -147,6 +150,39 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
             collectionView.dequeueConfiguredReusableCell(
                 using: registration, for: indexPath, item: item.item)
         }
+    }
+
+    /// SwiftUI resizes this view on every frame while the keyboard moves, and the keyboard
+    /// moves while the search bar comes and goes. For that bar transition the navigation bar
+    /// holds the presented bounds of the scroll view it tracks, so a collection view resized
+    /// with this view kept drawing at its old height — cut short over a blank band, then
+    /// snapping when the bar settled (FB-303). The collection view therefore keeps one height,
+    /// at least the window's, and the part of it below this view is a bottom inset.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let bounds = view.bounds
+        let height = max(bounds.height, view.window?.bounds.height ?? 0)
+        let frame = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: height)
+        if collectionView.frame != frame {
+            collectionView.frame = frame
+        }
+        insetBottomToVisibleHeight()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        insetBottomToVisibleHeight()
+    }
+
+    /// Ends the scrollable area where this view ends, above this view's own bottom safe
+    /// area: what the collection view got when it was this view's size.
+    private func insetBottomToVisibleHeight() {
+        guard let collectionView else { return }
+        let hidden = collectionView.frame.maxY - view.bounds.maxY
+        let bottom = hidden + view.safeAreaInsets.bottom - collectionView.safeAreaInsets.bottom
+        guard collectionView.contentInset.bottom != bottom else { return }
+        collectionView.contentInset.bottom = bottom
+        collectionView.verticalScrollIndicatorInsets.bottom = bottom
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -246,6 +282,16 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         cell.contentConfiguration = usesSystemMargins(item)
             ? configuration
             : configuration.margins(.all, 0)
+    }
+}
+
+/// Reports its safe-area changes, which move the bottom inset its controller keeps.
+private final class HostedListCollectionView: UICollectionView {
+    var onSafeAreaInsetsChange: (() -> Void)?
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        onSafeAreaInsetsChange?()
     }
 }
 
