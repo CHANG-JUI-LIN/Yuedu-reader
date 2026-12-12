@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import os
 import Testing
 @testable import yuedu_app
 
@@ -775,6 +776,44 @@ struct BookSourceStoreTests {
         }
         #expect(source.hasSameContent(as: reclocked))
         #expect(!source.hasSameContent(as: edited))
+    }
+
+    /// A launch sync asked for the library before a 93 MB file was read, and the main thread
+    /// waited 6.6 s in `bookSources.waitOnMain` (Crashlytics 3b861b2c). Here the read is held
+    /// open until the test lets it go, so the library is still being read when the snapshot is
+    /// asked for, on any device: the main thread must keep answering meanwhile.
+    @Test("a sync's library snapshot waits for the file read without holding the main thread")
+    func loadedSnapshotWaitsForTheReadWithoutHoldingMain() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BookSourceStoreTests-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            do { try FileManager.default.removeItem(at: directory) } catch {}
+        }
+        let sources = (0..<3).map(makeSource)
+        let readReleased = DispatchSemaphore(value: 0)
+        let store = BookSourceStore(directory: directory) { _ in
+            readReleased.wait()
+            return sources
+        }
+
+        let mainAnswered = DispatchSemaphore(value: 0)
+        let answeredInTime = OSAllocatedUnfairLock(initialState: false)
+        DispatchQueue.global().async {
+            let answered = mainAnswered.wait(timeout: .now() + 5) == .success
+            answeredInTime.withLock { $0 = answered }
+            // The read ends either way: a held main thread is released and the test reports
+            // instead of hanging.
+            readReleased.signal()
+        }
+
+        // The snapshot's main-actor turn is queued before the heartbeat: a snapshot that waits
+        // on the main thread keeps the heartbeat from running until the 5 s deadline.
+        let reading = Task { await store.loadedSnapshot() }
+        DispatchQueue.main.async { mainAnswered.signal() }
+        let snapshot = await reading.value
+
+        #expect(answeredInTime.withLock { $0 })
+        #expect(snapshot.sources.map(\.id) == sources.map(\.id))
     }
 
     private func sortedJSON(_ sources: [BookSource]) throws -> Data {

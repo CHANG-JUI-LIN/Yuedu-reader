@@ -405,11 +405,13 @@ final class FirestoreSyncManager: ObservableObject {
             })
         }
 
+        // On the main actor: reading `sources` before the library file is read waits there.
+        let localSources = await BookSourceStore.shared.loadedSnapshot().sources
         let mergedSources = try await pullCollection(
             BookSource.self,
             key: "bookSources",
             collection: userRef.collection("bookSources"),
-            local: BookSourceStore.shared.sources,
+            local: localSources,
             id: { $0.id.uuidString },
             hash: { [weak self] in self?.stableHash($0) ?? "" },
             fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) }
@@ -514,7 +516,7 @@ final class FirestoreSyncManager: ObservableObject {
     private func pushBookSources() async throws {
         guard let uid = FirebaseAuthManager.shared.uid else { return }
         try await pushCollection(
-            BookSourceStore.shared.sources,
+            await BookSourceStore.shared.loadedSnapshot().sources,
             key: "bookSources",
             collection: userDocument(uid).collection("bookSources"),
             id: { $0.id.uuidString },

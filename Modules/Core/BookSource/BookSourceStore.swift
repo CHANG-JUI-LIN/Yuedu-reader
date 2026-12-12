@@ -160,11 +160,11 @@ class BookSourceStore: @MainActor ObservableObject {
 
     /// Reads the file on `loadQueue` and puts the result straight into `snapshot`, so a
     /// background reader never waits for the main thread; the main thread then publishes it.
-    private nonisolated func startLoading() {
+    private nonisolated func startLoading(with readLibrary: @escaping @Sendable (URL) -> [BookSource]) {
         readDone.enter()
         let url = fileURL
         loadQueue.async { [weak self] in
-            let read = Self.readLibrary(at: url)
+            let read = readLibrary(url)
             self?.snapshot.withLock {
                 $0.library = read
                 $0.positions = nil
@@ -224,10 +224,19 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
+    /// The library with its mutation token, read together once the file read has landed, for a
+    /// sync merge. The wait suspends: reading `sources` on the main thread first waited there
+    /// for the whole read — a launch sync held it 6.6 s on a 93 MB library (Crashlytics
+    /// 3b861b2c, `bookSources.waitOnMain`).
+    func loadedSnapshot() async -> (sources: [BookSource], mutationRevision: Int) {
+        await waitUntilLoaded()
+        return (sources, mutationRevision)
+    }
+
     /// Reads and dedupes the file; off the main thread. A missing file is an empty library;
     /// an unreadable one is logged and also empty, as before (the next save would replace
     /// it, which is the existing behaviour this change does not alter).
-    private nonisolated static func readLibrary(at url: URL) -> [BookSource] {
+    nonisolated static func readLibrary(at url: URL) -> [BookSource] {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         return SourcePerfTrace.span("bookSources.load", "main=\(Thread.isMainThread)", thresholdMs: 1) {
             do {
@@ -266,7 +275,12 @@ class BookSourceStore: @MainActor ObservableObject {
     private nonisolated let pinsFileURL: URL
 
     /// A store on its own directory — tests and profiling fixtures, never the user's library.
-    nonisolated convenience init(directory: URL) {
+    /// `readLibrary` lets a test hold the file read open, to ask for the library while it is
+    /// still being read.
+    nonisolated convenience init(
+        directory: URL,
+        readLibrary: @escaping @Sendable (URL) -> [BookSource] = BookSourceStore.readLibrary(at:)
+    ) {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
@@ -274,15 +288,20 @@ class BookSourceStore: @MainActor ObservableObject {
         }
         self.init(
             fileURL: directory.appendingPathComponent("book_sources.json"),
-            pinsFileURL: directory.appendingPathComponent("book_source_pins.json")
+            pinsFileURL: directory.appendingPathComponent("book_source_pins.json"),
+            readLibrary: readLibrary
         )
     }
 
-    private nonisolated init(fileURL: URL, pinsFileURL: URL) {
+    private nonisolated init(
+        fileURL: URL,
+        pinsFileURL: URL,
+        readLibrary: @escaping @Sendable (URL) -> [BookSource] = BookSourceStore.readLibrary(at:)
+    ) {
         self.fileURL = fileURL
         self.pinsFileURL = pinsFileURL
         pins = OSAllocatedUnfairLock(initialState: Self.readPins(at: pinsFileURL))
-        startLoading()
+        startLoading(with: readLibrary)
     }
 
     // MARK: CRUD

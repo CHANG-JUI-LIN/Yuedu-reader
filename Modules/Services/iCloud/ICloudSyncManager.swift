@@ -487,12 +487,9 @@ final class ICloudSyncManager: ObservableObject {
 
         AppLogger.sync("sync(\(reason)): start", level: .notice)
         do {
-            // 1. Book sources (singleton store).
-            let (localSources, sourceMutationRevision) = await MainActor.run {
-                SourcePerfTrace.span("sync.read.sources", thresholdMs: 5) {
-                    (BookSourceStore.shared.sources, BookSourceStore.shared.mutationRevision)
-                }
-            }
+            // 1. Book sources (singleton store). A launch sync runs before the library file is
+            // read; the snapshot waits for that read without holding the main thread.
+            let (localSources, sourceMutationRevision) = await BookSourceStore.shared.loadedSnapshot()
             var changedRemote = false
 
             let sourceMerge = try await mergeType(
