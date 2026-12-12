@@ -795,20 +795,30 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
     }
 
     private func prefetchCurrentChapterPages(pages: [FixedPage], currentPage: Int) {
-        let start = currentPage + 1
         // Rasterized pages are megabytes each and are produced by our own CPU work,
         // unlike the network-bound image pages Nuke streams in.
-        let lookahead = isSingleChapterDocumentBook ? 2 : 5
-        let end = min(start + lookahead, pages.count)
-        guard start < end else { return }
-        FixedPageFrameGapProbe.span("fixedPage.prefetch", "pages=\(end - start)", thresholdMs: 4) {
+        let reach = isSingleChapterDocumentBook ? 2 : 5
+        let indices = Self.prefetchPageIndices(around: currentPage, pageCount: pages.count, reach: reach)
+        guard !indices.isEmpty else { return }
+        FixedPageFrameGapProbe.span("fixedPage.prefetch", "pages=\(indices.count)", thresholdMs: 4) {
             FixedPageImageLoader.prefetch(
-                Array(pages[start..<end]),
+                indices.map { pages[$0] },
                 targetWidth: targetWidth,
                 renderScale: traitCollection.displayScale,
                 cropBorders: fixedPageReaderConfiguration.cropBorders,
                 using: imagePrefetcher)
         }
+    }
+
+    /// The pages to warm around `page`: up to `reach` after it, then as many before it,
+    /// nearest first. Both ways: with only the pages after it warmed, a page before it that was
+    /// never decoded (the book reopened mid-chapter) started loading only once it was back on
+    /// screen, and scrolling up showed each one coming in (FB-313).
+    static func prefetchPageIndices(around page: Int, pageCount: Int, reach: Int) -> [Int] {
+        guard reach > 0, (0..<pageCount).contains(page) else { return [] }
+        let after = (page + 1)..<min(page + 1 + reach, pageCount)
+        let before = stride(from: page - 1, through: max(0, page - reach), by: -1)
+        return Array(after) + Array(before)
     }
 
     private func prefetchNextChapterImages() {
