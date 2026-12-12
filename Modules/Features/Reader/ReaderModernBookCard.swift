@@ -36,6 +36,8 @@ struct ReaderModernBookCard: View {
 
     @Bindable private var settings = GlobalSettings.shared
 
+    @ScaledMetric(relativeTo: .caption) private var chipIconWidth = DSLayout.readerModernBookCardChipIconWidth
+
     var body: some View {
         VStack(spacing: DSSpacing.md) {
             identityBlock
@@ -121,6 +123,7 @@ struct ReaderModernBookCard: View {
             Image(systemName: icon)
                 .imageScale(.small)
                 .foregroundStyle(palette.bottomAccent)
+                .frame(width: chipIconWidth)
             Text(title)
                 .foregroundStyle(palette.panelText.opacity(0.62))
             Text(value)

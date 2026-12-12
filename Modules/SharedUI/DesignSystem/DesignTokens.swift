@@ -1084,6 +1084,11 @@ enum DSLayout {
     static let readerModernBookCardActionHeight: CGFloat = 66
     /// The symbol inside one of those cells.
     static let readerModernBookCardActionGlyphSize: CGFloat = 26
+    /// The symbol slot at the front of the card's 格式 and 進度 capsules, at the default text
+    /// size. One width for both, so their labels start at the same x: `doc` and `chart.bar`
+    /// differ in width, and sized to their own symbol the two labels sat a few points apart
+    /// (feedback #316).
+    static let readerModernBookCardChipIconWidth: CGFloat = 14
     /// The glyph slot above each label in 現代's tool capsule. Fixed so a symbol and the
     /// 主題 "Aa" text sit on one line and the labels under them line up.
     static let readerModernToolGlyphHeight: CGFloat = 24
