@@ -83,14 +83,8 @@ final class WebDAVManager: @MainActor ObservableObject {
     /// This device's ID as the manifest records it; `WebDAVAutoSync` tells its own backups apart by it.
     nonisolated static var currentDeviceId: String { deviceId }
 
-    /// Unique per-device ID stored in UserDefaults on first generation.
-    nonisolated private static var deviceId: String {
-        let key = "sync_device_id"
-        if let id = UserDefaults.standard.string(forKey: key) { return id }
-        let id = UUID().uuidString
-        UserDefaults.standard.set(id, forKey: key)
-        return id
-    }
+    /// Unique per-device ID, shared with the local backup's manifest (`BackupPayload.deviceId`).
+    nonisolated private static var deviceId: String { BackupPayload.deviceId }
 
     /// Bound at launch so a restore can reload the live bookshelf without
     /// requiring an app restart. Mirrors `ICloudSyncManager.bind(bookStore:)`.
@@ -172,61 +166,26 @@ final class WebDAVManager: @MainActor ObservableObject {
         }
     }
 
-    /// Back up the local data files to WebDAV, along with a manifest.json containing device info.
+    /// Back up this device's data to WebDAV: the files `BackupPayload` makes, each under
+    /// `/yuedu/<name>`, the same files a local backup zips. A file not made yet is skipped; one
+    /// that exists and cannot be read aborts the backup, so it never reports a false success.
     ///
-    /// File reading strategy:
-    /// - If a file does not exist (not yet generated before first use), silently skip it.
-    /// - If a file exists but fails to read (permission error, disk failure), throw an error
-    ///   and abort the backup to avoid displaying a false "backup successful" message.
+    /// The reading setup and the customised look stay out (`includesCustomization: false`):
+    /// with their pictures and fonts they run to tens of megabytes, sent on every automatic sync.
     nonisolated func backup() async throws {
         await setSync(true, message: "備份中…")
         defer { Task { @MainActor in self.isSyncing = false } }
 
         try? await mkcol(path: "/yuedu/")
 
-        let libDir  = FileManager.default.urls(for: .libraryDirectory,  in: .userDomainMask).first!
-
-        // 1. book_sources.json — remote layout is unchanged; only the local path moved
-        //    out of Documents (see StorageLocations).
-        try await backupFileIfExists(at: StorageLocations.bookSourcesFile, to: "/yuedu/book_sources.json")
-
-        // 2. books.json — read from the file-based store (mirrors BookStore.booksMetaFileURL),
-        //    after the saves already queued for it have landed.
-        await BookStore.queuedWritesLanded()
-        if FileManager.default.fileExists(atPath: StorageLocations.booksMetadataFile.path) {
-            let data = try Data(contentsOf: StorageLocations.booksMetadataFile)
-            try await put(data: Self.bookshelfBackupData(from: data), path: "/yuedu/books.json")
+        let files = try await BackupPayload.collect(includesCustomization: false)
+        for name in BackupPayload.FileName.restorable {
+            guard let data = files[name] else { continue }
+            try await put(data: data, path: Self.remotePath(name))
         }
-
-        // 3. replace_rules.json
-        let replaceURL = libDir.appendingPathComponent("replace_rules.json")
-        try await backupFileIfExists(at: replaceURL, to: "/yuedu/replace_rules.json")
-
-        // 4. The modules, 探索's home with its photos, and the settings that shape it
-        //    (`WebDAVLibraryExtras`). A home not made yet has no file.
-        let (library, home, fillOrder, aggregation) = await MainActor.run {
-            (RuleModuleLibrary.shared, HomePageStore.shared, MetadataFillOrderStore.shared, AggregationSettingsStore.shared)
-        }
-        try await put(data: WebDAVLibraryExtras.modulesData(library: library), path: WebDAVLibraryExtras.modulesPath)
-        if let data = try await WebDAVLibraryExtras.homeData(home: home) {
-            try await put(data: data, path: WebDAVLibraryExtras.homePath)
-        }
-        if let data = try await WebDAVLibraryExtras.homePhotosData(home: home) {
-            try await put(data: data, path: WebDAVLibraryExtras.homePhotosPath)
-        }
-        try await put(data: WebDAVLibraryExtras.settingsData(fillOrder: fillOrder, aggregation: aggregation),
-                      path: WebDAVLibraryExtras.settingsPath)
-
-        // 5. manifest.json (for conflict detection)
-        let deviceName = await MainActor.run { UIDevice.current.name }
-        let manifest = SyncManifest(
-            deviceId: Self.deviceId,
-            deviceName: deviceName,
-            backupDate: Date(),
-            appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        )
-        if let manifestData = try? JSONEncoder().encode(manifest) {
-            try await put(data: manifestData, path: "/yuedu/manifest.json")
+        // The manifest last: it is what tells another device that a complete, newer backup is there.
+        if let manifest = files[BackupPayload.FileName.manifest] {
+            try await put(data: manifest, path: Self.remotePath(BackupPayload.FileName.manifest))
         }
 
         await MainActor.run {
@@ -235,19 +194,15 @@ final class WebDAVManager: @MainActor ObservableObject {
         }
     }
 
+    nonisolated private static func remotePath(_ name: String) -> String {
+        "/yuedu/" + name
+    }
+
     /// Only explicit shelf records and durable metadata leave this device. The
     /// reading-only registry and automatic cache pointers are never backup data.
     nonisolated static func bookshelfBackupData(from data: Data) throws -> Data {
         let books = try JSONDecoder().decode([ReadingBook].self, from: data)
         return try JSONEncoder().encode(books.filter(\.isInBookshelf).map { $0.strippedForSync() })
-    }
-
-    /// If the file at `localURL` exists, read and upload it; skip if the file does not exist.
-    /// If the file exists but fails to read, an error is thrown to prevent silently ignoring real failures.
-    nonisolated private func backupFileIfExists(at localURL: URL, to remotePath: String) async throws {
-        guard FileManager.default.fileExists(atPath: localURL.path) else { return }
-        let data = try Data(contentsOf: localURL)
-        try await put(data: data, path: remotePath)
     }
 
     /// Download backup from WebDAV and overwrite local data (includes conflict detection).
@@ -303,51 +258,16 @@ final class WebDAVManager: @MainActor ObservableObject {
         }
 
         // ── Perform Restore ─────────────────────────────────────────────────────────
-        let libDir  = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
-
-        if let sourcesData = try? await get(path: "/yuedu/book_sources.json") {
-            try sourcesData.write(to: StorageLocations.bookSourcesFile, options: .atomic)
-            if let decoded = try? JSONDecoder().decode([BookSource].self, from: sourcesData) {
-                await MainActor.run { BookSourceStore.shared.replaceSources(decoded) }
-            }
+        // Every file `BackupPayload` knows, applied as a local backup is. A backup from an older
+        // build lacks the later files, which is all "not found" means here; any other failure
+        // (the connection, the sign-in, a file that does not decode) is thrown and shown, not
+        // read as "nothing to restore".
+        var files: [String: Data] = [:]
+        for name in BackupPayload.FileName.restorable {
+            files[name] = try await getIfPresent(path: Self.remotePath(name))
         }
-
-        if let booksData = try? await get(path: "/yuedu/books.json") {
-            try booksData.write(to: StorageLocations.booksMetadataFile, options: .atomic)
-            // Clean up any legacy UserDefaults entry from before the file migration.
-            UserDefaults.standard.removeObject(forKey: "yd_books_meta")
-        }
-
-        if let rulesData = try? await get(path: "/yuedu/replace_rules.json") {
-            let url = libDir.appendingPathComponent("replace_rules.json")
-            try rulesData.write(to: url, options: .atomic)
-        }
-
-        // The modules, the home, its photos and its settings. A backup from before
-        // 2026-11-21 has none of these files, which is all "not found" means here; any other
-        // failure — the connection, the sign-in, a file that does not decode — is thrown and
-        // shown, not read as "nothing to restore".
-        let (library, home, fillOrder, aggregation) = await MainActor.run {
-            (RuleModuleLibrary.shared, HomePageStore.shared, MetadataFillOrderStore.shared, AggregationSettingsStore.shared)
-        }
-        if let data = try await getIfPresent(path: WebDAVLibraryExtras.modulesPath) {
-            try await WebDAVLibraryExtras.restoreModules(data, library: library)
-        }
-        if let data = try await getIfPresent(path: WebDAVLibraryExtras.homePath),
-           try await WebDAVLibraryExtras.restoreHome(data, home: home),
-           let photos = try await getIfPresent(path: WebDAVLibraryExtras.homePhotosPath) {
-            try await WebDAVLibraryExtras.restoreHomePhotos(photos, home: home)
-        }
-        if let data = try await getIfPresent(path: WebDAVLibraryExtras.settingsPath) {
-            try await WebDAVLibraryExtras.restoreSettings(data, fillOrder: fillOrder, aggregation: aggregation)
-        }
-
-        // Reload the in-memory stores from the just-restored files so the
-        // bookshelf and replace-rule list update live, mirroring the iCloud
-        // restore path. Book sources were already reloaded above.
         let bookStore = await MainActor.run { boundBookStore }
-        await bookStore?.reloadFromDisk()
-        await MainActor.run { ReplaceRuleStore.shared.reloadFromDisk() }
+        try await BackupPayload.apply(files, bookStore: bookStore)
 
         await MainActor.run {
             self.lastSyncDate = Date()

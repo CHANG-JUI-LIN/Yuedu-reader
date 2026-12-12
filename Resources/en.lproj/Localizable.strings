@@ -4714,3 +4714,19 @@
 "BodyFontWeight.700" = "Bold";
 "BodyFontWeight.800" = "Heavy";
 "BodyFontWeight.900" = "Black";
+/* Local backup (feedback #158) */
+"本地備份" = "Local Backup";
+"備份到檔案" = "Back Up to File";
+"從備份檔還原" = "Restore from Backup File";
+"處理中…" = "Working…";
+"LocalBackup.Footer" = "Backs up your shelf, book sources, replace rules, modules, Explore home, reading progress, reading settings and themes (with fonts, background images and tab icons) into one zip file. Book files themselves are not included.";
+"要還原這份備份嗎？" = "Restore This Backup?";
+"還原" = "Restore";
+"LocalBackup.Restore.Message" = "Your shelf, book sources, replace rules, modules, Explore home and reading progress will be replaced with the backup's, and its themes and reading settings will be imported.";
+"還原完成" = "Restore Complete";
+"LocalBackup.Restore.Done" = "The backup has been restored to this device.";
+"備份失敗" = "Backup Failed";
+"還原失敗" = "Restore Failed";
+"LocalBackup.Error.NotABackup" = "This file isn't a Yuedu backup.";
+"LocalBackup.Error.ShelfBusy" = "The shelf is changing. Please try again in a moment.";
+"LocalBackup.Error.TooLarge" = "The backup file is too large to restore.";

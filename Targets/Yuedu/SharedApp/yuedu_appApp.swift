@@ -300,6 +300,7 @@ struct yuedu_appApp: App {
                     ICloudSyncManager.shared.bind(bookStore: bookStore)
                     SharedImportQueueDrainer.shared.bind(bookStore: bookStore)
                     WebDAVManager.shared.bind(bookStore: bookStore)
+                    LocalBackupManager.shared.bind(bookStore: bookStore)
                     DiagnosticScale.publish(bookStore: bookStore, reason: "launch")
                     // What an earlier 清除封面快取 deleted, or a cover download that failed then
                     // (feedback #116).

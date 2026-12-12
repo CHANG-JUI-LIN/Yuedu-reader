@@ -4715,3 +4715,19 @@
 "BodyFontWeight.700" = "粗体";
 "BodyFontWeight.800" = "特粗";
 "BodyFontWeight.900" = "极粗";
+/* Local backup (feedback #158) */
+"本地備份" = "本地备份";
+"備份到檔案" = "备份到文件";
+"從備份檔還原" = "从备份文件恢复";
+"處理中…" = "处理中…";
+"LocalBackup.Footer" = "书架、书源、替换规则、模块、探索首页、阅读进度、阅读设置与主题（含字体、背景图与 Tab 图标）都会备份成一个 zip 文件；书籍文件本身不包含在内。";
+"要還原這份備份嗎？" = "要恢复这份备份吗？";
+"還原" = "恢复";
+"LocalBackup.Restore.Message" = "书架、书源、替换规则、模块、探索首页与阅读进度会换成备份里的内容，备份中的主题与阅读设置也会导入。";
+"還原完成" = "恢复完成";
+"LocalBackup.Restore.Done" = "备份的内容已恢复到这台设备。";
+"備份失敗" = "备份失败";
+"還原失敗" = "恢复失败";
+"LocalBackup.Error.NotABackup" = "这不是阅读的备份文件。";
+"LocalBackup.Error.ShelfBusy" = "书架正在变动，请稍后再试。";
+"LocalBackup.Error.TooLarge" = "备份文件过大，无法恢复。";

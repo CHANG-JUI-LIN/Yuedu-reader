@@ -4716,3 +4716,19 @@
 "BodyFontWeight.700" = "볼드";
 "BodyFontWeight.800" = "헤비";
 "BodyFontWeight.900" = "블랙";
+/* Local backup (feedback #158) */
+"本地備份" = "로컬 백업";
+"備份到檔案" = "파일로 백업";
+"從備份檔還原" = "백업 파일에서 복원";
+"處理中…" = "처리 중…";
+"LocalBackup.Footer" = "책장, 책 소스, 치환 규칙, 모듈, 탐색 홈, 읽기 진행률, 읽기 설정과 테마(글꼴, 배경 이미지, 탭 아이콘 포함)를 하나의 zip 파일로 백업합니다. 책 파일 자체는 포함되지 않습니다.";
+"要還原這份備份嗎？" = "이 백업을 복원할까요?";
+"還原" = "복원";
+"LocalBackup.Restore.Message" = "책장, 책 소스, 치환 규칙, 모듈, 탐색 홈, 읽기 진행률이 백업 내용으로 바뀌고, 백업의 테마와 읽기 설정도 가져옵니다.";
+"還原完成" = "복원 완료";
+"LocalBackup.Restore.Done" = "백업을 이 기기에 복원했습니다.";
+"備份失敗" = "백업 실패";
+"還原失敗" = "복원 실패";
+"LocalBackup.Error.NotABackup" = "이 파일은 閱讀 백업 파일이 아닙니다.";
+"LocalBackup.Error.ShelfBusy" = "책장이 변경되는 중입니다. 잠시 후 다시 시도하세요.";
+"LocalBackup.Error.TooLarge" = "백업 파일이 너무 커서 복원할 수 없습니다.";
