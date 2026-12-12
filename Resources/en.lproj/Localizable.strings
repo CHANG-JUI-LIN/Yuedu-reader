@@ -4685,3 +4685,5 @@
 "ReadingStyle.en.paperback" = "Paperback";
 "ReadingStyle.en.modern" = "Modern";
 "ReadingStyle.Remove" = "Remove Style";
+"評論列表開啟大小" = "Comment List Opens At";
+"段評與本章說的列表開啟時的高度；開啟後可拖動頂端把手，或點右上角按鈕切換。" = "How tall the paragraph and chapter comment list is when it opens. Once open, drag the handle at the top or tap the button at the top right to switch.";

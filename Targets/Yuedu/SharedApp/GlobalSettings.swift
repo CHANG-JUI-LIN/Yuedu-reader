@@ -2042,6 +2042,12 @@ class GlobalSettings {
     var commentsUseAppList: Bool {
         didSet { UserDefaults.standard.set(commentsUseAppList, forKey: "yd_comments_use_app_list") }
     }
+    /// 氣泡設定 › 評論列表開啟大小 (feedback #117): the app's comment list (段評, 本章說) opens at
+    /// half the screen, over the page being read, or the whole of it. Half by default; either
+    /// way the sheet's grabber and its own toolbar button switch it. Not a reading setting.
+    var commentsOpenFullScreen: Bool {
+        didSet { UserDefaults.standard.set(commentsOpenFullScreen, forKey: "yd_comments_open_full_screen") }
+    }
     /// 換源搜索時順便抓每個候選源的目錄（Legado `changeSourceLoadToc`）。Tapping a source
     /// whose TOC was captured this way switches without a network round trip. Off by default
     /// — same as Legado — because it turns one request per source into two.
@@ -2770,6 +2776,8 @@ class GlobalSettings {
             (UserDefaults.standard.object(forKey: "yd_auto_fill_book_metadata") as? Bool) ?? true
         commentsUseAppList =
             (UserDefaults.standard.object(forKey: "yd_comments_use_app_list") as? Bool) ?? false
+        commentsOpenFullScreen =
+            (UserDefaults.standard.object(forKey: "yd_comments_open_full_screen") as? Bool) ?? false
         changeSourceLoadToc =
             (UserDefaults.standard.object(forKey: "yd_change_source_load_toc") as? Bool) ?? false
         changeSourceGroup = UserDefaults.standard.string(forKey: "yd_change_source_group") ?? ""

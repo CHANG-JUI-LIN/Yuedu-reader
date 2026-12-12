@@ -194,6 +194,8 @@ struct ReaderReviewSheetContent: View {
 
     /// Where a source's comments open, once the modules are asked.
     @State private var route: Route?
+    /// The asking's own height, the one the list then opens at: no jump when it arrives.
+    @State private var askingDetent = CommentSheetSizing.openingDetent
 
     var body: some View {
         if let comments = ModuleCommentTargets.target(target.moduleToken) {
@@ -211,6 +213,7 @@ struct ReaderReviewSheetContent: View {
                 ProgressView()
                     .accessibilityLabel(localized("讀取中"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .modifier(CommentSheetSizing(detent: $askingDetent))
                     .task {
                         route = await ModuleCommentSourcePages.target(for: target).map(Route.appList) ?? .unreadable
                     }
