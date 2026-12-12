@@ -126,6 +126,105 @@ final class HTTPTTSQueueTests: XCTestCase {
         settings.ttsPreSynthesisConcurrency = 100
         XCTAssertEqual(settings.ttsPreSynthesisConcurrency, 8)
     }
+
+    /// FB-315: 小米 MiMo left the chapter's first segment unanswered until the 30 s timeout,
+    /// and narration sat silent that long. The segment being listened for is asked again after
+    /// the bound; the first answer plays, and the request still out is cancelled by it — not
+    /// by a reset, since playback carries on.
+    func testStalledAudibleSegmentIsAskedAgainAndTheFirstAnswerPlays() async {
+        let settings = GlobalSettings.shared
+        let oldTemplate = settings.httpTtsUrlTemplate
+        let oldConcurrency = settings.ttsPreSynthesisConcurrency
+        settings.ttsPreSynthesisConcurrency = 2
+        settings.httpTtsUrlTemplate = "https://example.invalid/{{text}}"
+        defer {
+            settings.httpTtsUrlTemplate = oldTemplate
+            settings.ttsPreSynthesisConcurrency = oldConcurrency
+        }
+
+        let stalledCancelled = expectation(description: "The unanswered request is cancelled")
+        let provider = StallingFirstAskProvider(
+            stalledText: "段落0。",
+            answer: Self.toneWAV(seconds: 1),
+            onStalledCancelled: { stalledCancelled.fulfill() }
+        )
+        let engine = HTTPTTSEngine(audioProvider: provider, awaitedRequestHedgeDelay: .milliseconds(200))
+        defer { engine.stop() }
+        let started = expectation(description: "The second answer plays")
+        started.assertForOverFulfill = false
+        engine.onPlaybackStarted = { _ in started.fulfill() }
+        engine.onError = { XCTFail("Narration must not fail: \($0)") }
+        engine.speak(text: "段落0。\n段落1。\n段落2。", title: "", rate: 0.5)
+
+        await fulfillment(of: [started, stalledCancelled], timeout: 5)
+        let asks = await provider.requests.filter { $0 == "段落0。" }.count
+        XCTAssertEqual(asks, 2)
+        XCTAssertTrue(engine.isPlaying)
+    }
+
+    /// Only the paid cloud voices are asked twice: 微軟線上語音 streams under its own bounds,
+    /// and an imported source may be the reader's own server.
+    func testOnlyCloudVoicesAreAskedAgainForAStalledSegment() {
+        XCTAssertTrue(HTTPTTSEngine.hedgesAwaitedRequests(for: .mimo))
+        XCTAssertTrue(HTTPTTSEngine.hedgesAwaitedRequests(for: .azure))
+        XCTAssertTrue(HTTPTTSEngine.hedgesAwaitedRequests(for: .openAI))
+        XCTAssertFalse(HTTPTTSEngine.hedgesAwaitedRequests(for: .edge))
+        XCTAssertFalse(HTTPTTSEngine.hedgesAwaitedRequests(for: .bookSource))
+        XCTAssertFalse(HTTPTTSEngine.hedgesAwaitedRequests(for: .system))
+    }
+
+    /// A mono 16-bit 24 kHz 440 Hz tone in a RIFF/WAVE container, as a TTS server could send.
+    private static func toneWAV(seconds: Double) -> Data {
+        let sampleRate = 24_000
+        let samples = (0..<Int(Double(sampleRate) * seconds)).map {
+            Int16(8_000 * sin(2 * Double.pi * 440 * Double($0) / Double(sampleRate)))
+        }
+        var data = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        let size = UInt32(samples.count * 2)
+        data.append(contentsOf: Array("RIFF".utf8)); u32(36 + size); data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1)
+        u32(UInt32(sampleRate)); u32(UInt32(sampleRate * 2)); u16(2); u16(16)
+        data.append(contentsOf: Array("data".utf8)); u32(size)
+        samples.forEach { u16(UInt16(bitPattern: $0)) }
+        return data
+    }
+}
+
+/// Answers every request at once, except the first ask for `stalledText`, which never
+/// answers — the request MiMo held in FB-315 — until it is cancelled.
+private actor StallingFirstAskProvider: TTSAudioProvider {
+    nonisolated let displayName = "Stalling probe"
+    private let stalledText: String
+    private let answer: Data
+    private let onStalledCancelled: @Sendable () -> Void
+    private var stalled: CheckedContinuation<Data, Error>?
+    private(set) var requests: [String] = []
+
+    init(stalledText: String, answer: Data, onStalledCancelled: @escaping @Sendable () -> Void) {
+        self.stalledText = stalledText
+        self.answer = answer
+        self.onStalledCancelled = onStalledCancelled
+    }
+
+    func audioData(for text: String, title: String, rate: Float) async throws -> Data {
+        requests.append(text)
+        guard text == stalledText, requests.filter({ $0 == stalledText }).count == 1 else { return answer }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { stalled = $0 }
+        } onCancel: {
+            Task { await self.cancelStalled() }
+        }
+    }
+
+    private func cancelStalled() {
+        guard let stalled else { return }
+        self.stalled = nil
+        stalled.resume(throwing: CancellationError())
+        onStalledCancelled()
+    }
 }
 
 private actor QueueProbeProvider: TTSAudioProvider {
