@@ -319,6 +319,7 @@ final class ReaderConfig: ObservableObject {
     @Published var footerTextGap: CGFloat
     @Published var chapterTitleStyle: ChapterTitleStyle
     @Published var readerFontBold: Bool
+    @Published var readerFontWeight: Int
     @Published var readerHeaderVisible: Bool
     @Published var readerHeaderTopPadding: CGFloat
     @Published var readerHeaderTextGap: CGFloat
@@ -353,6 +354,7 @@ final class ReaderConfig: ObservableObject {
         footerTextGap = CGFloat(gs.footerTextGap)
         chapterTitleStyle = gs.chapterTitleStyle
         readerFontBold = gs.readerFontBold
+        readerFontWeight = gs.readerFontWeight
         readerHeaderVisible = gs.readerHeaderVisible
         readerHeaderTopPadding = CGFloat(gs.readerHeaderTopPadding)
         readerHeaderTextGap = CGFloat(gs.readerHeaderTextGap)
@@ -382,6 +384,7 @@ final class ReaderConfig: ObservableObject {
         updates.set(\.footerTextGap, CGFloat(gs.footerTextGap), field: "footerTextGap")
         updates.set(\.chapterTitleStyle, gs.chapterTitleStyle, field: "chapterTitleStyle")
         updates.set(\.readerFontBold, gs.readerFontBold, field: "readerFontBold")
+        updates.set(\.readerFontWeight, gs.readerFontWeight, field: "readerFontWeight")
         updates.set(\.readerHeaderVisible, gs.readerHeaderVisible, field: "readerHeaderVisible")
         updates.set(\.readerHeaderTopPadding, CGFloat(gs.readerHeaderTopPadding), field: "readerHeaderTopPadding")
         updates.set(\.readerHeaderTextGap, CGFloat(gs.readerHeaderTextGap), field: "readerHeaderTextGap")
@@ -405,7 +408,7 @@ final class ReaderConfig: ObservableObject {
         let layoutPublisher = Publishers.CombineLatest4($fontSize, $lineHeightMultiple, $letterSpacing, $paragraphSpacingMultiplier)
             .combineLatest($pageMarginH, $pageMarginV)
             .combineLatest($footerBottomPadding, $footerTextGap)
-            .combineLatest($readerFontBold)
+            .combineLatest($readerFontBold, $readerFontWeight)
             .dropFirst()
             .filter { [weak self] _ in self?.isApplyingGlobalSettings == false }
             .map { [weak self] value in (self?.settingsSyncGeneration, value) }
@@ -414,7 +417,7 @@ final class ReaderConfig: ObservableObject {
         layoutPublisher
             .sink { [weak self] generation, value in
                 guard generation == self?.settingsSyncGeneration else { return }
-                let (combinedAll, readerFontBold) = value
+                let (combinedAll, readerFontBold, readerFontWeight) = value
                 let (combinedMargins, footerBottomPadding, footerTextGap) = combinedAll
                 let (combined, marginH, marginV) = combinedMargins
                 let (fontSize, lineHeightMultiple, letterSpacing, paragraphSpacingMultiplier) = combined
@@ -428,6 +431,7 @@ final class ReaderConfig: ObservableObject {
                 if gs.footerBottomPadding != Double(footerBottomPadding) { gs.footerBottomPadding = Double(footerBottomPadding) }
                 if gs.footerTextGap != Double(footerTextGap) { gs.footerTextGap = Double(footerTextGap) }
                 if gs.readerFontBold != readerFontBold { gs.readerFontBold = readerFontBold }
+                if gs.readerFontWeight != readerFontWeight { gs.readerFontWeight = readerFontWeight }
             }
             .store(in: &cancellables)
 
@@ -1830,6 +1834,15 @@ class GlobalSettings {
         }
     }
 
+    /// 字重 of the body (FB-71), CSS-scaled; `readerFontBold` keeps deciding which side of bold
+    /// it is on (`ReaderBodyFontWeight.effective`). Global only: themes, scopes and presets
+    /// carry 粗體 alone.
+    var readerFontWeight: Int {
+        didSet {
+            UserDefaults.standard.set(readerFontWeight, forKey: "yd_reader_font_weight")
+        }
+    }
+
     var readerFontSize: Double {
         didSet {
             UserDefaults.standard.set(readerFontSize, forKey: "yd_reader_font_size")
@@ -2042,6 +2055,12 @@ class GlobalSettings {
     var commentsUseAppList: Bool {
         didSet { UserDefaults.standard.set(commentsUseAppList, forKey: "yd_comments_use_app_list") }
     }
+    /// 氣泡設定 › 評論列表開啟大小 (feedback #117): the app's comment list (段評, 本章說) opens at
+    /// half the screen, over the page being read, or the whole of it. Half by default; either
+    /// way the sheet's grabber and its own toolbar button switch it. Not a reading setting.
+    var commentsOpenFullScreen: Bool {
+        didSet { UserDefaults.standard.set(commentsOpenFullScreen, forKey: "yd_comments_open_full_screen") }
+    }
     /// 換源搜索時順便抓每個候選源的目錄（Legado `changeSourceLoadToc`）。Tapping a source
     /// whose TOC was captured this way switches without a network round trip. Off by default
     /// — same as Legado — because it turns one request per source into two.
@@ -2079,6 +2098,13 @@ class GlobalSettings {
     /// Auto iCloud sync: merge with iCloud on launch and when backgrounding.
     var iCloudAutoSync: Bool {
         didSet { UserDefaults.standard.set(iCloudAutoSync, forKey: "yd_icloud_auto_sync") }
+    }
+
+    /// WebDAV 自動同步 (feedback #217): restore a newer backup from another device on the way
+    /// to the foreground, back up on the way to the background (`WebDAVAutoSync`). Off until
+    /// turned on: unlike iCloud, a WebDAV restore replaces this device's data.
+    var webDAVAutoSync: Bool {
+        didSet { UserDefaults.standard.set(webDAVAutoSync, forKey: "yd_webdav_auto_sync") }
     }
 
     // MARK: - TTS Settings
@@ -2293,6 +2319,9 @@ class GlobalSettings {
         let rawConv = UserDefaults.standard.string(forKey: "yd_text_conv") ?? ""
         textConversion = TextConversion(rawValue: rawConv) ?? .original
         readerFontBold = UserDefaults.standard.bool(forKey: "yd_reader_font_bold")
+        readerFontWeight = ReaderBodyFontWeight.clamped(
+            (UserDefaults.standard.object(forKey: "yd_reader_font_weight") as? Int) ?? ReaderBodyFontWeight.regular
+        )
         let persistedFontSize =
             (UserDefaults.standard.object(forKey: "yd_reader_font_size") as? Double)
             ?? Self.defaultReaderFontSize
@@ -2770,6 +2799,8 @@ class GlobalSettings {
             (UserDefaults.standard.object(forKey: "yd_auto_fill_book_metadata") as? Bool) ?? true
         commentsUseAppList =
             (UserDefaults.standard.object(forKey: "yd_comments_use_app_list") as? Bool) ?? false
+        commentsOpenFullScreen =
+            (UserDefaults.standard.object(forKey: "yd_comments_open_full_screen") as? Bool) ?? false
         changeSourceLoadToc =
             (UserDefaults.standard.object(forKey: "yd_change_source_load_toc") as? Bool) ?? false
         changeSourceGroup = UserDefaults.standard.string(forKey: "yd_change_source_group") ?? ""
@@ -2783,6 +2814,7 @@ class GlobalSettings {
             (UserDefaults.standard.object(forKey: "yd_auto_change_source") as? Bool) ?? true
         iCloudAutoSync =
             (UserDefaults.standard.object(forKey: "yd_icloud_auto_sync") as? Bool) ?? true
+        webDAVAutoSync = UserDefaults.standard.bool(forKey: "yd_webdav_auto_sync")
         edgeTtsVoiceID = UserDefaults.standard.string(forKey: "yd_edge_tts_voice_id") ?? EdgeTTSVoice.defaultVoice.id
         httpTtsUrlTemplate = UserDefaults.standard.string(forKey: "yd_http_tts_url_template") ?? ""
         httpTtsHeaders = Self.loadTTSHeaders()

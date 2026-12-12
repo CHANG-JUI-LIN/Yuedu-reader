@@ -264,12 +264,29 @@ struct ReaderSettingsView: View {
                 }
             }
 
-            Toggle(isOn: $readerConfig.readerFontBold) {
-                SettingsRowLabel(
-                    localized(ReadingSettingsScopeItem.bold.titleKey),
-                    systemImage: ReadingSettingsScopeItem.bold.systemImage
-                )
+            Stepper(
+                value: bodyFontWeightBinding,
+                in: ReaderBodyFontWeight.range,
+                step: ReaderBodyFontWeight.step
+            ) {
+                LabeledContent {
+                    Text(bodyFontWeightText)
+                        .monospacedDigit()
+                        .foregroundStyle(DSColor.textSecondary)
+                } label: {
+                    SettingsRowLabel(
+                        localized("字重"),
+                        systemImage: ReadingSettingsScopeItem.bold.systemImage
+                    )
+                }
             }
+            .accessibilityStepper(
+                localized("字重"),
+                value: bodyFontWeightBinding,
+                in: ReaderBodyFontWeight.range,
+                step: ReaderBodyFontWeight.step,
+                valueText: bodyFontWeightText
+            )
 
             ColorPicker(selection: readerTextColorBinding, supportsOpacity: false) {
                 SettingsRowLabel(
@@ -1006,19 +1023,15 @@ struct ReaderSettingsView: View {
 
     /// Preview font that reflects the user-selected reader font in real time;
     /// falls back to the system font when none is selected (or it can't be loaded).
-    private func previewFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        let isBold = readerConfig.readerFontBold
-        let resolvedWeight: Font.Weight = isBold ? .bold : weight
+    private func previewFont(size: CGFloat) -> Font {
+        let weight = bodyFontWeight
         if let postScript = settings.selectedReaderFontPostScript,
            !postScript.isEmpty,
            let uiFont = UIFont(name: postScript, size: size) {
-            if isBold,
-               let descriptor = uiFont.fontDescriptor.withSymbolicTraits(.traitBold) {
-                return Font(UIFont(descriptor: descriptor, size: size) as CTFont)
-            }
-            return Font(uiFont as CTFont)
+            guard weight != ReaderBodyFontWeight.regular else { return Font(uiFont as CTFont) }
+            return Font(UserReaderFontResolver.weightedBodyFont(uiFont, size: size, weight: weight) as CTFont)
         }
-        return .system(size: size, weight: resolvedWeight)
+        return Font(UIFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight)) as CTFont)
     }
 
     private var previewPanel: some View {
@@ -1053,6 +1066,26 @@ struct ReaderSettingsView: View {
             get: { fontSize },
             set: { fontSize = GlobalSettings.clampedReaderFontSize($0) }
         )
+    }
+
+    /// 字重 as laid out. Picking one also sets 粗體, which themes and 排版生效範圍 carry.
+    private var bodyFontWeightBinding: Binding<Int> {
+        Binding(
+            get: { bodyFontWeight },
+            set: { newValue in
+                let weight = ReaderBodyFontWeight.clamped(newValue)
+                readerConfig.readerFontWeight = weight
+                readerConfig.readerFontBold = ReaderBodyFontWeight.isBold(weight)
+            }
+        )
+    }
+
+    private var bodyFontWeight: Int {
+        ReaderBodyFontWeight.effective(weight: readerConfig.readerFontWeight, isBold: readerConfig.readerFontBold)
+    }
+
+    private var bodyFontWeightText: String {
+        String(format: localized("BodyFontWeight.Format"), localized(ReaderBodyFontWeight.nameKey(bodyFontWeight)), bodyFontWeight)
     }
 
     private var defaultFontName: String {

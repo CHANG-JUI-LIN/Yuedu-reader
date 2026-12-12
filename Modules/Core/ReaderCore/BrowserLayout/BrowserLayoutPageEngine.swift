@@ -313,6 +313,7 @@ struct BrowserLayoutConfigInputs: Sendable {
         // Snapshot the selection; an in-flight chapter must not read mutable UI state.
         let selectedFont = settings.fontPostScriptName
         let publicationResolver = publicationFontResolver
+        let bodyWeight = settings.fontWeight
         return BrowserLayoutConfig(
             renderWidth: contentWidth,
             renderHeight: contentHeight,
@@ -325,13 +326,18 @@ struct BrowserLayoutConfigInputs: Sendable {
             lineSpacing: settings.lineSpacing,
             paragraphSpacing: settings.paragraphSpacing,
             letterSpacing: settings.letterSpacing,
-            isBold: settings.isBold,
+            // The engine knows bold or not; 字重's finer steps move the weight each face is
+            // resolved at below.
+            isBold: bodyWeight >= 600,
             defaultTextAlignment: settings.bodyTextAlignment.nsTextAlignment,
             textTransform: BrowserReaderAttributes.transform(settings: settings),
             fontResolver: { families, weight, italic, size in
-                UserReaderFontResolver.epubOverride(postScriptName: selectedFont,
-                    size: size, weight: weight, italic: italic)
-                ?? publicationResolver?(families, weight, italic, size)
+                let shiftedWeight = ReaderBodyFontWeight.shifted(weight, body: bodyWeight)
+                return UserReaderFontResolver.epubOverride(postScriptName: selectedFont,
+                    size: size, weight: shiftedWeight, italic: italic)
+                ?? publicationResolver?(families, shiftedWeight, italic, size)
+                ?? BrowserReaderBodyWeightFallback.systemFont(
+                    families: families, weight: shiftedWeight, italic: italic, size: size, bodyWeight: bodyWeight)
             },
             writingMode: writingMode,
             cjkTypographyStyle: cjkTypographyStyle,
@@ -1562,7 +1568,8 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
         // Admission owns font demand as well as the translation routing choice.
         if self.settings.translation.isActive != settings.translation.isActive
             || self.settings.fontPostScriptName != settings.fontPostScriptName
-            || self.settings.isBold != settings.isBold {
+            || self.settings.isBold != settings.isBold
+            || self.settings.bodyFontWeight != settings.bodyFontWeight {
             choices.removeAll()
             chapterFontRequests.removeAll()
         }
@@ -2346,5 +2353,30 @@ extension BrowserLayoutPageEngine {
             resourceID: "continuous", spineIndex: spine, executor: "background")) {
             prepared.makeDocument()
         }
+    }
+}
+
+/// The system font at 字重's weight, for runs the browser engine would otherwise set in the
+/// system font itself: it knows only regular and bold, so a body at 300 or 500 would draw at
+/// one of those. Families the engine resolves on its own (an installed face, a generic family
+/// it picks per language) stay its choice, and at a regular body nothing changes.
+enum BrowserReaderBodyWeightFallback {
+    private static let genericFamilies: Set<String> = [
+        "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif",
+        "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji", "fangsong",
+    ]
+
+    static func systemFont(families: [String], weight: Int, italic: Bool, size: CGFloat, bodyWeight: Int) -> UIFont? {
+        guard ReaderBodyFontWeight.clamped(bodyWeight) != ReaderBodyFontWeight.regular else { return nil }
+        let resolvesOnItsOwn = families.contains { family in
+            let name = family.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "'\"")))
+            return genericFamilies.contains(name.lowercased()) || UIFont(name: name, size: size) != nil
+        }
+        guard !resolvesOnItsOwn else { return nil }
+        let font = UIFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight))
+        guard italic,
+              let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic))
+        else { return font }
+        return UIFont(descriptor: descriptor, size: size)
     }
 }

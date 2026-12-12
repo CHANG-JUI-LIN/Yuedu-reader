@@ -274,6 +274,8 @@ struct ReaderView: View {
     @State var staleTranslatedChapters: Set<Int> = []
     /// AI 查詞's card, and the assistant launch its 繼續問 AI asks for once the card is gone.
     @State var wordLookup: ReaderWordLookupRoute?
+    /// 查字典 (FB-307): the selected word the dictionary sheet is open on.
+    @State var dictionaryLookup: ReaderDictionaryRoute?
     @State var aiLaunchAfterWordLookup: AIReadingLaunch?
     @State var aiCitationTask: Task<Void, Never>?
     /// Whole-book text for the AI features, gathered from the source rather than the layout
@@ -2700,6 +2702,10 @@ struct ReaderView: View {
             aiLaunch = launch
             showAIAssistantPanel = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .coreTextDictionarySelectionRequested)) { notification in
+            guard let text = notification.userInfo?["text"] as? String else { return }
+            dictionaryLookup = ReaderDictionaryRoute(term: text)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .coreTextTranslateSelectionRequested)) { notification in
             guard let text = notification.userInfo?["text"] as? String else { return }
             readerTranslationSelection = text
@@ -3118,6 +3124,9 @@ struct ReaderView: View {
                     translateChapter(position.spineIndex, readingOffset: position.charOffset, force: true)
                 }
             )
+        }
+        .sheet(item: $dictionaryLookup) { route in
+            ReaderDictionarySheet(term: route.term)
         }
         .sheet(item: $wordLookup, onDismiss: {
             // Opened only after the card is gone: two sheets asked for at once, one is dropped.
@@ -3654,6 +3663,11 @@ struct ReaderView: View {
 
 /// One AI 查詞 card: the selected word, its sentence, and the assistant launch that
 /// 繼續問 AI opens for the same selection.
+struct ReaderDictionaryRoute: Identifiable {
+    let id = UUID()
+    let term: String
+}
+
 struct ReaderWordLookupRoute: Identifiable {
     let id = UUID()
     let term: String

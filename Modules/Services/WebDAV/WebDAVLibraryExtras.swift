@@ -1,19 +1,14 @@
 import Foundation
 
-/// What a WebDAV backup holds beside the shelf, 來源配置 and replace rules (2026-11-21): the
-/// modules, 探索's home with its photos, and the settings that shape it. Each is one file under
-/// `/yuedu/`, built from and restored through the same entries the iCloud sync uses
-/// (`RuleModuleStore.syncItems`, `HomePageStore.backupData`, …), so there is one way in and out
-/// of each store. `WebDAVManager` only moves the bytes.
+/// What a backup holds beside the shelf, 來源配置 and replace rules (2026-11-21): the
+/// modules, 探索's home with its photos, and the settings that shape it. Each is one file of
+/// `BackupPayload` (under `/yuedu/` on WebDAV, an entry of a local backup's zip), built from
+/// and restored through the same entries the iCloud sync uses (`RuleModuleStore.syncItems`,
+/// `HomePageStore.backupData`, …), so there is one way in and out of each store. `BackupPayload` names the files; the transports only move the bytes.
 ///
 /// A restore replaces what this device holds, as a restore of the shelf does. A backup made
 /// before these files existed has none of them, and restores none.
 enum WebDAVLibraryExtras {
-    static let modulesPath = "/yuedu/modules.json"
-    static let homePath = "/yuedu/explore_home.json"
-    static let homePhotosPath = "/yuedu/explore_home_photos.json"
-    static let settingsPath = "/yuedu/explore_settings.json"
-
     // MARK: Modules
 
     struct Modules: Codable {

@@ -63,6 +63,20 @@ struct ReaderCommentBubbleSettingsView: View {
                     .dsSectionFooter()
             }
             .interfaceSectionSurface()
+
+            Section {
+                Picker(selection: $settings.commentsOpenFullScreen) {
+                    Text(localized("半螢幕")).tag(false)
+                    Text(localized("全螢幕")).tag(true)
+                } label: {
+                    SettingsRowLabel(localized("評論列表開啟大小"), systemImage: "rectangle.bottomhalf.inset.filled")
+                }
+                .accessibilityIdentifier("commentSettings.openSize")
+            } footer: {
+                Text(localized("段評與本章說的列表開啟時的高度；開啟後可拖動頂端把手，或點右上角按鈕切換。"))
+                    .dsSectionFooter()
+            }
+            .interfaceSectionSurface()
         }
         .softScrollEdges()
         .navigationTitle(localized("氣泡設定"))

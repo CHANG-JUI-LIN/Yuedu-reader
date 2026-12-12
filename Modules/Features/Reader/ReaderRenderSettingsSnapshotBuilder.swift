@@ -14,6 +14,7 @@ struct ReaderRenderSettingsSnapshotInput {
     let writingMode: ReaderWritingMode
     let fontPostScriptName: String?
     let isBold: Bool
+    var bodyFontWeight: Int = ReaderBodyFontWeight.regular
     var chapterTitleStyle: ChapterTitleStyle
     let readerBackgroundImageURL: URL?
     let regexHighlightConfiguration: RegexHighlightConfiguration
@@ -74,6 +75,7 @@ enum ReaderRenderSettingsSnapshotBuilder {
             writingMode: input.writingMode,
             fontPostScriptName: input.fontPostScriptName,
             isBold: input.isBold,
+            bodyFontWeight: input.bodyFontWeight,
             chapterTitleStyle: input.chapterTitleStyle,
             readerBackgroundImageURL: input.readerBackgroundImageURL,
             regexHighlightConfiguration: input.regexHighlightConfiguration,

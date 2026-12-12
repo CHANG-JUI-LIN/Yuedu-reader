@@ -1037,6 +1037,9 @@ struct ReaderRenderSettings: Equatable {
     /// before measurement; equality also invalidates layout when the font changes.
     var fontPostScriptName: String? = nil
     var isBold: Bool = false
+    /// 字重 as stored (FB-71), CSS-scaled. `isBold` stays the 粗體 flag; the body is set at
+    /// `fontWeight`, which both decide.
+    var bodyFontWeight: Int = ReaderBodyFontWeight.regular
     // In-content chapter title (rendered at the top of each chapter). The full
     // ChapterTitleStyle (size/spacing/weight/alignment/split/fonts) drives the
     // paged & scroll TXT and online builders; the EPUB <h1> path reads only
@@ -1083,6 +1086,11 @@ struct ReaderRenderSettings: Equatable {
     /// layout. The reader passes its own (`ReaderRenderSettingsSnapshotInput.displayScale`);
     /// the default only serves tests and previews that lay a chapter out with no window.
     var displayScale: CGFloat = 1
+
+    /// The weight the body is laid out at: `bodyFontWeight` on the side of bold `isBold` says.
+    var fontWeight: Int {
+        ReaderBodyFontWeight.effective(weight: bodyFontWeight, isBold: isBold)
+    }
 }
 
 enum TOCLayoutMode {
