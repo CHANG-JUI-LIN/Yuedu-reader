@@ -192,7 +192,7 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
     /// Ends the scrollable area where this view ends, above this view's own bottom safe
     /// area (what the collection view got when it was this view's size), or above a docked
     /// keyboard where it covers that edge: a page may let the keyboard cover the list
-    /// rather than move its bottom bar (來源配置管理), and every row still scrolls into view.
+    /// (來源配置管理, 探索's source picker), and every row still scrolls into view.
     private func insetBottomToVisibleHeight() {
         guard let collectionView else { return }
         var visibleBottom = view.bounds.maxY - view.safeAreaInsets.bottom

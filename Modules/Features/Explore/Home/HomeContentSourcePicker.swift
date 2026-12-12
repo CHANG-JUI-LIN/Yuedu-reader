@@ -501,6 +501,10 @@ struct HomeSourceChoices: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("homePicker.source.\(source?.bookSourceName ?? url)")
         }
+        // The keyboard covers the list, which keeps its rows above it itself. Shortened by
+        // SwiftUI's keyboard avoidance, its edge came down after the keyboard on iOS 27.2 and
+        // left a blank band as search was cancelled (FB-303).
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .overlay {
             if sources.isEmpty {
                 if query.isEmpty {
