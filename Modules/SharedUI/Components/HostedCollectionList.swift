@@ -134,6 +134,21 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         collectionView.allowsSelection = false
         collectionView.keyboardDismissMode = .onDrag
         collectionView.onSafeAreaInsetsChange = { [weak self] in self?.insetBottomToVisibleHeight() }
+        // The guide's top is this view's bottom while no keyboard is docked, not the safe
+        // area's, so it only ever means the keyboard.
+        view.keyboardLayoutGuide.usesBottomSafeArea = false
+        // A guide nothing is constrained to never lays this view out again when the keyboard
+        // moves; this one does, inside the keyboard's own animation.
+        let keyboardEdge = UIView()
+        keyboardEdge.isHidden = true
+        keyboardEdge.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyboardEdge)
+        NSLayoutConstraint.activate([
+            keyboardEdge.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keyboardEdge.widthAnchor.constraint(equalToConstant: 0),
+            keyboardEdge.heightAnchor.constraint(equalToConstant: 0),
+            keyboardEdge.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
         // The collection view keeps one height (`viewDidLayoutSubviews`); this view shows
         // the part of it the page gives the list.
         view.clipsToBounds = true
@@ -175,11 +190,18 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
     }
 
     /// Ends the scrollable area where this view ends, above this view's own bottom safe
-    /// area: what the collection view got when it was this view's size.
+    /// area (what the collection view got when it was this view's size), or above a docked
+    /// keyboard where it covers that edge: a page may let the keyboard cover the list
+    /// rather than move its bottom bar (來源配置管理), and every row still scrolls into view.
     private func insetBottomToVisibleHeight() {
         guard let collectionView else { return }
-        let hidden = collectionView.frame.maxY - view.bounds.maxY
-        let bottom = hidden + view.safeAreaInsets.bottom - collectionView.safeAreaInsets.bottom
+        var visibleBottom = view.bounds.maxY - view.safeAreaInsets.bottom
+        let keyboard = view.keyboardLayoutGuide.layoutFrame
+        // Empty until the guide is first laid out (measured on iOS 17.5).
+        if !keyboard.isEmpty {
+            visibleBottom = min(visibleBottom, keyboard.minY)
+        }
+        let bottom = collectionView.frame.maxY - visibleBottom - collectionView.safeAreaInsets.bottom
         guard collectionView.contentInset.bottom != bottom else { return }
         collectionView.contentInset.bottom = bottom
         collectionView.verticalScrollIndicatorInsets.bottom = bottom

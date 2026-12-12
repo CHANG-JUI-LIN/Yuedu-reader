@@ -144,6 +144,11 @@ struct BookSourceListView: View {
                     bottomToolbar
                 }
             }
+            // While searching, the toolbar stays at the bottom under the keyboard, as in 郵件
+            // and 檔案 (maintainer, 2026-12-12). Carried up by SwiftUI's keyboard avoidance it
+            // came down about 0.25 s after the keyboard on iOS 27.2 (FB-303 follow-up). The
+            // list keeps its rows above the keyboard itself (`HostedCollectionList`).
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .background(PageBackgroundView(scope: .settings).ignoresSafeArea())
             .navigationTitle(localized("來源配置管理"))
             .toolbarTitleDisplayMode(.inline)
