@@ -35,18 +35,47 @@ private final class ShelfEntriesMemo {
     struct Key: Hashable {
         let sortOrder: String
         let page: ShelfPage
+        let category: BookshelfCategory
     }
     private var revision: UInt64?
     private var entries: [Key: [ShelfEntry]] = [:]
+    /// 繼續閱讀's books and the 書籍類型 the shelf has, by filter: both read every book.
+    private var continueReading: [BookshelfCategory: [ReadingBook]] = [:]
+    private var categories: [BookshelfCategory: [BookshelfCategory]] = [:]
+
+    private func begin(revision: UInt64) {
+        guard revision != self.revision else { return }
+        self.revision = revision
+        entries.removeAll(keepingCapacity: true)
+        continueReading.removeAll(keepingCapacity: true)
+        categories.removeAll(keepingCapacity: true)
+    }
 
     func entries(revision: UInt64, key: Key, compute: () -> [ShelfEntry]) -> [ShelfEntry] {
-        if revision != self.revision {
-            self.revision = revision
-            entries.removeAll(keepingCapacity: true)
-        }
+        begin(revision: revision)
         if let cached = entries[key] { return cached }
         let computed = compute()
         entries[key] = computed
+        return computed
+    }
+
+    func continueReading(
+        revision: UInt64, category: BookshelfCategory, compute: () -> [ReadingBook]
+    ) -> [ReadingBook] {
+        begin(revision: revision)
+        if let cached = continueReading[category] { return cached }
+        let computed = compute()
+        continueReading[category] = computed
+        return computed
+    }
+
+    func categories(
+        revision: UInt64, current: BookshelfCategory, compute: () -> [BookshelfCategory]
+    ) -> [BookshelfCategory] {
+        begin(revision: revision)
+        if let cached = categories[current] { return cached }
+        let computed = compute()
+        categories[current] = computed
         return computed
     }
 
@@ -63,6 +92,7 @@ private final class ShelfEntriesMemo {
     struct OrderKey: Hashable {
         let group: String?
         let sortOrder: String
+        let category: BookshelfCategory
     }
 
     func sorted(
@@ -270,6 +300,10 @@ struct HomeView: View {
     @ObservedObject private var subscription = SubscriptionStore.shared
     @AppStorage("bookLayoutIsGrid") private var isGridMode = false
     @AppStorage(BookSortOrder.storageKey) private var sortOrder = BookSortOrder.manual.rawValue
+    /// 書籍類型 (feedback #190, #93): the kind of book every page lists; 全部類型 lists all.
+    @AppStorage(BookshelfCategory.storageKey) private var categoryRawValue = BookshelfCategory.all.rawValue
+    /// 繼續閱讀 atop 全部 (feedback #190, #93), on unless turned off in the ••• menu.
+    @AppStorage("bookshelfShowsContinueReading") private var showsContinueReading = true
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Namespace private var bookTransition
     @State private var entriesMemo = ShelfEntriesMemo()
@@ -528,8 +562,59 @@ struct HomeView: View {
     private func entries(onPage page: ShelfPage) -> [ShelfEntry] {
         entriesMemo.entries(
             revision: store.mutationRevision,
-            key: ShelfEntriesMemo.Key(sortOrder: sortOrder, page: page)
+            key: ShelfEntriesMemo.Key(sortOrder: sortOrder, page: page, category: category)
         ) { computeEntries(onPage: page) }
+    }
+
+    private var category: BookshelfCategory {
+        BookshelfCategory(rawValue: categoryRawValue) ?? .all
+    }
+
+    private var categoryBinding: Binding<BookshelfCategory> {
+        Binding(
+            get: { category },
+            set: { newValue in
+                withAnimation(reduceMotion ? nil : DSAnimation.standard) { categoryRawValue = newValue.rawValue }
+            }
+        )
+    }
+
+    /// The 書籍類型 the ••• menu offers: those the shelf has, and the one in use.
+    private var offeredCategories: [BookshelfCategory] {
+        let current = category
+        return entriesMemo.categories(revision: store.mutationRevision, current: current) {
+            BookshelfCategory.offered(for: store.books, current: current)
+        }
+    }
+
+    /// 繼續閱讀's books of the 書籍類型 in use; empty while it is turned off.
+    private var continueReadingBooks: [ReadingBook] {
+        guard showsContinueReading else { return [] }
+        let current = category
+        return entriesMemo.continueReading(revision: store.mutationRevision, category: current) {
+            BookshelfContinueReadingStrip.books(from: store.books.filter(current.includes))
+        }
+    }
+
+    /// 繼續閱讀 shows atop 全部 alone, and not while selecting: its covers cannot be selected.
+    private func showsContinueStrip(on page: ShelfPage) -> Bool {
+        page == .all && editMode != .active && !continueReadingBooks.isEmpty
+    }
+
+    private static let continueReadingRowID = "bookshelf-continue-reading"
+
+    private func continueReadingStrip(page: ShelfPage, horizontalInset: CGFloat) -> some View {
+        BookshelfContinueReadingStrip(
+            books: continueReadingBooks,
+            onOpen: { book in openBook(book, from: page, tapped: nil) },
+            onRemove: { book in
+                withAnimation(reduceMotion ? nil : DSAnimation.standard) {
+                    store.removeFromContinueReading(bookId: book.id)
+                }
+            },
+            onShowWork: { book in showWorkDetail(for: book) },
+            horizontalInset: horizontalInset
+        )
     }
 
     private func computeEntries(onPage page: ShelfPage) -> [ShelfEntry] {
@@ -564,7 +649,10 @@ struct HomeView: View {
 
     /// A group's books, or with `nil` every book, in the shelf's order.
     private func sortedBooks(inGroup group: String?) -> [ReadingBook] {
-        let base = group.map { group in store.books.filter { $0.group == group } } ?? store.books
+        let shelfCategory = self.category
+        let base = group == nil && shelfCategory == .all
+            ? store.books
+            : store.books.filter { book in (group == nil || book.group == group) && shelfCategory.includes(book) }
         let order = BookSortOrder(rawValue: sortOrder) ?? .manual
         guard order != .manual else { return BookSortOrder.pinnedFirst(base) }
         var hasher = Hasher()
@@ -579,7 +667,8 @@ struct HomeView: View {
             }
         }
         return entriesMemo.sorted(
-            base, key: ShelfEntriesMemo.OrderKey(group: group, sortOrder: sortOrder), signature: hasher.finalize()
+            base, key: ShelfEntriesMemo.OrderKey(group: group, sortOrder: sortOrder, category: shelfCategory),
+            signature: hasher.finalize()
         ) { books in
             order.sorted(books)
         }
@@ -870,6 +959,33 @@ struct HomeView: View {
         }
     }
 
+    /// The 書籍類型 in use, first in the group bar while it filters: a menu to change it or
+    /// turn it off, as the ••• menu's 書籍類型 does.
+    private var categoryFilterChip: some View {
+        Menu {
+            categoryPicker
+        } label: {
+            DSCapsuleLabel(
+                title: category.title,
+                systemImage: "line.3.horizontal.decrease",
+                trailingSystemImage: "chevron.down",
+                isSelected: true
+            )
+        }
+        .accessibilityLabel(localized("書籍類型"))
+        .accessibilityValue(category.title)
+        .accessibilityIdentifier("home_category_chip")
+    }
+
+    private var categoryPicker: some View {
+        Picker(localized("書籍類型"), selection: categoryBinding) {
+            ForEach(offeredCategories) { option in
+                Label(option.title, systemImage: option.systemImage).tag(option)
+            }
+        }
+        .pickerStyle(.inline)
+    }
+
     private var bookshelfOptionsMenu: some View {
         Menu {
             Button {
@@ -898,6 +1014,20 @@ struct HomeView: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+
+            Divider()
+
+            Menu {
+                categoryPicker
+            } label: {
+                // Two `Text`s: the second is the menu row's subtitle.
+                Text(localized("書籍類型"))
+                Text(category.title)
+                Image(systemName: "line.3.horizontal.decrease.circle")
+            }
+            Toggle(isOn: $showsContinueReading) {
+                Label(localized("顯示繼續閱讀"), systemImage: "clock.arrow.circlepath")
+            }
         } label: {
             Image(systemName: "ellipsis")
                 .font(DSFont.toolbarIcon)
@@ -1030,7 +1160,9 @@ struct HomeView: View {
     /// empty band over the pages, so they stay.
     @ViewBuilder
     private func groupedShelf(pages: [String]) -> some View {
-        let showsGroupBar = pages.count > 1
+        // A 書籍類型 filter in use shows its chip there even with no group, so the shelf says
+        // why books are missing.
+        let showsGroupBar = pages.count > 1 || category != .all
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             shelfPager(pages: pages)
@@ -1099,10 +1231,28 @@ struct HomeView: View {
     @ViewBuilder
     private func shelfContent(_ page: ShelfPage, isInView: Bool) -> some View {
         let listed = entries(onPage: page)
-        if isGridMode {
+        if listed.isEmpty, category != .all {
+            categoryEmptyState(page: page, isInView: isInView)
+        } else if isGridMode {
             bookGrid(entries: listed, page: page, isInView: isInView)
         } else {
             bookList(entries: listed, page: page, isInView: isInView)
+        }
+    }
+
+    /// A page with no book of the 書籍類型 in use: says so, and turns the filter off.
+    private func categoryEmptyState(page: ShelfPage, isInView: Bool) -> some View {
+        ContentUnavailableView {
+            Label(category.title, systemImage: category.systemImage)
+        } description: {
+            Text(localized("這裡沒有這個類型的書"))
+        } actions: {
+            Button(localized("顯示全部類型")) { categoryBinding.wrappedValue = .all }
+                .buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if isInView, page.isOnPager { Color.clear.rootTabTitleScrollAnchor() }
         }
     }
 
@@ -1126,6 +1276,9 @@ struct HomeView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: DSSpacing.sm) {
+                    if category != .all {
+                        categoryFilterChip
+                    }
                     ForEach(pages, id: \.self) { page in
                         DSChip(
                             title: page.isEmpty ? localized("全部") : page,
@@ -1155,7 +1308,10 @@ struct HomeView: View {
         ScrollViewReader { proxy in
             bookListContent(entries: entries, page: page, isInView: isInView)
                 .onChange(of: shelfScrollToTopRequest) {
-                    if shelfScrollToTopPage == page, let first = entries.first {
+                    guard shelfScrollToTopPage == page else { return }
+                    if showsContinueStrip(on: page) {
+                        proxy.scrollTo(Self.continueReadingRowID, anchor: .top)
+                    } else if let first = entries.first {
                         proxy.scrollTo(first.id, anchor: .top)
                     }
                 }
@@ -1169,9 +1325,22 @@ struct HomeView: View {
         )
         // A group's page pushed over the shelf leaves 書架's title alone.
         let measuresTitleFade = isInView && page.isOnPager
+        let showsContinue = showsContinueStrip(on: page)
         // Native multi-select: binding the selection Set drives the system selection circles in
         // edit mode. A book row is tagged with its id; a folder has no id to select.
         return List(selection: $selectedBookIds) {
+            if showsContinue {
+                continueReadingStrip(page: page, horizontalInset: hInset)
+                    .id(Self.continueReadingRowID)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .moveDisabled(true)
+                    .background {
+                        // Atop the page, it measures the scroll for the title's fade.
+                        if measuresTitleFade { Color.clear.rootTabTitleScrollAnchor() }
+                    }
+            }
             ForEach(entries) { entry in
                 Group {
                     switch entry {
@@ -1233,7 +1402,7 @@ struct HomeView: View {
                 .listRowBackground(Color.clear)
                 .background {
                     // The first row of the page in view measures its scroll for the title's fade.
-                    if measuresTitleFade, entry.id == entries.first?.id {
+                    if measuresTitleFade, !showsContinue, entry.id == entries.first?.id {
                         Color.clear.rootTabTitleScrollAnchor()
                     }
                 }
@@ -1315,51 +1484,56 @@ struct HomeView: View {
         isSelecting: Bool
     ) -> some View {
         ScrollView {
-            LazyVGrid(
-                columns: gridColumns,
-                spacing: DSSpacing.lg
-            ) {
-                ForEach(entries) { entry in
-                    switch entry {
-                    case .book(let book):
-                        BookGridCell(
-                            book: book,
-                            isCompactLayout: isCompactFiveColumnGrid,
-                            coverDisplaySize: coverDisplaySize,
-                            isEditing: isSelecting,
-                            isSelected: selectedBookIds.contains(book.id),
-                            selectedCoverScale: selectedCoverScale,
-                            transitionNamespace: bookTransition,
-                            onOpen: { tapped in
-                                openBook(book, from: page, tapped: tapped)
-                            },
-                            onToggleSelection: { toggleSelection(of: book.id) },
-                            onCoverFrameChange: { frame in
-                                readerGeometryStore.update(frame, for: book.id, onPage: page)
-                            },
-                            onEdit: { editingBook = book },
-                            onDelete: { bookToDelete = book },
-                            onShowWork: { showWorkDetail(for: book) },
-                            onTogglePin: { togglePin(book) }
-                        )
-                        .equatable()
-                    case .folder(let name, let books):
-                        BookshelfFolderGridCell(
-                            name: name,
-                            books: books,
-                            isCompactLayout: isCompactFiveColumnGrid,
-                            coverDisplaySize: coverDisplaySize,
-                            isSelecting: isSelecting,
-                            onOpen: { openedFolder = name },
-                            onRename: { beginRenaming(group: name) },
-                            onDissolve: { store.dissolveGroup(name) }
-                        )
-                        .equatable()
+            VStack(spacing: 0) {
+                if showsContinueStrip(on: page) {
+                    continueReadingStrip(page: page, horizontalInset: gridHorizontalInset)
+                }
+                LazyVGrid(
+                    columns: gridColumns,
+                    spacing: DSSpacing.lg
+                ) {
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .book(let book):
+                            BookGridCell(
+                                book: book,
+                                isCompactLayout: isCompactFiveColumnGrid,
+                                coverDisplaySize: coverDisplaySize,
+                                isEditing: isSelecting,
+                                isSelected: selectedBookIds.contains(book.id),
+                                selectedCoverScale: selectedCoverScale,
+                                transitionNamespace: bookTransition,
+                                onOpen: { tapped in
+                                    openBook(book, from: page, tapped: tapped)
+                                },
+                                onToggleSelection: { toggleSelection(of: book.id) },
+                                onCoverFrameChange: { frame in
+                                    readerGeometryStore.update(frame, for: book.id, onPage: page)
+                                },
+                                onEdit: { editingBook = book },
+                                onDelete: { bookToDelete = book },
+                                onShowWork: { showWorkDetail(for: book) },
+                                onTogglePin: { togglePin(book) }
+                            )
+                            .equatable()
+                        case .folder(let name, let books):
+                            BookshelfFolderGridCell(
+                                name: name,
+                                books: books,
+                                isCompactLayout: isCompactFiveColumnGrid,
+                                coverDisplaySize: coverDisplaySize,
+                                isSelecting: isSelecting,
+                                onOpen: { openedFolder = name },
+                                onRename: { beginRenaming(group: name) },
+                                onDissolve: { store.dissolveGroup(name) }
+                            )
+                            .equatable()
+                        }
                     }
                 }
+                .padding(.horizontal, gridHorizontalInset)
+                .padding(.vertical, DSSpacing.md)
             }
-            .padding(.horizontal, gridHorizontalInset)
-            .padding(.vertical, DSSpacing.md)
             .background {
                 // The page in view measures its scroll for the title's fade; a group's page
                 // pushed over the shelf leaves 書架's title alone.

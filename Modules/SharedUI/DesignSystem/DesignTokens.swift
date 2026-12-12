@@ -960,6 +960,11 @@ enum DSLayout {
     static let bookDetailSeriesFanScales: [CGFloat] = [0.84, 0.7]
     /// Gap between a shelf-grid cover and the title under it.
     static let bookshelfGridCoverTitleSpacing: CGFloat = 6
+    /// A cover in 繼續閱讀 atop the shelf (feedback #190), 2:3: about four and a half to a 402pt
+    /// phone, so the row reads as one to swipe and stays shorter than a shelf row's worth of
+    /// covers. Scaled with Dynamic Type, up to the max width.
+    static let bookshelfContinueCoverWidth: CGFloat = 76
+    static let bookshelfContinueCoverMaxWidth: CGFloat = 132
     /// A group's folder on the shelf, as shares of its width: the margin around its four
     /// covers, and the gap between them. Shares, so the list's thumbnail and a grid cell's
     /// folder keep one look at their different sizes.
