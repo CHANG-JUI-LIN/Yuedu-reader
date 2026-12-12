@@ -1124,6 +1124,18 @@ class ModernParserBridge {
         return true
     }
 
+    /// A 字典規則's `showRule` read from the page its `urlRule` fetched — Legado's
+    /// `DictRule.search`: `AnalyzeRule().getString(showRule, mContent = body)`.
+    func parseDictionaryResult(showRule: String, html: String, baseURL: String) -> String {
+        let documents = JsoupDocumentCache.beginParse()
+        defer { endParse(documents) }
+        let cpuSpan = SourcePerfTrace.cpuStart()
+        defer { SourcePerfTrace.record("dict.rules", "bytes=\(html.utf8.count) \(sourceRuleData.source.bookSourceName)", since: cpuSpan) }
+        let engine = makeEngine()
+        setPage(html, on: engine, ruleURL: nil, pageURL: baseURL)
+        return engine.getString(ruleStr: showRule)
+    }
+
     /// - Parameter pageVariables: what the page's request URL put (`fetch`'s `pageScope`).
     func parseSearchResults(
         html: String,

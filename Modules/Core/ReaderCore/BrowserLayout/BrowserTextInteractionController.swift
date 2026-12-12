@@ -219,10 +219,7 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
         if let text = selection.selectedTextForCopy, ReaderDictionaryLookup.isCandidate(text) {
             actions.append(ReaderDictionaryLookup.menuAction { [weak self] in
                 guard let self, acceptsMenuAction(generation: generation) else { return }
-                afterMenuDismissal { [weak self] in
-                    guard let page = self?.page else { return }
-                    ReaderDictionaryLookup.present(term: text, from: page)
-                }
+                afterMenuDismissal { ReaderDictionaryLookup.request(text) }
             })
         }
         let colors: [(AnnotationColor, String)] = [(.yellow, "黃色"), (.green, "綠色"), (.blue, "藍色"), (.pink, "粉色"), (.orange, "橙色")]

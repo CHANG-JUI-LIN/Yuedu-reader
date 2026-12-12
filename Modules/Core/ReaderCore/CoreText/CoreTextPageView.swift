@@ -570,7 +570,7 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
             if let term = pendingDictionaryTerm {
                 pendingDictionaryTerm = nil
                 clearSelection()
-                ReaderDictionaryLookup.present(term: term, from: self)
+                ReaderDictionaryLookup.request(term)
                 return
             }
             guard let request = pendingAISelection else { return }

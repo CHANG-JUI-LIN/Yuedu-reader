@@ -198,6 +198,16 @@ struct SettingsView: View {
                                 .labelStyle(IconConsistentLabelStyle())
                         }
                         .accessibilityIdentifier("settings_txt_toc_rules")
+
+                        // FB-307: pushed for the same reason as TXT 分章規則.
+                        NavigationLink {
+                            DictionaryRuleListView()
+                        } label: {
+                            Label(localized("字典規則"), systemImage: "character.book.closed")
+                                .foregroundColor(DSColor.textPrimary)
+                                .labelStyle(IconConsistentLabelStyle())
+                        }
+                        .accessibilityIdentifier("settings_dictionary_rules")
                     } header: {
                         Text(localized("設定分組：閱讀"))
                             .foregroundStyle(DSColor.textSecondary)

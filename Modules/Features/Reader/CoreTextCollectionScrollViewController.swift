@@ -560,7 +560,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             if let term = pendingDictionaryTerm {
                 pendingDictionaryTerm = nil
                 clearSelection()
-                ReaderDictionaryLookup.present(term: term, from: view)
+                ReaderDictionaryLookup.request(term)
                 return
             }
             guard let request = pendingAISelection else { return }
