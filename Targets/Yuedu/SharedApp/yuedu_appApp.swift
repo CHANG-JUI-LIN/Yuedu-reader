@@ -387,7 +387,13 @@ struct yuedu_appApp: App {
                     // RSS refresh were only ever set at launch.
                     RSSNotificationManager.shared.updateBadge(unreadCount: RSSStore.shared.totalUnreadCount())
                     RSSBackgroundRefresh.shared.schedule()
-                case .active: DiagnosticLog.shared.noteBecameActive()
+                    // Its backup starts in a task, after this handler has queued the shelf
+                    // save below, and waits for queued writes to land
+                    // (`BookStore.queuedWritesLanded`).
+                    WebDAVAutoSync.shared.sceneEnteredBackground()
+                case .active:
+                    DiagnosticLog.shared.noteBecameActive()
+                    WebDAVAutoSync.shared.sceneBecameActive()
                 default: break
                 }
                 // Inactive, not only background: the app switcher kills the app

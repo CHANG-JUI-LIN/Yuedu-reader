@@ -41,7 +41,8 @@ struct SyncManifest: Codable {
 
 struct SyncConflict {
     let remote: SyncManifest
-    let localLastSync: Date
+    /// Nil when this device has never synced (auto sync turned on over existing data).
+    let localLastSync: Date?
 }
 
 // MARK: - WebDAV Manager
@@ -78,6 +79,9 @@ final class WebDAVManager: @MainActor ObservableObject {
     @Published var pendingConflict: SyncConflict?
 
     // MARK: Private
+
+    /// This device's ID as the manifest records it; `WebDAVAutoSync` tells its own backups apart by it.
+    nonisolated static var currentDeviceId: String { deviceId }
 
     /// Unique per-device ID stored in UserDefaults on first generation.
     nonisolated private static var deviceId: String {
@@ -260,6 +264,19 @@ final class WebDAVManager: @MainActor ObservableObject {
             try await performRestore(skipConflictCheck: true)
         }
         // keepRemote == false: keep local, do nothing
+    }
+
+    /// The manifest of the backup on the server, or nil when there is none yet. A manifest
+    /// that does not decode is thrown, not read as "no backup".
+    nonisolated func remoteManifest() async throws -> SyncManifest? {
+        guard let data = try await getIfPresent(path: "/yuedu/manifest.json") else { return nil }
+        return try JSONDecoder().decode(SyncManifest.self, from: data)
+    }
+
+    /// Restore without the cross-device conflict check, for `WebDAVAutoSync`, which has
+    /// already compared the server's backup with this device's state.
+    nonisolated func restoreAcceptingRemote() async throws {
+        try await performRestore(skipConflictCheck: true)
     }
 
     // MARK: - Private Restore Implementation

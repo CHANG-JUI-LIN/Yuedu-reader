@@ -16,6 +16,7 @@ struct WebDAVSyncView: View {
     var body: some View {
         Form {
             serverSection
+            autoSyncSection
             actionsSection
             statusSection
         }
@@ -37,12 +38,16 @@ struct WebDAVSyncView: View {
         .onChange(of: manager.pendingConflict != nil) { _, hasConflict in
             if hasConflict { showConflictAlert = true }
         }
+        .onAppear {
+            // Auto sync may have found the conflict while this page was closed.
+            if manager.pendingConflict != nil { showConflictAlert = true }
+        }
         .alert(localized("偵測到備份衝突"), isPresented: $showConflictAlert) {
             Button(localized("使用雲端備份"), role: .destructive) {
-                Task { try? await manager.resolveConflict(keepRemote: true) }
+                Task { await resolveConflict(keepRemote: true) }
             }
             Button(localized("保留本地資料"), role: .cancel) {
-                Task { try? await manager.resolveConflict(keepRemote: false) }
+                Task { await resolveConflict(keepRemote: false) }
             }
         } message: {
             if let c = manager.pendingConflict {
@@ -55,7 +60,7 @@ struct WebDAVSyncView: View {
         let fmt = DateFormatter()
         fmt.dateStyle = .short; fmt.timeStyle = .short
         let remoteDate = fmt.string(from: c.remote.backupDate)
-        let localDate  = fmt.string(from: c.localLastSync)
+        let localDate  = c.localLastSync.map { fmt.string(from: $0) } ?? localized("從未同步")
         return String(format: localized("雲端備份來自裝置「%1$@」（%2$@）。本裝置上次同步：%3$@。請選擇要使用哪個版本。"),
                       c.remote.deviceName, remoteDate, localDate)
     }
@@ -84,6 +89,29 @@ struct WebDAVSyncView: View {
                     .foregroundColor(DSColor.textSecondary)
                 SecureField(localized("密碼"), text: $manager.password)
             }
+        }
+        .interfaceSectionSurface()
+    }
+
+    private var autoSyncSection: some View {
+        Section {
+            Toggle(localized("自動同步"), isOn: $gs.webDAVAutoSync)
+                .tint(DSColor.accent)
+                .disabled(manager.serverUrl.isEmpty)
+                .onChange(of: gs.webDAVAutoSync) { _, on in
+                    if on { WebDAVAutoSync.shared.autoSyncTurnedOn() }
+                }
+            if manager.pendingConflict != nil {
+                Button {
+                    showConflictAlert = true
+                } label: {
+                    Label(localized("選擇要保留的版本"), systemImage: "exclamationmark.triangle")
+                        .foregroundColor(DSColor.accent)
+                }
+            }
+        } footer: {
+            Text(localized("開啟後，App 回到前台時會還原其他裝置較新的備份，切到背景時自動備份。兩邊都有變更時會暫停，等你選擇要保留的版本。"))
+                .dsSectionFooter()
         }
         .interfaceSectionSurface()
     }
@@ -170,6 +198,7 @@ struct WebDAVSyncView: View {
         guard validateSettings() else { return }
         do {
             try await manager.backup()
+            WebDAVAutoSync.shared.noteManualBackup()
             await MainActor.run {
                 alertTitle   = localized("備份成功")
                 alertMessage = localized("資料已成功備份至雲端")
@@ -184,11 +213,22 @@ struct WebDAVSyncView: View {
         guard validateSettings() else { return }
         do {
             try await manager.restore()
+            // A cross-device conflict returns without restoring; the dialog takes it from here.
+            guard manager.pendingConflict == nil else { return }
+            WebDAVAutoSync.shared.noteManualRestore()
             await MainActor.run {
                 alertTitle   = localized("還原成功")
                 alertMessage = localized("資料已還原，書庫與替換規則已即時更新")
                 showAlert    = true
             }
+        } catch {
+            presentError(error)
+        }
+    }
+
+    private func resolveConflict(keepRemote: Bool) async {
+        do {
+            try await WebDAVAutoSync.shared.resolveConflict(keepRemote: keepRemote)
         } catch {
             presentError(error)
         }
@@ -213,5 +253,11 @@ struct WebDAVSyncView: View {
             alertMessage = error.localizedDescription
             showAlert    = true
         }
+    }
+}
+
+#Preview {
+    NavigationStack {
+        WebDAVSyncView()
     }
 }

@@ -4688,3 +4688,9 @@
 "評論列表開啟大小" = "Comment List Opens At";
 "段評與本章說的列表開啟時的高度；開啟後可拖動頂端把手，或點右上角按鈕切換。" = "How tall the paragraph and chapter comment list is when it opens. Once open, drag the handle at the top or tap the button at the top right to switch.";
 "查字典" = "Dictionary";
+
+/* WebDAV auto sync (feedback #217) */
+"自動同步失敗：%@" = "Auto sync failed: %@";
+"自動同步已暫停：雲端與本機都有變更，請選擇要保留的版本" = "Auto sync paused: both the cloud and this device have changes. Choose which version to keep.";
+"選擇要保留的版本" = "Choose Version to Keep";
+"開啟後，App 回到前台時會還原其他裝置較新的備份，切到背景時自動備份。兩邊都有變更時會暫停，等你選擇要保留的版本。" = "When on, the app restores a newer backup from another device when it comes to the foreground and backs up automatically when it goes to the background. If both sides have changes, it pauses until you choose which version to keep.";
