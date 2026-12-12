@@ -170,6 +170,7 @@ extension ReaderRenderSettings {
             || writingMode != old.writingMode
             || fontPostScriptName != old.fontPostScriptName
             || isBold != old.isBold
+            || bodyFontWeight != old.bodyFontWeight
             || chapterTitleStyle != old.chapterTitleStyle
             // 對話氣泡 rewrites paragraph alignment and indents while the string
             // is built, so it is a layout change, not a repaint.

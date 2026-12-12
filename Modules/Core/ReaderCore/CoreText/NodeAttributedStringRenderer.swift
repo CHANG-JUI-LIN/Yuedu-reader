@@ -65,6 +65,8 @@ struct NodeAttributedStringRenderer: Sendable {
         let writingMode: ReaderWritingMode
         let baseWritingDirection: NSWritingDirection
         let isBold: Bool
+        /// 字重 of the body (`ReaderRenderSettings.fontWeight`); `isBold` is whether it is 600 or more.
+        let bodyFontWeight: Int
         /// Center standalone block images that carry no explicit horizontal alignment. Online
         /// web-novel sources (起点/Legado) emit chapter illustrations & 版权页 author photos as bare
         /// `<img>` with no centering CSS but expect them centered, matching the source apps. Left
@@ -149,7 +151,8 @@ struct NodeAttributedStringRenderer: Sendable {
             self.webEmbedReferer = webEmbedReferer
             self.writingMode = settings.writingMode
             self.baseWritingDirection = baseWritingDirection
-            self.isBold = settings.isBold
+            self.isBold = settings.fontWeight >= 600
+            self.bodyFontWeight = settings.fontWeight
             self.centerStandaloneImages = centerStandaloneImages
         }
     }
@@ -1351,9 +1354,12 @@ struct NodeAttributedStringRenderer: Sendable {
     }
 
     private func makeFontResolved(families: [String], size: CGFloat, weight: Int, italic: Bool) -> UIFont {
-        let bold = weight >= 600 || config.isBold
+        let requested = weight >= 600 || config.isBold ? max(weight, 700) : weight
+        // 字重 moves every face the chapter asks for, authored weights keeping their distance.
+        let shifted = ReaderBodyFontWeight.shifted(requested, body: config.bodyFontWeight)
+        let bold = shifted >= 600
         let candidateFamilies = families + (config.fontFamily.map { [$0] } ?? [])
-        if let resolved = config.resolvedFont?(candidateFamilies, bold ? max(weight, 700) : weight, italic, size) {
+        if let resolved = config.resolvedFont?(candidateFamilies, shifted, italic, size) {
             return addFontFallbacks(to: resolved, size: size)
         }
 
@@ -1367,8 +1373,9 @@ struct NodeAttributedStringRenderer: Sendable {
             }
         }
 
+        let systemWeight = ReaderBodyFontWeight.uiFontWeight(shifted)
         if bold && italic {
-            let system = UIFont.systemFont(ofSize: size, weight: .bold)
+            let system = UIFont.systemFont(ofSize: size, weight: systemWeight)
             var traits = system.fontDescriptor.symbolicTraits
             traits.insert(.traitItalic)
             if let descriptor = system.fontDescriptor.withSymbolicTraits(traits) {
@@ -1376,11 +1383,11 @@ struct NodeAttributedStringRenderer: Sendable {
             }
             return UIFont(descriptor: system.fontDescriptor.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size)), size: size)
         } else if bold {
-            return UIFont(descriptor: UIFont.systemFont(ofSize: size, weight: .bold).fontDescriptor.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size)), size: size)
+            return UIFont(descriptor: UIFont.systemFont(ofSize: size, weight: systemWeight).fontDescriptor.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size)), size: size)
         } else if italic {
             return UIFont(descriptor: UIFont.italicSystemFont(ofSize: size).fontDescriptor.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size)), size: size)
         } else {
-            return UIFont(descriptor: UIFont.systemFont(ofSize: size).fontDescriptor.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size)), size: size)
+            return UIFont(descriptor: UIFont.systemFont(ofSize: size, weight: systemWeight).fontDescriptor.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size)), size: size)
         }
     }
 

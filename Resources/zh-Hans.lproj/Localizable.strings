@@ -4703,3 +4703,15 @@
 "顯示繼續閱讀" = "显示继续阅读";
 "這裡沒有這個類型的書" = "这里没有这个类型的书";
 "顯示全部類型" = "显示全部类型";
+
+/* 字重 (FB-71): body font weight stepper; the format is the weight name then its number */
+"BodyFontWeight.Format" = "%1$@ %2$d";
+"BodyFontWeight.100" = "极细";
+"BodyFontWeight.200" = "纤细";
+"BodyFontWeight.300" = "细体";
+"BodyFontWeight.400" = "常规";
+"BodyFontWeight.500" = "中黑";
+"BodyFontWeight.600" = "半粗";
+"BodyFontWeight.700" = "粗体";
+"BodyFontWeight.800" = "特粗";
+"BodyFontWeight.900" = "极粗";

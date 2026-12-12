@@ -7,7 +7,7 @@ enum UserReaderFontResolver {
     /// Nil/unavailable selections leave the publication resolver in control.
     static func epubOverride(postScriptName: String?, size: CGFloat, weight: Int, italic: Bool) -> UIFont? {
         guard let postScriptName, let base = UIFont(name: postScriptName, size: size) else { return nil }
-        var font = weight >= 600 ? boldVersion(of: base, size: size) : base
+        var font = weight == ReaderBodyFontWeight.regular ? base : weightedBodyFont(base, size: size, weight: weight)
         if italic && !font.fontDescriptor.symbolicTraits.contains(.traitItalic) {
             var traits = font.fontDescriptor.symbolicTraits
             traits.insert(.traitItalic)
@@ -46,6 +46,52 @@ enum UserReaderFontResolver {
         }
         return baseFont
     }
+
+    /// The body face at the reader's 字重, and the attributes that thicken it where the font
+    /// has no face that heavy. The system font has every weight; a selected font takes its
+    /// `wght` axis when it is variable, else the nearest face its family has. A static font
+    /// with no heavier face is thickened by the synthetic-bold offset, scaled to the weight
+    /// asked for: 700 draws the offset bold has always drawn, 500 a third of it. A weight
+    /// lighter than the font's lightest face stays at that face; a static font can't be thinned.
+    static func bodyFace(size: CGFloat, weight: Int) -> (font: UIFont, syntheticAttributes: [NSAttributedString.Key: Any]) {
+        guard let base = selectedFont(size: size) else {
+            return (UIFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight)), [:])
+        }
+        guard weight != ReaderBodyFontWeight.regular else { return (base, [:]) }
+        let font = weightedBodyFont(base, size: size, weight: weight)
+        guard weight > ReaderBodyFontWeight.regular,
+              font.fontName == base.fontName,
+              !supportsVariableWeight(font)
+        else { return (font, [:]) }
+        let scale = CGFloat(weight - ReaderBodyFontWeight.regular)
+            / CGFloat(ReaderBodyFontWeight.bold - ReaderBodyFontWeight.regular)
+        return (font, [BrowserTextAttributes.syntheticBoldOffset: font.pointSize / 36 * scale as NSNumber])
+    }
+
+    /// `font` at a CSS `weight`: its `wght` axis when it has one, else the face its family
+    /// has nearest that weight.
+    static func weightedBodyFont(_ font: UIFont, size: CGFloat, weight: Int) -> UIFont {
+        if let variable = variableWeightFont(font, size: size, weight: weight) {
+            return variable
+        }
+        return weightedFont(font, size: size, weight: ReaderBodyFontWeight.uiFontWeight(weight))
+    }
+
+    private static func variableWeightFont(_ font: UIFont, size: CGFloat, weight: Int) -> UIFont? {
+        guard let axes = CTFontCopyVariationAxes(font as CTFont) as? [[CFString: Any]],
+              let axis = axes.first(where: { ($0[kCTFontVariationAxisIdentifierKey] as? NSNumber)?.uint32Value == wghtAxisTag })
+        else { return nil }
+        let minimum = (axis[kCTFontVariationAxisMinimumValueKey] as? NSNumber)?.doubleValue ?? Double(ReaderBodyFontWeight.range.lowerBound)
+        let maximum = (axis[kCTFontVariationAxisMaximumValueKey] as? NSNumber)?.doubleValue ?? Double(ReaderBodyFontWeight.range.upperBound)
+        let value = min(max(Double(weight), minimum), maximum)
+        let descriptor = font.fontDescriptor.addingAttributes([
+            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [NSNumber(value: wghtAxisTag): value]
+        ])
+        return UIFont(descriptor: descriptor, size: size)
+    }
+
+    /// OpenType `wght` as the four-character tag CoreText keys variation axes by.
+    private static let wghtAxisTag: UInt32 = 0x7767_6874
 
     static func bodyBoldRequested(isBold: Bool) -> Bool {
         // The render snapshot is authoritative. ReaderConfig persists to global
@@ -132,7 +178,7 @@ enum UserReaderFontResolver {
                 return false
             }
             // OpenType `wght` is encoded as the four-character tag 0x77676874.
-            return identifier.uint32Value == 0x7767_6874
+            return identifier.uint32Value == wghtAxisTag
         }
     }
 }

@@ -4702,3 +4702,15 @@
 "顯示繼續閱讀" = "Show Continue Reading";
 "這裡沒有這個類型的書" = "There are no books of this type here.";
 "顯示全部類型" = "Show All Types";
+
+/* 字重 (FB-71): body font weight stepper; the format is the weight name then its number */
+"BodyFontWeight.Format" = "%1$@ %2$d";
+"BodyFontWeight.100" = "Ultralight";
+"BodyFontWeight.200" = "Thin";
+"BodyFontWeight.300" = "Light";
+"BodyFontWeight.400" = "Regular";
+"BodyFontWeight.500" = "Medium";
+"BodyFontWeight.600" = "Semibold";
+"BodyFontWeight.700" = "Bold";
+"BodyFontWeight.800" = "Heavy";
+"BodyFontWeight.900" = "Black";

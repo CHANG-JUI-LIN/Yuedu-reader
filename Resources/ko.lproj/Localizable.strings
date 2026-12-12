@@ -4704,3 +4704,15 @@
 "顯示繼續閱讀" = "이어 읽기 표시";
 "這裡沒有這個類型的書" = "이 유형의 도서가 여기에 없습니다.";
 "顯示全部類型" = "모든 유형 표시";
+
+/* 字重 (FB-71): body font weight stepper; the format is the weight name then its number */
+"BodyFontWeight.Format" = "%1$@ %2$d";
+"BodyFontWeight.100" = "울트라라이트";
+"BodyFontWeight.200" = "씬";
+"BodyFontWeight.300" = "라이트";
+"BodyFontWeight.400" = "레귤러";
+"BodyFontWeight.500" = "미디엄";
+"BodyFontWeight.600" = "세미볼드";
+"BodyFontWeight.700" = "볼드";
+"BodyFontWeight.800" = "헤비";
+"BodyFontWeight.900" = "블랙";
