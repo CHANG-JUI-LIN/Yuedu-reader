@@ -216,6 +216,15 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
             UIPasteboard.general.string = self.selection.selectedTextForCopy
             self.clear()
         }]
+        if let text = selection.selectedTextForCopy, ReaderDictionaryLookup.isCandidate(text) {
+            actions.append(ReaderDictionaryLookup.menuAction { [weak self] in
+                guard let self, acceptsMenuAction(generation: generation) else { return }
+                afterMenuDismissal { [weak self] in
+                    guard let page = self?.page else { return }
+                    ReaderDictionaryLookup.present(term: text, from: page)
+                }
+            })
+        }
         let colors: [(AnnotationColor, String)] = [(.yellow, "黃色"), (.green, "綠色"), (.blue, "藍色"), (.pink, "粉色"), (.orange, "橙色")]
         let highlights = colors.map { color, title in
             UIAction(title: localized(title), image: UIImage(systemName: "circle.fill")?.withTintColor(color.uiColor, renderingMode: .alwaysOriginal)) { [weak self] _ in

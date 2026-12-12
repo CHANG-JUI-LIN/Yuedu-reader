@@ -473,10 +473,11 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
         if selectionTouchesTranslation {
             let text = interactor.selectedTextForCopy ?? ""
             let lookup = premium.showsAISelectionActions && AIWordLookup.isCandidate(text)
-            return UIMenu(children: suggestedActions + (lookup ? [aiSelectionAction(.lookup)] : []))
+            return UIMenu(children: suggestedActions + dictionaryActions(for: text)
+                + (lookup ? [aiSelectionAction(.lookup)] : []))
         }
 
-        var actions = suggestedActions
+        var actions = suggestedActions + dictionaryActions(for: interactor.selectedTextForCopy)
         if interactor.tappedAnnotation != nil {
             actions.append(UIAction(
                 title: localized("刪除標註"),
@@ -534,7 +535,19 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
         }
     }
 
+    /// 查字典 for a word or short phrase; free, unlike the AI items.
+    private func dictionaryActions(for text: String?) -> [UIMenuElement] {
+        guard let text, ReaderDictionaryLookup.isCandidate(text) else { return [] }
+        return [ReaderDictionaryLookup.menuAction { [weak self] in
+            guard let self else { return }
+            pendingDictionaryTerm = text
+            editMenuInteraction.dismissMenu()
+        }]
+    }
+
     private var pendingAISelection: CoreTextAISelectionRequest?
+    /// 查字典's term, presented once the selection menu has gone (`willDismissMenuFor`).
+    private var pendingDictionaryTerm: String?
     /// Where 重點's colour menu opens once the selection menu it replaces has gone.
     private var pendingEmphasisSourcePoint: CGPoint?
     private var isEditMenuVisible = false
@@ -552,6 +565,12 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
             if let sourcePoint = pendingEmphasisSourcePoint {
                 pendingEmphasisSourcePoint = nil
                 presentEmphasisEditMenu(at: sourcePoint)
+                return
+            }
+            if let term = pendingDictionaryTerm {
+                pendingDictionaryTerm = nil
+                clearSelection()
+                ReaderDictionaryLookup.present(term: term, from: self)
                 return
             }
             guard let request = pendingAISelection else { return }
