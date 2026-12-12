@@ -97,6 +97,33 @@ struct ThemeColorReactivityTests {
         #expect(Self.color(of: view, at: CGPoint(x: 10, y: 10)) == "red")
     }
 
+    /// A dynamic colour equals only itself. Made per read, every body handed SwiftUI a colour
+    /// it took for a change, and as the keyboard went down 來源配置管理 drew 全選 and 反選
+    /// apart from their row (FB-303 follow-up, iOS 27.2).
+    @Test("each themed colour is the same colour on every read")
+    func themedColoursAreMadeOnce() {
+        #expect(DSUIColor.textPrimary === DSUIColor.textPrimary)
+        #expect(DSUIColor.textSecondary === DSUIColor.textSecondary)
+        #expect(DSUIColor.textTertiary === DSUIColor.textTertiary)
+        #expect(DSUIColor.background === DSUIColor.background)
+        #expect(DSUIColor.surface === DSUIColor.surface)
+        #expect(DSUIColor.surfaceTertiary === DSUIColor.surfaceTertiary)
+        #expect(DSUIColor.groupedBackground === DSUIColor.groupedBackground)
+        #expect(DSUIColor.separator === DSUIColor.separator)
+        #expect(DSUIColor.border === DSUIColor.border)
+
+        #expect(DSColor.textPrimary == DSColor.textPrimary)
+        #expect(DSColor.textSecondary == DSColor.textSecondary)
+        #expect(DSColor.textTertiary == DSColor.textTertiary)
+        #expect(DSColor.textDisabled == DSColor.textDisabled)
+        #expect(DSColor.background == DSColor.background)
+        #expect(DSColor.surface == DSColor.surface)
+        #expect(DSColor.surfaceTertiary == DSColor.surfaceTertiary)
+        #expect(DSColor.groupedBackground == DSColor.groupedBackground)
+        #expect(DSColor.separator == DSColor.separator)
+        #expect(DSColor.border == DSColor.border)
+    }
+
     // MARK: - Helpers
 
     private static func themes(text: UIColor) -> ActiveAppThemes {

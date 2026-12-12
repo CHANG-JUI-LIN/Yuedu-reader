@@ -38,8 +38,9 @@ enum DSColor {
     // does not resolves to the exact system label colors it used before —
     // `Color.primary` is `.label` and `Color.secondary` is `.secondaryLabel`, so
     // a theme without text colors paints identically to the old constants.
+    // Each is made once, like the `DSUIColor` it wraps (see there).
     /// Primary text (auto-adapts to light/dark mode)
-    static var textPrimary: Color { Color(uiColor: DSUIColor.textPrimary) }
+    static let textPrimary = Color(uiColor: DSUIColor.textPrimary)
     /// Text on an accent fill (`DSColor.accent`): white, or black where the accent is too
     /// light for white — see `OnAccentTextStyle`.
     static let textOnAccent = OnAccentTextStyle()
@@ -105,25 +106,25 @@ enum DSColor {
     /// 精簡閱讀卡片's ground until its cover's colour is known: dark enough for white text.
     static let coverTintPlaceholder = CoverTint.placeholder.color
     /// Secondary text (captions, subtitles)
-    static var textSecondary: Color { Color(uiColor: DSUIColor.textSecondary) }
+    static let textSecondary = Color(uiColor: DSUIColor.textSecondary)
     /// Third-level text (footnotes, metadata) — the level iOS calls `tertiaryLabel`.
-    static var textTertiary: Color { Color(uiColor: DSUIColor.textTertiary) }
+    static let textTertiary = Color(uiColor: DSUIColor.textTertiary)
     /// Disabled text — 弱文字, the level iOS gives tertiary content. This was
     /// `Color.secondary` at half opacity: the same 30% of the label colour that
     /// `tertiaryLabel` is, so a theme without text colours draws exactly what it did.
-    static var textDisabled: Color { textTertiary }
+    static let textDisabled = textTertiary
 
     // ── Background ──
     // When an app appearance theme is active these retint the whole app; with
     // no theme (classic) they resolve to the exact system colors as before.
     /// Page background
-    static var background: Color { Color(uiColor: DSUIColor.background) }
+    static let background = Color(uiColor: DSUIColor.background)
     /// Group / card background
-    static var surface: Color { Color(uiColor: DSUIColor.surface) }
+    static let surface = Color(uiColor: DSUIColor.surface)
     /// Tertiary background (nested groups)
-    static var surfaceTertiary: Color { Color(uiColor: DSUIColor.surfaceTertiary) }
+    static let surfaceTertiary = Color(uiColor: DSUIColor.surfaceTertiary)
     /// Grouped content background
-    static var groupedBackground: Color { Color(uiColor: DSUIColor.groupedBackground) }
+    static let groupedBackground = Color(uiColor: DSUIColor.groupedBackground)
     /// The dim over the store behind the public-library card carousel.
     static let cardCarouselDim = Color.black
     /// A carousel card's primary action, white with black text in every card colour
@@ -140,9 +141,9 @@ enum DSColor {
 
     // ── Borders & Separators ──
     /// Thin separator
-    static var separator: Color { Color(uiColor: DSUIColor.separator) }
+    static let separator = Color(uiColor: DSUIColor.separator)
     /// Light border
-    static var border: Color { Color(uiColor: DSUIColor.border) }
+    static let border = Color(uiColor: DSUIColor.border)
 
     // ── Functional ──
     /// Light label / selected background
@@ -270,29 +271,34 @@ enum DSColor {
 /// from a hosted view — an image renderer, traits built by hand — does it come out the
 /// light system blue on iOS 17 and miss the theme; `UIColor.tintColor` gives the system
 /// accent there.
+///
+/// Each themed colour is made once. A dynamic `UIColor` equals only itself, so one made per
+/// read handed every body a colour SwiftUI took for a change: on 來源配置管理, a body that ran
+/// as the keyboard went down redrew 全選 and 反選 apart from their row, the text on its own
+/// path and 反選's clipped by its button (FB-303 follow-up, measured on iOS 27.2).
 enum DSUIColor {
     /// `DSColor.textPrimary`.
-    static var textPrimary: UIColor { themedText(\.primary, fallback: .label) }
+    static let textPrimary = themedText(\.primary, fallback: .label)
     /// `DSColor.textSecondary`.
-    static var textSecondary: UIColor { themedText(\.secondary, fallback: .secondaryLabel) }
+    static let textSecondary = themedText(\.secondary, fallback: .secondaryLabel)
     /// `DSColor.textTertiary`.
-    static var textTertiary: UIColor { themedText(\.tertiary, fallback: .tertiaryLabel) }
+    static let textTertiary = themedText(\.tertiary, fallback: .tertiaryLabel)
 
     /// `DSColor.background`.
-    static var background: UIColor { themed(\.appPageBackground, fallback: .systemBackground) }
+    static let background = themed(\.appPageBackground, fallback: .systemBackground)
     /// `DSColor.surface`.
-    static var surface: UIColor { themed(\.appCardBackground, fallback: .secondarySystemGroupedBackground) }
+    static let surface = themed(\.appCardBackground, fallback: .secondarySystemGroupedBackground)
     /// `DSColor.surfaceTertiary`.
-    static var surfaceTertiary: UIColor { themed(\.appSecondaryBackground, fallback: .tertiarySystemBackground) }
+    static let surfaceTertiary = themed(\.appSecondaryBackground, fallback: .tertiarySystemBackground)
     /// `DSColor.groupedBackground`.
-    static var groupedBackground: UIColor { themed(\.appPageBackground, fallback: .systemGroupedBackground) }
+    static let groupedBackground = themed(\.appPageBackground, fallback: .systemGroupedBackground)
     /// `DSColor.neutralControlFill`.
     static let neutralControlFill = UIColor.systemGray5
 
     /// `DSColor.separator`.
-    static var separator: UIColor { themed(\.appSeparator, fallback: .separator) }
+    static let separator = themed(\.appSeparator, fallback: .separator)
     /// `DSColor.border`.
-    static var border: UIColor { themed(\.appBorder, fallback: .systemGray4) }
+    static let border = themed(\.appBorder, fallback: .systemGray4)
 
     /// `DSColor.readerSearchHit`.
     static let readerSearchHit = UIColor.systemYellow.withAlphaComponent(0.4)
