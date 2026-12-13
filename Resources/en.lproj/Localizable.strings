@@ -4731,9 +4731,10 @@
 "LocalBackup.Error.ShelfBusy" = "The shelf is changing. Please try again in a moment.";
 "LocalBackup.Error.TooLarge" = "The backup file is too large to restore.";
 "Legado 字典規則 JSON 網址" = "Legado dictionary rule JSON URL";
-"可在「設定 › 閱讀 › 字典規則」新增或匯入 Legado 字典規則。" = "Add or import Legado dictionary rules in Settings › Reading › Dictionary Rules.";
 "字典" = "Dictionary";
 "字典規則" = "Dictionary Rules";
+"新增字典規則" = "New Dictionary Rule";
+"編輯字典規則" = "Edit Dictionary Rule";
 "字典規則匯入失敗：%@" = "Couldn't import dictionary rules: %@";
 "寫法同來源配置的搜尋網址，選取的文字是 key。" = "Written like a source's search URL; the selected text is key.";
 "已匯入 %d 條字典規則" = "Imported %d dictionary rules";

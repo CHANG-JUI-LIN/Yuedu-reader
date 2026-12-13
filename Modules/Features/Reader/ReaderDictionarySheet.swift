@@ -3,7 +3,8 @@ import UIKit
 
 /// The reader's 查字典 sheet (FB-307), after Legado's `DictDialog`: one tab per enabled
 /// 字典規則 in list order, each looked up when its tab is first shown, with the system
-/// dictionary a toolbar button away. Rules are managed in 設定 › 閱讀 › 字典規則.
+/// dictionary a toolbar button away. Rules are managed in 設定 › 閱讀 › 字典規則, or from the
+/// empty state when none is enabled.
 struct ReaderDictionarySheet: View {
     let term: String
 
@@ -59,9 +60,9 @@ struct ReaderDictionarySheet: View {
         } else if rules.isEmpty {
             ContentUnavailableView {
                 Label(localized("沒有啟用的字典規則"), systemImage: "character.book.closed")
-            } description: {
-                Text(localized("可在「設定 › 閱讀 › 字典規則」新增或匯入 Legado 字典規則。"))
             } actions: {
+                NavigationLink(localized("字典規則")) { DictionaryRuleListView() }
+                    .buttonStyle(.borderedProminent)
                 Button(localized("系統字典")) { ReaderDictionaryLookup.presentSystemDictionary(term: term) }
                     .buttonStyle(.bordered)
             }
