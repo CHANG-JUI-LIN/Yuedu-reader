@@ -501,6 +501,11 @@ struct HomeSourceChoices: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("homePicker.source.\(source?.bookSourceName ?? url)")
         }
+        // Under the navigation and search bars like a `List`, as 來源配置管理's list: the bar
+        // carries the content of the scroll view it tracks as it grows back when search is
+        // cancelled. Placed below the bar, the list moved down with it too and drew 54pt low
+        // until the bar's animation ended, then jumped up (FB-303).
+        .ignoresSafeArea(.container, edges: .top)
         // The keyboard covers the list, which keeps its rows above it itself. Shortened by
         // SwiftUI's keyboard avoidance, its edge came down after the keyboard on iOS 27.2 and
         // left a blank band as search was cancelled (FB-303).
@@ -520,7 +525,11 @@ struct HomeSourceChoices: View {
                     prompt: localized("搜尋來源配置名稱或網址"))
         .navigationTitle(localized("來源配置"))
         .toolbarTitleDisplayMode(.inline)
-        .themedAppSurface(for: .explore)
+        // Not a `List`: the page paints its own background and keeps the bar's material unless
+        // a theme shows through it, as 來源配置管理. `themedAppSurface` hid the bar for good, and
+        // on iOS 17 the rows scrolled under it showed through the title and search field.
+        .background(PageBackgroundView(scope: .explore).ignoresSafeArea())
+        .pageBackgroundToolbar(for: .explore)
         .navigationDestination(item: $opened) { url in
             if let source = store.sources.first(where: { $0.bookSourceUrl == url }) {
                 HomeCategoryChoices(source: source,
