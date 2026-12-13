@@ -3,8 +3,8 @@ import UIKit
 
 /// The reader's 查字典 sheet (FB-307), after Legado's `DictDialog`: one tab per enabled
 /// 字典規則 in list order, each looked up when its tab is first shown, with the system
-/// dictionary a toolbar button away. Rules are managed in 設定 › 閱讀 › 字典規則, or from the
-/// empty state when none is enabled.
+/// dictionary a toolbar button away. Rules are managed in 設定 › 閱讀 › 字典規則, never
+/// from here: that list's file importer needs a first-level presenter on iOS 17.
 struct ReaderDictionarySheet: View {
     let term: String
 
@@ -61,8 +61,6 @@ struct ReaderDictionarySheet: View {
             ContentUnavailableView {
                 Label(localized("沒有啟用的字典規則"), systemImage: "character.book.closed")
             } actions: {
-                NavigationLink(localized("字典規則")) { DictionaryRuleListView() }
-                    .buttonStyle(.borderedProminent)
                 Button(localized("系統字典")) { ReaderDictionaryLookup.presentSystemDictionary(term: term) }
                     .buttonStyle(.bordered)
             }
