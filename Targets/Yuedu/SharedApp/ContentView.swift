@@ -128,6 +128,7 @@ struct ContentView: View {
         }
         .font(DSFont.body)
         .iPadAdaptiveRootTabStyle()
+        .rootTabBarMinimizeStyle()
         // An overlay, as every platform view around a page is here: in a background it makes
         // SwiftUI order the accessibility elements by position (`RootTabBarHidingModifier`).
         .overlay(alignment: .topLeading) { RootTabSidebarGate(visibility: rootTabBar) }
