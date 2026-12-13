@@ -332,7 +332,9 @@ struct ContentView: View {
     /// and customize tab icon assets without changing the feature screens.
     @ViewBuilder
     private var tabView: some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 26.0, *) {
+            roleTabsTabView
+        } else if #available(iOS 18.0, *) {
             visibleTabsTabView
         } else {
             // iOS 17's TabView keys each tab by its position, so showing or hiding a tab
@@ -350,25 +352,55 @@ struct ContentView: View {
         }
     }
 
-    private var visibleTabsTabView: some View {
-        TabView(selection: Binding {
+    private var rootTabSelection: Binding<RootTabItem> {
+        Binding {
             selectedRootTab
         } set: { tab in
             // Stamped as the tap lands: iOS 27 appears the tab's root before `onChange` runs.
             if tab == .library, selectedRootTab != .library { LibraryTabTiming.noteSelected() }
             selectedRootTab = tab
-        }) {
+        }
+    }
+
+    private func rootTabPage(for tab: RootTabItem) -> some View {
+        rootTabContent(for: tab)
+            .modifier(ThemedSurfaceBackground(
+                scope: AppearancePageBackgroundScope(rawValue: tab.rawValue) ?? .global,
+                isProActive: subscriptionStore.hasAccess(.readerThemePacks)
+            ))
+            .background { RootTabBarHider(visibility: rootTabBar) }
+    }
+
+    private var visibleTabsTabView: some View {
+        TabView(selection: rootTabSelection) {
             ForEach(gs.visibleRootTabs) { tab in
-                rootTabContent(for: tab)
-                    .modifier(ThemedSurfaceBackground(
-                        scope: AppearancePageBackgroundScope(rawValue: tab.rawValue) ?? .global,
-                        isProActive: subscriptionStore.hasAccess(.readerThemePacks)
-                    ))
-                    .background { RootTabBarHider(visibility: rootTabBar) }
+                rootTabPage(for: tab)
                     .tag(tab)
                     .tabItem {
                         rootTabItemLabel(for: tab)
                     }
+            }
+        }
+    }
+
+    /// 搜索 as iOS 26's search tab, as Apple Music has it: while a page scrolls and the bar shrinks
+    /// (`rootTabBarMinimizeStyle()`), it stands apart on the right as its own button beside the
+    /// shrunk current tab; in the full bar it is the rightmost tab (iOS 27.2 simulator). That takes
+    /// the `.search` role, which `Tab` carries and `.tabItem` does not. The system places a search
+    /// tab itself, so 搜索 takes the role only while it is already the last tab, as it is by
+    /// default: a reader who moved it (#92, `rootTabOrderIDs`) keeps it where they put it, as a
+    /// plain tab. Before iOS 26 there is no shrunk bar to stand apart from, so those versions keep
+    /// `visibleTabsTabView`.
+    @available(iOS 26.0, *)
+    private var roleTabsTabView: some View {
+        let tabs = gs.visibleRootTabs
+        return TabView(selection: rootTabSelection) {
+            ForEach(tabs) { tab in
+                Tab(value: tab, role: tab == .search && tab == tabs.last ? .search : nil) {
+                    rootTabPage(for: tab)
+                } label: {
+                    rootTabItemLabel(for: tab)
+                }
             }
         }
     }

@@ -5,7 +5,8 @@ import SwiftUI
 /// the page is back at its top, or on a tap on it; scrolling up mid-page, slowly or in a flick,
 /// leaves it shrunk (iOS 27.2 simulator, 2026-12-13), though Apple's example says it comes back
 /// on a scroll up. The now-playing bar (LNPopupUI, `inheritsBottomBarMetrics` on by default)
-/// moves in beside the shrunk bar, its buttons still working.
+/// moves in beside the shrunk bar, its buttons still working. 搜索, as the search tab while it is
+/// the last tab (`ContentView.roleTabsTabView`), stays on the right as its own button.
 ///
 /// Before iOS 26 there is no shrunk bar, so the bar stays as it is. Apple supports shrinking on
 /// iPhone only: where iPad's `.sidebarAdaptable` puts the bar at the top, it stays in full.
