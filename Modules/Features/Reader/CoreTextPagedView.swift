@@ -67,7 +67,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             options: options
         )
         pvc.isDoubleSided = adapterDescriptor.isDoubleSided
-        // cover / none mode: disable built-in swipe gesture (use custom pan or tap for page turns).
+        // cover / ripple / none mode: disable built-in swipe gesture (use custom pan or tap for page turns).
         if adapterDescriptor.disablesBuiltInSwipe {
             pvc.dataSource = nil
             for case let sv as UIScrollView in pvc.view.subviews {
@@ -126,6 +126,17 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
         // cover mode: add custom pan gesture + overlay
         if adapterDescriptor.usesCoverOverlay {
             context.coordinator.setupCoverOverlay(on: pvc.view)
+            context.coordinator.coverPageViewController = pvc
+            let pan = UIPanGestureRecognizer(
+                target: context.coordinator,
+                action: #selector(Coordinator.handleCoverPan(_:))
+            )
+            pan.maximumNumberOfTouches = 1
+            pvc.view.addGestureRecognizer(pan)
+        }
+        // 水波紋: the same pan, drawn by a Metal view over the pages.
+        if adapterDescriptor.usesRippleOverlay {
+            context.coordinator.setupRippleOverlay(on: pvc.view)
             context.coordinator.coverPageViewController = pvc
             let pan = UIPanGestureRecognizer(
                 target: context.coordinator,
@@ -218,7 +229,10 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIPageViewController, context: Context) {
         let updateTrace = context.coordinator.pageTurnTrace.beginUpdatePass()
-        defer { context.coordinator.pageTurnTrace.endUpdatePass(updateTrace) }
+        defer {
+            context.coordinator.pageTurnTrace.endUpdatePass(updateTrace)
+            context.coordinator.dropAnsweredRippleTap()
+        }
         context.coordinator.currentEngine = engine
         context.coordinator.sessionCoordinator = sessionCoordinator
         // Ahead of anything below that places a page: the page's `viewDidAppear` reads it.
@@ -349,6 +363,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
         //    version; stale re-renders with the same command are no-ops.
         if let command = pageTurnCommand, command.version != context.coordinator.lastExecutedTurnVersion {
             context.coordinator.lastExecutedTurnVersion = command.version
+            let rippleTapOrigin = context.coordinator.takeRippleTapOrigin()
             // One step from where the reader really is (see ReaderPageTurnCommand): the
             // page on screen, in the numbering live now, or — while turns are still
             // playing — the page they end on, so a burst of taps adds a page per tap.
@@ -391,6 +406,16 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                     speed: turnSpeed, base: base.page, route: route
                 )
             }
+
+            if pageTurnStyle == .ripple, context.coordinator.isOverlayDragInFlight {
+                // A finger is turning the page, or has just let go of it: the page
+                // view's stack and the 水波紋 view are that turn's until it lands.
+                traceCommand("dropped")
+                if command.isAutoRead { context.coordinator.resolveAutoReadTurn() }
+                return
+            }
+
+            context.coordinator.rippleTurnOrigin = shouldAnimate ? rippleTapOrigin : nil
 
             if pageTurnStyle == .cover {
                 traceCommand("cover")
@@ -547,6 +572,29 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
         private let coverIncomingImageView = UIImageView()
         private var coverTarget: ReaderPageTurnTarget?
         private var coverDirection: ReaderCoverTurnDirection?
+        /// 水波紋's picture of the turn, above every page. Nil in every other style.
+        private var rippleTurnView: ReaderRippleTurnView?
+        /// Where the tap asking for a 水波紋 turn landed, kept until the update pass
+        /// that tap causes: its command takes it, or the pass ends without one (the
+        /// menu was up and only closed) and it is dropped. `dispatched` turns true
+        /// once `onTapZone` has run; a pass before that is not the tap's.
+        private var rippleTapOrigin: (point: CGPoint, dispatched: Bool)?
+        /// Where the ring of the next 水波紋 turn starts: the tap behind the latest
+        /// turn command, nil for a command no tap asked for (volume keys, 自動閱讀).
+        fileprivate var rippleTurnOrigin: CGPoint?
+        /// Where the finger now dragging a 水波紋 turn first touched the page.
+        private var rippleDragOrigin: CGPoint?
+        /// A finger-driven 覆蓋 or 水波紋 turn has its overlay up and has not landed.
+        fileprivate var isOverlayDragInFlight: Bool { coverTarget != nil }
+
+        fileprivate func takeRippleTapOrigin() -> CGPoint? {
+            defer { rippleTapOrigin = nil }
+            return rippleTapOrigin?.point
+        }
+
+        fileprivate func dropAnsweredRippleTap() {
+            if rippleTapOrigin?.dispatched == true { rippleTapOrigin = nil }
+        }
         /// Version of the last ReaderPageTurnCommand this coordinator executed.
         /// updateUIViewController runs on every SwiftUI render; the version check
         /// makes each command fire exactly once.
@@ -1781,6 +1829,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                     // feel, within UIPageViewController's no-abort constraint).
                     // Cover keeps its own overlay animator path; .none stays instant.
                     let shouldAnimate = pageTurnStyle == .slide || pageTurnStyle == .curl
+                        || pageTurnStyle == .ripple
                     performProgrammaticTransition(
                         on: pageViewController,
                         to: target,
@@ -1931,6 +1980,43 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             // a queued tap follows at once.
             let startTrace = pageTurnTrace.beginStart(to: targetPage)
             defer { pageTurnTrace.endStep(startTrace) }
+            // 水波紋 draws the turn itself, over a page swap that is not animated: the
+            // real page is under the picture from the first frame, and the stack is
+            // free the moment the ring has passed.
+            if animated, pageTurnStyle == .ripple {
+                let turnDirection: ReaderCoverTurnDirection =
+                    (direction == .forward) != isRTL ? .forward : .backward
+                let origin = rippleTurnOrigin
+                rippleTurnOrigin = nil
+                guard let rippleTurnView,
+                      beginRippleTurn(
+                          from: renderSnapshotForDisplayPage(visiblePage),
+                          to: renderSnapshot(for: target),
+                          origin: origin,
+                          direction: turnDirection,
+                          in: pageViewController.view
+                      )
+                else {
+                    // Nothing to draw: a page that is not laid out has no picture,
+                    // and `beginRippleTurn` has logged a GPU that gave none. The turn
+                    // lands without an animation. This stays for as long as 水波紋
+                    // does: a GPU can refuse a texture at any time.
+                    runTransition(animated: false, completion: finishTransition)
+                    return
+                }
+                var settled: UIViewController?
+                runTransition(animated: false) { settled = $0 }
+                pageViewController.view.layoutIfNeeded()
+                beginRetimableTurn(on: rippleTurnView.layer, builtInSpeed: activeTurnSpeed)
+                let duration = UIAccessibility.isReduceMotionEnabled
+                    ? ReaderRippleTurnMotion.reducedMotionDuration
+                    : ReaderRippleTurnMotion.turnDuration
+                rippleTurnView.run(to: 1, duration: duration / Double(activeTurnSpeed)) {
+                    rippleTurnView.end()
+                    finishTransition(settled ?? targetViewController)
+                }
+                return
+            }
             guard runsTimedSlide else {
                 runTransition(animated: animated, completion: finishTransition)
                 return
@@ -1968,8 +2054,12 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 action = config.action(at: point, in: view.bounds.size)
             }
             pageTurnTrace.tapRecognized(action, at: point, in: view.bounds.size)
+            if pageTurnStyle == .ripple, action.readerCommand.turnsPage {
+                rippleTapOrigin = (point, false)
+            }
             DispatchQueue.main.async {
                 self.onTapZone(action)
+                self.rippleTapOrigin?.dispatched = true
                 self.pageTurnTrace.tapDispatched()
             }
         }
@@ -2705,6 +2795,43 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             coverOverlayView.isHidden = false
         }
 
+        // MARK: - Ripple overlay
+
+        func setupRippleOverlay(on view: UIView) {
+            let rippleView = ReaderRippleTurnView(frame: view.bounds)
+            view.addSubview(rippleView)
+            rippleTurnView = rippleView
+            ReaderRippleTurnPipelineCache.prepare()
+        }
+
+        /// Puts the 水波紋 view up over the pages, showing the page being left.
+        ///
+        /// - Parameter origin: where the ring starts, in `view`; nil for a turn nobody
+        ///   touched the page for.
+        /// - Returns: false when there is no picture of either page, or nothing to
+        ///   draw them with. The turn then happens without an animation.
+        private func beginRippleTurn(
+            from currentSnapshot: UIImage?,
+            to targetSnapshot: UIImage?,
+            origin: CGPoint?,
+            direction: ReaderCoverTurnDirection,
+            in view: UIView
+        ) -> Bool {
+            guard let rippleTurnView, let currentSnapshot, let targetSnapshot else { return false }
+            rippleTurnView.frame = view.bounds
+            let fallback = ReaderRippleTurnMotion.defaultOrigin(direction: direction, isRTL: isRTL)
+            let start = origin ?? CGPoint(
+                x: fallback.x * view.bounds.width,
+                y: fallback.y * view.bounds.height
+            )
+            return rippleTurnView.begin(
+                from: currentSnapshot,
+                to: targetSnapshot,
+                origin: start,
+                reduceMotion: UIAccessibility.isReduceMotionEnabled
+            )
+        }
+
         // MARK: - Cover pan gesture
         
         private enum GestureConstants {
@@ -2783,6 +2910,11 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             case .began:
                 coverTarget = nil
                 coverDirection = nil
+                let location = gesture.location(in: view)
+                rippleDragOrigin = CGPoint(
+                    x: location.x - translationX,
+                    y: location.y - gesture.translation(in: view).y
+                )
                 // Cancel any previous in-flight animation; don't show overlay until direction is confirmed.
                 coverOverlayView.layer.removeAllAnimations()
                 coverIncomingImageView.layer.removeAllAnimations()
@@ -2791,6 +2923,9 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
 
             case .changed:
                 if coverTarget == nil {
+                    // A tapped turn that started after this drag began owns the stack
+                    // and the overlay until it lands.
+                    guard !isAnimatingTransition else { return }
                     guard let turnDirection = ReaderCoverPageMotion.direction(
                         for: translationX,
                         threshold: GestureConstants.initialTranslationThreshold,
@@ -2814,28 +2949,25 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                             }
                             return
                         }
+                        beginOverlayDrag(from: startPage, to: targetSnapshot, motion: motion, in: view)
                         coverTarget = target
-                        coverOverlayView.frame = view.bounds
-                        coverCurrentImageView.frame = view.bounds
-                        showCoverOverlay()
-                        setupForwardOutgoing(currentPageSnapshot: startPage, newPageImage: targetSnapshot, motion: motion, in: view)
                     } else if turnDirection == .backward,
                               let target = turnTarget(.backward, from: visibleTarget) {
                         // Don't start animation if snapshot is not ready (chapter not loaded).
                         guard let targetSnapshot = renderSnapshot(for: target) else { return }
                         coverDirection = turnDirection
+                        beginOverlayDrag(from: startPage, to: targetSnapshot, motion: motion, in: view)
                         coverTarget = target
-                        coverOverlayView.frame = view.bounds
-                        coverCurrentImageView.frame = view.bounds
-                        coverCurrentImageView.image = renderSnapshotForDisplayPage(startPage)
-                        showCoverOverlay()
-                        setupIncomingView(snapshot: targetSnapshot, motion: motion, in: view)
                     }
                     if coverTarget != nil { onUserPageTurnBegan() }
                 }
                 guard coverTarget != nil, let coverDirection else { return }
                 let motion = ReaderCoverPageMotion(direction: coverDirection, isRTL: isRTL)
                 let rawProgress = min(motion.dragProgress(translationX: translationX, width: width), 0.999)
+                if let rippleTurnView {
+                    rippleTurnView.setProgress(rawProgress)
+                    return
+                }
                 let newX = motion.interactiveX(progress: rawProgress, width: width)
                 coverIncomingImageView.frame.origin.x = newX
                 coverShadowView.frame.origin.x = newX
@@ -2860,26 +2992,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 )
                 beginAnimatedTransition()
 
-                let destX = motion.settledX(width: width, shouldCommit: shouldCommit)
-                UIView.animate(
-                    withDuration: ReaderCoverPageMotion.settleDuration,
-                    delay: 0,
-                    usingSpringWithDamping: 1,
-                    initialSpringVelocity: ReaderCoverPageMotion.settleSpringVelocity(
-                        currentX: coverIncomingImageView.frame.origin.x,
-                        destinationX: destX,
-                        velocityX: velocityX
-                    ),
-                    options: []
-                ) {
-                    self.coverIncomingImageView.frame.origin.x = destX
-                    self.coverShadowView.frame.origin.x = destX
-                    if coverDirection == .backward {
-                        self.coverDimView.alpha = shouldCommit ? GestureConstants.maxDimmingAlpha : 0
-                    } else if coverDirection == .forward {
-                        self.coverDimView.alpha = shouldCommit ? 0 : GestureConstants.maxDimmingAlpha
-                    }
-                } completion: { _ in
+                let land = {
                     if shouldCommit {
                         var settledPosition: CoreTextReadingPosition?
                         // Set the real VC immediately so updateUIViewController returns early, avoiding double animation.
@@ -2904,6 +3017,42 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                     if let pvc = self.coverPageViewController {
                         self.endAnimatedTransition(on: pvc)
                     }
+                }
+
+                if let rippleTurnView {
+                    let destination: CGFloat = shouldCommit ? 1 : 0
+                    rippleTurnView.run(
+                        to: destination,
+                        duration: ReaderRippleTurnMotion.settleDuration(
+                            from: motion.dragProgress(translationX: translationX, width: width),
+                            to: destination
+                        ),
+                        completion: land
+                    )
+                    return
+                }
+
+                let destX = motion.settledX(width: width, shouldCommit: shouldCommit)
+                UIView.animate(
+                    withDuration: ReaderCoverPageMotion.settleDuration,
+                    delay: 0,
+                    usingSpringWithDamping: 1,
+                    initialSpringVelocity: ReaderCoverPageMotion.settleSpringVelocity(
+                        currentX: coverIncomingImageView.frame.origin.x,
+                        destinationX: destX,
+                        velocityX: velocityX
+                    ),
+                    options: []
+                ) {
+                    self.coverIncomingImageView.frame.origin.x = destX
+                    self.coverShadowView.frame.origin.x = destX
+                    if coverDirection == .backward {
+                        self.coverDimView.alpha = shouldCommit ? GestureConstants.maxDimmingAlpha : 0
+                    } else if coverDirection == .forward {
+                        self.coverDimView.alpha = shouldCommit ? 0 : GestureConstants.maxDimmingAlpha
+                    }
+                } completion: { _ in
+                    land()
                 }
 
             default:
@@ -3057,7 +3206,45 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             coverDimView.alpha = 0
         }
 
+        /// Puts the overlay up at the start of a finger-driven turn, on the page being
+        /// left.
+        private func beginOverlayDrag(
+            from startPage: Int,
+            to targetSnapshot: UIImage,
+            motion: ReaderCoverPageMotion,
+            in view: UIView
+        ) {
+            if pageTurnStyle == .ripple {
+                // With nothing to draw with — the shader still compiling in the
+                // reader's first moments, or a GPU that refused a texture, which
+                // `beginRippleTurn` logged — the drag still turns the page: it lands
+                // on release without a picture, as a tapped turn does, and stays for
+                // as long as 水波紋 does.
+                _ = beginRippleTurn(
+                    from: renderSnapshotForDisplayPage(startPage),
+                    to: targetSnapshot,
+                    origin: rippleDragOrigin,
+                    direction: motion.direction,
+                    in: view
+                )
+                return
+            }
+            coverOverlayView.frame = view.bounds
+            coverCurrentImageView.frame = view.bounds
+            if motion.direction == .forward {
+                showCoverOverlay()
+                setupForwardOutgoing(currentPageSnapshot: startPage, newPageImage: targetSnapshot, motion: motion, in: view)
+            } else {
+                coverCurrentImageView.image = renderSnapshotForDisplayPage(startPage)
+                showCoverOverlay()
+                setupIncomingView(snapshot: targetSnapshot, motion: motion, in: view)
+            }
+        }
+
         private func resetCoverOverlay() {
+            // Only a turn this drag put up: a tapped 水波紋 turn that began after the
+            // drag did takes its own view down when it lands.
+            if coverTarget != nil { rippleTurnView?.end() }
             coverOverlayView.isHidden = true
             coverCurrentImageView.frame.origin.x = 0
             coverCurrentImageView.image = nil

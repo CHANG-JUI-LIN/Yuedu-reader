@@ -5,6 +5,7 @@ enum ReaderQuickPageTurnOption: String, CaseIterable, Identifiable, Hashable {
     case slide
     case cover
     case curl
+    case ripple
     case fastFade
     case scroll
 
@@ -15,6 +16,7 @@ enum ReaderQuickPageTurnOption: String, CaseIterable, Identifiable, Hashable {
         case .slide: return "Slide"
         case .cover: return "覆蓋翻頁"
         case .curl: return "Curl"
+        case .ripple: return "水波紋"
         case .fastFade: return "Fast Fade"
         case .scroll: return "Scroll"
         }
@@ -25,6 +27,7 @@ enum ReaderQuickPageTurnOption: String, CaseIterable, Identifiable, Hashable {
         case .slide: return "arrow.left.square"
         case .cover: return "square.on.square"
         case .curl: return "doc"
+        case .ripple: return "water.waves"
         case .fastFade: return "bolt.square"
         case .scroll: return "doc.plaintext"
         }

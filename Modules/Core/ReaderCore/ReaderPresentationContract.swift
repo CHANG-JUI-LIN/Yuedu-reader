@@ -109,6 +109,7 @@ enum ReaderPagingStyle: Hashable, Codable {
     case slide
     case curl
     case cover
+    case ripple
     case custom(String)
 
     init(pageTurnStyle: PageTurnStyle) {
@@ -116,6 +117,7 @@ enum ReaderPagingStyle: Hashable, Codable {
         case .slide: self = .slide
         case .cover: self = .cover
         case .curl: self = .curl
+        case .ripple: self = .ripple
         case .none: self = .none
         }
     }
@@ -125,6 +127,7 @@ enum ReaderPagingStyle: Hashable, Codable {
         case .slide: return .slide
         case .cover: return .cover
         case .curl: return .curl
+        case .ripple: return .ripple
         case .none: return PageTurnStyle.none
         case .custom: return nil
         }

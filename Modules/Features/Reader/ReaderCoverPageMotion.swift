@@ -130,6 +130,8 @@ struct PageViewControllerPagingAdapterDescriptor: Equatable {
     let transitionStyle: UIPageViewController.TransitionStyle
     let disablesBuiltInSwipe: Bool
     let usesCoverOverlay: Bool
+    /// 水波紋: our own pan, and a Metal view over the pages that draws the turn.
+    let usesRippleOverlay: Bool
     let usesInstantPan: Bool
     let isDoubleSided: Bool
     /// Whether a two-page spread under this style turns around the centre spine, as a
@@ -156,21 +158,31 @@ struct PageViewControllerPagingAdapterDescriptor: Equatable {
             transitionStyle = .pageCurl
             disablesBuiltInSwipe = false
             usesCoverOverlay = false
+            usesRippleOverlay = false
             usesInstantPan = false
         case .slide:
             transitionStyle = .scroll
             disablesBuiltInSwipe = false
             usesCoverOverlay = false
+            usesRippleOverlay = false
             usesInstantPan = false
         case .cover:
             transitionStyle = .scroll
             disablesBuiltInSwipe = true
             usesCoverOverlay = true
+            usesRippleOverlay = false
+            usesInstantPan = false
+        case .ripple:
+            transitionStyle = .scroll
+            disablesBuiltInSwipe = true
+            usesCoverOverlay = false
+            usesRippleOverlay = true
             usesInstantPan = false
         case .none:
             transitionStyle = .scroll
             disablesBuiltInSwipe = true
             usesCoverOverlay = false
+            usesRippleOverlay = false
             usesInstantPan = true
         }
     }

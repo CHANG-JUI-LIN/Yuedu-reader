@@ -17,7 +17,7 @@ import UIKit
 struct ReaderOpeningTargetReplayTests {
 
     @Test("a chapter laid out after the reader turned leaves them on the page they turned to",
-          arguments: [PageTurnStyle.none, .slide])
+          arguments: [PageTurnStyle.none, .slide, .ripple])
     func chapterLandingAfterTurnKeepsTurnedPage(style: PageTurnStyle) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -53,14 +53,29 @@ struct ReaderOpeningTargetReplayTests {
         // 滑動 swaps the page at once and pushes it in over 0.25 s; a chapter landing inside
         // that window waits for the stack, so the turn has to be over for the landing to be
         // the one this test means.
+        // 水波紋 swaps the page at once too and draws the turn in a view of its own, above
+        // the pages, until the ring has crossed them.
+        func rippleView() -> ReaderRippleTurnView? {
+            host.firstDescendant(UIPageViewController.self)?.view.subviews
+                .compactMap { $0 as? ReaderRippleTurnView }.first
+        }
         func turnIsOver() -> Bool {
-            host.firstDescendant(UIPageViewController.self)?.view.layer.animationKeys()?.isEmpty ?? true
+            (host.firstDescendant(UIPageViewController.self)?.view.layer.animationKeys()?.isEmpty ?? true)
+                && rippleView()?.isTurning != true
+        }
+        if style == .ripple {
+            // Its shader compiles when the style is first used; a turn asked for before
+            // that lands without the animation this case is here for.
+            try await waitUntil { ReaderRippleTurnPipelineCache.pipeline != nil }
         }
         // The opening position is on screen and the navigator has its one-shot back.
         try await waitUntil { state.externalTarget == nil && shownPosition() == opening }
 
         // A tap on the next-page zone, issued the way `ReaderView.issuePageTurn` does.
         state.turn(.forward, showing: openingPage + 1, animated: style != .none)
+        if style == .ripple {
+            try await waitUntil { rippleView()?.isTurning == true }
+        }
         try await waitUntil { shownPosition() == turnedTo && turnIsOver() }
 
         // The neighbour that preloads once the opening transition is over lands now.

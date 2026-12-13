@@ -22,7 +22,7 @@ Use the modifier on the pushed destination, not the NavigationStack root. Do not
 
 Regression coverage: NavigationBackSwipeReservationTests checks the start region, pan/tap priority, hidden-back support, delegate restoration, root-page no-op and adjacent-page handoff. DetailReaderStackTests exercises the modifier through a real SwiftUI push, nested detail, return and reopen, checking that the system recognizer is reserved only while the reader is visible.
 
-`DetailReaderBackSwipeUITests` delivers actual edge drags to the production Explore → detail → reader route in slide, cover, curl, instant and scroll modes. It checks short-drag cancellation, interior page turns, return to the original detail, and reopening. Its deterministic local source avoids external website or login dependencies.
+`DetailReaderBackSwipeUITests` delivers actual edge drags to the production Explore → detail → reader route in slide, cover, curl, ripple, instant and scroll modes. It checks short-drag cancellation, interior page turns, return to the original detail, and reopening. Its deterministic local source avoids external website or login dependencies.
 
 To reproduce on a booted simulator with the app installed, resolve its UDID using `scripts/sim.sh`, stop the app, and run:
 

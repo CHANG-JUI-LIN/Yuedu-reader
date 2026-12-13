@@ -1067,6 +1067,7 @@ final class DetailReaderBackSwipeUITests: XCTestCase {
     @MainActor func testSlideTurnHidesMenu() throws { try exerciseMenuHidesOnPageTurn(style: "滑動") }
     @MainActor func testCoverTurnHidesMenu() throws { try exerciseMenuHidesOnPageTurn(style: "覆蓋翻頁") }
     @MainActor func testCurlTurnHidesMenu() throws { try exerciseMenuHidesOnPageTurn(style: "仿真翻書") }
+    @MainActor func testRippleTurnHidesMenu() throws { try exerciseMenuHidesOnPageTurn(style: "水波紋") }
     @MainActor func testInstantTurnHidesMenu() throws { try exerciseMenuHidesOnPageTurn(style: "無動畫") }
     @MainActor func testScrollHidesMenu() throws { try exerciseMenuHidesOnPageTurn(style: "滑動", scroll: true) }
 
@@ -1519,6 +1520,7 @@ final class DetailReaderBackSwipeUITests: XCTestCase {
     @MainActor func testSlideEdgeBack() throws { try exerciseReader(style: "滑動") }
     @MainActor func testCoverEdgeBack() throws { try exerciseReader(style: "覆蓋翻頁") }
     @MainActor func testCurlEdgeBack() throws { try exerciseReader(style: "仿真翻書") }
+    @MainActor func testRippleEdgeBack() throws { try exerciseReader(style: "水波紋") }
     @MainActor func testInstantEdgeBack() throws { try exerciseReader(style: "無動畫") }
     @MainActor func testScrollEdgeBack() throws { try exerciseReader(style: "滑動", scroll: true) }
 

@@ -50,6 +50,7 @@ final class ReaderPageTurnTrace: NSObject {
         case .curl: style = "curl"
         case .slide: style = "slide"
         case .cover: style = "cover"
+        case .ripple: style = "ripple"
         case .none: style = "none"
         }
     }
