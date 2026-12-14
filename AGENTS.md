@@ -14,11 +14,11 @@ Yuedu Reader — native iOS EPUB/TXT/RSS/web-novel reader. SwiftUI + CoreText (p
 
 | Folder | Contents |
 |--------|----------|
-| `Modules/Core/` | Domain logic: `ReaderCore` (CoreText engine/paginator), `EPUB`/`TXT`/`Markdown`/`Comic` parsing, `BookSource`, `RuleEngine`, `Replace`, `TTS` |
+| `Modules/Core/` | Domain logic: `ReaderCore` (CoreText engine/paginator), `EPUB`/`TXT`/`Markdown`/`Comic` parsing, `BookSource`, `RuleEngine`, `Replace`, `TTS`, `Config` (`AppConfig` constants) |
 | `Modules/Services/` | `Network`, `RSS`, `OPDS`, `Online`, `LibraryStore`, `iCloud`/`WebDAV`/`Account`, `LanServer`, `Stats`, `Migration` |
 | `Modules/Features/` | SwiftUI screens: `Bookshelf`, `Library`, `Explore`, `Search`, `Settings`, `Reader` (+`iPad`/`Manga`/`TTS`), `FixedPageReader`, `BookDetail`, `BookSource`, `ChangeSource`, `RSS`, `WebBrowser`, `AI`, `Stats`, `Feedback`, `Onboarding`, `Subscription` |
 | `Modules/SharedUI/` | `DesignSystem` (`DesignTokens.swift`), `Adaptive`, `Components`, `Extensions` |
-| `Targets/Yuedu/SharedApp/` | App entry (`yuedu_appApp.swift`, `ContentView.swift`), DI, `GlobalSettings`, app config |
+| `Targets/Yuedu/SharedApp/` | App entry (`yuedu_appApp.swift`, `ContentView.swift`), app delegate, DI, `GlobalSettings` |
 | `Targets/Yuedu/iPad/` | iPad-specific shell (e.g. `IPadAdaptiveRootTabStyle.swift`) |
 
 Reader, online-reading and RSS pipelines: `Technotes/Architecture.md`. Unsure which module owns a flow: `.agents/skills/yuedu-tour/SKILL.md`.
