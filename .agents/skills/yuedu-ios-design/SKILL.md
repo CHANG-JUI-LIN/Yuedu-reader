@@ -12,7 +12,7 @@ Apply these guardrails to every user-facing SwiftUI change. Read the repo-root `
 Consult only the context needed for the change:
 
 - `docs/design.md`: the matching section for substantial design work or an unresolved convention.
-- `Modules/SharedUI/DesignSystem/DesignTokens.swift`: the relevant token definitions when changing styling.
+- `Modules/SharedUI/DesignSystem/DesignTokens.swift` (colours, fonts, animations) and `DesignMetrics.swift` (spacing, layout sizes, radii): the relevant token definitions when changing styling.
 - `Resources/*.lproj/Localizable.strings` (zh-Hant, zh-Hans, en, ja, ko): search the affected keys when changing user-visible text. Do not read any of these files in full.
 
 ## Decision Order

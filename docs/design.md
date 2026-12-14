@@ -105,9 +105,9 @@ EditSourceView()
 
 ---
 
-## 3. 設計系統 Token（綁定 `Modules/SharedUI/DesignSystem/DesignTokens.swift`）
+## 3. 設計系統 Token（綁定 `Modules/SharedUI/DesignSystem/`：顏色、字體、動畫在 `DesignTokens.swift`，間距、版面尺寸、圓角在 `DesignMetrics.swift`）
 
-**禁止寫死顏色 / 字體 / 間距 / 圓角 / 動畫時間。** 一律引用 token；缺的 token 先補進 `DesignTokens.swift` 再用。
+**禁止寫死顏色 / 字體 / 間距 / 圓角 / 動畫時間。** 一律引用 token；缺的 token 先補進對應的檔再用。
 
 ### 顏色 `DSColor`
 | 用途 | Token |
@@ -450,7 +450,7 @@ Text("\(localized("當前速度"))：\(speechRateText)")
 - SwiftUI `toolbarTitleDisplayMode(_:)` — https://developer.apple.com/documentation/swiftui/view/toolbartitledisplaymode(_:)
 - SwiftUI `ToolbarTitleDisplayMode.inlineLarge` — https://developer.apple.com/documentation/swiftui/toolbartitledisplaymode/inlinelarge
 - Nielsen 10 Usability Heuristics — https://www.nngroup.com/articles/ten-usability-heuristics/
-- 本專案設計 token：`Modules/SharedUI/DesignSystem/DesignTokens.swift`
+- 本專案設計 token：`Modules/SharedUI/DesignSystem/DesignTokens.swift`（顏色、字體、動畫）、`DesignMetrics.swift`（間距、版面尺寸、圓角）
 - 在地化規則：見 `yuedu-tour` skill 的 Localization 章節
 
 ### 外部設計 skill 參考（知識交叉比對，非本專案規則來源）
