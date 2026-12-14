@@ -755,6 +755,7 @@
 "iCloud 尚未找到可還原的備份" = "There's no iCloud backup to restore.";
 "iCloud 備份檔案不完整：%@" = "The iCloud backup file is incomplete: %@";
 "iCloud 上的同步資料無法讀取：%@" = "Couldn't read the sync data in iCloud: %@";
+"iCloud 儲存空間已滿，同步已暫停" = "iCloud storage is full. Sync is paused.";
 "iCloud 備份中…" = "Backing up to iCloud…";
 "iCloud 備份成功" = "Backed up to iCloud";
 "iCloud 還原成功" = "Restored from iCloud";

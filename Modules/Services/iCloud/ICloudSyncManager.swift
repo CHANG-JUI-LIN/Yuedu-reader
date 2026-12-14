@@ -68,6 +68,9 @@ enum ICloudSyncError: LocalizedError {
     case missingAsset(String)
     /// A sync blob in neither the merge format nor a plain array.
     case unreadableSyncData(String)
+    /// CloudKit refused a save because the account's iCloud storage is full
+    /// (`ICloudUploadThrottle`).
+    case iCloudFull
 
     var errorDescription: String? {
         switch self {
@@ -92,6 +95,8 @@ enum ICloudSyncError: LocalizedError {
             return String(format: localized("iCloud 備份檔案不完整：%@"), name)
         case .unreadableSyncData(let name):
             return String(format: localized("iCloud 上的同步資料無法讀取：%@"), name)
+        case .iCloudFull:
+            return localized("iCloud 儲存空間已滿，同步已暫停")
         }
     }
 }
@@ -305,6 +310,7 @@ final class ICloudSyncManager: ObservableObject {
 
     private let container: CKContainer
     private let database: CKDatabase
+    nonisolated private let uploadThrottle = ICloudUploadThrottle.shared
 
     nonisolated private static var deviceId: String {
         if let id = UserDefaults.standard.string(forKey: deviceIdKey) { return id }
@@ -370,6 +376,9 @@ final class ICloudSyncManager: ObservableObject {
     /// is up for every caller at once.
     nonisolated func sync(reason: String = "manual") async throws {
         try await ensureAccountAvailable()
+        // Only the user can free iCloud space, and nothing in CloudKit says when they have:
+        // a sync they start tries again at once (`ICloudUploadThrottle`).
+        if Self.userStartedSyncReasons.contains(reason) { uploadThrottle.liftQuotaHold() }
         let passes = await onMain("sync.join") { self.joinOrStartSync(reason: reason) }
         guard let passes else { return }
         try await withTaskCancellationHandler {
@@ -387,6 +396,9 @@ final class ICloudSyncManager: ObservableObject {
     /// foreground pass, then a trip to the background whose sync returned at once and left
     /// that page unsent until the next launch.
     @MainActor private var reasonRequestedDuringSync: String?
+
+    /// The `sync(reason:)` reasons that come from the user's own tap in iCloud 同步.
+    nonisolated static let userStartedSyncReasons: Set<String> = ["manual", "toggle-on"]
 
     /// The passes a `sync(reason:)` call waits on. Until 2026-10-18 a call that found a sync
     /// running returned at once — so the background trip's background task (see
@@ -1528,25 +1540,37 @@ final class ICloudSyncManager: ObservableObject {
 
     /// Uploads in-memory data as the CKAsset for a file record.
     nonisolated private func uploadData(_ data: Data, recordName: String) async throws {
-        // Before the file is written: an upload whose record cannot be fetched ends here,
-        // not after writing tens of megabytes it will never send.
+        // Before the record is fetched and the file written: held uploads (a full iCloud)
+        // end here, as does an upload whose record cannot be fetched — not after writing
+        // tens of megabytes they will never send.
+        try uploadThrottle.check()
         let record = try await recordToSave(fileRecordID(recordName), type: Self.fileRecordType)
+        record[Field.name] = recordName as NSString
+        record[Field.updatedAt] = Date() as NSDate
+        try await Self.writeAssetAndSend(data, recordName: recordName, throttle: uploadThrottle) { fileURL in
+            record[Field.asset] = CKAsset(fileURL: fileURL)
+            try await saveRecord(record)
+        }
+    }
+
+    /// Writes `data` to the temporary file a CKAsset is sent from, and sends it with `send`.
+    /// Apart from `uploadData` so a test can run it against a refusing CloudKit.
+    nonisolated static func writeAssetAndSend(
+        _ data: Data,
+        recordName: String,
+        throttle: ICloudUploadThrottle,
+        send: (URL) async throws -> Void
+    ) async throws {
+        try throttle.check()
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("yuedu-icloud-\(recordName)-\(UUID().uuidString)")
             .appendingPathExtension("json")
         try data.write(to: tempURL, options: .atomic)
-        DiskWriteTally.record(Self.uploadDiskWriteTallyName, reason: recordName, bytes: data.count)
+        DiskWriteTally.record(uploadDiskWriteTallyName, reason: recordName, bytes: data.count)
         defer { try? FileManager.default.removeItem(at: tempURL) }
-
-        record[Field.name] = recordName as NSString
-        record[Field.updatedAt] = Date() as NSDate
-        record[Field.asset] = CKAsset(fileURL: tempURL)
         do {
-            try await saveRecord(record)
+            try await send(tempURL)
         } catch {
-            // The file is written before the save is tried, so a save that keeps failing (a
-            // full iCloud, no network) rewrites it on every pass. Said where a MetricKit
-            // report's log tail shows it, beside the write's own line.
             let code = (error as? CKError).map { "CKError \($0.code.rawValue)" } ?? "\(error)"
             CrashContext.breadcrumb("⟐ iCloud upload \(recordName) failed after writing \(data.count) bytes: \(code)")
             throw error
@@ -1660,6 +1684,7 @@ final class ICloudSyncManager: ObservableObject {
 
     nonisolated func backup() async throws {
         try await ensureAccountAvailable()
+        uploadThrottle.liftQuotaHold()
         await setSync(true, message: localized("iCloud 備份中…"))
         defer { Task { @MainActor in self.isSyncing = false } }
 
@@ -1899,6 +1924,7 @@ final class ICloudSyncManager: ObservableObject {
         guard FileManager.default.fileExists(atPath: file.localURL.path) else { return }
 
         // Before the copy is written, as in `uploadData`.
+        try uploadThrottle.check()
         let record = try await recordToSave(fileRecordID(file.recordName), type: Self.fileRecordType)
         let data = try Data(contentsOf: file.localURL)
         let tempURL = FileManager.default.temporaryDirectory
@@ -2347,13 +2373,17 @@ final class ICloudSyncManager: ObservableObject {
         }
     }
 
+    /// Every save the sync makes: through `uploadThrottle`, which refuses it while CloudKit
+    /// has said to hold uploads (a full iCloud, a retry time) and learns from its outcome.
     nonisolated private func saveRecord(_ record: CKRecord) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            database.save(record) { _, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: ())
+        try await uploadThrottle.send {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                database.save(record) { _, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: ())
+                    }
                 }
             }
         }

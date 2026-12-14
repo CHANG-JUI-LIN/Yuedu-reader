@@ -754,6 +754,7 @@
 "iCloud 尚未找到可還原的備份" = "iCloud 尚未找到可還原的備份";
 "iCloud 備份檔案不完整：%@" = "iCloud 備份檔案不完整：%@";
 "iCloud 上的同步資料無法讀取：%@" = "iCloud 上的同步資料無法讀取：%@";
+"iCloud 儲存空間已滿，同步已暫停" = "iCloud 儲存空間已滿，同步已暫停";
 "iCloud 備份中…" = "iCloud 備份中…";
 "iCloud 備份成功" = "iCloud 備份成功";
 "iCloud 還原成功" = "iCloud 還原成功";
