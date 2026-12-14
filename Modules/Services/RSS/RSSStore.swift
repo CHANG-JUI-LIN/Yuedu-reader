@@ -17,6 +17,8 @@ final class RSSStore: ObservableObject {
     private let articleStorageURL: URL
     private let statusStorageURL: URL
     private let feedMetadataStorageURL: URL
+    /// Files that held what could not be read and is not safe anywhere else: left as they are.
+    private var unwritableFiles: StoredFiles = []
 
     init(storageDirectory: URL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!) {
         sourceStorageURL = storageDirectory.appendingPathComponent("rss_sources.json")
@@ -613,11 +615,12 @@ final class RSSStore: ObservableObject {
     }
 
     private func load() {
-        sources = load([RSSSource].self, from: sourceStorageURL) ?? []
-        folders = load([RSSFolder].self, from: folderStorageURL) ?? []
-        cachedArticlesBySource = load([String: [RSSArticleRecord]].self, from: articleStorageURL) ?? [:]
-        articleStatuses = load([String: RSSArticleStatus].self, from: statusStorageURL) ?? [:]
-        feedMetadataBySource = load([String: RSSFeedFetchMetadata].self, from: feedMetadataStorageURL) ?? [:]
+        sources = load([RSSSource].self, from: sourceStorageURL, file: .sources) ?? []
+        folders = load([RSSFolder].self, from: folderStorageURL, file: .folders) ?? []
+        cachedArticlesBySource = load([String: [RSSArticleRecord]].self, from: articleStorageURL, file: .articles) ?? [:]
+        articleStatuses = load([String: RSSArticleStatus].self, from: statusStorageURL, file: .statuses) ?? [:]
+        feedMetadataBySource = load([String: RSSFeedFetchMetadata].self, from: feedMetadataStorageURL,
+                                    file: .feedMetadata) ?? [:]
         backfillFoldersFromSources()
     }
 
@@ -684,8 +687,13 @@ final class RSSStore: ObservableObject {
     /// Writes `files` now, together with any refresh result still waiting, so a user's
     /// change in the middle of a refresh is not written ahead of an older state of a file.
     private func save(_ files: StoredFiles = .all) {
-        let files = files.union(pendingRefreshFiles)
+        var files = files.union(pendingRefreshFiles)
         pendingRefreshFiles = []
+        if !files.isDisjoint(with: unwritableFiles) {
+            AppLogger.cache("⟐ RSS file not written: it could not be read, and is kept as it is",
+                            context: ["files": files.intersection(unwritableFiles).rawValue])
+            files.subtract(unwritableFiles)
+        }
         if files.contains(.sources) { save(sources, to: sourceStorageURL) }
         if files.contains(.folders) { save(folders, to: folderStorageURL) }
         if files.contains(.articles) { save(cachedArticlesBySource, to: articleStorageURL) }
@@ -696,18 +704,22 @@ final class RSSStore: ObservableObject {
         }
     }
 
-    private func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
-        guard FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url) else {
-            return nil
-        }
-        return try? JSONDecoder().decode(type, from: data)
+    /// A file that does not read or decode starts empty, and is not written over unless it
+    /// was first kept aside (`StoredFile`).
+    private func load<T: Decodable>(_ type: T.Type, from url: URL, file: StoredFiles) -> T? {
+        let load = StoredFile.load(type, from: url, named: "RSS \(url.lastPathComponent)")
+        if !load.writesAllowed { unwritableFiles.insert(file) }
+        return load.value
     }
 
     private func save<T: Encodable>(_ value: T, to url: URL) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
-        writeCounts[url.lastPathComponent, default: 0] += 1
+        do {
+            let data = try JSONEncoder().encode(value)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+            writeCounts[url.lastPathComponent, default: 0] += 1
+        } catch {
+            AppLogger.cache("⟐ RSS file could not be written", error: error, context: ["file": url.lastPathComponent])
+        }
     }
 }

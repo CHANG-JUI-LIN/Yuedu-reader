@@ -55,7 +55,6 @@
     "Modules/Services/Online/SourceHealthStore.swift": 2,
     "Modules/Services/RSS/LegadoRSSScraper.swift": 1,
     "Modules/Services/RSS/RSSFetcher.swift": 12,
-    "Modules/Services/RSS/RSSStore.swift": 5,
     "Modules/Services/RSS/RSSUtilities.swift": 41
   },
   "timing-wait": {

@@ -154,17 +154,23 @@ class BookSourceStore: @MainActor ObservableObject {
         var applied = false
     }
     private nonisolated let loadState = OSAllocatedUnfairLock(initialState: LoadState())
+    /// False while the file holds sources that could not be read and are not safe anywhere
+    /// else (`StoredFile`): edits then stay in memory, and the file is left as it is.
+    /// Decided by every read of the file — the launch read, and `reloadFromDisk`.
+    private nonisolated let writesAllowed = OSAllocatedUnfairLock(initialState: true)
     private var loadWaiters: [([BookSource]) -> Void] = []
 
     nonisolated var isLoaded: Bool { loadState.withLock { $0.applied } }
 
     /// Reads the file on `loadQueue` and puts the result straight into `snapshot`, so a
     /// background reader never waits for the main thread; the main thread then publishes it.
-    private nonisolated func startLoading(with readLibrary: @escaping @Sendable (URL) -> [BookSource]) {
+    private nonisolated func startLoading(with readLibrary: @escaping @Sendable (URL) -> StoredFile.Load<[BookSource]>) {
         readDone.enter()
         let url = fileURL
         loadQueue.async { [weak self] in
-            let read = readLibrary(url)
+            let load = readLibrary(url)
+            let read = load.value ?? []
+            self?.writesAllowed.withLock { $0 = load.writesAllowed }
             self?.snapshot.withLock {
                 $0.library = read
                 $0.positions = nil
@@ -233,20 +239,14 @@ class BookSourceStore: @MainActor ObservableObject {
         return (sources, mutationRevision)
     }
 
-    /// Reads and dedupes the file; off the main thread. A missing file is an empty library;
-    /// an unreadable one is logged and also empty, as before (the next save would replace
-    /// it, which is the existing behaviour this change does not alter).
-    nonisolated static func readLibrary(at url: URL) -> [BookSource] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        return SourcePerfTrace.span("bookSources.load", "main=\(Thread.isMainThread)", thresholdMs: 1) {
-            do {
-                let data = try Data(contentsOf: url)
-                let decoded = try JSONDecoder().decode([BookSource].self, from: data)
+    /// Reads and dedupes the file; off the main thread. A missing file is an empty library.
+    /// One that does not read or decode is an empty library too, but its sources are not
+    /// written over unless they were first kept aside (`StoredFile`).
+    nonisolated static func readLibrary(at url: URL) -> StoredFile.Load<[BookSource]> {
+        SourcePerfTrace.span("bookSources.load", "main=\(Thread.isMainThread)", thresholdMs: 1) {
+            StoredFile.load(url, named: "Book sources") { data in
                 // Clean up any duplicates a previous buggy sync may have persisted to disk.
-                return dedupedByURL(decoded)
-            } catch {
-                AppLogger.cache("Book sources could not be read", error: error, context: ["file": url.lastPathComponent])
-                return []
+                dedupedByURL(try JSONDecoder().decode([BookSource].self, from: data))
             }
         }
     }
@@ -273,13 +273,16 @@ class BookSourceStore: @MainActor ObservableObject {
     /// legacy file.
     private nonisolated let fileURL: URL
     private nonisolated let pinsFileURL: URL
+    /// The saved pins. No file means nothing was ever pinned; a file that does not read or
+    /// decode is not written over unless it was kept aside (`StoredFile`).
+    private let pinWritesAllowed: Bool
 
     /// A store on its own directory — tests and profiling fixtures, never the user's library.
     /// `readLibrary` lets a test hold the file read open, to ask for the library while it is
     /// still being read.
     nonisolated convenience init(
         directory: URL,
-        readLibrary: @escaping @Sendable (URL) -> [BookSource] = BookSourceStore.readLibrary(at:)
+        readLibrary: @escaping @Sendable (URL) -> StoredFile.Load<[BookSource]> = BookSourceStore.readLibrary(at:)
     ) {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -296,11 +299,13 @@ class BookSourceStore: @MainActor ObservableObject {
     private nonisolated init(
         fileURL: URL,
         pinsFileURL: URL,
-        readLibrary: @escaping @Sendable (URL) -> [BookSource] = BookSourceStore.readLibrary(at:)
+        readLibrary: @escaping @Sendable (URL) -> StoredFile.Load<[BookSource]> = BookSourceStore.readLibrary(at:)
     ) {
         self.fileURL = fileURL
         self.pinsFileURL = pinsFileURL
-        pins = OSAllocatedUnfairLock(initialState: Self.readPins(at: pinsFileURL))
+        let pinLoad = Self.readPins(at: pinsFileURL)
+        pins = OSAllocatedUnfairLock(initialState: pinLoad.value ?? [:])
+        pinWritesAllowed = pinLoad.writesAllowed
         startLoading(with: readLibrary)
     }
 
@@ -475,6 +480,10 @@ class BookSourceStore: @MainActor ObservableObject {
     // MARK: Pin Persistence
 
     private func savePins() {
+        guard pinWritesAllowed else {
+            AppLogger.cache("⟐ book source pins not written: the file could not be read, and is kept as it is")
+            return
+        }
         do {
             try JSONEncoder().encode(pinRecords).write(to: pinsFileURL, options: .atomic)
         } catch {
@@ -484,30 +493,14 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    /// The saved pins. No file means nothing was ever pinned; a file that cannot be read or
-    /// decoded is logged, because the pins it held are lost from the list.
-    private nonisolated static func readPins(at url: URL) -> [UUID: SourcePinRecord] {
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch CocoaError.fileReadNoSuchFile {
-            return [:]
-        } catch {
-            AppLogger.error("Book source pins could not be read", error: error)
-            return [:]
-        }
-        do {
-            return try JSONDecoder().decode([UUID: SourcePinRecord].self, from: data)
-        } catch {
-            AppLogger.error("Book source pins file does not decode", error: error, context: [
-                "bytes": data.count,
-            ])
-            return [:]
-        }
+    private nonisolated static func readPins(at url: URL) -> StoredFile.Load<[UUID: SourcePinRecord]> {
+        StoredFile.load([UUID: SourcePinRecord].self, from: url, named: "Book source pins")
     }
 
     /// Drops pins whose source no longer exists (deleted locally, deduped by sync, etc.).
     private func prunePins() {
+        // A library that could not be read is not the user's: every pin would look stale.
+        guard writesAllowed.withLock({ $0 }) else { return }
         let liveIDs = Set(sources.map(\.id))
         let staleIDs = pinRecords.keys.filter { !liveIDs.contains($0) }
         guard !staleIDs.isEmpty else { return }
@@ -1237,7 +1230,9 @@ class BookSourceStore: @MainActor ObservableObject {
     /// overwrites `book_sources.json` so the live UI reflects it without a relaunch.
     func reloadFromDisk() {
         ensureLoaded()
-        replaceSources(Self.readLibrary(at: fileURL))
+        let load = Self.readLibrary(at: fileURL)
+        writesAllowed.withLock { $0 = load.writesAllowed }
+        replaceSources(load.value ?? [])
         prunePins()
     }
 
@@ -1274,6 +1269,11 @@ class BookSourceStore: @MainActor ObservableObject {
     /// `reason` names the mutator, and each write is counted under it (`DiskWriteTally`):
     /// a write is the whole library, so how often one runs is what decides the disk it costs.
     private func save(reason: String) {
+        guard writesAllowed.withLock({ $0 }) else {
+            AppLogger.cache("⟐ book sources not written: the file could not be read, and is kept as it is",
+                            context: ["reason": reason, "sources": sources.count])
+            return
+        }
         guard pendingWrite.replace(with: sources, reason: reason) else { return }
         let url = fileURL
         let pendingWrite = self.pendingWrite

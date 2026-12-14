@@ -793,7 +793,7 @@ struct BookSourceStoreTests {
         let readReleased = DispatchSemaphore(value: 0)
         let store = BookSourceStore(directory: directory) { _ in
             readReleased.wait()
-            return sources
+            return StoredFile.Load(value: sources, writesAllowed: true, lostContents: false)
         }
 
         let mainAnswered = DispatchSemaphore(value: 0)
