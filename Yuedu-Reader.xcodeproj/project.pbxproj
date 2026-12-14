@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4D0C00000000000000000022 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000021 /* SwiftSoup */; };
+		4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001F /* ReadiumZIPFoundation */; };
+		4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001D /* ReadiumStreamer */; };
+		4D0C0000000000000000001C /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001B /* ReadiumShared */; };
 		4D0C0000000000000000001A /* iosMath in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000019 /* iosMath */; };
 		4D0C00000000000000000018 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000017 /* FirebaseCrashlytics */; };
 		4D0C00000000000000000016 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000015 /* FirebaseCore */; };
@@ -250,6 +254,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D0C00000000000000000022 /* SwiftSoup in Frameworks */,
+				4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */,
+				4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */,
+				4D0C0000000000000000001C /* ReadiumShared in Frameworks */,
 				4D0C0000000000000000001A /* iosMath in Frameworks */,
 				4D0C00000000000000000018 /* FirebaseCrashlytics in Frameworks */,
 				4D0C00000000000000000016 /* FirebaseCore in Frameworks */,
@@ -474,6 +482,10 @@
 			);
 			name = "Yuedu Mac";
 			packageProductDependencies = (
+				4D0C00000000000000000021 /* SwiftSoup */,
+				4D0C0000000000000000001F /* ReadiumZIPFoundation */,
+				4D0C0000000000000000001D /* ReadiumStreamer */,
+				4D0C0000000000000000001B /* ReadiumShared */,
 				4D0C00000000000000000019 /* iosMath */,
 				4D0C00000000000000000017 /* FirebaseCrashlytics */,
 				4D0C00000000000000000015 /* FirebaseCore */,
@@ -1416,6 +1428,25 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		4D0C00000000000000000021 /* SwiftSoup */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SwiftSoup;
+		};
+		4D0C0000000000000000001F /* ReadiumZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46935AA62F52E48600662F9D /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ReadiumZIPFoundation;
+		};
+		4D0C0000000000000000001D /* ReadiumStreamer */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */;
+			productName = ReadiumStreamer;
+		};
+		4D0C0000000000000000001B /* ReadiumShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */;
+			productName = ReadiumShared;
+		};
 		4D0C00000000000000000019 /* iosMath */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */;
