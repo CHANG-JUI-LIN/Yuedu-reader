@@ -3,8 +3,8 @@ import Testing
 import UIKit
 @testable import yuedu_app
 
-/// What VoiceOver's rotor offers on a shelf book: 作品詳情, 置頂, 編輯書籍資訊 and 刪除書籍, once
-/// each, in the list and in the grid (FB-196).
+/// What VoiceOver's rotor offers on a shelf book: 作品詳情, 置頂, 加入分組, 編輯書籍資訊 and 刪除書籍,
+/// once each, in the list and in the grid (FB-196).
 ///
 /// The rotor is not the element's `accessibilityCustomActions`. With the app's accessibility
 /// runtime loaded, as it is under VoiceOver, UIKit adds a `List` row's swipe actions to the
@@ -41,13 +41,14 @@ struct BookshelfRowVoiceOverActionsTests {
         for name in [
             localized("作品詳情"),
             BookshelfPinLabel.title(isPinned: false),
+            localized("加入分組"),
             localized("編輯書籍資訊"),
             localized("刪除書籍"),
         ] {
             #expect(offered.filter { $0 == name }.count == 1, "\(name): \(offered)")
         }
         #expect(!offered.contains(localized("刪除")), "\(offered)")
-        #expect(offered.count == 4, "\(offered)")
+        #expect(offered.count == 5, "\(offered)")
     }
 
     /// The actions VoiceOver would list on the test book, with the shelf laid out as asked.

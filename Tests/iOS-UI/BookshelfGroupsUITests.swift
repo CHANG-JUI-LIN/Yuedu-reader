@@ -122,6 +122,9 @@ final class BookshelfGroupsUITests: XCTestCase {
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(field.value as? String, group, "the rename opens on the group's name")
+        // Tapped first: on an erased simulator the first keyboard can come up behind iOS's own
+        // prompts (notifications, 滑動輸入), and the field does not get its focus back by itself.
+        field.tap()
         field.typeText("X")
         attachScreenshot(of: app, named: "Renaming \(group)")
         app.alerts.buttons["Cancel"].tap()
@@ -193,11 +196,294 @@ final class BookshelfGroupsUITests: XCTestCase {
             app.navigationBars[group].buttons.element(boundBy: 0).tap()
             XCTAssertTrue(shelf(in: app, grid: isGrid).waitForExistence(timeout: 10), "back is 全部")
             XCTAssertTrue(groupChips(in: app).element(boundBy: 0).isSelected)
+
+            if isGrid {
+                // Under the folder, its name and its count open it as the cover does; the •••
+                // beside the count is the menu's (testFolderMenuRenamesAndUngroupsOnlyWhenConfirmed).
+                let frame = folder.frame
+                let nameLine = (frame.width * 3 / 2 + frame.height - 32) / 2
+                for (part, dy) in [("name", nameLine), ("count", frame.height - 16)] {
+                    folder.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 16, dy: dy)).tap()
+                    XCTAssertTrue(page.waitForExistence(timeout: 10),
+                                  "the folder's \(part) did not open it: \(app.debugDescription)")
+                    app.navigationBars[group].buttons.element(boundBy: 0).tap()
+                    XCTAssertTrue(page.waitForNonExistence(timeout: 10), "back is 全部")
+                }
+            }
             app.terminate()
         }
     }
 
+    // MARK: - A book's •••
+
+    /// A book's ••• holds 加入分組: a group from its list takes the book into that group's
+    /// folder, and 新建分組 names a new group in an alert and puts the book there. On iOS 17 the
+    /// list is a pushed page, as a sheet asked for from a menu can be dropped there
+    /// (`MenuModalPresentationPolicy`); from iOS 18 it is a sheet.
+    @MainActor
+    func testBookMenuAddsTheBookToAGroup() throws {
+        for isGrid in [false, true] {
+            let app = try launchShelf(grid: isGrid)
+            let chips = groupChips(in: app)
+            let groupsBefore = chips.count - 1
+            let group = chips.element(boundBy: 1).label
+            let shelf = shelf(in: app, grid: isGrid)
+            let folder = shelf.descendants(matching: .any).matching(identifier: "home_group_folder")
+                .matching(NSPredicate(format: "label BEGINSWITH %@", group + "，")).firstMatch
+            XCTAssertTrue(folder.waitForExistence(timeout: 10), app.debugDescription)
+            let folderBefore = folder.label
+
+            if #unavailable(iOS 18.0) {
+                // Pushed, with no 取消: back leaves 加入分組 without a choice, on 全部.
+                let unchosen = openAddToGroup(ofBook: "測試書1", on: shelf, in: app, grid: isGrid)
+                app.navigationBars["Add to Group"].buttons.element(boundBy: 0).tap()
+                XCTAssertTrue(unchosen.waitForNonExistence(timeout: 5), "back did not leave 加入分組")
+                XCTAssertTrue(book("測試書1", on: shelf).waitForExistence(timeout: 5),
+                              "back moved the book or left 全部: \(app.debugDescription)")
+            }
+
+            // An existing group.
+            let picker = openAddToGroup(ofBook: "測試書1", on: shelf, in: app, grid: isGrid)
+            attachScreenshot(of: app, named: "加入分組, grid \(isGrid)")
+            picker.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", group)).firstMatch.tap()
+            XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "加入分組 stayed open after a group was chosen")
+            XCTAssertTrue(
+                book("測試書1", on: shelf).waitForNonExistence(timeout: 5),
+                "the book is still loose on 全部: \(app.debugDescription)"
+            )
+            XCTAssertNotEqual(folder.label, folderBefore, "\(group)'s folder did not take the book")
+
+            // 新建分組.
+            let newGroupPicker = openAddToGroup(ofBook: "測試書2", on: shelf, in: app, grid: isGrid)
+            newGroupPicker.buttons["New Group"].tap()
+            let field = app.alerts.textFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+            field.tap() // as in testFolderMenuRenamesAndUngroupsOnlyWhenConfirmed
+            field.typeText("Z")
+            app.alerts.buttons["New"].tap()
+            XCTAssertTrue(newGroupPicker.waitForNonExistence(timeout: 5), "加入分組 stayed open after 新建分組")
+            XCTAssertTrue(app.buttons.matching(identifier: "home_group_chip")["Z"].waitForExistence(timeout: 5),
+                          "no chip for the new group: \(app.debugDescription)")
+            XCTAssertEqual(app.buttons.matching(identifier: "home_group_chip").count, groupsBefore + 2)
+            XCTAssertFalse(book("測試書2", on: shelf).exists, "the book is still loose on 全部")
+            attachScreenshot(of: app, named: "After 新建分組, grid \(isGrid)")
+            app.terminate()
+        }
+    }
+
+    /// On a group's page, moving its last book out with the book's 加入分組 empties the group,
+    /// and its page closes — on iOS 17 together with the pushed 加入分組 — back to 全部, where
+    /// the other group's folder still opens.
+    @MainActor
+    func testBookMenuMovesAGroupsLastBookOut() throws {
+        for isGrid in [false, true] {
+            let app = try launchShelf(grid: isGrid)
+            let chips = groupChips(in: app)
+            let groupsBefore = chips.count - 1
+            let shelf = shelf(in: app, grid: isGrid)
+            let folders = shelf.descendants(matching: .any).matching(identifier: "home_group_folder")
+            XCTAssertTrue(folders.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            let group = try XCTUnwrap(folders.firstMatch.label.components(separatedBy: "，").first)
+            let other = try XCTUnwrap(
+                (1..<chips.count).map { chips.element(boundBy: $0).label }.first { $0 != group }
+            )
+            folders.firstMatch.tap()
+            let page = app.descendants(matching: .any)[isGrid ? "home_folder_grid" : "home_folder_list"]
+            XCTAssertTrue(page.waitForExistence(timeout: 10), app.debugDescription)
+
+            if #unavailable(iOS 18.0) {
+                // Back leaves the pushed 加入分組 for the group's page, not for 全部.
+                let unchosen = openAddToGroup(ofBook: "\(group)書1", on: page, in: app, grid: isGrid)
+                app.navigationBars["Add to Group"].buttons.element(boundBy: 0).tap()
+                XCTAssertTrue(unchosen.waitForNonExistence(timeout: 5), "back did not leave 加入分組")
+                XCTAssertTrue(app.navigationBars[group].waitForExistence(timeout: 5),
+                              "back left \(group)'s page: \(app.debugDescription)")
+            }
+
+            for index in 1...2 {
+                let picker = openAddToGroup(ofBook: "\(group)書\(index)", on: page, in: app, grid: isGrid)
+                if index == 2 { attachScreenshot(of: app, named: "\(group)'s last book, grid \(isGrid)") }
+                picker.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other)).firstMatch.tap()
+                XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "加入分組 stayed open: \(app.debugDescription)")
+            }
+
+            XCTAssertTrue(page.waitForNonExistence(timeout: 5), "the emptied group's page stayed: \(app.debugDescription)")
+            XCTAssertTrue(shelf.waitForExistence(timeout: 5), "not back on 全部: \(app.debugDescription)")
+            XCTAssertEqual(app.buttons.matching(identifier: "home_group_chip").count, groupsBefore,
+                           "\(group) still has a chip")
+            let otherFolder = folders.matching(NSPredicate(format: "label BEGINSWITH %@", other + "，")).firstMatch
+            XCTAssertTrue(otherFolder.exists, app.debugDescription)
+            attachScreenshot(of: app, named: "Back on 全部, grid \(isGrid)")
+            otherFolder.tap()
+            XCTAssertTrue(page.waitForExistence(timeout: 10), "\(other)'s folder no longer opens: \(app.debugDescription)")
+            XCTAssertTrue(app.navigationBars[other].exists, app.debugDescription)
+            app.terminate()
+        }
+    }
+
+    /// 編輯書籍資訊 from a book's ••• closes back to the page the book is on: 全部, or a group's
+    /// page, which stays while the group keeps a book and closes back to 全部 once the editor
+    /// moves its last book out. On iOS 17 the editor is pushed (`BookInfoEditPresentationPolicy`);
+    /// from iOS 18 it is a sheet.
+    @MainActor
+    func testEditDetailsClosesToTheBooksPage() throws {
+        for isGrid in [false, true] {
+            let app = try launchShelf(grid: isGrid)
+            let chips = groupChips(in: app)
+            let groupsBefore = chips.count - 1
+            let shelf = shelf(in: app, grid: isGrid)
+
+            // On 全部.
+            var done = openEditDetails(ofBook: "測試書1", on: shelf, in: app, grid: isGrid)
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5), "書籍資訊 stayed open after 完成")
+            XCTAssertTrue(book("測試書1", on: shelf).waitForExistence(timeout: 5),
+                          "完成 left 全部: \(app.debugDescription)")
+
+            let folders = shelf.descendants(matching: .any).matching(identifier: "home_group_folder")
+            XCTAssertTrue(folders.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            let group = try XCTUnwrap(folders.firstMatch.label.components(separatedBy: "，").first)
+            let other = try XCTUnwrap(
+                (1..<chips.count).map { chips.element(boundBy: $0).label }.first { $0 != group }
+            )
+            folders.firstMatch.tap()
+            let page = app.descendants(matching: .any)[isGrid ? "home_folder_grid" : "home_folder_list"]
+            XCTAssertTrue(page.waitForExistence(timeout: 10), app.debugDescription)
+
+            // On the group's page, unchanged.
+            done = openEditDetails(ofBook: "\(group)書1", on: page, in: app, grid: isGrid)
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5), "書籍資訊 stayed open after 完成")
+            XCTAssertTrue(app.navigationBars[group].waitForExistence(timeout: 5),
+                          "完成 left \(group)'s page: \(app.debugDescription)")
+            XCTAssertTrue(page.exists, app.debugDescription)
+
+            if #unavailable(iOS 18.0) {
+                // Pushed, with no 關閉: back leaves 書籍資訊 for the group's page, not for 全部.
+                done = openEditDetails(ofBook: "\(group)書1", on: page, in: app, grid: isGrid)
+                app.navigationBars["Book Info"].buttons.element(boundBy: 0).tap()
+                XCTAssertTrue(done.waitForNonExistence(timeout: 5), "back did not leave 書籍資訊")
+                XCTAssertTrue(app.navigationBars[group].waitForExistence(timeout: 5),
+                              "back left \(group)'s page: \(app.debugDescription)")
+            }
+
+            // Into the other group: the page stays while the group keeps a book, then closes.
+            for index in 1...2 {
+                let title = "\(group)書\(index)"
+                done = openEditDetails(ofBook: title, on: page, in: app, grid: isGrid)
+                let groupButton = app.buttons.matching(
+                    NSPredicate(format: "label == %@ AND identifier != %@", other, "home_group_chip")
+                ).firstMatch
+                for _ in 0..<6 where !(groupButton.exists && groupButton.isHittable) { app.swipeUp() }
+                XCTAssertTrue(groupButton.isHittable, "no \(other) among the editor's groups: \(app.debugDescription)")
+                groupButton.tap()
+                if index == 2 { attachScreenshot(of: app, named: "\(title) to \(other), grid \(isGrid)") }
+                done.tap()
+                XCTAssertTrue(done.waitForNonExistence(timeout: 5), "書籍資訊 stayed open after 完成")
+                if index == 1 {
+                    XCTAssertTrue(app.navigationBars[group].waitForExistence(timeout: 5),
+                                  "完成 left \(group)'s page: \(app.debugDescription)")
+                    XCTAssertTrue(book(title, on: page).waitForNonExistence(timeout: 5),
+                                  "\(title) is still in \(group): \(app.debugDescription)")
+                }
+            }
+
+            XCTAssertTrue(page.waitForNonExistence(timeout: 5), "the emptied group's page stayed: \(app.debugDescription)")
+            XCTAssertTrue(shelf.waitForExistence(timeout: 5), "not back on 全部: \(app.debugDescription)")
+            XCTAssertEqual(app.buttons.matching(identifier: "home_group_chip").count, groupsBefore,
+                           "\(group) still has a chip")
+            let otherFolder = folders.matching(NSPredicate(format: "label BEGINSWITH %@", other + "，")).firstMatch
+            XCTAssertTrue(otherFolder.exists, app.debugDescription)
+            otherFolder.tap()
+            XCTAssertTrue(page.waitForExistence(timeout: 10), "\(other)'s folder no longer opens: \(app.debugDescription)")
+            XCTAssertTrue(app.navigationBars[other].exists, app.debugDescription)
+            XCTAssertTrue(book("\(group)書2", on: page).exists, "\(group)書2 is not in \(other): \(app.debugDescription)")
+            app.terminate()
+        }
+    }
+
+    /// 選取's 加入分組 moves every selected book into the chosen group and ends 選取.
+    @MainActor
+    func testSelectionAddsTheBooksToAGroup() throws {
+        let app = try launchShelf(grid: true)
+        let chips = groupChips(in: app)
+        let group = chips.element(boundBy: 1).label
+        let shelf = shelf(in: app, grid: true)
+        let first = book("測試書1", on: shelf)
+        let second = book("測試書2", on: shelf)
+        XCTAssertTrue(second.waitForExistence(timeout: 10), app.debugDescription)
+
+        app.buttons["home_options_menu"].tap()
+        let select = app.buttons["Select"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5), app.debugDescription)
+        select.tap()
+        let addToGroup = app.buttons["home_add_to_group"]
+        XCTAssertTrue(addToGroup.waitForExistence(timeout: 5), app.debugDescription)
+        first.tap()
+        second.tap()
+        XCTAssertTrue(addToGroup.isEnabled, "two books are selected")
+        addToGroup.tap()
+
+        let picker = app.descendants(matching: .any)["home_add_to_group_list"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "加入分組 did not open: \(app.debugDescription)")
+        picker.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", group)).firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "加入分組 stayed open")
+        XCTAssertTrue(addToGroup.waitForNonExistence(timeout: 5), "選取 did not end: \(app.debugDescription)")
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5), "測試書1 is still loose on 全部")
+        XCTAssertFalse(second.exists, "測試書2 is still loose on 全部")
+    }
+
     // MARK: - Helpers
+
+    /// A loose book on 全部, by its title (the label goes on with the author after a "，").
+    @MainActor
+    private func book(_ title: String, on shelf: XCUIElement) -> XCUIElement {
+        shelf.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", title + "，")).firstMatch
+    }
+
+    /// Taps a book's ••• where it sits — it is not its own element — and then `item` in it.
+    @MainActor
+    private func tapBookMenuItem(
+        _ item: String, ofBook title: String, on shelf: XCUIElement, in app: XCUIApplication, grid: Bool
+    ) {
+        let row = book(title, on: shelf)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        let frame = row.frame
+        let corner = grid ? CGVector(dx: frame.width - 12, dy: frame.height - 12)
+            : CGVector(dx: frame.width - 22, dy: frame.height - 32)
+        row.coordinate(withNormalizedOffset: .zero).withOffset(corner).tap()
+        let button = app.buttons[item]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item) in the book's •••: \(app.debugDescription)")
+        button.tap()
+    }
+
+    /// Opens a book's 編輯書籍資訊 — a sheet, or (iOS 17) a pushed page — and returns its 完成.
+    @MainActor
+    private func openEditDetails(
+        ofBook title: String, on shelf: XCUIElement, in app: XCUIApplication, grid: Bool
+    ) -> XCUIElement {
+        tapBookMenuItem("Edit Details", ofBook: title, on: shelf, in: app, grid: grid)
+        XCTAssertTrue(app.navigationBars["Book Info"].waitForExistence(timeout: 5),
+                      "書籍資訊 did not open: \(app.debugDescription)")
+        let done = app.navigationBars["Book Info"].buttons["Done"]
+        XCTAssertTrue(done.exists, app.debugDescription)
+        return done
+    }
+
+    /// Opens a book's 加入分組; returns the list of groups, a sheet or (iOS 17) a pushed page.
+    @MainActor
+    private func openAddToGroup(
+        ofBook title: String, on shelf: XCUIElement, in app: XCUIApplication, grid: Bool
+    ) -> XCUIElement {
+        tapBookMenuItem("Add to Group", ofBook: title, on: shelf, in: app, grid: grid)
+        let picker = app.descendants(matching: .any)["home_add_to_group_list"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "加入分組 did not open: \(app.debugDescription)")
+        if #unavailable(iOS 18.0) {
+            XCTAssertTrue(app.navigationBars["Add to Group"].exists, "on iOS 17 加入分組 is pushed")
+        }
+        return picker
+    }
 
     /// The folder's ••• is not its own element — VoiceOver has its items as the folder's
     /// actions — so it is tapped where it sits, at the row's bottom trailing corner.

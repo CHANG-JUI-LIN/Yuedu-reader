@@ -150,7 +150,16 @@ The compatibility path covers menu-launched imports in:
 - 閱讀設定 import: 閱讀設定備份, 正則高亮 rules, 章節標題樣式 (same handoff)
 - Appearance background images: Photos and Files
 - Bottom-tab custom icons
-- 書籍資訊 cover images (pushed from the bookshelf on iOS 17)
+- 書籍資訊 cover images: pushed on iOS 17 by the page the book is on, as 加入分組
+  below, and 完成 closes it by clearing the destination's item, never `dismiss()`.
+  `BookshelfGroupsUITests` runs it from 全部 and from a group's page.
+- 加入分組 from a shelf book's •••: `BookshelfAddToGroupSheet(presentation: .push)`,
+  pushed on iOS 17 and a sheet on iOS 18+. The page the book is on declares the
+  push — 全部's shelf, or a group's own page: declared on the shelf, closing it from
+  a group's page popped that page too on iOS 17.5. Choosing a group closes the page
+  by clearing the destination's item, never `dismiss()`, which on 17.5 did nothing
+  from a page a group's page had pushed. 選取's bottom-bar 加入分組 is a direct
+  button and keeps the sheet everywhere. `BookshelfGroupsUITests` runs both.
 - Diagnostics export (direct Form `ShareLink`, never toolbar Menu → share sheet)
 - 書源除錯大師 匯出紀錄 (direct Form `ShareLink`, moved out of the toolbar menu)
 - 書源匯出: 匯出全部／匯出選中／匯出書源檔案／匯出該分組 (hand-off to
