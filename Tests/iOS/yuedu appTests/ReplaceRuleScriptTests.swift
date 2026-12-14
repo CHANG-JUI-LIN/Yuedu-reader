@@ -74,6 +74,15 @@ struct ReplaceRuleScriptTests {
         #expect(Self.applied(rules, to: "a") == "xa\\")
     }
 
+    /// `appendReplacement` throws on `$1` when the pattern has no group, and the text stays.
+    @Test("a script output naming a group the pattern lacks leaves the text as it was")
+    func missingGroupKeepsText() {
+        let text = "總價 $100"
+        #expect(Self.applied([Self.rule(".+", "@js:result")], to: text) == text)
+        #expect(Self.applied([Self.rule("(價)", "@js:'$1$2'")], to: "總價") == "總價")
+        #expect(Self.applied([Self.rule("(價)", "@js:'[$1]'")], to: "總價") == "總[價]")
+    }
+
     @Test("a replacement without @js: keeps the template behaviour")
     func templateUnchanged() {
         #expect(Self.applied([Self.rule("第(\\d+)章", "Chapter $1")], to: "第12章") == "Chapter 12")

@@ -259,7 +259,17 @@ enum ReplaceRuleEngine {
                         script = running
                         switch outcome {
                         case .output(let output):
-                            parts = templateParts(ReplaceRuleScript.quoted(output), captureCount: captureCount)
+                            let scripted = templateParts(ReplaceRuleScript.quoted(output), captureCount: captureCount)
+                            // Java's `appendReplacement` throws on a `$n` past the pattern's
+                            // groups, and `ContentProcessor` keeps the text: a script that
+                            // returns 「總價 $100」 under a group-less pattern leaves it alone
+                            // instead of losing「$1」.
+                            if let group = scripted.lazy.compactMap(\.captureGroup).first(where: { $0 > captureCount }) {
+                                scriptFailure = "No group \(group)"
+                                stop = true
+                                return
+                            }
+                            parts = scripted
                         case .failed(let message):
                             scriptFailure = message
                             stop = true
@@ -333,6 +343,11 @@ enum ReplaceRuleEngine {
     private enum TemplatePart {
         case literal(String)
         case capture(Int)
+
+        var captureGroup: Int? {
+            if case .capture(let group) = self { return group }
+            return nil
+        }
     }
 
     /// Foundation already uses Legado's $0/$1 syntax. Backslashes escape the
