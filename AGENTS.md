@@ -7,8 +7,8 @@ This file holds rules only; the evidence and history behind them live in `Techno
 
 Yuedu Reader — native iOS EPUB/TXT/RSS/web-novel reader. SwiftUI + CoreText (pages are drawn with CoreText, never a WebView), iOS 17.0+, Swift 6.0 language mode with strict concurrency `complete`, Xcode 16+.
 
-- Swift sources live in `Modules/` and `Targets/` (file-system-synchronized groups: a file dropped into a folder joins the target, no `.pbxproj` edit). Everything compiles into the `yuedu app` target. Resources (`*.lproj`, assets, entitlements) live in `Resources/`.
-- Targets: `yuedu app`, `yuedu appTests`, `yuedu appUITests`, `Yuedu-Reader Widget`, `yuedu app ShareExtension`. The scheme is `Yuedu-Reader` (not `yuedu app`).
+- Swift sources live in `Modules/` and `Targets/` (file-system-synchronized groups: a file dropped into a folder joins the target, no `.pbxproj` edit). Everything compiles into the `yuedu app` target. The native macOS target `Yuedu Mac` (app shell in `Targets/YueduMac/`) compiles only the `Modules/` folders that `xcconfig/YueduMac.xcconfig` includes; porting a folder adds its patterns there. Resources (`*.lproj`, assets, entitlements) live in `Resources/`.
+- Targets: `yuedu app`, `yuedu appTests`, `yuedu appUITests`, `Yuedu-Reader Widget`, `yuedu app ShareExtension`, `Yuedu Mac`. The iOS scheme is `Yuedu-Reader` (not `yuedu app`); the macOS scheme is `Yuedu Mac`. Mac plan and progress: `Technotes/MacAppPlan-2026-12-14.md`.
 - Two engines lay out pages. EPUB chapters go through the HTML/CSS engine of the YueduCoreText package (our public package, sibling checkout `../YueduCoreText`, with its own `AGENTS.md`; app side in `Modules/Core/ReaderCore/BrowserLayout/`, chosen per chapter by `BrowserLayoutFeature`). Chapters it does not take use the app's own CoreText paginator (`Modules/Core/ReaderCore/CoreText/`).
 - The website is a separate repository, sibling checkout `../Yuedu-website`. Its claims about the app are recorded in its `docs/content-claims.md`: a change that removes or renames a user-visible feature is checked there.
 
@@ -32,6 +32,7 @@ export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
 xcodebuild -project Yuedu-Reader.xcodeproj -scheme Yuedu-Reader -destination "$(bash scripts/sim.sh dest)" build
 scripts/xctest.sh -- -only-testing:'yuedu appTests/CoreTextWritingModeTests'
 scripts/xctest.sh -- -only-testing:'yuedu appTests/CoreTextWritingModeTests/verticalPaginationStoresWritingModeAndVerticalGlyphAttribute()'
+xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS' build
 ```
 
 - Run tests with `scripts/xctest.sh`, never bare `xcodebuild test`: xcodebuild idles for minutes after printing its verdict, and the script stops at the verdict. Only xcodebuild's own verdict (`** TEST SUCCEEDED **`, `** TEST FAILED **`, `** BUILD FAILED **`) means a run is done; `Test Suite 'All tests' passed` prints while Swift Testing is still running. Grep a log for the verdict before calling a run hung.
@@ -40,6 +41,7 @@ scripts/xctest.sh -- -only-testing:'yuedu appTests/CoreTextWritingModeTests/vert
 - Address simulators by UDID (`sim.sh dest`), never by name. Do not pass `-derivedDataPath`. `bash scripts/sim.sh doctor` diagnoses a failed resolution.
 - Unit tests live in `Tests/iOS/yuedu appTests/`, UI tests in `Tests/iOS-UI/`. Swift Testing methods are addressed by function name with `()` and no `test` prefix.
 - Finish the related edits, then run the smallest directly relevant test class or method yourself; the evidence must cover the last related edit. A test run that builds the changed target is the compile evidence: no separate build or `clean` unless a specific target or configuration needs one. Full suite only when asked or when the affected scope requires it.
+- A change to a file the `Yuedu Mac` target compiles (`xcconfig/YueduMac.xcconfig` lists the folders) also passes the `Yuedu Mac` build.
 - Symptoms, evidence and fixes (hangs, clones, stale test modules, toolchain drift, `RequestDenied`): `Technotes/XcodeTestRuns.md`.
 
 ## Conventions
@@ -51,6 +53,7 @@ scripts/xctest.sh -- -only-testing:'yuedu appTests/CoreTextWritingModeTests/vert
 - Only the five tab roots get a large title, and only via `rootTabTitle(_:onScroll:)`: `HomeView`, `ExploreHome`, `LibraryTabRoot`, `SettingsView` and the 搜索 tab's `SearchView(isTabRoot: true)`; 探索, 資源庫, 設定 and 搜索 pass `.minimizesBar`. Every pushed page and modal sheet uses `.inline`. `check_conventions.py` [tab-root-title] limits `rootTabTitle(` to those five files, and [title-display-mode] rejects an explicit `.large` / `.automatic` / `.inlineLarge`; a missing `.inline` is on review.
 - Section-level notes, hints and limits use `Section { … } footer: { Text(…) }` with `.dsSectionFooter()`, never rows inside the section.
 - A view is not done until VoiceOver reads it correctly: `docs/design.md` §7 is the checklist and §7.1 lists the traps that have shipped. Label each `Button`, never the enclosing container; decorative `Image(systemName:)` gets `.accessibilityHidden(true)`; a `Slider` gets `.accessibilityLabel` and an `.accessibilityValue` that shares the on-screen value's computed property.
+- Code in a folder the Mac target compiles spells UIKit/AppKit value types through the `Platform*` aliases (`Modules/Core/Platform/PlatformTypes.swift`) and puts only genuinely iOS-only behaviour behind `#if os(iOS)`, never a second code path for the same concern.
 - Services come from `AppDependencies` + `@Environment`; singletons only for caches and shared managers.
 - A CSS property added to `ResolvedStyle` is mirrored in `RenderStyle` and `RenderStyle.from`, and handled on both rendering paths.
 - Run `CoreTextWritingModeTests` before touching vertical (CJK) layout; vertical writing flows right to left.

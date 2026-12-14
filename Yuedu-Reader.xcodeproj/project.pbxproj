@@ -103,7 +103,9 @@
 		4639A10E2FFD2ACF008040BE /* YueduPro.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; name = YueduPro.storekit; path = Configuration/YueduPro.storekit; sourceTree = "<group>"; };
 		4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D0C0000000000000000000B /* YueduMac.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = YueduMac.xcconfig; sourceTree = "<group>"; };
 		E661223F57364063B509666C /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
+		4D0C00000000000000000002 /* YueduReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YueduReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -163,6 +165,11 @@
 				BB22CC33DD44EE55FF66AA11BB22CC33 /* Exceptions for "ShareExtension" folder in "Yuedu-Reader ShareExtension" target */,
 			);
 			path = ShareExtension;
+			sourceTree = "<group>";
+		};
+		4D0C00000000000000000009 /* Targets/YueduMac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Targets/YueduMac;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -236,6 +243,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4D0C00000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -243,6 +257,7 @@
 			isa = PBXGroup;
 			children = (
 				4602AABB2F51C45CAB3FACE1 /* Yuedu-reader_version.xcconfig */,
+				4D0C0000000000000000000B /* YueduMac.xcconfig */,
 			);
 			path = xcconfig;
 			sourceTree = "<group>";
@@ -253,6 +268,7 @@
 				4639A10E2FFD2ACF008040BE /* YueduPro.storekit */,
 				E661223F57364063B509666C /* GoogleService-Info.plist */,
 				A10000000000000000000001 /* Targets/Yuedu */,
+				4D0C00000000000000000009 /* Targets/YueduMac */,
 				A10000000000000000000002 /* Modules */,
 				460D365B2F51C5B8006E774C /* Resources */,
 				460D36692F51C5B9006E774C /* Tests/iOS */,
@@ -273,6 +289,7 @@
 				460D36702F51C5B9006E774C /* yuedu appUITests.xctest */,
 				4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */,
 				81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */,
+				4D0C00000000000000000002 /* YueduReader.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -432,6 +449,29 @@
 			productReference = 81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		4D0C00000000000000000001 /* Yuedu Mac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4D0C00000000000000000006 /* Build configuration list for PBXNativeTarget "Yuedu Mac" */;
+			buildPhases = (
+				4D0C00000000000000000003 /* Sources */,
+				4D0C00000000000000000004 /* Frameworks */,
+				4D0C00000000000000000005 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4D0C00000000000000000009 /* Targets/YueduMac */,
+				A10000000000000000000002 /* Modules */,
+			);
+			name = "Yuedu Mac";
+			packageProductDependencies = (
+			);
+			productName = "Yuedu Mac";
+			productReference = 4D0C00000000000000000002 /* YueduReader.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -460,6 +500,9 @@
 					460D366F2F51C5B9006E774C = {
 						CreatedOnToolsVersion = 26.2;
 						TestTargetID = 460D36582F51C5B8006E774C;
+					};
+					4D0C00000000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -499,6 +542,7 @@
 				460D366F2F51C5B9006E774C /* yuedu appUITests */,
 				3D398CD107E29DC5585FDF83 /* Yuedu-Reader Widget */,
 				C7BCB242F4C3B08FEE1E0216 /* Yuedu-Reader ShareExtension */,
+				4D0C00000000000000000001 /* Yuedu Mac */,
 			);
 		};
 /* End PBXProject section */
@@ -541,6 +585,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				D698BFBD3CA24E3C9A05AD4B /* GoogleService-Info.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4D0C00000000000000000005 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -614,6 +665,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		FAFEC42AFCA7FB37C3C8EE88 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4D0C00000000000000000003 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1119,6 +1177,86 @@
 			};
 			name = Debug;
 		};
+		4D0C00000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D0C0000000000000000000B /* YueduMac.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 65DHH783G3;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader;
+				PRODUCT_MODULE_NAME = yuedu_app;
+				PRODUCT_NAME = YueduReader;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_DEPRECATE_APPLICATION_MAIN = YES;
+				SWIFT_UPCOMING_FEATURE_DISABLE_OUTWARD_ACTOR_ISOLATION = YES;
+				SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES = YES;
+				SWIFT_UPCOMING_FEATURE_GLOBAL_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_IMPORT_OBJC_FORWARD_DECLS = YES;
+				SWIFT_UPCOMING_FEATURE_ISOLATED_DEFAULT_VALUES = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_UPCOMING_FEATURE_NONFROZEN_ENUM_EXHAUSTIVITY = YES;
+				SWIFT_UPCOMING_FEATURE_REGION_BASED_ISOLATION = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		4D0C00000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D0C0000000000000000000B /* YueduMac.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 65DHH783G3;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader;
+				PRODUCT_MODULE_NAME = yuedu_app;
+				PRODUCT_NAME = YueduReader;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_DEPRECATE_APPLICATION_MAIN = YES;
+				SWIFT_UPCOMING_FEATURE_DISABLE_OUTWARD_ACTOR_ISOLATION = YES;
+				SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES = YES;
+				SWIFT_UPCOMING_FEATURE_GLOBAL_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_IMPORT_OBJC_FORWARD_DECLS = YES;
+				SWIFT_UPCOMING_FEATURE_ISOLATED_DEFAULT_VALUES = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_UPCOMING_FEATURE_NONFROZEN_ENUM_EXHAUSTIVITY = YES;
+				SWIFT_UPCOMING_FEATURE_REGION_BASED_ISOLATION = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1172,6 +1310,15 @@
 			buildConfigurations = (
 				1796357FCB75F4989CD52D5A /* Release */,
 				DAE3450F4AE5267B4BBFACE4 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4D0C00000000000000000006 /* Build configuration list for PBXNativeTarget "Yuedu Mac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D0C00000000000000000007 /* Debug */,
+				4D0C00000000000000000008 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

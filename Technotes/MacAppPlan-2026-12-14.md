@@ -36,7 +36,10 @@
 ## 架構
 
 - **平台型別別名**：`Modules/Core/Platform/PlatformTypes.swift` 定義 `PlatformColor`、`PlatformFont`、`PlatformImage`、`PlatformFontDescriptor`、`PlatformBezierPath`、`PlatformEdgeInsets`（iOS 對到 UIKit，macOS 對到 AppKit），AppKit 那邊補 UIKit 才有的 API（例如 `cgImage`、圖片繪製）。共用程式碼改用這些名字；`#if os(iOS)` 只包真正 iOS 專屬的行為。
-- **target 成員**：Mac target 用同一批 file-system-synchronized group（`Modules/`），以 membership exception 排除 iOS 專屬檔；Mac 專屬的 app 殼放 `Targets/YueduMac/`，Mac 閱讀頁放只屬於 Mac target 的資料夾。
+- **target 成員**：Mac target 用同一個 file-system-synchronized group（`Modules/`）；Mac 專屬的 app 殼放 `Targets/YueduMac/`，Mac 閱讀頁放只屬於 Mac target 的資料夾。
+  - 哪些 `Modules/` 資料夾編進 Mac target 由 `xcconfig/YueduMac.xcconfig` 決定：`EXCLUDED_SOURCE_FILE_NAMES` 排除整個 `Modules/`，`INCLUDED_SOURCE_FILE_NAMES` 把已移植的資料夾加回來。移植一個資料夾＝在 `YUEDU_MAC_PORTED_MODULES` 加它的四個樣式。
+  - 不用 membership exception：Xcode 27.2 實測，synchronized group 的 `membershipExceptions` 只認檔案路徑，寫資料夾（`Core/AI` 或 `Core/AI/`）會被忽略、整個資料夾照樣編進去；逐檔列要 1200 行，而且 iOS 專屬資料夾新增的檔會自動跑進 Mac target。
+  - 樣式是 fnmatch，`*` 不跨 `/`（`Core/AI/*` 只抓那一層），所以每一層巢狀要一個樣式；`**` 和不帶 `*` 的資料夾路徑都不生效。
 - **閱讀頁**：一個 `NSView` 畫共用 CoreText 引擎算好的頁面（與 iOS 同一份 `CoreTextPaginator`／BrowserLayout 結果），閱讀位置仍是 `(spineIndex, charOffset)`。先做單頁／雙頁並排與捲動；翻頁效果之後再加。
 - **Mac 介面**：`NavigationSplitView` 側欄（書架、資源庫、探索、搜尋、RSS、書源），設定用 `Settings` scene，選單列 `.commands`（翻頁、目錄、字級），閱讀開在獨立視窗（`WindowGroup(for:)`），鍵盤與觸控板翻頁。
 - **上架**：同 bundle id 可做 Universal Purchase，讓 Pro 訂閱共用；上架前再決定。
@@ -64,3 +67,7 @@
 
 - Bundle id 與 Universal Purchase。
 - Readium：vendor 修補版，還是自寫 EPUB 容器讀取。
+
+## 進度
+
+- 2026-12-14：Mac target `Yuedu Mac` 骨架（scheme `Yuedu Mac`、macOS 14、Swift 6 strict concurrency、bundle id 與 iOS 相同、模組名 `yuedu_app` 與 iOS 相同以免 NSKeyedArchiver 類別名不同、暫用「Sign to Run Locally」簽名、沒有 entitlements）。目前只編 `Modules/Core/Platform/` 和 `Targets/YueduMac/`，視窗是佔位畫面。

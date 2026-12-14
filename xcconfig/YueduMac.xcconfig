@@ -1,0 +1,16 @@
+// Build settings of the native macOS target `Yuedu Mac` (plan: Technotes/MacAppPlan-2026-12-14.md).
+//
+// Shared code joins the Mac target folder by folder. Every file under Modules/ is excluded,
+// and each folder already ported is included again: porting a folder adds its four patterns
+// to YUEDU_MAC_PORTED_MODULES. The folders are filtered here because Xcode ignores folder
+// paths in a synchronized group's membership exceptions; only file paths work there.
+// The patterns are fnmatch(3) patterns in which `*` stops at `/`, so each level of nesting
+// needs its own pattern: `F/*` is a folder's own files, `F/*/*` its subfolders' files, and so
+// on. Four levels cover the deepest folder in Modules/ today.
+
+YUEDU_MAC_ALL_MODULES = "$(SRCROOT)/Modules/*" "$(SRCROOT)/Modules/*/*" "$(SRCROOT)/Modules/*/*/*" "$(SRCROOT)/Modules/*/*/*/*" "$(SRCROOT)/Modules/*/*/*/*/*" "$(SRCROOT)/Modules/*/*/*/*/*/*" "$(SRCROOT)/Modules/*/*/*/*/*/*/*"
+
+YUEDU_MAC_PORTED_MODULES = "$(SRCROOT)/Modules/Core/Platform/*" "$(SRCROOT)/Modules/Core/Platform/*/*" "$(SRCROOT)/Modules/Core/Platform/*/*/*" "$(SRCROOT)/Modules/Core/Platform/*/*/*/*"
+
+EXCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_ALL_MODULES)
+INCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_PORTED_MODULES)
