@@ -1887,7 +1887,8 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             from visiblePage: Int,
             direction: UIPageViewController.NavigationDirection,
             animated: Bool,
-            chained: Bool = false
+            chained: Bool = false,
+            readerDriven: Bool = false
         ) {
             let targetPage = target.page
             let turnTrace = pageTurnTrace.beginTapTurn(
@@ -1924,7 +1925,17 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 let landedViewController = self.usesMidSpine
                     ? self.readingPage(of: pageViewController) ?? shownViewController
                     : shownViewController
-                let resolvedPage = self.syncStablePosition(afterShowing: landedViewController, notifyFallback: true)
+                let resolvedPage = self.syncStablePosition(
+                    afterShowing: landedViewController,
+                    notifyFallback: true,
+                    readerDriven: readerDriven
+                )
+                // The session coordinator sends the warm-up after its own transitions. A
+                // fixed-layout book has none, and its engine evicts off-screen pages
+                // (each with a web view) only in `warmUpNext`.
+                if self.sessionCoordinator == nil {
+                    self.warmUpNext(currentGlobalPage: resolvedPage ?? targetPage)
+                }
                 // 自動閱讀's turn is on screen: its own transition, or the chained one its
                 // queued turn became. (A turn that was already playing when it queued
                 // ends here too, unchained, and is not the answer.)
@@ -2893,12 +2904,14 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             }
 
             onUserPageTurnBegan()
+            // The reader's own swipe: the position sentry reads the landing as theirs.
             performProgrammaticTransition(
                 on: pvc,
                 to: target,
                 from: visiblePage,
                 direction: navigationDirection,
-                animated: false
+                animated: false,
+                readerDriven: true
             )
         }
 
