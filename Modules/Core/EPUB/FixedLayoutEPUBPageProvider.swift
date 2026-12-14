@@ -30,20 +30,6 @@ enum FixedLayoutEPUBPageProviderError: LocalizedError {
 }
 
 @MainActor
-enum FixedLayoutEPUBPageProvider {
-    nonisolated static func chapterRefs(from session: PublicationSession) -> [OnlineChapterRef] {
-        session.chapters.map { descriptor in
-            let title = descriptor.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return OnlineChapterRef(
-                index: descriptor.index,
-                title: title.isEmpty ? "Page \(descriptor.index + 1)" : title,
-                url: descriptor.href
-            )
-        }
-    }
-}
-
-@MainActor
 final class FixedLayoutEPUBRenderer {
 
     static let shared = FixedLayoutEPUBRenderer()

@@ -4,7 +4,11 @@ import OSLog
 import os
 import SwiftSoup
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WidgetKit
 import ReadiumShared
 import YueduCoreText
@@ -101,6 +105,9 @@ class BookStore: @MainActor ObservableObject {
         return derived
     }
 
+    // Copies in remote libraries, which the Mac app does not have yet
+    // (Technotes/MacAppPlan-2026-12-14.md).
+    #if os(iOS)
     /// `CopyLookup` (unified library 2c), memoized like `derivedShelf`: per `mutationRevision`
     /// and the remote library connections it was keyed with.
     private struct CopyLookupDerivation {
@@ -119,6 +126,7 @@ class BookStore: @MainActor ObservableObject {
         copyLookupDerivation.withLock { $0 = CopyLookupDerivation(revision: revision, connections: connections, lookup: lookup) }
         return lookup
     }
+    #endif
 
     /// Only explicit shelf members are exposed to shelf, widget and sync clients.
     var books: [ReadingBook] {
@@ -251,6 +259,9 @@ class BookStore: @MainActor ObservableObject {
     /// Unified library 5c-4: the one work index of this shelf, `Works/index.json`, refreshed
     /// when a reader of it asks (`WorkIndexService.current()`). Here, beside the stores it is
     /// built from, so Explore's home and the bookshelf's 作品詳情 (5f) share it.
+    // The work index and the metadata filler read book sources and remote libraries, which
+    // the Mac app does not have yet (Technotes/MacAppPlan-2026-12-14.md).
+    #if os(iOS)
     @MainActor lazy var workIndex = WorkIndexService(
         store: self,
         directory: metadataFileURL.deletingLastPathComponent().appendingPathComponent("Works", isDirectory: true)
@@ -268,6 +279,7 @@ class BookStore: @MainActor ObservableObject {
     @MainActor lazy var filledCovers = FilledCoverIndex()
     /// Phase 3d: when the filler runs. Idle until the app marks it active.
     @MainActor lazy var metadataFill = MetadataFillCoordinator(store: self)
+    #endif
     /// Whether the last load read both the shelf and the reading records. Only then may a
     /// book missing from `records` be taken as gone, and its list and settings removed.
     private(set) var recordsLoadedCompletely = false
@@ -278,7 +290,7 @@ class BookStore: @MainActor ObservableObject {
     private let offShelfReadRecordsDefaults: UserDefaults?
     /// Where opening a book records its genres for AI 推薦 (Discovery Phase 7a-2). Nil for a
     /// store on any shelf but the app's own.
-    private let readingGenres: ReadingGenreRecorder?
+    private let readingGenres: (any BookOpenRecording)?
 
     /// - Parameter legacyReaderSettingsDefaults: where builds before
     ///   `BookReaderSettingsStore` kept the fixed-page reading mode. Only the app's own
@@ -290,7 +302,7 @@ class BookStore: @MainActor ObservableObject {
         metadataFileURL: URL = BookStore.booksMetaFileURL,
         legacyReaderSettingsDefaults: UserDefaults? = nil,
         offShelfReadRecordsDefaults: UserDefaults? = nil,
-        readingGenres: ReadingGenreRecorder? = nil
+        readingGenres: (any BookOpenRecording)? = nil
     ) {
         self.metadataFileURL = metadataFileURL
         self.offShelfReadRecordsDefaults = offShelfReadRecordsDefaults
@@ -318,10 +330,14 @@ class BookStore: @MainActor ObservableObject {
         // One book per work (feedback #16): the app's own shelf — its file, and the store that
         // takes its off-shelf records — merges copies of one work once per launch. A store on
         // any other shelf (every test's) never does.
+        #if os(iOS)
+        // Not on the Mac yet: merging copies of one work reads the work index
+        // (Technotes/MacAppPlan-2026-12-14.md).
         if shelfLoaded && readingRecordsLoaded, metadataFileURL == Self.booksMetaFileURL,
            offShelfReadRecordsDefaults != nil {
             ShelfWorkLaunchMerge.schedule(store: self)
         }
+        #endif
         if let legacyReaderSettingsDefaults {
             readerSettings.migrateLegacyFixedPageReadingModes(
                 from: legacyReaderSettingsDefaults,
@@ -650,7 +666,7 @@ class BookStore: @MainActor ObservableObject {
         // Opening the book counts as acknowledging any new chapters.
         records[idx].hasNewChapterUpdate = false
         saveMeta()
-        readingGenres?.bookOpened(records[idx], metadata: importedMetadata, sources: .shared)
+        readingGenres?.bookOpened(records[idx], metadata: importedMetadata)
     }
 
     /// 從繼續閱讀移除 (unified library 5d-3c): out of 繼續閱讀 until the book is opened again.
@@ -822,111 +838,6 @@ class BookStore: @MainActor ObservableObject {
         saveMeta()
         AppLogger.cache("[PictureOffsets] bookmarks bookId=\(bookId) spine=\(spine) moved=\(count)")
         return true
-    }
-
-    func addTextAnnotation(
-        bookId: UUID,
-        chapterIndex: Int,
-        chapterTitle: String,
-        position: CoreTextReadingPosition,
-        length: Int,
-        excerpt: String,
-        style: AnnotationStyle = .underline,
-        color: AnnotationColor = .yellow,
-        note: String? = nil
-    ) {
-        guard let idx = records.firstIndex(where: { $0.id == bookId }) else { return }
-        let safeLength = max(1, length)
-        let targetRange = NSRange(location: position.charOffset, length: safeLength)
-        // Another text version's highlights index other words; they neither merge nor move.
-        let existingAnnotations = records[idx].bookmarks.indexingReadText(of: bookId).compactMap(\.coreTextTextAnnotation)
-        // 改顏色／樣式時範圍不變，舊標註會被下面的 removeExact 拿掉。新標註要接手它的身分
-        // （id、筆記、建立時間、摘錄），否則「換個顏色」等於刪掉重畫一條新的。
-        let replaced = existingAnnotations.first {
-            $0.spineIndex == position.spineIndex && NSEqualRanges($0.range, targetRange)
-        }
-        let newAnnotation = CoreTextTextAnnotation(
-            id: replaced?.id ?? UUID(),
-            spineIndex: position.spineIndex,
-            range: targetRange,
-            style: style,
-            color: color,
-            note: note ?? replaced?.note
-        )
-        // 若同一範圍已有標註（改顏色/樣式時範圍不變），先移除舊的，避免新舊兩色並存。
-        // 全新選取不會精確命中既有範圍，removeExact 為 no-op。
-        let (cleaned, replacedIDs) = AnnotationStore.removeExact(
-            spineIndex: position.spineIndex,
-            range: targetRange,
-            from: existingAnnotations
-        )
-        let annotation: CoreTextTextAnnotation
-        let absorbedIDs: [UUID]
-        switch AnnotationStore.merge(newAnnotation, into: cleaned).editResult {
-        case .created(let created):
-            annotation = created
-            absorbedIDs = []
-        case .updated(let updated):
-            annotation = updated
-            absorbedIDs = [updated.id]
-        case .merged(let merged, absorbedIDs: let ids):
-            annotation = merged
-            absorbedIDs = ids
-        }
-
-        // 只換掉這次被取代或併入的標註，其他劃線原封不動。以前是把全書劃線整批刪掉再從範圍重建，
-        // 別條的 id、建立時間、摘錄全被洗掉（見 BookStoreTextAnnotationTests）。
-        let consumedIDs = Set(replacedIDs).union(absorbedIDs)
-        let consumed = records[idx].bookmarks.filter { consumedIDs.contains($0.id) }
-        records[idx].bookmarks.removeAll { consumedIDs.contains($0.id) }
-
-        // 沒選到文字時呼叫端送的是頁面開頭（`currentPageExcerpt`），所以範圍沒變就沿用原本的摘錄；
-        // 原本是空的（例如被舊版清掉）才用這次送來的。範圍變大時舊摘錄只涵蓋其中一段，改用這次的。
-        let replacedExcerpt = replaced.flatMap { old in consumed.first { $0.id == old.id }?.excerpt } ?? ""
-        let keepsReplacedExcerpt = NSEqualRanges(annotation.range, targetRange) && !replacedExcerpt.isEmpty
-        records[idx].bookmarks.append(Bookmark(
-            chapterIndex: chapterIndex,
-            chapterTitle: chapterTitle,
-            position: CoreTextReadingPosition(spineIndex: annotation.spineIndex, charOffset: annotation.startOffset),
-            length: annotation.range.length,
-            kind: annotation.style == .highlight ? .highlight : .underline,
-            note: annotation.note ?? "",
-            excerpt: keepsReplacedExcerpt ? replacedExcerpt : excerpt,
-            id: annotation.id,
-            date: consumed.map(\.date).min() ?? Date(),
-            annotationStyle: annotation.style,
-            annotationColor: annotation.color,
-            textVersion: ConvertedTextVersions.shared.version(for: bookId.uuidString),
-            txtIndex: TXTIndexIdentities.shared.stamp(for: bookId.uuidString)
-        ))
-        records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
-        saveMeta()
-    }
-
-    func removeTextAnnotation(
-        bookId: UUID,
-        position: CoreTextReadingPosition,
-        length: Int,
-        style: AnnotationStyle = .underline,
-        color: AnnotationColor = .yellow
-    ) {
-        guard let idx = records.firstIndex(where: { $0.id == bookId }) else { return }
-        let range = NSRange(location: position.charOffset, length: max(1, length))
-        let (_, removedIDs) = AnnotationStore.removeExact(
-            spineIndex: position.spineIndex,
-            range: range,
-            // Only what the page draws: a highlight kept apart can share this range (FB-296).
-            from: records[idx].bookmarks.indexingReadText(of: bookId).compactMap(\.coreTextTextAnnotation)
-        )
-        guard !removedIDs.isEmpty else {
-            AppLogger.cache("劃線：要刪除的範圍沒有完全相同的標註 spine=\(position.spineIndex) range=\(range)")
-            return
-        }
-        // 只刪命中的那一條。以前會把同章其他劃線重建成空摘錄、新 id、新建立時間。
-        let removedIDSet = Set(removedIDs)
-        records[idx].bookmarks.removeAll { removedIDSet.contains($0.id) }
-        records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
-        saveMeta()
     }
 
     /// 找出涵蓋指定範圍的標註書籤。
@@ -1102,10 +1013,13 @@ class BookStore: @MainActor ObservableObject {
         for version in records where version.versionOf == bookId {
             delete(bookId: version.id)
         }
+        #if os(iOS)
+        // The AI and 朗讀 features keep data per book; the Mac app has neither yet.
         Task { @MainActor in
             do { try await AICharacterMemoryService.shared.clear(book: bookId) }
             catch { AppLogger.error("Character memory cleanup failed") }
         }
+        #endif
         if let idx = records.firstIndex(where: { $0.id == bookId }) {
             let book = records[idx]
             recordOffShelfRead(book)
@@ -1140,11 +1054,14 @@ class BookStore: @MainActor ObservableObject {
                         AppLogger.cache("Failed to remove the converted book's original \(original): \(error)")
                     }
                 }
+                #if os(iOS)
+                // Manga and TXT books are not on the Mac yet.
                 if book.resolvedPipelineKind == .manga || book.resolvedPipelineKind == .fixedPage {
                     // Pages extracted at import by builds up to 2.0.7, if this book has any.
                     LocalMangaArchive.removeLegacyExtractedPages(bookId: book.id)
                 }
                 TXTChapterParser.deleteCachedIndexes(bookId: bookId)
+                #endif
                 // Also delete EPUB font resource directory
                 if book.isLegacyParsedEPUB {
                     let assetsDir = book.contentFilename.replacingOccurrences(
@@ -1161,6 +1078,7 @@ class BookStore: @MainActor ObservableObject {
             // legado's chapters go with their book (`ForeignKey.CASCADE`); so does the list here.
             chapterStore.removeChapters(for: bookId)
             importedMetadata.remove(copyID: bookId)
+            #if os(iOS)
             // The 多角色朗讀 cast is keyed by book id and would otherwise outlive the book.
             let globalSettings = GlobalSettings.shared
             let remainingRoleVoices = TTSRoleVoiceCast.clearing(bookID: bookId, in: globalSettings.ttsRoleVoices)
@@ -1170,12 +1088,14 @@ class BookStore: @MainActor ObservableObject {
             // So is the AI's analysis of its chapters and the voices it picked.
             Task { @MainActor in await AIDialogueCastService.shared.clear(book: bookId) }
             // Nothing draws this book's covers any more: release their bitmaps. The
-            // files themselves stay where deletion has always left them.
+            // files themselves stay where deletion has always left them. The Mac app does
+            // not draw covers through this pipeline yet (Technotes/MacAppPlan-2026-12-14.md).
             let coverSources = [book.coverImagePath, book.originalCoverImagePath]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
                 .map { CoverImageSource.bookCover(filename: $0) }
             CoverImagePipeline.shared.invalidate(Set(coverSources))
+            #endif
             records.remove(at: idx)
             // Its files are gone already: a debounced save lost to an app kill brought the
             // record back with nothing behind it.
@@ -1214,7 +1134,12 @@ class BookStore: @MainActor ObservableObject {
                     reads.append(covers)
                     continue
                 }
+                #if os(iOS)
                 group.addTask { await self.downloadCover(bookId: covers.id, coverUrl: url, sourceId: sourceId) }
+                #else
+                // A downloaded cover comes from a book source, which the Mac app does not read yet.
+                _ = (url, sourceId)
+                #endif
             }
             // One book file at a time: opening one is memory-heavy, and there is no network to wait on.
             group.addTask { [reads] in
@@ -1299,6 +1224,9 @@ class BookStore: @MainActor ObservableObject {
 
     // MARK: - Custom cover (封面搜索 / 相簿 / 手動網址)
 
+    #if os(iOS)
+    // Picking a cover is not on the Mac yet: the decode shares the network cover loader
+    // (Technotes/MacAppPlan-2026-12-14.md).
     /// Make a locally picked image (相簿 / 檔案) this book's cover. Downsampled on
     /// the way in, like every network cover, so a 12MP photo does not become a
     /// full-size decode in each shelf row.
@@ -1315,6 +1243,7 @@ class BookStore: @MainActor ObservableObject {
             customCoverUrl: ReadingBook.localCustomCoverMarker
         )
     }
+    #endif
 
     /// Writes the chosen image to the custom-cover directory and points the book
     /// at it.
@@ -1324,7 +1253,7 @@ class BookStore: @MainActor ObservableObject {
     /// that filename, so reusing it leaves every already-rendered row showing the
     /// previous image until the app restarts.
     @MainActor
-    func storeCustomCover(bookId: UUID, image: UIImage, customCoverUrl: String) -> Bool {
+    func storeCustomCover(bookId: UUID, image: PlatformImage, customCoverUrl: String) -> Bool {
         guard let idx = records.firstIndex(where: { $0.id == bookId }),
               let jpeg = image.jpegData(compressionQuality: 0.85) else { return false }
 
@@ -1385,11 +1314,14 @@ class BookStore: @MainActor ObservableObject {
         records[idx].coverImagePath = nil
         if let customPath { removeCoverFile(customPath) }
         saveMetaImmediately()
+        #if os(iOS)
+        // Book sources are not on the Mac yet (Technotes/MacAppPlan-2026-12-14.md).
         downloadCoverIfNeeded(
             bookId: bookId,
             coverUrl: records[idx].coverUrl ?? "",
             sourceId: records[idx].bookSourceId
         )
+        #endif
     }
 
     private func removeCoverFile(_ filename: String) {
@@ -1542,6 +1474,8 @@ class BookStore: @MainActor ObservableObject {
         }
     }
 
+    #if os(iOS)
+    // TXT books are not on the Mac yet (Technotes/MacAppPlan-2026-12-14.md).
     /// Reindexing changes the meaning of chapter numbers. Publish bookmark changes
     /// only after their full metadata snapshot is durably written, and reject edits
     /// made while the migration was measuring source/rendered correspondence.
@@ -1601,6 +1535,7 @@ class BookStore: @MainActor ObservableObject {
         if isShelf { markMetadataPersisted(data, records: output, queueKnows: true); syncWidgetData() }
         else { notePersistedReadingData(data, queueKnows: true) }
     }
+    #endif
 
     private func persistPositionUpdateIfNeeded(
         bookId: UUID,
@@ -1943,9 +1878,13 @@ class BookStore: @MainActor ObservableObject {
             importedMetadata.remove(notIn: bookIDs)
         }
         if didRepair || chapterStore.hasUnwrittenChanges { saveMetaImmediately() }
+        #if os(iOS)
+        // The metadata filler and TXT books are not on the Mac yet
+        // (Technotes/MacAppPlan-2026-12-14.md).
         // Phase 3a-2: the covers the filler gave copies with none, for the shelf.
         Task { @MainActor [weak self] in await self?.refreshFilledCovers() }
         Task { @MainActor [weak self] in await self?.rereadTXTHeaders() }
+        #endif
     }
 
     nonisolated static let txtHeadersReadKey = "yd_txt_headers_read"

@@ -178,117 +178,14 @@ enum ImportedMetadataCapture {
         return scheme == "calibre" || (scheme == nil && identifier.value.lowercased().hasPrefix("calibre:"))
     }
 
-    // MARK: - Remote libraries
-
-    static func remote(
-        item: RemoteLibraryItem,
-        copy: ReadingBook,
-        sourceItem: SourceItemKey,
-        connectionKind: RemoteLibraryKind?,
-        now: Date = Date()
-    ) -> ImportedMetadata {
-        var values: [MetadataValue] = []
-        func add(_ field: MetadataField, _ payload: MetadataPayload?) {
-            guard let payload else { return }
-            values.append(MetadataValue(field: field, value: payload, provider: sourceItem.instance, sourceItem: sourceItem, fetchedAt: now))
-        }
-        add(.intro, text(item.summary))
-        if item.authorNames.count > 1 { add(.authors, texts(item.authorNames)) }
-        // `.texts`, as every other capture writes it: one field has one shape.
-        add(.language, texts([item.language].compactMap { $0 }))
-        let kind = connectionKind ?? .opds
-        let identifiers = item.identifiers.flatMap { SourceRecord.identifiers(inEntryID: $0, connectionKind: kind) }
-            + SourceRecord.identifiers(inEntryID: item.id, connectionKind: kind)
-        return ImportedMetadata(copyID: copy.id, sourceItem: sourceItem, identifiers: unique(identifiers), values: values)
-    }
-
-    // MARK: - Calibre wireless
-
-    /// From the metadata dictionary Calibre sends with a book: `uuid`, `isbn`,
-    /// `identifiers`, `languages`, `tags`, `comments`, `series`, `series_index`, `publisher`
-    /// and `pubdate`.
-    ///
-    /// The copy itself stays a local copy (`sourceItem` is `.copy`), but its values are
-    /// Calibre's: they are attributed to the sending library, so they sit beside the OPF's
-    /// values from the EPUB import instead of replacing them.
-    static func calibre(
-        metadata: [String: CalibreJSON],
-        copy: ReadingBook,
-        libraryID: String,
-        now: Date = Date()
-    ) -> ImportedMetadata {
-        let provider = calibreWirelessInstance(libraryID: libraryID)
-        let calibreItem = SourceItemKey(instance: provider, item: metadata["uuid"]?.string?.lowercased() ?? copy.id.uuidString.lowercased())
-        var values: [MetadataValue] = []
-        func add(_ field: MetadataField, _ payload: MetadataPayload?) {
-            guard let payload else { return }
-            values.append(MetadataValue(field: field, value: payload, provider: provider, sourceItem: calibreItem, fetchedAt: now))
-        }
-        var identifiers: [ExternalIdentifier] = []
-        if let uuid = metadata["uuid"]?.string, let identifier = ExternalIdentifier.normalized(.calibreUUID, uuid) {
-            identifiers.append(identifier)
-        }
-        let isbns = [metadata["isbn"]?.string, metadata["identifiers"]?.object?["isbn"]?.string].compactMap { $0 }
-        identifiers += isbns.compactMap { ExternalIdentifier.normalized(.isbn13, $0) }
-
-        add(.language, texts(metadata["languages"]?.array?.compactMap(\.string) ?? []))
-        add(.tags, texts(metadata["tags"]?.array?.compactMap(\.string) ?? []))
-        add(.intro, text(metadata["comments"]?.string.map(plainText)))
-        add(.series, text(metadata["series"]?.string))
-        if case .number(let index) = metadata["series_index"], index.isFinite, metadata["series"]?.string?.isEmpty == false {
-            add(.seriesIndex, .number(index))
-        }
-        add(.publisher, text(metadata["publisher"]?.string))
-        add(.publishedDate, metadata["pubdate"]?.string.flatMap(isoDate).map(MetadataPayload.date))
-        return ImportedMetadata(copyID: copy.id, sourceItem: .copy(copy.id), identifiers: unique(identifiers), values: values)
-    }
-
-    // MARK: - TXT
-
-    /// What a TXT's own header says beyond title and author: its 文案／内容简介 and 标签 line.
-    /// Nil when it says neither.
-    static func txt(copy: ReadingBook, metadata: TXTBookMetadata, now: Date = Date()) -> ImportedMetadata? {
-        let sourceItem = SourceItemKey.copy(copy.id)
-        var values: [MetadataValue] = []
-        if let intro = text(metadata.intro) {
-            values.append(MetadataValue(field: .intro, value: intro, provider: sourceItem.instance, sourceItem: sourceItem, fetchedAt: now))
-        }
-        if let tags = texts(metadata.tags) {
-            values.append(MetadataValue(field: .tags, value: tags, provider: sourceItem.instance, sourceItem: sourceItem, fetchedAt: now))
-        }
-        guard !values.isEmpty else { return nil }
-        return ImportedMetadata(copyID: copy.id, sourceItem: sourceItem, identifiers: [], values: values)
-    }
-
-    /// A Calibre library that sends books over the wireless connection. It has no
-    /// `RemoteLibraryConnection`, so its id is Calibre's own library id, marked as wireless.
-    static func calibreWirelessInstance(libraryID: String) -> SourceInstanceKey {
-        SourceInstanceKey(type: .calibre, id: "wireless:\(libraryID)")
-    }
-
-    // MARK: - Aozora Bunko
-
-    static func aozora(work: AozoraWork, copy: ReadingBook, sourceItem: SourceItemKey, now: Date = Date()) -> ImportedMetadata {
-        var values = [MetadataValue(field: .language, value: .texts(["ja"]), provider: sourceItem.instance, sourceItem: sourceItem, fetchedAt: now)]
-        if let tags = texts([work.ndc, work.kanaStyle]) {
-            values.append(MetadataValue(field: .tags, value: tags, provider: sourceItem.instance, sourceItem: sourceItem, fetchedAt: now))
-        }
-        return ImportedMetadata(
-            copyID: copy.id,
-            sourceItem: sourceItem,
-            identifiers: [ExternalIdentifier.normalized(.aozoraWork, work.id)].compactMap { $0 },
-            values: values
-        )
-    }
-
     // MARK: - Helpers
 
-    private static func text(_ value: String?) -> MetadataPayload? {
+    static func text(_ value: String?) -> MetadataPayload? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return .text(trimmed)
     }
 
-    private static func texts(_ values: [String]) -> MetadataPayload? {
+    static func texts(_ values: [String]) -> MetadataPayload? {
         var seen = Set<String>()
         let cleaned = values
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -296,67 +193,21 @@ enum ImportedMetadataCapture {
         return cleaned.isEmpty ? nil : .texts(cleaned)
     }
 
-    private static func unique(_ identifiers: [ExternalIdentifier]) -> [ExternalIdentifier] {
+    static func unique(_ identifiers: [ExternalIdentifier]) -> [ExternalIdentifier] {
         var seen = Set<ExternalIdentifier>()
         return identifiers.filter { seen.insert($0).inserted }
     }
 
     /// Descriptions and Calibre comments are often HTML; the sidecar keeps plain text.
     static func plainText(_ html: String) -> String {
-        OPDSClient.plainMetadata(html, limit: 20_000)
+        MetadataPlainText.bounded(html, limit: 20_000)
     }
 
-    private static func isoDate(_ value: String) -> Date? {
+    static func isoDate(_ value: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = formatter.date(from: value) { return date }
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: value)
-    }
-}
-
-// MARK: - Reading a copy's package again
-
-extension ImportedMetadataCapture {
-    /// Reads a local EPUB copy's OPF and writes its sidecar, when it has none yet. A later
-    /// work page calls this; nothing in Phase 1 does (Phase 1 plan, decision 8).
-    @MainActor
-    static func captureIfMissing(copy: ReadingBook, store: BookStore) async {
-        guard store.importedMetadata.read(copyID: copy.id) == nil else { return }
-        await reread(copy: copy, store: store)
-    }
-
-    /// Reads a local EPUB copy's OPF again and merges what it says into the copy's sidecar
-    /// (`ImportedMetadataStore.write`: a value replaces the same field from the same place).
-    /// Remote copies are skipped: the feed that described them is not at hand. Returns whether
-    /// the package was read; a failure is logged.
-    @MainActor
-    @discardableResult
-    static func reread(copy: ReadingBook, store: BookStore) async -> Bool {
-        guard copy.remoteSource == nil, copy.source == "local_epub" else { return false }
-        let url = StorageLocations.bookFile(copy.contentFilename)
-        let package: PublicationSession.LocalPackageMetadata
-        do {
-            package = try await PublicationSession.localPackageMetadata(sourceURL: url)
-        } catch {
-            AppLogger.cache("⟐ imported metadata: the copy's EPUB could not be read", error: error,
-                            context: ["copy": copy.id.uuidString])
-            return false
-        }
-        let metadata = package.metadata
-        let sourceItem = SourceRecord.derived(from: copy, context: .live()).key
-        store.importedMetadata.write(epub(
-            copy: copy,
-            sourceItem: sourceItem,
-            identifiers: package.identifiers,
-            languages: metadata.languages,
-            description: metadata.description,
-            subjects: metadata.subjects.map(\.name),
-            publishers: metadata.publishers.map(\.name),
-            published: metadata.published,
-            series: EPUBSeries(metadata),
-            colophon: EPUBColophon(metadata)
-        ))
-        return true
     }
 }

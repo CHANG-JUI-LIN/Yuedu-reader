@@ -118,8 +118,8 @@ struct CacheStorageRoots: Equatable, Sendable {
             diagnostics: StorageLocations.diagnostics,
             remoteBooks: StorageLocations.remoteLibraryCache,
             networkCovers: StorageLocations.networkCoverCache,
-            exploreHome: ForYouCandidateStore.shared.directory,
-            homeFeeds: HomeFeedPageStore.shared.directory,
+            exploreHome: StorageLocations.exploreCandidateCache,
+            homeFeeds: StorageLocations.homeFeedCache,
             tableOfContents: StorageLocations.tocCache,
             bookInfo: StorageLocations.bookInfoCache
         )

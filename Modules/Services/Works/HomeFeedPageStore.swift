@@ -13,9 +13,7 @@ import Foundation
 /// card from the network are the same card. Regenerable, so in Caches and not backed up; 快取管理
 /// clears it with `ForYouCandidateStore` (探索首頁快取).
 actor HomeFeedPageStore {
-    static let shared = HomeFeedPageStore(
-        directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("HomeFeeds", isDirectory: true))
+    static let shared = HomeFeedPageStore(directory: StorageLocations.homeFeedCache)
 
     /// Rows kept at most; past it the oldest saved go first, down to four fifths. A home has a few
     /// dozen rows; rows of sections since removed are what this drops.

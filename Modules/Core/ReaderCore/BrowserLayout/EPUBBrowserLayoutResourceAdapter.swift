@@ -141,7 +141,7 @@ final class EPUBBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         // a hard timeout, and it rasterizes SVG data URIs through the shared
         // WebView rasterizer. Reused rather than re-implemented so the reader
         // keeps ONE remote/inline image path.
-        #if canImport(UIKit)
+        #if os(iOS)
         if OnlineImageLoader.canLoad(src) {
             let image = await OnlineImageLoader.load(src: src, renderWidth: renderWidth)
             if image == nil {

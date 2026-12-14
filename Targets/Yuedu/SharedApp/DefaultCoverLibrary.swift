@@ -88,18 +88,6 @@ final class DefaultCoverStorageManager: Sendable {
         try imagesDirectoryURL().appendingPathComponent(fileName)
     }
 
-    /// Where a library image lives, from its name alone: no directory creation, no
-    /// `stat`. The shelf resolves one of these per card that falls back to 預設封面,
-    /// so it must stay free of file-system calls; `fileURL` above is for the import
-    /// and delete paths, which want the directory to exist.
-    static func imageLocation(fileName: String) -> URL {
-        StorageLocations.applicationSupportRoot
-            .appendingPathComponent(imagesDirectoryName, isDirectory: true)
-            .appendingPathComponent(fileName, isDirectory: false)
-    }
-
-    private static let imagesDirectoryName = "DefaultCovers"
-
     func delete(fileName: String) {
         guard let url = try? fileURL(fileName: fileName) else { return }
         try? fileManager.removeItem(at: url)
@@ -112,7 +100,7 @@ final class DefaultCoverStorageManager: Sendable {
             appropriateFor: nil,
             create: true
         )
-        return base.appendingPathComponent(Self.imagesDirectoryName, isDirectory: true)
+        return base.appendingPathComponent(StorageLocations.defaultCoversDirectoryName, isDirectory: true)
     }
 }
 

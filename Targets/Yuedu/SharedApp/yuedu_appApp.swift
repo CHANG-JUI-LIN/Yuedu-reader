@@ -11,7 +11,7 @@ struct yuedu_appApp: App {
     @StateObject private var bookStore = BookStore(
         legacyReaderSettingsDefaults: .standard,
         offShelfReadRecordsDefaults: .standard,
-        readingGenres: .shared
+        readingGenres: ReadingGenreRecorder.shared
     )
     @StateObject private var subscriptionStore = SubscriptionStore.shared
     @StateObject private var bookSourceDeepLinkHandler = BookSourceDeepLinkHandler()

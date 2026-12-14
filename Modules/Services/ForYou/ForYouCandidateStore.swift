@@ -25,9 +25,7 @@ struct ForYouCandidates: Codable, Sendable {
 /// for the home's later asks and by 作品詳情's versions (`savedBooks`). An actor, so writes are
 /// atomic and in order.
 actor ForYouCandidateStore {
-    static let shared = ForYouCandidateStore(
-        directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("ForYou", isDirectory: true))
+    static let shared = ForYouCandidateStore(directory: StorageLocations.exploreCandidateCache)
 
     nonisolated let directory: URL
 

@@ -55,6 +55,18 @@ enum StorageLocations {
             .appendingPathComponent("NetworkCovers", isDirectory: true)
     }
 
+    /// 探索's saved source candidates (`ForYouCandidateStore`). Regenerable, so Caches.
+    static var exploreCandidateCache: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ForYou", isDirectory: true)
+    }
+
+    /// 探索's saved home feed pages (`HomeFeedPageStore`). Regenerable, so Caches.
+    static var homeFeedCache: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("HomeFeeds", isDirectory: true)
+    }
+
     // MARK: - App-internal (Application Support)
 
     /// Root for everything the app maintains itself. Backed up like Documents, but
@@ -133,6 +145,17 @@ enum StorageLocations {
             .appendingPathComponent(directory, isDirectory: true)
             .appendingPathComponent(filename, isDirectory: false)
     }
+
+    /// Where a default cover library image lives (`DefaultCoverStorageManager`), from its name
+    /// alone: no directory creation, no `stat`. The shelf resolves one of these per card that
+    /// falls back to 預設封面, so it must stay free of file-system calls.
+    static func defaultCoverFileLocation(_ fileName: String) -> URL {
+        applicationSupportRoot
+            .appendingPathComponent(defaultCoversDirectoryName, isDirectory: true)
+            .appendingPathComponent(fileName, isDirectory: false)
+    }
+
+    static let defaultCoversDirectoryName = "DefaultCovers"
 
     /// Downloaded chapters of online books, per book id.
     static var onlineCache: URL {

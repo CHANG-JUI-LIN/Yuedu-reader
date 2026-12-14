@@ -82,20 +82,13 @@ final class SearchBook: Identifiable {
         Self.makeKey(name: name, author: author)
     }
 
-    /// Generate dedup key: normalize fullwidth/halfwidth, strip whitespace
+    /// Generate dedup key: normalize fullwidth/halfwidth, strip whitespace (`SearchBookKey`).
     static func makeKey(name: String, author: String) -> String {
-        let n = normalize(name)
-        let a = normalize(author)
-        return "\(n)||||\(a)"
+        SearchBookKey.make(name: name, author: author)
     }
 
-    /// Normalize string: strip whitespace/punctuation, convert fullwidth to halfwidth
     private static func normalize(_ s: String) -> String {
-        s.lowercased()
-            .applyingTransform(.fullwidthToHalfwidth, reverse: false)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: " ", with: "")
-            ?? s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        SearchBookKey.normalize(s)
     }
 
     /// Heuristic "same book" test used for 換源, 換封面 and 尋找可用來源.

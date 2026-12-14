@@ -3,7 +3,11 @@ import CryptoKit
 import Foundation
 import ImageIO
 import OSLog
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Vocabulary
 
@@ -105,7 +109,7 @@ enum CoverUnavailableReason: Sendable, Equatable {
 }
 
 enum CoverImageResult: Sendable {
-    case image(UIImage)
+    case image(PlatformImage)
     case unavailable(CoverUnavailableReason)
     /// The source changed on disk while this load was running, so its bitmap was
     /// dropped instead of published. The views showing that source receive a
@@ -114,7 +118,7 @@ enum CoverImageResult: Sendable {
     /// The caller stopped waiting, or nobody wanted the work before it started.
     case cancelled
 
-    var image: UIImage? {
+    var image: PlatformImage? {
         if case .image(let image) = self { return image }
         return nil
     }
@@ -167,7 +171,7 @@ struct CoverImageIO: Sendable {
     /// Pure path arithmetic: no directory creation, no `stat`.
     var locate: @Sendable (CoverImageSource) -> URL
     var read: @Sendable (URL) throws -> Data
-    var decode: @Sendable (Data, CoverPixelSize) -> UIImage?
+    var decode: @Sendable (Data, CoverPixelSize) -> PlatformImage?
     /// Where network covers' bytes are saved, one file per cache key.
     var networkCovers: URL
     /// Saves a network cover's bytes. Creates the directory first: 快取管理 or the
@@ -180,7 +184,7 @@ struct CoverImageIO: Sendable {
             case .bookCover(let filename):
                 return StorageLocations.coverFileLocation(filename)
             case .defaultCover(let fileName):
-                return DefaultCoverStorageManager.imageLocation(fileName: fileName)
+                return StorageLocations.defaultCoverFileLocation(fileName)
             case .indexedCover(let path):
                 return URL(fileURLWithPath: path)
             }
@@ -203,7 +207,7 @@ struct CoverImageIO: Sendable {
 /// from disk. Nil bytes (an inline `data:` cover) are not saved; the address already
 /// is the image.
 struct FetchedNetworkCover: Sendable {
-    let image: UIImage
+    let image: PlatformImage
     let bytes: Data?
 }
 
@@ -212,10 +216,10 @@ struct FetchedNetworkCover: Sendable {
 /// Turns encoded cover bytes into a bitmap that is already decoded and no larger
 /// than its slot needs, so the first draw on the main thread has nothing left to do.
 enum CoverImageDecoder {
-    /// Nil when ImageIO cannot read the bytes. Deliberately no `UIImage(data:)`
+    /// Nil when ImageIO cannot read the bytes. Deliberately no `PlatformImage(data:)`
     /// fallback: that image decodes lazily, at full size, on the main thread, the
     /// cost this type exists to keep off the shelf.
-    static func thumbnail(from data: Data, filling size: CoverPixelSize) -> UIImage? {
+    static func thumbnail(from data: Data, filling size: CoverPixelSize) -> PlatformImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions),
               CGImageSourceGetCount(source) > 0 else { return nil }
@@ -239,7 +243,12 @@ enum CoverImageDecoder {
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else {
             return nil
         }
-        return UIImage(cgImage: cgImage)
+        #if canImport(UIKit)
+        return PlatformImage(cgImage: cgImage)
+        #else
+        // Sized in pixels, as `PlatformImage(cgImage:)` is at scale 1.
+        return NSImage(cgImage: cgImage, size: .zero)
+        #endif
     }
 
     /// The long edge at which an image of this size covers `box`'s 2:3 portrait
@@ -483,7 +492,7 @@ final class CoverImagePipeline: @unchecked Sendable {
         var lastSummaryAt: TimeInterval = 0
     }
 
-    private let memory: NSCache<NSString, UIImage>
+    private let memory: NSCache<NSString, PlatformImage>
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let inflight = CoverInflightStore()
     private let executor: CoverLoadExecutor
@@ -512,7 +521,7 @@ final class CoverImagePipeline: @unchecked Sendable {
         now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         logsSummaries: Bool = UserDefaults.standard.bool(forKey: "yd_cover_pipeline_diagnostics")
     ) {
-        let memory = NSCache<NSString, UIImage>()
+        let memory = NSCache<NSString, PlatformImage>()
         // Entries carry their decoded-bitmap byte size as cost. NSCache still empties
         // itself under memory pressure regardless of the limit.
         memory.totalCostLimit = memoryCostLimit
@@ -529,7 +538,7 @@ final class CoverImagePipeline: @unchecked Sendable {
     // MARK: Memory lookup
 
     /// The decoded bitmap for exactly this request, if memory has it.
-    func cachedImage(for request: CoverImageRequest) -> UIImage? {
+    func cachedImage(for request: CoverImageRequest) -> PlatformImage? {
         memory.object(forKey: request.memoryKey)
     }
 
@@ -544,7 +553,7 @@ final class CoverImagePipeline: @unchecked Sendable {
 
     /// The largest decoded size memory holds for `source`, for callers that only need
     /// "what this cover looks like" and can scale, like the open-book transition.
-    func largestCachedImage(for source: CoverImageSource) -> UIImage? {
+    func largestCachedImage(for source: CoverImageSource) -> PlatformImage? {
         for size in CoverPixelSize.all.reversed() {
             if let image = memory.object(forKey: CoverImageRequest(source: source, size: size).memoryKey) {
                 return image
@@ -623,11 +632,11 @@ final class CoverImagePipeline: @unchecked Sendable {
     // against its address, like Legado's (Glide's) disk cache: it goes when 快取管理
     // clears 封面 or automatic cleanup (`CacheAutoCleaner`) pushes it out.
 
-    func cachedNetworkImage(forKey key: String) -> UIImage? {
+    func cachedNetworkImage(forKey key: String) -> PlatformImage? {
         memory.object(forKey: Self.networkMemoryKey(key))
     }
 
-    func storeNetworkImage(_ image: UIImage, forKey key: String) {
+    func storeNetworkImage(_ image: PlatformImage, forKey key: String) {
         memory.setObject(image, forKey: Self.networkMemoryKey(key), cost: Self.bitmapCost(of: image))
     }
 
@@ -639,9 +648,9 @@ final class CoverImagePipeline: @unchecked Sendable {
     func coalescedNetworkLoad(
         key: String,
         abandonment: CoverInflightStore.Abandonment = .finishWork,
-        decode: @escaping @Sendable (Data) -> UIImage?,
+        decode: @escaping @Sendable (Data) -> PlatformImage?,
         _ fetch: @escaping @Sendable () async -> FetchedNetworkCover?
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         let result = await inflight.result(
             for: "network|\(key)",
             abandonment: abandonment,
@@ -749,7 +758,7 @@ final class CoverImagePipeline: @unchecked Sendable {
     /// or decoded is logged and the cover is fetched (and saved over it) instead.
     private func savedNetworkCover(
         forKey key: String,
-        decode: @escaping @Sendable (Data) -> UIImage?
+        decode: @escaping @Sendable (Data) -> PlatformImage?
     ) async -> CoverImageResult {
         let url = networkCoverLocation(forKey: key)
         return await executor.run(
@@ -988,8 +997,12 @@ final class CoverImagePipeline: @unchecked Sendable {
 
     /// What a bitmap holds in memory once decoded, the number the budget counts in.
     /// Not the file size: a 90 KB JPEG decodes to a megabyte.
-    static func bitmapCost(of image: UIImage) -> Int {
+    static func bitmapCost(of image: PlatformImage) -> Int {
+        #if canImport(UIKit)
         guard let cgImage = image.cgImage else { return 1 }
+        #else
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 1 }
+        #endif
         return cgImage.bytesPerRow * cgImage.height
     }
 }

@@ -288,12 +288,7 @@ struct OPDSClient {
 
     /// Feed metadata may carry markup; both parsers reduce it to bounded plain text.
     static func plainMetadata(_ value: String, limit: Int) -> String {
-        let bounded = String(value.prefix(limit * 4))
-        do { return String(try SwiftSoup.parse(bounded).text().prefix(limit)) }
-        catch {
-            AppLogger.error("Unable to sanitize OPDS metadata: \(error)")
-            return String(bounded.prefix(limit))
-        }
+        MetadataPlainText.bounded(value, limit: limit)
     }
 
     /// What the Atom parser leaves where a block element (p, div, br, li) ended, so that a

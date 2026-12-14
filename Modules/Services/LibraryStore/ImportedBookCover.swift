@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// An imported book's own cover, read again from the book's file the way its import read it
 /// (`BookStore.importEpub`, `importLocalPDF`, `importLocalManga`, `importLocalAudiobook`).
@@ -38,14 +42,20 @@ enum ImportedBookCover {
         switch format {
         case .epub:
             data = await PublicationSession.extractCoverImage(sourceURL: file)?.jpegData(compressionQuality: 0.85)
+        #if os(iOS)
         case .pdf:
             data = LocalPDFArchive.coverImageData(from: file)
         case .comic:
             data = await LocalMangaArchive.coverImageData(from: file)?.data
+        #else
+        case .pdf, .comic:
+            // PDF and comic books are not on the Mac yet (Technotes/MacAppPlan-2026-12-14.md).
+            data = nil
+        #endif
         case .audio:
             do {
                 let artwork = try await LocalAudiobookArchive.inspectSingleFile(url: file).coverImageData
-                data = artwork.flatMap { UIImage(data: $0)?.jpegData(compressionQuality: 0.88) }
+                data = artwork.flatMap { PlatformImage(data: $0)?.jpegData(compressionQuality: 0.88) }
             } catch {
                 AppLogger.cache("⟐ audiobook track could not be read for its cover", error: error)
                 return nil

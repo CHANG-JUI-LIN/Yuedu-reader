@@ -36,7 +36,7 @@ struct OffShelfReadRecords: Equatable {
 
     /// One book, whatever its title's width and spacing — the key search results merge by.
     static func bookKey(title: String, author: String) -> String {
-        SearchBook.makeKey(name: title, author: author)
+        SearchBookKey.make(name: title, author: author)
     }
 
     /// Notes a book read, or being read, that is not on the shelf.

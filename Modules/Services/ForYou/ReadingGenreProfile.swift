@@ -133,6 +133,12 @@ actor ReadingGenreRecorder {
     }
 }
 
+extension ReadingGenreRecorder: BookOpenRecording {
+    nonisolated func bookOpened(_ book: ReadingBook, metadata: ImportedMetadataStore) {
+        bookOpened(book, metadata: metadata, sources: .shared)
+    }
+}
+
 /// The local JSON files under `Application Support/ForYou` (the reading genres): a missing file
 /// is absent; one that cannot be read or decoded is absent and logged; a failed write is logged.
 enum ForYouFile {
