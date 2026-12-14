@@ -12,7 +12,8 @@ struct ReplaceRule: Identifiable, Codable {
     /// Regex or literal pattern to match.
     var pattern: String
 
-    /// Replacement string.  Use `$1`, `$2` etc. for capture-group references.
+    /// Replacement string.  Use `$1`, `$2` etc. for capture-group references. On a regex
+    /// rule, a replacement starting with `@js:` is a script run per match (`ReplaceRuleScript`).
     var replacement: String = ""
 
     /// Whether `pattern` is treated as a regular expression.
