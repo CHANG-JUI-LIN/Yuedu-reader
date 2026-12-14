@@ -1,11 +1,5 @@
 import SwiftUI
 
-struct WebDAVDirectoryRoute: Hashable {
-    let connectionID: String
-    let url: URL
-    let title: String
-}
-
 struct WebDAVDirectoryView: View {
     let route: WebDAVDirectoryRoute
     @ObservedObject private var catalogStore = RemoteLibraryConnectionStore.shared
