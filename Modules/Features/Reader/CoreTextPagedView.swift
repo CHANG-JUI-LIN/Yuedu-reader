@@ -3012,6 +3012,13 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                             notify: true
                         )
                         self.warmUpNext(currentGlobalPage: landing.page)
+                    } else if let pvc = self.coverPageViewController,
+                              let shown = pvc.viewControllers?.first,
+                              let page = (shown as? any PageIndexProviding)?.globalPageIndex {
+                        // The page stayed. A tap or volume-key turn that came in during the
+                        // drag was dropped, but it had already moved the page binding on:
+                        // put it back on the page shown, or 書籤 acts on the next page.
+                        self.publishCurrentPage(page, notify: false)
                     }
                     self.resetCoverOverlay()
                     if let pvc = self.coverPageViewController {
