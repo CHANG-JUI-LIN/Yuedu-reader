@@ -1,6 +1,11 @@
 import YueduCoreText
+import YueduCoreTextTypography
 import CoreGraphics
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import ReadiumShared
 
 /// EPUB style resolver: encapsulates CSS @import inlining, @font-face fetching, and font registration logic.
@@ -240,7 +245,7 @@ final class EPUBStyleResolver {
         let faces: [String: RegisteredFontFace]
         let variants: [String: [RegisteredFontFace]]
 
-        nonisolated func resolve(families: [String], weight: Int, italic: Bool, size: CGFloat) -> UIFont? {
+        nonisolated func resolve(families: [String], weight: Int, italic: Bool, size: CGFloat) -> PlatformFont? {
             let normalizedFamilies = families
                 .map(EPUBStyleResolver.normalizeFontName)
                 .filter { !$0.isEmpty }
@@ -252,19 +257,19 @@ final class EPUBStyleResolver {
             // CSS font-family is a glyph fallback list, not just a search for the
             // first installed name. Resolve aliases before building the cascade so
             // subset EPUB faces can hand missing characters to the next authored face.
-            var rangedOnly: [UIFont] = []
-            var fonts = families.compactMap { authoredName -> UIFont? in
+            var rangedOnly: [PlatformFont] = []
+            var fonts = families.compactMap { authoredName -> PlatformFont? in
                 let family = EPUBStyleResolver.normalizeFontName(authoredName)
                 guard !family.isEmpty else { return nil }
-                let baseFont: UIFont?
+                let baseFont: PlatformFont?
                 let face = bestVariant(for: family, weight: weight, italic: italic)
                 if let face {
-                    baseFont = UIFont(name: face.postScriptName, size: size)
-                        ?? UIFont(name: face.familyName, size: size)
+                    baseFont = PlatformFont(name: face.postScriptName, size: size)
+                        ?? PlatformFont(name: face.familyName, size: size)
                 } else {
                     let name = authoredName.trimmingCharacters(in:
                         .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
-                    baseFont = UIFont(name: name, size: size)
+                    baseFont = PlatformFont(name: name, size: size)
                 }
                 guard var font = baseFont else { return nil }
                 if weight >= 600 {
@@ -273,10 +278,10 @@ final class EPUBStyleResolver {
                 if italic {
                     var traits = font.fontDescriptor.symbolicTraits
                     traits.insert(.traitItalic)
-                    if let descriptor = font.fontDescriptor.withSymbolicTraits(traits) {
-                        font = UIFont(descriptor: descriptor, size: size)
+                    if let descriptor = font.fontDescriptor.withSymbolicTraitsIfAvailable(traits) {
+                        font = PlatformFont.resolving(descriptor, size: size)
                     } else {
-                        font = HTMLAttributedStringBuilder.synthesizedObliqueFont(from: font)
+                        font = FontTraits.synthesizedObliqueFont(from: font)
                     }
                 }
                 if face?.isPrimaryCandidate == false {
@@ -295,7 +300,7 @@ final class EPUBStyleResolver {
                 .cascadeList: fonts.dropFirst().map(\.fontDescriptor)
             ])
             return ReaderFontCascade.preservingPrimary(
-                UIFont(descriptor: descriptor, size: size), size: size, isBoldRequested: weight >= 600
+                PlatformFont.resolving(descriptor, size: size), size: size, isBoldRequested: weight >= 600
             )
         }
 
@@ -648,11 +653,11 @@ final class EPUBStyleResolver {
         return result
     }
 
-    private func fontCascadeDescriptors(size: CGFloat) -> [UIFontDescriptor] {
+    private func fontCascadeDescriptors(size: CGFloat) -> [PlatformFontDescriptor] {
         ReaderFontCascade.descriptors(size: size)
     }
 
-    private func addFontFallbacks(to font: UIFont, size: CGFloat) -> UIFont {
+    private func addFontFallbacks(to font: PlatformFont, size: CGFloat) -> PlatformFont {
         ReaderFontCascade.preservingPrimary(font, size: size)
     }
 }

@@ -1,10 +1,14 @@
 import YueduCoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A layout configuration's font resolver. Sendable: continuous layout calls it off the
 /// main actor, and the configuration it goes into moves there with the chapter.
-typealias BrowserFontResolver = @Sendable ([String], Int, Bool, CGFloat) -> UIFont?
+typealias BrowserFontResolver = @Sendable ([String], Int, Bool, CGFloat) -> PlatformFont?
 
 /// What the browser-layout engine needs from a book. Implemented by an EPUB
 /// adapter (Core layer); the engine never touches Readium or UI types.
@@ -36,14 +40,14 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     /// `renderWidth` is the content width the chapter lays out at; `data:` and
     /// remote sources go through `OnlineImageLoader`, which needs it to
     /// rasterize and downsample.
-    func prefetchImages(forChapter index: Int, html: String, renderWidth: CGFloat) async -> [String: UIImage]
+    func prefetchImages(forChapter index: Int, html: String, renderWidth: CGFloat) async -> [String: PlatformImage]
 
     /// Resolves ONE image source to bytes. Same routing as `prefetchImages`
     /// (publication resource / `data:` / remote), so a source fetched here and a
     /// source fetched there can never disagree.
-    func loadImage(forChapter index: Int, source: String, renderWidth: CGFloat) async -> UIImage?
+    func loadImage(forChapter index: Int, source: String, renderWidth: CGFloat) async -> PlatformImage?
     /// Resolves CSS font families (including registered @font-face families)
-    /// to a concrete UIFont; nil falls back to UIFont(name:).
+    /// to a concrete PlatformFont; nil falls back to PlatformFont(name:).
     func fontResolver() -> BrowserFontResolver?
     /// The language the publication declares. CJK typography follows the text's own
     /// script and falls back to this only when the text shows none.

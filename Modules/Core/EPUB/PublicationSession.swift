@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import CryptoKit
 import os
 // Covers `Publication`, held by the Sendable `PublicationSession`. Readium marks it Sendable from
@@ -904,7 +908,7 @@ final class PublicationSession: Sendable {
         return session
     }
 
-    static func extractCoverImage(sourceURL: URL) async -> UIImage? {
+    static func extractCoverImage(sourceURL: URL) async -> PlatformImage? {
         let publication: Publication
         do {
             publication = try await openPublication(sourceURL: sourceURL)

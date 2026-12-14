@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 字重 of the reader's body text (FB-71), on the CSS scale: 100 thinnest, 400 regular,
 /// 700 bold, 900 heaviest.
@@ -44,7 +48,7 @@ enum ReaderBodyFontWeight {
         return min(max(weight - assumed + body, range.lowerBound), range.upperBound)
     }
 
-    static func uiFontWeight(_ weight: Int) -> UIFont.Weight {
+    static func uiFontWeight(_ weight: Int) -> PlatformFont.Weight {
         switch clamped(weight) {
         case 100: return .ultraLight
         case 200: return .thin

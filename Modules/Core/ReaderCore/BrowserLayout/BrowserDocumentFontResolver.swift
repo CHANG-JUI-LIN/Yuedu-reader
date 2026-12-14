@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Reuses font resolution within one prepared document. CSS/fonts have already
 /// been registered before its resolver is created. A new document gets a new
@@ -17,11 +21,11 @@ final class BrowserDocumentFontResolver: @unchecked Sendable {
     }
 
     private struct Resolution {
-        let font: UIFont?
+        let font: PlatformFont?
     }
 
     private let lock = NSLock()
-    private let resolveFont: ([String], Int, Bool, CGFloat) -> UIFont?
+    private let resolveFont: ([String], Int, Bool, CGFloat) -> PlatformFont?
     private let capacity: Int
     private var resolutions: [Key: Resolution] = [:]
     private var requests = 0
@@ -30,12 +34,12 @@ final class BrowserDocumentFontResolver: @unchecked Sendable {
     var resolutionCount: Int { lock.withLock { resolved } }
     var retainedCount: Int { lock.withLock { resolutions.count } }
 
-    init(capacity: Int = 128, resolve: @escaping ([String], Int, Bool, CGFloat) -> UIFont?) {
+    init(capacity: Int = 128, resolve: @escaping ([String], Int, Bool, CGFloat) -> PlatformFont?) {
         self.capacity = max(0, capacity)
         self.resolveFont = resolve
     }
 
-    func resolve(families: [String], weight: Int, italic: Bool, size: CGFloat) -> UIFont? {
+    func resolve(families: [String], weight: Int, italic: Bool, size: CGFloat) -> PlatformFont? {
         lock.withLock {
             requests += 1
             let key = Key(families: families, weight: weight, italic: italic, size: size)

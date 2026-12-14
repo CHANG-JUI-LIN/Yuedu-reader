@@ -1,10 +1,14 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Weight
 
-/// Font weight for the in-content chapter title. Maps to a `UIFont.Weight`.
+/// Font weight for the in-content chapter title. Maps to a `PlatformFont.Weight`.
 /// Kept as a small closed set (not a raw float) so the picker and presets stay
 /// legible; the renderer synthesises the weight for fonts without a native face.
 enum ChapterTitleWeight: String, Codable, CaseIterable, Sendable {
@@ -14,7 +18,7 @@ enum ChapterTitleWeight: String, Codable, CaseIterable, Sendable {
     case semibold
     case bold
 
-    var uiFontWeight: UIFont.Weight {
+    var uiFontWeight: PlatformFont.Weight {
         switch self {
         case .light: return .light
         case .regular: return .regular

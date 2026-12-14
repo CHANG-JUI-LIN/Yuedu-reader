@@ -3,12 +3,6 @@ import Foundation
 import UIKit
 import YueduCoreTextTypography
 
-struct ResolvedFontRequest: Hashable {
-    let family: String
-    let weight: Int
-    let italic: Bool
-}
-
 enum HTMLStyledASTRenderableNodeConverter {
     enum WhitespacePolicy: Equatable {
         /// CSS-like inline flow used by EPUB: preserve authored inline separators (including
