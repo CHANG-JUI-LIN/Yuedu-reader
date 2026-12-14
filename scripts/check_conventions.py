@@ -23,6 +23,11 @@ line does not count. One line counts once per check.
                       `try?`.
   timing-wait         Modules/, Targets/
                       `Task.sleep(`, `asyncAfter(`.
+  silent-read         Modules/, Targets/
+                      `try?` on a line that reads or decodes: `.decode(`, `Data(contentsOf`,
+                      `String(contentsOf`, `contentsOfFile`, `PropertyListSerialization`,
+                      `JSONSerialization.jsonObject`. A read that fails is not an empty store:
+                      a store reads its own data through `StoredFile` / `StoredDefaults`.
 
 A justified line is exempt when it, or the line above it, carries
 `// convention-allow: <check-id> <reason>` — the reason is required.
@@ -114,6 +119,16 @@ CHECKS = (
             "Modules/Services/RSS",
             "Modules/Services/OPDS",
         ),
+    ),
+    Check(
+        id="silent-read",
+        message="a failed read or decode is not an empty store: read a store's own file or "
+                "UserDefaults value through StoredFile / StoredDefaults (only a missing one is "
+                "empty), or do/catch and log through AppLogger",
+        pattern=re.compile(
+            r"\btry\?.*?(?:\.decode\(|\bData\(\s*contentsOf|\bString\(\s*contentsOf|contentsOfFile"
+            r"|\bPropertyListSerialization\b|\bJSONSerialization\s*\.\s*jsonObject)"),
+        include=SCAN_ROOTS,
     ),
     Check(
         id="timing-wait",
