@@ -167,14 +167,13 @@ enum ReaderCommentBubbleCustomStyleLibrary {
         data: Data?
     ) -> V2DecodingResult {
         guard keyExists else { return .missing }
-        guard let data,
-              let styles = try? JSONDecoder().decode(
-                  [ReaderCommentBubbleCustomStyle].self,
-                  from: data
-              ) else {
+        guard let data else { return .invalid }
+        do {
+            return .valid(try JSONDecoder().decode([ReaderCommentBubbleCustomStyle].self, from: data))
+        } catch {
+            AppLogger.error("Comment bubble styles could not be decoded", error: error, context: ["bytes": data.count])
             return .invalid
         }
-        return .valid(styles)
     }
 
     static func uniqued(

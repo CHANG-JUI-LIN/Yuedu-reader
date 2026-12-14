@@ -371,8 +371,8 @@ extension GlobalSettings {
     }
 
     static func loadRootTabIconAssets() -> [RootTabIconAsset] {
-        guard let data = UserDefaults.standard.data(forKey: rootTabIconAssetsKey),
-              let decoded = try? JSONDecoder().decode([RootTabIconAsset].self, from: data) else {
+        guard let decoded = StoredDefaults.load([RootTabIconAsset].self, key: rootTabIconAssetsKey,
+                                                named: "Tab icons") else {
             return []
         }
         return decoded.filter { asset in
@@ -382,12 +382,10 @@ extension GlobalSettings {
 
     static func saveRootTabIconAssets(_ assets: [RootTabIconAsset]) {
         if assets.isEmpty {
-            UserDefaults.standard.removeObject(forKey: rootTabIconAssetsKey)
+            StoredDefaults.remove(key: rootTabIconAssetsKey, named: "Tab icons")
             return
         }
-        if let data = try? JSONEncoder().encode(assets) {
-            UserDefaults.standard.set(data, forKey: rootTabIconAssetsKey)
-        }
+        StoredDefaults.save(assets, key: rootTabIconAssetsKey, named: "Tab icons")
     }
 
     func rootTabIconAsset(for tab: RootTabItem, slot: RootTabIconSlot) -> RootTabIconAsset? {

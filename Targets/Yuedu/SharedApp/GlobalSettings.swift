@@ -1360,24 +1360,13 @@ class GlobalSettings {
     /// 我的預設; built-in styles live in `ReadingStyleLibrary`.
     var customReadingStyles: [ReadingStyle] {
         didSet {
-            do {
-                UserDefaults.standard.set(try JSONEncoder().encode(customReadingStyles),
-                                          forKey: Self.customReadingStylesKey)
-            } catch {
-                AppLogger.error("⟐ saved reading styles not stored", error: error)
-            }
+            StoredDefaults.save(customReadingStyles, key: Self.customReadingStylesKey, named: "Saved reading styles")
         }
     }
     nonisolated static let customReadingStylesKey = "yd_reading_styles_custom_v1"
 
     private static func loadCustomReadingStyles() -> [ReadingStyle] {
-        guard let data = UserDefaults.standard.data(forKey: customReadingStylesKey) else { return [] }
-        do {
-            return try JSONDecoder().decode([ReadingStyle].self, from: data)
-        } catch {
-            AppLogger.error("⟐ saved reading styles unreadable", error: error)
-            return []
-        }
+        StoredDefaults.load([ReadingStyle].self, key: customReadingStylesKey, named: "Saved reading styles") ?? []
     }
 
     /// This book's own reading setup, worn over the theme's and the shared one while the
@@ -1417,12 +1406,11 @@ class GlobalSettings {
     var appearanceCardBackground: AppearanceCardBackground? {
         didSet {
             updateActiveThemeExtras { $0.cardBackground = appearanceCardBackground }
-            guard let appearanceCardBackground,
-                  let data = try? JSONEncoder().encode(appearanceCardBackground) else {
-                UserDefaults.standard.removeObject(forKey: Self.appearanceCardBackgroundKey)
+            guard let appearanceCardBackground else {
+                StoredDefaults.remove(key: Self.appearanceCardBackgroundKey, named: "Card background")
                 return
             }
-            UserDefaults.standard.set(data, forKey: Self.appearanceCardBackgroundKey)
+            StoredDefaults.save(appearanceCardBackground, key: Self.appearanceCardBackgroundKey, named: "Card background")
         }
     }
     var appearanceUsesSeparateDarkTheme: Bool {
@@ -1756,9 +1744,7 @@ class GlobalSettings {
     }
     var userFonts: [UserFontInfo] {
         didSet {
-            if let data = try? JSONEncoder().encode(userFonts) {
-                UserDefaults.standard.set(data, forKey: "yd_user_fonts")
-            }
+            StoredDefaults.save(userFonts, key: "yd_user_fonts", named: "Imported fonts")
         }
     }
 
@@ -2544,6 +2530,10 @@ class GlobalSettings {
             keyExists: defaults.object(forKey: Self.commentBubbleCustomStylesV2Key) != nil,
             data: defaults.data(forKey: Self.commentBubbleCustomStylesV2Key)
         )
+        if case .invalid = v2DecodingResult, let data = defaults.data(forKey: Self.commentBubbleCustomStylesV2Key) {
+            // Both invalid cases below write over it, now or at the next edit.
+            StoredDefaults.keepAside(data, key: Self.commentBubbleCustomStylesV2Key, named: "Comment bubble styles")
+        }
         switch v2DecodingResult {
         case .valid(let decodedStyles):
             loadedCustomStyles = ReaderCommentBubbleCustomStyleLibrary.uniqued(decodedStyles)
@@ -2620,9 +2610,9 @@ class GlobalSettings {
         customAppearanceThemes = Self.loadCustomAppearanceThemes()
         appearanceBuiltInThemeColors = Self.loadAppearanceBuiltInThemeColors()
         appearancePageBackgrounds = Self.loadPageBackgrounds()
-        appearanceCardBackground = UserDefaults.standard
-            .data(forKey: Self.appearanceCardBackgroundKey)
-            .flatMap { try? JSONDecoder().decode(AppearanceCardBackground.self, from: $0) }
+        appearanceCardBackground = StoredDefaults.load(
+            AppearanceCardBackground.self, key: Self.appearanceCardBackgroundKey, named: "Card background"
+        )
         appearanceFollowsSystem =
             (UserDefaults.standard.object(forKey: Self.appearanceFollowsSystemKey) as? Bool)
             ?? Self.defaultAppearanceFollowsSystem
@@ -2680,13 +2670,7 @@ class GlobalSettings {
             ?? Self.defaultRootTabIconSize
         rootTabIconSize = Self.sanitizedRootTabIconSize(loadedRootTabIconSize)
         rootTabIconAssets = Self.loadRootTabIconAssets()
-        let decodedUserFonts: [UserFontInfo]
-        if let fontData = UserDefaults.standard.data(forKey: "yd_user_fonts"),
-           let decodedFonts = try? JSONDecoder().decode([UserFontInfo].self, from: fontData) {
-            decodedUserFonts = decodedFonts
-        } else {
-            decodedUserFonts = []
-        }
+        let decodedUserFonts = StoredDefaults.load([UserFontInfo].self, key: "yd_user_fonts", named: "Imported fonts") ?? []
         userFonts = decodedUserFonts
         selectedReaderFontPostScript = UserDefaults.standard.string(forKey: "yd_reader_font_postscript")
         let storedGlobalFont = UserDefaults.standard.string(forKey: Self.globalFontPostScriptKey)
@@ -2941,8 +2925,7 @@ class GlobalSettings {
     private static func saveCommentBubbleCustomStyles(
         _ styles: [ReaderCommentBubbleCustomStyle]
     ) {
-        let encodedStyles = (try? JSONEncoder().encode(styles)) ?? Data("[]".utf8)
-        UserDefaults.standard.set(encodedStyles, forKey: commentBubbleCustomStylesV2Key)
+        StoredDefaults.save(styles, key: commentBubbleCustomStylesV2Key, named: "Comment bubble styles")
     }
 
     private static func saveCommentBubbleSelectedCustomStyleID(_ id: UUID?) {
@@ -2960,8 +2943,8 @@ class GlobalSettings {
 
     private static func loadChapterTitleStyle() -> ChapterTitleStyle {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: chapterTitleStyleKey),
-           let decoded = try? JSONDecoder().decode(ChapterTitleStyle.self, from: data) {
+        if let decoded = StoredDefaults.load(ChapterTitleStyle.self, key: chapterTitleStyleKey,
+                                             named: "Chapter title style", defaults: defaults) {
             return decoded.sanitized()
         }
         // One-time migration from the legacy loose fields. They always resolve
@@ -2987,20 +2970,16 @@ class GlobalSettings {
     }
 
     private static func saveChapterTitleStyle(_ style: ChapterTitleStyle) {
-        guard let data = try? JSONEncoder().encode(style) else { return }
-        UserDefaults.standard.set(data, forKey: chapterTitleStyleKey)
+        StoredDefaults.save(style, key: chapterTitleStyleKey, named: "Chapter title style")
     }
 
     private static func loadChapterTitleCustomPresets() -> [ChapterTitleStylePreset] {
-        guard let data = UserDefaults.standard.data(forKey: chapterTitleCustomPresetsKey),
-              let decoded = try? JSONDecoder().decode([ChapterTitleStylePreset].self, from: data)
-        else { return [] }
-        return decoded
+        StoredDefaults.load([ChapterTitleStylePreset].self, key: chapterTitleCustomPresetsKey,
+                            named: "Chapter title presets") ?? []
     }
 
     private static func saveChapterTitleCustomPresets(_ presets: [ChapterTitleStylePreset]) {
-        let encoded = (try? JSONEncoder().encode(presets)) ?? Data("[]".utf8)
-        UserDefaults.standard.set(encoded, forKey: chapterTitleCustomPresetsKey)
+        StoredDefaults.save(presets, key: chapterTitleCustomPresetsKey, named: "Chapter title presets")
     }
 
     // MARK: - Regex Highlight Configuration
@@ -3009,8 +2988,8 @@ class GlobalSettings {
         oldGlobalEnabled: Bool
     ) -> RegexHighlightConfiguration {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: regexHighlightConfigurationKey),
-           let decoded = try? JSONDecoder().decode(RegexHighlightConfiguration.self, from: data) {
+        if let decoded = StoredDefaults.load(RegexHighlightConfiguration.self, key: regexHighlightConfigurationKey,
+                                             named: "Highlight rules", defaults: defaults) {
             let sanitized = decoded.sanitized()
             if sanitized != decoded {
                 saveRegexHighlightConfiguration(sanitized)
@@ -3032,26 +3011,18 @@ class GlobalSettings {
     private static func saveRegexHighlightConfiguration(
         _ configuration: RegexHighlightConfiguration
     ) {
-        guard let data = try? JSONEncoder().encode(configuration.sanitized()) else { return }
-        UserDefaults.standard.set(data, forKey: regexHighlightConfigurationKey)
+        StoredDefaults.save(configuration.sanitized(), key: regexHighlightConfigurationKey, named: "Highlight rules")
     }
 
     // MARK: - Dialogue bubble style
 
     private static func loadDialogueBubbleStyle() -> ReaderDialogueBubbleStyle {
-        guard let data = UserDefaults.standard.data(forKey: dialogueBubbleStyleKey),
-              let decoded = try? JSONDecoder().decode(
-                  ReaderDialogueBubbleStyle.self,
-                  from: data
-              ) else {
-            return .default
-        }
-        return decoded.sanitized()
+        StoredDefaults.load(ReaderDialogueBubbleStyle.self, key: dialogueBubbleStyleKey,
+                            named: "Dialogue bubble style")?.sanitized() ?? .default
     }
 
     private static func saveDialogueBubbleStyle(_ style: ReaderDialogueBubbleStyle) {
-        guard let data = try? JSONEncoder().encode(style.sanitized()) else { return }
-        UserDefaults.standard.set(data, forKey: dialogueBubbleStyleKey)
+        StoredDefaults.save(style.sanitized(), key: dialogueBubbleStyleKey, named: "Dialogue bubble style")
     }
 
     /// Add or replace a user preset (matched by id).
@@ -3211,39 +3182,27 @@ class GlobalSettings {
     }
 
     private static func loadImportedTTSSources() -> [ImportedTTSSource] {
-        guard let data = UserDefaults.standard.data(forKey: "yd_imported_tts_sources"),
-              let decoded = try? JSONDecoder().decode([ImportedTTSSource].self, from: data) else {
-            return []
-        }
-        return decoded
+        StoredDefaults.load([ImportedTTSSource].self, key: "yd_imported_tts_sources", named: "Imported voices") ?? []
     }
 
     private static func saveImportedTTSSources(_ sources: [ImportedTTSSource]) {
         if sources.isEmpty {
-            UserDefaults.standard.removeObject(forKey: "yd_imported_tts_sources")
+            StoredDefaults.remove(key: "yd_imported_tts_sources", named: "Imported voices")
             return
         }
-        if let data = try? JSONEncoder().encode(sources) {
-            UserDefaults.standard.set(data, forKey: "yd_imported_tts_sources")
-        }
+        StoredDefaults.save(sources, key: "yd_imported_tts_sources", named: "Imported voices")
     }
 
     private static func loadTTSHeaders() -> [String: String] {
-        guard let data = UserDefaults.standard.data(forKey: "yd_http_tts_headers"),
-              let decoded = try? JSONDecoder().decode([String: String].self, from: data) else {
-            return [:]
-        }
-        return decoded
+        StoredDefaults.load([String: String].self, key: "yd_http_tts_headers", named: "Voice request headers") ?? [:]
     }
 
     private static func saveTTSHeaders(_ headers: [String: String]) {
         if headers.isEmpty {
-            UserDefaults.standard.removeObject(forKey: "yd_http_tts_headers")
+            StoredDefaults.remove(key: "yd_http_tts_headers", named: "Voice request headers")
             return
         }
-        if let data = try? JSONEncoder().encode(headers) {
-            UserDefaults.standard.set(data, forKey: "yd_http_tts_headers")
-        }
+        StoredDefaults.save(headers, key: "yd_http_tts_headers", named: "Voice request headers")
     }
 
     func selectedAppearanceThemeID(for colorScheme: ColorScheme) -> String {
@@ -3369,25 +3328,16 @@ class GlobalSettings {
     private static let appearanceBuiltInThemeColorsKey = "yd_appearance_builtin_theme_colors"
 
     private static func loadAppearanceBuiltInThemeColors() -> [String: AppearanceCustomTheme] {
-        guard let data = UserDefaults.standard.data(forKey: appearanceBuiltInThemeColorsKey) else { return [:] }
-        do {
-            return try JSONDecoder().decode([String: AppearanceCustomTheme].self, from: data)
-        } catch {
-            AppLogger.error("⟐ built-in theme colours unreadable", error: error)
-            return [:]
-        }
+        StoredDefaults.load([String: AppearanceCustomTheme].self, key: appearanceBuiltInThemeColorsKey,
+                            named: "Built-in theme colours") ?? [:]
     }
 
     private static func saveAppearanceBuiltInThemeColors(_ colors: [String: AppearanceCustomTheme]) {
         guard !colors.isEmpty else {
-            UserDefaults.standard.removeObject(forKey: appearanceBuiltInThemeColorsKey)
+            StoredDefaults.remove(key: appearanceBuiltInThemeColorsKey, named: "Built-in theme colours")
             return
         }
-        do {
-            UserDefaults.standard.set(try JSONEncoder().encode(colors), forKey: appearanceBuiltInThemeColorsKey)
-        } catch {
-            AppLogger.error("⟐ built-in theme colours not stored", error: error)
-        }
+        StoredDefaults.save(colors, key: appearanceBuiltInThemeColorsKey, named: "Built-in theme colours")
     }
 
     /// Selects `preset` for one appearance slot.
@@ -3560,11 +3510,9 @@ class GlobalSettings {
     }
 
     private static func loadCustomAppearanceThemes() -> [AppearanceCustomTheme] {
-        guard let data = UserDefaults.standard.data(forKey: customAppearanceThemesKey),
-              let decoded = try? JSONDecoder().decode([AppearanceCustomTheme].self, from: data) else {
-            return []
-        }
-        return decoded.map(migratedPageBackgrounds)
+        let themes = StoredDefaults.load([AppearanceCustomTheme].self, key: customAppearanceThemesKey,
+                                         named: "Custom themes") ?? []
+        return themes.map(migratedPageBackgrounds)
     }
 
     /// Page backgrounds used to be their own field on the theme, outside the baseline
@@ -3589,22 +3537,17 @@ class GlobalSettings {
 
     private static func saveCustomAppearanceThemes(_ themes: [AppearanceCustomTheme]) {
         if themes.isEmpty {
-            UserDefaults.standard.removeObject(forKey: customAppearanceThemesKey)
+            StoredDefaults.remove(key: customAppearanceThemesKey, named: "Custom themes")
             return
         }
-        if let data = try? JSONEncoder().encode(themes) {
-            UserDefaults.standard.set(data, forKey: customAppearanceThemesKey)
-        }
+        StoredDefaults.save(themes, key: customAppearanceThemesKey, named: "Custom themes")
     }
 
     // MARK: - Page Backgrounds (app-wide)
 
     private static func loadPageBackgrounds() -> [String: AppearancePageBackgroundConfig] {
-        guard let data = UserDefaults.standard.data(forKey: appearancePageBackgroundsKey),
-              let decoded = try? JSONDecoder().decode(
-                  [String: AppearancePageBackgroundConfig].self,
-                  from: data
-              ) else {
+        guard let decoded = StoredDefaults.load([String: AppearancePageBackgroundConfig].self,
+                                                key: appearancePageBackgroundsKey, named: "Page backgrounds") else {
             return [:]
         }
         // `didSet` does not run from init; the same migration as the property's.
@@ -3613,12 +3556,10 @@ class GlobalSettings {
 
     private static func savePageBackgrounds(_ value: [String: AppearancePageBackgroundConfig]) {
         if value.isEmpty {
-            UserDefaults.standard.removeObject(forKey: appearancePageBackgroundsKey)
+            StoredDefaults.remove(key: appearancePageBackgroundsKey, named: "Page backgrounds")
             return
         }
-        if let data = try? JSONEncoder().encode(value) {
-            UserDefaults.standard.set(data, forKey: appearancePageBackgroundsKey)
-        }
+        StoredDefaults.save(value, key: appearancePageBackgroundsKey, named: "Page backgrounds")
     }
 
     func pageBackgroundConfig(for scope: AppearancePageBackgroundScope) -> AppearancePageBackgroundConfig {

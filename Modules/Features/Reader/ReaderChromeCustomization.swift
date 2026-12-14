@@ -467,22 +467,15 @@ extension GlobalSettings {
     // MARK: Icons
 
     static func loadReaderChromeIcons() -> [ReaderChromeIconAsset] {
-        guard let data = UserDefaults.standard.data(forKey: readerChromeIconsKey),
-              let decoded = try? JSONDecoder().decode([ReaderChromeIconAsset].self, from: data)
-        else {
-            return []
-        }
-        return decoded
+        StoredDefaults.load([ReaderChromeIconAsset].self, key: readerChromeIconsKey, named: "Reader toolbar icons") ?? []
     }
 
     static func saveReaderChromeIcons(_ assets: [ReaderChromeIconAsset]) {
         if assets.isEmpty {
-            UserDefaults.standard.removeObject(forKey: readerChromeIconsKey)
+            StoredDefaults.remove(key: readerChromeIconsKey, named: "Reader toolbar icons")
             return
         }
-        if let data = try? JSONEncoder().encode(assets) {
-            UserDefaults.standard.set(data, forKey: readerChromeIconsKey)
-        }
+        StoredDefaults.save(assets, key: readerChromeIconsKey, named: "Reader toolbar icons")
     }
 
     func readerChromeIcon(for item: some ReaderChromeIconItem) -> ReaderChromeIconAsset? {
