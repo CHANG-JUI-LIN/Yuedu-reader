@@ -1206,7 +1206,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader.dev;
 				PRODUCT_MODULE_NAME = yuedu_app;
 				PRODUCT_NAME = YueduReader;
 				SDKROOT = macosx;

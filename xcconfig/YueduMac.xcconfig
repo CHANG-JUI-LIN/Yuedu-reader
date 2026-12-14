@@ -24,3 +24,8 @@ YUEDU_MAC_PORTED_MODULES = $(YUEDU_MAC_PORT_PLATFORM) $(YUEDU_MAC_PORT_LOCALIZAT
 
 EXCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_ALL_MODULES)
 INCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_PORTED_MODULES)
+
+// App Sandbox from the start: StorageLocations resolves Documents, Application Support and
+// Caches through FileManager, which outside a sandbox are the user's own ~/Documents and the
+// shared ~/Library folders. Inside it they are this app's container.
+CODE_SIGN_ENTITLEMENTS = Targets/YueduMac/YueduMac.entitlements
