@@ -1,0 +1,66 @@
+# 原生 macOS 版計畫（2026-12-14 草案）
+
+擁有者 2026-12-14 提出「做原生閱讀 Mac 端」。本文件記錄盤點結果、做法與分階段里程碑；2026-12-14 擁有者選定「原生 macOS」（不走 Mac Catalyst）。
+
+## 結論
+
+- 在同一個 `Yuedu-Reader.xcodeproj` 加一個 macOS app target（暫名 `Yuedu Mac`，SwiftUI 生命週期，閱讀頁用 AppKit），共用 `Modules/` 裡平台無關的程式碼。不走 Mac Catalyst，也不用「Designed for iPad」。
+- 最低版本 macOS 14 Sonoma：與 iOS 17 同一代 SDK，Observation、`NavigationSplitView`、`Settings` scene 都可用。
+- 約束：每一步 iOS 的 `yuedu app` target 都要能建置、行為不變；共用程式碼只有一條路徑（AGENTS.md「One path per concern」），不為 Mac 複製一套管線。
+
+## 盤點（main `561666f`）
+
+| 區塊 | Swift 檔 | `import UIKit` | 說明 |
+|---|---:|---:|---|
+| `Core/` 非閱讀部分（BookSource、RuleEngine、Replace、TXT、MOBI、Aozora、Dictionary、AI…） | 249 | 19 | 幾乎平台無關 |
+| `Services/`（Network、Online、OPDS、RSS、LibraryStore、WebDAV、iCloud、Works、RuleModules…） | 321 | 27 | 幾乎平台無關；UIKit 多是 `UIImage`、`UIApplication` 背景任務 |
+| `Core/ReaderCore` | 192 | 97 | 排版層（paginator、attributed string、CSS）只用 `UIColor`/`UIFont`/`UIImage`/`UIBezierPath`/`UIEdgeInsets`/`UIGraphicsImageRenderer`，靠型別別名就能跨平台；真正的 UIKit view 集中在 `CoreTextPageView`、`FixedLayoutPageViewController`、翻頁控制器、選取選單與手勢 |
+| `Features/`（SwiftUI 畫面） | 419 | 139 | 371 個檔 `import SwiftUI`。iOS 專屬修飾：toolbar 位置 98 檔、鍵盤／自動大寫 31 檔、`fullScreenCover` 19 檔、`UIViewRepresentable` 37 檔、`UIApplication` 46 檔 |
+| YueduCoreText（`../YueduCoreText`） | 104 | 58 | 幾乎只有 `UIFont`（116 處）、`UIColor`（81）、`UIImage`（43）；`UIView` 1 處。`Package.swift` 只宣告 iOS |
+
+相依套件：Firebase、GoogleSignIn、Nuke、iosMath、SwiftSoup、CLexbor、ZIPFoundation、Fuzi 都支援 macOS。
+
+- **Readium**（swift-toolkit 3.8.0）只宣告 iOS，`ReadiumShared` 有 10 個沒加條件的 `import UIKit`（封面服務、HTTP client、PDF、媒體）、`ReadiumStreamer` 1 個。我們只在 14 個檔用 `ReadiumShared`/`ReadiumStreamer`（開 EPUB 容器、讀資源）。Mac 需要：照 `Packages/` 慣例 vendor 一份加上 macOS 條件的 Shared＋Streamer，或改用自己的 ZIPFoundation 容器讀取。
+- **LNPopupUI**（TTS 正在播放列）只有 UIKit：Mac 改用自己的播放列。
+- iOS 專屬框架：ActivityKit（下載 Live Activity）、BackgroundTasks（書源檢查、RSS 背景刷新）、VisionKit、SafariServices；Widget 與 ShareExtension target。Mac 排除或替換。
+
+## 做法比較
+
+| | 原生 macOS（選定） | Mac Catalyst | Designed for iPad |
+|---|---|---|---|
+| 工作量 | 分階段，約數月 | 約一到兩週 | 幾乎零 |
+| 體驗 | 選單列、多視窗、觸控板、Mac 控制項都道地 | iPad 介面放進 Mac 視窗，可調整但有上限 | iPad app 原樣，僅 Apple Silicon |
+| 維護 | 引擎、書源、同步、多數 SwiftUI 畫面一份；閱讀頁 view 層兩份 | 一份 | 一份 |
+| 之後轉原生 | — | 等於重做 view 層 | 等於重做 |
+
+## 架構
+
+- **平台型別別名**：`Modules/Core/Platform/PlatformTypes.swift` 定義 `PlatformColor`、`PlatformFont`、`PlatformImage`、`PlatformFontDescriptor`、`PlatformBezierPath`、`PlatformEdgeInsets`（iOS 對到 UIKit，macOS 對到 AppKit），AppKit 那邊補 UIKit 才有的 API（例如 `cgImage`、圖片繪製）。共用程式碼改用這些名字；`#if os(iOS)` 只包真正 iOS 專屬的行為。
+- **target 成員**：Mac target 用同一批 file-system-synchronized group（`Modules/`），以 membership exception 排除 iOS 專屬檔；Mac 專屬的 app 殼放 `Targets/YueduMac/`，Mac 閱讀頁放只屬於 Mac target 的資料夾。
+- **閱讀頁**：一個 `NSView` 畫共用 CoreText 引擎算好的頁面（與 iOS 同一份 `CoreTextPaginator`／BrowserLayout 結果），閱讀位置仍是 `(spineIndex, charOffset)`。先做單頁／雙頁並排與捲動；翻頁效果之後再加。
+- **Mac 介面**：`NavigationSplitView` 側欄（書架、資源庫、探索、搜尋、RSS、書源），設定用 `Settings` scene，選單列 `.commands`（翻頁、目錄、字級），閱讀開在獨立視窗（`WindowGroup(for:)`），鍵盤與觸控板翻頁。
+- **上架**：同 bundle id 可做 Universal Purchase，讓 Pro 訂閱共用；上架前再決定。
+
+## 階段
+
+0. **地基（不改 iOS 行為）**
+   - 本計畫、平台型別別名。
+   - YueduCoreText：`platforms` 加 `.macOS(.v14)`、改用平台別名，發布新版（照它自己的 `AGENTS.md` Releases），app 提高需求版本。
+   - Readium：vendor 加上 macOS 條件的 Shared＋Streamer（或自寫容器讀取）。
+   - `ReaderCore` 排版層改用平台別名。
+1. **Mac target 骨架**：建 target、納入平台無關的 Core／Services；app 殼有書架清單與匯入本機 EPUB／TXT；Mac 上能建置。
+2. **閱讀器 MVP**：`NSView` 頁面、單頁／雙頁、捲動模式、鍵盤／觸控板翻頁、目錄、閱讀位置與 iCloud 同步。
+3. **線上書源**：搜尋、探索、書籍詳情、換源、書源管理（多數 SwiftUI 畫面共用，iOS 專屬修飾包成跨平台 helper），WebView 登入（WKWebView 在 macOS 可用）。
+4. **其餘功能**：RSS、TTS（AVSpeechSynthesizer 在 macOS 可用）、WebDAV／本地備份、統計、AI、Pro 訂閱（StoreKit）、Firebase 登入。
+5. **打磨與上架**：選單列與快捷鍵、多視窗、沙盒 entitlements、App Store 記錄、五種語言、VoiceOver。
+
+## 驗收
+
+- 每一步：iOS `xcodebuild -project Yuedu-Reader.xcodeproj -scheme Yuedu-Reader -destination "$(bash scripts/sim.sh dest)" build` 通過，相關測試照 AGENTS.md 跑。
+- 有 Mac target 之後：Mac scheme 用 `-destination 'platform=macOS'` 建置通過。
+- 雲端是 Linux、沒有 Xcode，建置要在擁有者的 Mac 上跑。
+
+## 待決定
+
+- Bundle id 與 Universal Purchase。
+- Readium：vendor 修補版，還是自寫 EPUB 容器讀取。
