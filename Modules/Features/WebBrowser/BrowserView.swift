@@ -1018,6 +1018,9 @@ struct BrowserPage: View {
                 }
             }
         } else {
+            // The page the text is read from: tidying it runs off the main thread, and the
+            // reader may have moved on to another page by the time it is done.
+            let sourceURL = browser.currentURL
             browser.extractContentPayload { title, content, html in
                 guard content.count >= 200 else {
                     isExtracting = false
@@ -1032,7 +1035,7 @@ struct BrowserPage: View {
                         content: html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? content : html,
                         title: displayTitle,
                         author: "網路",
-                        sourceURL: browser.currentURL,
+                        sourceURL: sourceURL,
                         format: .plainText
                     )
                     isExtracting = false
