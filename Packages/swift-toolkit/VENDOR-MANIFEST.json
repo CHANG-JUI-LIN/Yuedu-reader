@@ -1,0 +1,88 @@
+{
+  "upstream": {
+    "repository": "https://github.com/readium/swift-toolkit.git",
+    "version": "3.8.0",
+    "revision": "f7d10d2bf5876408feae14d634416f69d1473fd8",
+    "license": "BSD-3-Clause"
+  },
+  "vendored": [
+    "LICENSE",
+    "Sources/Internal",
+    "Sources/Shared",
+    "Sources/Streamer"
+  ],
+  "omitted": [
+    "Package.swift (replaced: only the ReadiumShared, ReadiumStreamer and ReadiumInternal targets, with macOS 14 added; upstream also declares Navigator, OPDS, LCP, the GCDWebServer and LCP SQLite adapters, the test targets and the docc plugin)",
+    "Sources/Navigator, Sources/OPDS, Sources/LCP, Sources/Adapters",
+    "BuildTools, Support, TestApp, Tests, docs"
+  ],
+  "why": "Upstream declares iOS only, and ReadiumShared and ReadiumStreamer import UIKit unconditionally, so the native macOS app could not open EPUB containers. Same package identity as the remote swift-toolkit, so it replaces it. The app imports only ReadiumShared and ReadiumStreamer; the ReadiumAdapterLCPSQLite product it used to link was never imported and is dropped with ReadiumLCP, SQLite.swift, GCDWebServer and DifferenceKit.",
+  "patches": [
+    {
+      "file": "Sources/Shared/Toolkit/Extensions/UIImage.swift",
+      "functions": [
+        "ReadiumImage",
+        "UIImage.scaleToFit(maxSize:)",
+        "NSImage.init(cgImage:)",
+        "NSImage.pngData()"
+      ],
+      "upstreamCommit": "none (Yuedu macOS port)",
+      "reason": "Declares `public typealias ReadiumImage`, UIImage on iOS and NSImage on macOS. `scaleToFit(maxSize:)` draws with UIGraphicsImageRenderer on iOS as upstream, with an NSImage drawing handler on macOS. On macOS only, NSImage gains UIImage's `init(cgImage:)` (one point per pixel) and `pngData()`.",
+      "removeWhen": "Upstream swift-toolkit declares macOS for ReadiumShared and ReadiumStreamer; then delete Packages/swift-toolkit and depend on the remote package again (products ReadiumShared and ReadiumStreamer only)."
+    },
+    {
+      "file": "Sources/Shared/Publication/Services/Cover/CoverService.swift, ResourceCoverService.swift, GeneratedCoverService.swift; Sources/Shared/Toolkit/HTTP/HTTPClient.swift; Sources/Shared/Toolkit/Media/NowPlayingInfo.swift; Sources/Shared/Toolkit/PDF/CGPDF.swift, PDFDocument.swift, PDFKit.swift; Sources/Streamer/Parser/Audio/AudioPublicationManifestAugmentor.swift",
+      "functions": [
+        "CoverService.cover()",
+        "ResourceCoverService.cover()",
+        "GeneratedCoverService.cover()",
+        "HTTPClient.fetchImage(_:)",
+        "NowPlayingInfo.Media.artwork",
+        "CGPDFDocument.cover()",
+        "PDFDocument.cover()",
+        "PDFKit.PDFDocument.cover()",
+        "AudioPublicationAugmentedManifest.cover"
+      ],
+      "upstreamCommit": "none (Yuedu macOS port)",
+      "reason": "`UIImage` is spelled `ReadiumImage` in code (comments unchanged), and `import UIKit` imports UIKit or AppKit. On iOS the alias is UIImage, so the public API and behaviour are upstream's.",
+      "removeWhen": "Upstream swift-toolkit declares macOS for ReadiumShared and ReadiumStreamer; then delete Packages/swift-toolkit and depend on the remote package again (products ReadiumShared and ReadiumStreamer only)."
+    },
+    {
+      "file": "Sources/Shared/Toolkit/Media/AudioSession.swift",
+      "functions": [
+        "AudioSession"
+      ],
+      "upstreamCommit": "none (Yuedu macOS port)",
+      "reason": "Wrapped in `#if os(iOS)`: AVAudioSession and UIApplication exist only on iOS, and nothing in the vendored targets uses AudioSession.",
+      "removeWhen": "Upstream swift-toolkit declares macOS for ReadiumShared and ReadiumStreamer; then delete Packages/swift-toolkit and depend on the remote package again (products ReadiumShared and ReadiumStreamer only)."
+    },
+    {
+      "file": "Sources/Shared/Toolkit/PDF/CGPDF.swift",
+      "functions": [
+        "CGPDFDocument.cover()",
+        "CGPDFDocumentFactory"
+      ],
+      "upstreamCommit": "none (Yuedu macOS port)",
+      "reason": "The cover's white fill uses NSColor on macOS. `UIKit.CGPDFDocument` is spelled `CoreGraphics.CGPDFDocument` (the same type, re-exported by UIKit on iOS), with `import CoreGraphics` added.",
+      "removeWhen": "Upstream swift-toolkit declares macOS for ReadiumShared and ReadiumStreamer; then delete Packages/swift-toolkit and depend on the remote package again (products ReadiumShared and ReadiumStreamer only)."
+    },
+    {
+      "file": "Sources/Shared/Toolkit/HTTP/DefaultHTTPClient.swift",
+      "functions": [
+        "DefaultHTTPClient.defaultUserAgent"
+      ],
+      "upstreamCommit": "none (Yuedu macOS port)",
+      "reason": "The default user agent reads the system name and version from UIDevice on iOS as upstream, from ProcessInfo on macOS.",
+      "removeWhen": "Upstream swift-toolkit declares macOS for ReadiumShared and ReadiumStreamer; then delete Packages/swift-toolkit and depend on the remote package again (products ReadiumShared and ReadiumStreamer only)."
+    },
+    {
+      "file": "Sources/Shared/Toolkit/ZIP/ZIPFoundation/ZIPFoundationArchiveFactory.swift",
+      "functions": [
+        "canAllocate(_:)"
+      ],
+      "upstreamCommit": "none (Yuedu macOS port)",
+      "reason": "`os_proc_available_memory()` is unavailable on macOS, which has no per-process memory limit; there an archive may be read into memory up to a quarter of the physical memory.",
+      "removeWhen": "Upstream swift-toolkit declares macOS for ReadiumShared and ReadiumStreamer; then delete Packages/swift-toolkit and depend on the remote package again (products ReadiumShared and ReadiumStreamer only)."
+    }
+  ]
+}

@@ -12,7 +12,6 @@
 		2EE60C00FD763A43CFCAC2A0 /* yuedu_app_ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3021769152B9F41FC1F2CBA5 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 489E6E08B47AA3AC9F140CAD /* SwiftSoup */; };
 		3B275A36815844CE9EBD5086 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = E661223F57364063B509666C /* GoogleService-Info.plist */; };
-		460274852F710D7500486947 /* ReadiumAdapterLCPSQLite in Frameworks */ = {isa = PBXBuildFile; productRef = 460274842F710D7500486947 /* ReadiumAdapterLCPSQLite */; };
 		463C854D2FA4F48E008F9AD7 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 463C854C2FA4F48E008F9AD7 /* GoogleSignIn */; };
 		463C854F2FA4F493008F9AD7 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 463C854E2FA4F493008F9AD7 /* GoogleSignInSwift */; };
 		46A6AB632FCD4ED60071B397 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 46A6AB622FCD4ED60071B397 /* FirebaseAnalytics */; };
@@ -181,7 +180,6 @@
 			files = (
 				8A11B0E32F9A1C7300A1B001 /* ReadiumFuzi in Frameworks */,
 				46A6AB6F2FCD4ED60071B397 /* FirebaseAuthCombine-Community in Frameworks */,
-				460274852F710D7500486947 /* ReadiumAdapterLCPSQLite in Frameworks */,
 				46A6AB812FCD4ED60071B397 /* FirebaseInstallations in Frameworks */,
 				46A6AB8B2FCD4ED60071B397 /* FirebaseStorage in Frameworks */,
 				46A6AB7B2FCD4ED60071B397 /* FirebaseFunctions in Frameworks */,
@@ -353,7 +351,6 @@
 				489E6E08B47AA3AC9F140CAD /* SwiftSoup */,
 				AAAA1111AAAA1111AAAA0002 /* Nuke */,
 				BBBB2222BBBB2222BBBB0002 /* LNPopupUI-Static */,
-				460274842F710D7500486947 /* ReadiumAdapterLCPSQLite */,
 				54FF42D2FA99075B5C91D59B /* ReadiumShared */,
 				54FF42D4FA99075B5C91D59B /* ReadiumStreamer */,
 				463C854C2FA4F48E008F9AD7 /* GoogleSignIn */,
@@ -523,7 +520,7 @@
 				46935AA62F52E48600662F9D /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 				AAAA1111AAAA1111AAAA0003 /* XCRemoteSwiftPackageReference "Nuke" */,
 				8A11B0E12F9A1C7300A1B001 /* XCRemoteSwiftPackageReference "Fuzi" */,
-				460274812F710D7500486947 /* XCRemoteSwiftPackageReference "swift-toolkit" */,
+				4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */,
 				463C854A2FA4F38E008F9AD7 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 				46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */,
@@ -1338,6 +1335,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/CLexbor;
 		};
+		4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/swift-toolkit";
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -1347,14 +1348,6 @@
 			requirement = {
 				kind = upToNextMinorVersion;
 				minimumVersion = 0.30.1;
-			};
-		};
-		460274812F710D7500486947 /* XCRemoteSwiftPackageReference "swift-toolkit" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/readium/swift-toolkit.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 3.8.0;
 			};
 		};
 		463C854A2FA4F38E008F9AD7 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
@@ -1417,11 +1410,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */;
 			productName = iosMath;
-		};
-		460274842F710D7500486947 /* ReadiumAdapterLCPSQLite */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 460274812F710D7500486947 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
-			productName = ReadiumAdapterLCPSQLite;
 		};
 		463C854C2FA4F48E008F9AD7 /* GoogleSignIn */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1529,12 +1517,10 @@
 		};
 		54FF42D2FA99075B5C91D59B /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 460274812F710D7500486947 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumShared;
 		};
 		54FF42D4FA99075B5C91D59B /* ReadiumStreamer */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 460274812F710D7500486947 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
 			productName = ReadiumStreamer;
 		};
 		7F41A49C749809CDAB632913 /* ReadiumZIPFoundation */ = {

@@ -71,3 +71,4 @@
 ## 進度
 
 - 2026-12-14：Mac target `Yuedu Mac` 骨架（scheme `Yuedu Mac`、macOS 14、Swift 6 strict concurrency、bundle id 與 iOS 相同、模組名 `yuedu_app` 與 iOS 相同以免 NSKeyedArchiver 類別名不同、暫用「Sign to Run Locally」簽名、沒有 entitlements）。目前只編 `Modules/Core/Platform/` 和 `Targets/YueduMac/`，視窗是佔位畫面。
+- 2026-12-14：Readium vendor 進 `Packages/swift-toolkit`（3.8.0，只留 `ReadiumShared`、`ReadiumStreamer`、`ReadiumInternal`，加 macOS 14）。iOS 上型別與行為和上游相同；13 個檔的修改列在它的 `VENDOR-MANIFEST.json`。沒人 import 的 `ReadiumAdapterLCPSQLite` 一起拿掉，SQLite.swift、GCDWebServer、DifferenceKit 不再進依賴樹。

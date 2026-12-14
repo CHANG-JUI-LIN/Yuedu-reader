@@ -51,15 +51,13 @@ Other dependencies
 Package versions and their transitive dependencies are recorded in
 Technotes/Dependencies.md. Their licences:
 
-  Readium (ReadiumShared, ReadiumStreamer, ReadiumZIPFoundation, ReadiumFuzi)
+  Readium (ReadiumShared, ReadiumStreamer, vendored in Packages/swift-toolkit;
+           ReadiumZIPFoundation, ReadiumFuzi)
                            — BSD 3-Clause
   SwiftSoup                — MIT
   GoogleSignIn             — Apache License 2.0
   CryptoSwift              — zlib/libpng
-  SQLite.swift             — MIT
   Zip                      — MIT
-  DifferenceKit            — Apache License 2.0
-  GCDWebServer             — BSD 3-Clause
   Lexbor (Packages/CLexbor) — see Packages/CLexbor/NOTICE
   YueduCoreText            — this project's own engine package; it includes data
                              from the Unicode Character Database under the Unicode
