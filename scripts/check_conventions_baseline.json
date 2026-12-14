@@ -15,7 +15,6 @@
     "Modules/SharedUI/Components/OnAccentProminentButtonStyle.swift": 1
   },
   "silent-try": {
-    "Modules/Core/RuleEngine/ChapterContentCleaner.swift": 5,
     "Modules/Core/RuleEngine/HTMLParser.swift": 1,
     "Modules/Core/RuleEngine/JSRuleEngineRunner.swift": 16,
     "Modules/Core/RuleEngine/ModernParser/BookSourceRuntimeStateStore.swift": 1,
