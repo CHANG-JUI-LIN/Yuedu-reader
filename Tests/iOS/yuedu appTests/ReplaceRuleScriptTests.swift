@@ -85,6 +85,34 @@ struct ReplaceRuleScriptTests {
         #expect(Self.applied([Self.rule("a", "@js:1", regex: false)], to: "a") == "@js:1")
     }
 
+    /// A replace rule comes from anywhere and runs on every book: it gets legado-E's
+    /// `RegexJsExtensions` and none of the source bridge's network, cookie or file calls.
+    @Test("a script sees no network, cookie or file bridge")
+    func noSourceBridge() {
+        let probe = "@js:[typeof java.ajax, typeof java.getCookie, typeof java.readFile, typeof cookie,"
+            + " typeof source, typeof cache, typeof fetch, typeof XMLHttpRequest].join(',')"
+        let expected = Array(repeating: "undefined", count: 8).joined(separator: ",")
+        #expect(Self.applied([Self.rule("a", probe)], to: "a") == expected)
+        let api = "@js:[typeof java.log, typeof java.t2s, typeof java.s2t, typeof java.get, typeof java.put].join(',')"
+        #expect(Self.applied([Self.rule("a", api)], to: "a") == "function,function,function,function,function")
+        #expect(Self.applied([Self.rule("a", "@js:java.t2s('體')")], to: "a") == "体")
+    }
+
+    /// legado-E keeps one `RuleData` for a `replace` call: `put` in one match, `get` in the next.
+    @Test("put and get share values across one rule's matches, and a new text starts empty")
+    func putGetAcrossMatches() {
+        let counter = "@js:var n = Number(java.get('n') || 0) + 1; java.put('n', String(n)); n"
+        let rules = [Self.rule("x", counter)]
+        #expect(ReplaceRuleEngine.apply(rules, to: "x x x") == "1 2 3")
+        #expect(ReplaceRuleEngine.apply(rules, to: "x x") == "1 2")
+    }
+
+    @Test("what a script declares stays in its own match")
+    func declarationsStayInTheirMatch() {
+        let script = "@js:var seen = (typeof seen === 'undefined') ? 'new' : 'old'; seen"
+        #expect(Self.applied([Self.rule("a", script)], to: "a a") == "new new")
+    }
+
     @Test("the off-main entry point runs the script too")
     func offMain() async {
         let rules = [Self.rule("a", "@js:result.toUpperCase()")]
