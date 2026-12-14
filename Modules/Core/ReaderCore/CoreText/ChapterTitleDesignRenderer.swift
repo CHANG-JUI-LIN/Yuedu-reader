@@ -355,7 +355,7 @@ enum ChapterTitleDesignRenderer {
         let colorHex = textStyle.colorHex ?? defaultTextColor(for: appearance)
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: GlobalSettings.uiColor(rgbHex: colorHex),
+            .foregroundColor: PlatformColor(rgbHex: colorHex),
             .paragraphStyle: paragraph,
         ]
         if let letterSpacing = textStyle.letterSpacing {
@@ -789,7 +789,7 @@ enum ChapterTitleCanvasPainter {
     }
 
     private static func color(_ hex: UInt32) -> UIColor {
-        GlobalSettings.uiColor(rgbHex: hex)
+        PlatformColor(rgbHex: hex)
     }
 
     private static func color(patternImage: UIImage) -> UIColor {

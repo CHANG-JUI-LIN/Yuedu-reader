@@ -158,7 +158,7 @@ enum ReaderDialogueBubbleRenderer {
             min(bubble.rect.width, bubble.rect.height) / 2
         )
         let path = UIBezierPath(roundedRect: bubble.rect, cornerRadius: radius).cgPath
-        let fill = GlobalSettings.uiColor(rgbHex: style.fillHex)
+        let fill = PlatformColor(rgbHex: style.fillHex)
 
         context.saveGState()
         if let tail = tailPath(for: bubble) {
@@ -175,7 +175,7 @@ enum ReaderDialogueBubbleRenderer {
                 dx: metrics.borderWidth / 2,
                 dy: metrics.borderWidth / 2
             )
-            context.setStrokeColor(GlobalSettings.uiColor(rgbHex: borderHex).cgColor)
+            context.setStrokeColor(PlatformColor(rgbHex: borderHex).cgColor)
             context.setLineWidth(metrics.borderWidth)
             context.addPath(
                 UIBezierPath(roundedRect: inset, cornerRadius: radius).cgPath
@@ -217,7 +217,7 @@ enum ReaderDialogueBubbleRenderer {
         let parts = ReaderDialogueBubbleDecorationShape.parts(for: decoration.kind)
         if decoration.isOutside {
             context.setStrokeColor(
-                GlobalSettings.uiColor(rgbHex: bubble.mark.style.fillHex).cgColor
+                PlatformColor(rgbHex: bubble.mark.style.fillHex).cgColor
             )
             context.setLineWidth(12)
             context.setLineJoin(.round)
@@ -228,7 +228,7 @@ enum ReaderDialogueBubbleRenderer {
         }
         for part in parts {
             context.setFillColor(
-                GlobalSettings.uiColor(
+                PlatformColor(
                     rgbHex: part.fixedColorHex ?? decoration.colorHex
                 ).cgColor
             )
@@ -309,7 +309,7 @@ enum ReaderDialogueBubbleRenderer {
         context.saveGState()
         context.interpolationQuality = .high
         if let backgroundHex = avatar.backgroundHex {
-            context.setFillColor(GlobalSettings.uiColor(rgbHex: backgroundHex).cgColor)
+            context.setFillColor(PlatformColor(rgbHex: backgroundHex).cgColor)
             context.addPath(path)
             context.fillPath()
         }
@@ -319,7 +319,7 @@ enum ReaderDialogueBubbleRenderer {
         drawUpright(image, in: frame, context: context)
         context.restoreGState()
         if let borderHex = avatar.borderHex, avatar.borderWidth > 0 {
-            context.setStrokeColor(GlobalSettings.uiColor(rgbHex: borderHex).cgColor)
+            context.setStrokeColor(PlatformColor(rgbHex: borderHex).cgColor)
             context.setLineWidth(avatar.borderWidth)
             context.addPath(
                 UIBezierPath(

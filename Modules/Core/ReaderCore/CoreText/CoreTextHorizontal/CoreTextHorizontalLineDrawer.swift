@@ -18,7 +18,7 @@ struct ReaderTextUnderlineDecoration: Equatable {
         let settings = GlobalSettings.snapshot
         guard settings.readerTextUnderlineDecorationEnabled else { return nil }
         return ReaderTextUnderlineDecoration(
-            color: GlobalSettings.uiColor(rgbHex: settings.readerTextUnderlineDecorationColorHex)
+            color: PlatformColor(rgbHex: settings.readerTextUnderlineDecorationColorHex)
                 .withAlphaComponent(0.45),
             thickness: CGFloat(settings.readerTextUnderlineThickness),
             offset: CGFloat(settings.readerTextUnderlineOffset),

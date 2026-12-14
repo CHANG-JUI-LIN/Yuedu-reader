@@ -314,7 +314,7 @@ enum ReaderDialogueBubbleMarker {
         )
 
         if let textHex = sideStyle.textHex {
-            let color = GlobalSettings.uiColor(rgbHex: textHex)
+            let color = PlatformColor(rgbHex: textHex)
             attr.addAttributes([.foregroundColor: color, fixedTextColorKey: color], range: range)
         }
         applyTypography(sideStyle, metrics: metrics, to: attr, in: range)

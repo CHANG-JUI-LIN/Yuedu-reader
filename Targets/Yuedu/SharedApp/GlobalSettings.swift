@@ -707,15 +707,6 @@ class GlobalSettings {
     static let defaultTTSHighlightBoxColorHex: UInt32 = 0xC3B9E1
     static let defaultTTSHighlightBoxStyle: Int = 1                  // gradient pill
 
-    nonisolated static func uiColor(rgbHex: UInt32) -> UIColor {
-        UIColor(
-            red: CGFloat((rgbHex >> 16) & 0xFF) / 255,
-            green: CGFloat((rgbHex >> 8) & 0xFF) / 255,
-            blue: CGFloat(rgbHex & 0xFF) / 255,
-            alpha: 1
-        )
-    }
-
     // MARK: - Account State
 
     var isLoggedIn: Bool {

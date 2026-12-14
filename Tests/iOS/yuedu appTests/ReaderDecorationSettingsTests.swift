@@ -11,7 +11,7 @@ struct ReaderDecorationSettingsTests {
 
     @Test("opaque RGB values convert to UIKit colors")
     func rgbColorConversion() {
-        let color = GlobalSettings.uiColor(rgbHex: 0x123456)
+        let color = UIColor(rgbHex: 0x123456)
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0

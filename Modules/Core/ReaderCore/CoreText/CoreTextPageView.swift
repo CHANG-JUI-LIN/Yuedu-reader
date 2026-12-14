@@ -2520,12 +2520,12 @@ final class CoreTextPageView: UIView, UIGestureRecognizerDelegate, @MainActor UI
         overlay.isHidden = false
         if s.ttsHighlightBoxEnabled {
             overlay.boxStyle = CoreTextDialogueBox.Style(rawValue: s.ttsHighlightBoxStyleRaw) ?? .gradientPill
-            overlay.boxColor = GlobalSettings.uiColor(rgbHex: s.ttsHighlightBoxColorHex)
-            overlay.fillColor = GlobalSettings.uiColor(rgbHex: s.ttsHighlightColorHex).withAlphaComponent(0.28)
+            overlay.boxColor = PlatformColor(rgbHex: s.ttsHighlightBoxColorHex)
+            overlay.fillColor = PlatformColor(rgbHex: s.ttsHighlightColorHex).withAlphaComponent(0.28)
         } else {
             overlay.boxStyle = nil
             overlay.boxColor = nil
-            overlay.fillColor = GlobalSettings.uiColor(rgbHex: s.ttsHighlightColorHex).withAlphaComponent(0.28)
+            overlay.fillColor = PlatformColor(rgbHex: s.ttsHighlightColorHex).withAlphaComponent(0.28)
         }
     }
 

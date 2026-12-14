@@ -240,7 +240,7 @@ struct ChapterTitleDesignRendererTests {
                 effectiveRange: nil
             ) as? UIColor
         )
-        #expect(color == GlobalSettings.uiColor(rgbHex: 0xF2F2F7))
+        #expect(color == UIColor(rgbHex: 0xF2F2F7))
     }
 
     @Test("missing font faces fall back while preserving requested traits")

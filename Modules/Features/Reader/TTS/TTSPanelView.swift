@@ -563,14 +563,14 @@ private struct TTSHighlightSettingsView: View {
 
     private var highlightColorBinding: Binding<Color> {
         Binding(
-            get: { Color(uiColor: GlobalSettings.uiColor(rgbHex: gs.ttsHighlightColorHex)) },
+            get: { Color(uiColor: UIColor(rgbHex: gs.ttsHighlightColorHex)) },
             set: { gs.ttsHighlightColorHex = UIColor($0).rgbHex ?? GlobalSettings.defaultTTSHighlightColorHex }
         )
     }
 
     private var highlightBoxColorBinding: Binding<Color> {
         Binding(
-            get: { Color(uiColor: GlobalSettings.uiColor(rgbHex: gs.ttsHighlightBoxColorHex)) },
+            get: { Color(uiColor: UIColor(rgbHex: gs.ttsHighlightBoxColorHex)) },
             set: { gs.ttsHighlightBoxColorHex = UIColor($0).rgbHex ?? GlobalSettings.defaultTTSHighlightBoxColorHex }
         )
     }
