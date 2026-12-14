@@ -874,7 +874,7 @@ struct ReaderView: View {
             return nil
         }
 
-        let sanitizedURL = RuleEngine.sanitizeExtractedURL(ref.url)
+        let sanitizedURL = OnlineChapterRef.sanitizeExtractedURL(ref.url)
         return dependencies.bookSourceFetcher.loadChapterPackageSync(
             bookId: currentBook.id,
             chapterIndex: chapterIndex,

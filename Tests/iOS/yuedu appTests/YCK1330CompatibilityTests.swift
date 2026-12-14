@@ -1788,16 +1788,16 @@ struct YCK1330CompatibilityTests {
     @Test("markup in a chapter URL's fragment is the URL's text; a URL that is markup still gives its link")
     func chapterURLFragmentMarkupStays() {
         let chapter = #"https://www.yssm.test/play.php?id=65#<div class="audio-item" data-src="/upload/audio/1.mp3" data-subtitle="第一集">第一集</div>"#
-        #expect(RuleEngine.sanitizeExtractedURL(chapter) == chapter)
-        #expect(RuleEngine.sanitizeExtractedURL(" \(chapter)\n") == chapter)
-        #expect(RuleEngine.sanitizeExtractedURL("https://a.test/play?id=1#%3Cdiv%20data-src=%22/x.mp3%22%3E") == "https://a.test/play?id=1#%3Cdiv%20data-src=%22/x.mp3%22%3E")
+        #expect(OnlineChapterRef.sanitizeExtractedURL(chapter) == chapter)
+        #expect(OnlineChapterRef.sanitizeExtractedURL(" \(chapter)\n") == chapter)
+        #expect(OnlineChapterRef.sanitizeExtractedURL("https://a.test/play?id=1#%3Cdiv%20data-src=%22/x.mp3%22%3E") == "https://a.test/play?id=1#%3Cdiv%20data-src=%22/x.mp3%22%3E")
         var ref = OnlineChapterRef(index: 0, title: "第一集", url: chapter)
         #expect(ref.sanitizedContentURL == chapter)
 
         // Markup outside a fragment: the old chapter lists' links.
-        #expect(RuleEngine.sanitizeExtractedURL(#"<a href="/1.html#top">第一章</a>"#) == "/1.html#top")
-        #expect(RuleEngine.sanitizeExtractedURL(#"https://a.test/<a href="/2.html">第二章</a>"#) == "/2.html")
-        #expect(RuleEngine.sanitizeExtractedURL("https://a.test/%3Ca%20href=%22/3.html%22%3Ex%3C/a%3E#f") == "/3.html")
+        #expect(OnlineChapterRef.sanitizeExtractedURL(#"<a href="/1.html#top">第一章</a>"#) == "/1.html#top")
+        #expect(OnlineChapterRef.sanitizeExtractedURL(#"https://a.test/<a href="/2.html">第二章</a>"#) == "/2.html")
+        #expect(OnlineChapterRef.sanitizeExtractedURL("https://a.test/%3Ca%20href=%22/3.html%22%3Ex%3C/a%3E#f") == "/3.html")
         ref.url = "https://a.test/4.html#p2"
         #expect(ref.sanitizedContentURL == "https://a.test/4.html#p2")
     }

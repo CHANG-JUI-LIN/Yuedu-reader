@@ -98,7 +98,7 @@ struct ChapterCacheRepository: Sendable {
         for name in names where name.hasSuffix(".txt") {
             guard let index = Int(name.dropLast(4)), refs.indices.contains(index) else { continue }
             let ref = refs[index]
-            let sanitizedURL = RuleEngine.sanitizeExtractedURL(ref.url)
+            let sanitizedURL = OnlineChapterRef.sanitizeExtractedURL(ref.url)
             let candidateURLs = sanitizedURL == ref.url ? [ref.url] : [sanitizedURL, ref.url]
             if candidateURLs.contains(where: {
                 isCachedChapterMetadataValid(

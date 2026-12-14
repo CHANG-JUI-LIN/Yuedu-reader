@@ -277,7 +277,7 @@ actor ChapterFetchManager {
         let ref = refs[chapterIndex]
         guard !ref.shouldRenderAsVolumeSeparator else { return nil }
 
-        let sanitizedURL = RuleEngine.sanitizeExtractedURL(ref.url)
+        let sanitizedURL = OnlineChapterRef.sanitizeExtractedURL(ref.url)
         var shouldClearCachedChapter = false
         var candidateURLs = [sanitizedURL]
         if sanitizedURL != ref.url {
@@ -331,7 +331,7 @@ actor ChapterFetchManager {
 
         // Clean up HTML fragment URLs that may remain from old caches (e.g. <a href="...">Chapter 1</a>)
         var ref = refs[chapterIndex]
-        let sanitizedURL = RuleEngine.sanitizeExtractedURL(ref.url)
+        let sanitizedURL = OnlineChapterRef.sanitizeExtractedURL(ref.url)
         ref.url = sanitizedURL
 
         if ref.hasVolumeSeparatorTitle || ref.isVolume {

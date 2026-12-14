@@ -3718,7 +3718,7 @@ class BookStore: @MainActor ObservableObject, BookProvider {
             var bookChanged = false
             for j in chapters.indices {
                 let original = chapters[j].url
-                let sanitized = RuleEngine.sanitizeExtractedURL(original)
+                let sanitized = OnlineChapterRef.sanitizeExtractedURL(original)
                 if sanitized != original {
                     chapters[j].url = sanitized
                     bookChanged = true

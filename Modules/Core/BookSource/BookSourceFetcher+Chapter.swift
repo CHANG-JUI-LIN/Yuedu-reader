@@ -80,7 +80,7 @@ extension BookSourceFetcher {
             )
         }
         // Sanitize: old TOC cache may contain HTML fragments (e.g. <a href="...">), sanitize before parsing
-        var sanitizedRefUrl = RuleEngine.sanitizeExtractedURL(ref.url)
+        var sanitizedRefUrl = OnlineChapterRef.sanitizeExtractedURL(ref.url)
         // If sanitized result is a relative path (e.g. /2280/1091923.html), resolve to absolute URL
         if !sanitizedRefUrl.hasPrefix("http://") && !sanitizedRefUrl.hasPrefix("https://") {
             sanitizedRefUrl = RuleEngine.resolveURL(

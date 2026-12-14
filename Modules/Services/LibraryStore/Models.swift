@@ -5,7 +5,11 @@ import OSLog
 // MARK: - HTML to Plain Text
 import SwiftSoup
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Online Chapter Reference
 
