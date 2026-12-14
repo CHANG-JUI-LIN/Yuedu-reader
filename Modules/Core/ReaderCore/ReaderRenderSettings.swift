@@ -1,10 +1,14 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 struct ReaderRenderSettings: Equatable {
     let theme: String
-    var textColor: UIColor
-    var backgroundColor: UIColor
+    var textColor: PlatformColor
+    var backgroundColor: PlatformColor
     let fontSize: CGFloat
     let lineHeightMultiple: CGFloat
     let lineSpacing: CGFloat
@@ -15,7 +19,7 @@ struct ReaderRenderSettings: Equatable {
     let marginH: CGFloat
     let marginV: CGFloat
     let footerHeight: CGFloat
-    let contentInsets: UIEdgeInsets
+    let contentInsets: PlatformEdgeInsets
     var writingMode: ReaderWritingMode = .horizontal
     /// PostScript name of the user-selected reader font (nil = publication default
     /// for EPUB, system font for plain text). EPUB resolvers consume this snapshot

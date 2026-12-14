@@ -1284,15 +1284,6 @@ final class HTMLAttributedStringBuilder {
     }
 
 
-    /// Bakes a synthetic oblique (italic) slant into `font` via a shear matrix. Needed because the
-    /// reader draws with CoreText (`CTFrameDraw`), which ignores the `.obliqueness` attribute — the
-    /// slant only renders if it lives in the font's transformation matrix. Size, descriptor, and the
-    /// cascade (fallback) list are preserved; horizontal advances are unchanged, so pagination is not
-    /// affected. `slant` is the shear ratio (tan of the angle); 0.2 ≈ 11° matches typical oblique.
-    static func synthesizedObliqueFont(from font: UIFont, slant: CGFloat = 0.2) -> UIFont {
-        FontTraits.synthesizedObliqueFont(from: font, slant: slant)
-    }
-
     private func resolvedStyle(
         for element: Element,
         parent: ResolvedStyle,

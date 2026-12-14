@@ -1,13 +1,17 @@
 import YueduCoreText
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // `RegexHighlightDecoration` is temporarily declared in RegexHighlightEngine.swift while
 // the matching engine is being developed in parallel. Keep the drawing-only conveniences here;
 // the payload itself can be moved into this file mechanically once those edits have settled.
 extension RegexHighlightDecoration {
-    var cachedBackgroundImage: UIImage? {
+    var cachedBackgroundImage: PlatformImage? {
         guard let presentation = style.backgroundImage else { return nil }
         guard let image = ReaderStyleAssetImageCache.shared.image(for: presentation.assetID) else {
             RegexHighlightDecorationImageDiagnostics.reportCacheMiss(

@@ -1,7 +1,12 @@
 import CryptoKit
 import Foundation
 import ImageIO
+import YueduCoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import os
 
 extension Notification.Name {
@@ -27,7 +32,7 @@ actor ReaderStyleAssetStore {
     }
 
     private struct PreparedImage {
-        let image: UIImage
+        let image: PlatformImage
         let data: Data
         let thumbnailData: Data
         let fileExtension: String
@@ -128,8 +133,8 @@ actor ReaderStyleAssetStore {
             try write(prepared.data, to: imageURL)
             try write(prepared.thumbnailData, to: thumbnailURL)
         } catch {
-            try? FileManager.default.removeItem(at: imageURL)
-            try? FileManager.default.removeItem(at: thumbnailURL)
+            Self.removeLeftover(at: imageURL)
+            Self.removeLeftover(at: thumbnailURL)
             throw Self.storeError(from: error)
         }
 
@@ -140,8 +145,8 @@ actor ReaderStyleAssetStore {
         } catch {
             storedAssets.removeAll { $0.id == id }
             revision &-= 1
-            try? FileManager.default.removeItem(at: imageURL)
-            try? FileManager.default.removeItem(at: thumbnailURL)
+            Self.removeLeftover(at: imageURL)
+            Self.removeLeftover(at: thumbnailURL)
             throw Self.storeError(from: error)
         }
 
@@ -193,10 +198,10 @@ actor ReaderStyleAssetStore {
             try write(prepared.thumbnailData, to: thumbnailURL)
         } catch {
             if replacement.fileName != previous.fileName {
-                try? FileManager.default.removeItem(at: imageURL)
+                Self.removeLeftover(at: imageURL)
             }
             if replacement.thumbnailFileName != previous.thumbnailFileName {
-                try? FileManager.default.removeItem(at: thumbnailURL)
+                Self.removeLeftover(at: thumbnailURL)
             }
             throw Self.storeError(from: error)
         }
@@ -209,10 +214,10 @@ actor ReaderStyleAssetStore {
             storedAssets[index] = previous
             revision &-= 1
             if replacement.fileName != previous.fileName {
-                try? FileManager.default.removeItem(at: imageURL)
+                Self.removeLeftover(at: imageURL)
             }
             if replacement.thumbnailFileName != previous.thumbnailFileName {
-                try? FileManager.default.removeItem(at: thumbnailURL)
+                Self.removeLeftover(at: thumbnailURL)
             }
             throw Self.storeError(from: error)
         }
@@ -286,18 +291,18 @@ actor ReaderStyleAssetStore {
         return trimmed.isEmpty || trimmed.hasPrefix(".") ? "asset" : trimmed
     }
 
-    func cachedImage(for id: UUID) -> UIImage? {
+    func cachedImage(for id: UUID) -> PlatformImage? {
         imageCache.image(for: id)
     }
 
     /// Returns a synchronous-draw-ready image, hydrating the process cache from
     /// the persisted store when an app launch has not warmed it yet.
-    func loadCachedImage(for id: UUID) throws -> UIImage {
+    func loadCachedImage(for id: UUID) throws -> PlatformImage {
         if let cached = imageCache.image(for: id) {
             return cached
         }
         let data = try imageData(for: id)
-        guard let image = UIImage(data: data) else {
+        guard let image = PlatformImage(data: data) else {
             throw ReaderStyleAssetStoreError.invalidImage
         }
         imageCache.insert(image, for: id)
@@ -543,7 +548,7 @@ actor ReaderStyleAssetStore {
             storedAssets = previousAssets
             revision = previousRevision
             for url in newlyCreatedURLs {
-                try? FileManager.default.removeItem(at: url)
+                Self.removeLeftover(at: url)
             }
             throw Self.storeError(from: error)
         }
@@ -599,7 +604,12 @@ actor ReaderStyleAssetStore {
         newlyCreatedURLs: inout [URL]
     ) throws {
         if FileManager.default.fileExists(atPath: destination.path) {
-            guard let existing = try? Data(contentsOf: destination) else {
+            let existing: Data
+            do {
+                existing = try Data(contentsOf: destination)
+            } catch {
+                AppLogger.cache("⟐ reading-style package file unreadable", error: error,
+                                context: ["file": destination.lastPathComponent])
                 throw ReaderStyleAssetStoreError.writeFailed
             }
             if let expectedSHA256 {
@@ -632,6 +642,7 @@ actor ReaderStyleAssetStore {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
         } catch {
+            AppLogger.cache("⟐ reading-style manifest not written", error: error)
             throw ReaderStyleAssetStoreError.writeFailed
         }
     }
@@ -643,7 +654,21 @@ actor ReaderStyleAssetStore {
         // The manifest is the committed source of truth. Cleanup happens only after that commit;
         // an OS-level removal failure may leave an unreachable file, but cannot resurrect a
         // deleted asset or invalidate the successfully saved metadata.
-        try? FileManager.default.removeItem(at: url)
+        Self.removeLeftover(at: url)
+    }
+
+    /// Removes a file that a failed write or a committed replacement left behind. Nothing refers
+    /// to it any more, so a failure only leaves an unreachable file: it is logged, not thrown,
+    /// and a file already gone is what was wanted.
+    private static func removeLeftover(at url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {
+            return
+        } catch {
+            AppLogger.cache("⟐ reading-style picture leftover not removed", error: error,
+                            context: ["file": url.lastPathComponent])
+        }
     }
 
     private static func loadManifest(at manifestURL: URL) throws -> Manifest {
@@ -700,7 +725,7 @@ actor ReaderStyleAssetStore {
         }
 
         let hasAlpha = Self.hasAlpha(cgImage)
-        let image = UIImage(cgImage: cgImage)
+        let image = PlatformImage(cgImage: cgImage)
         guard let normalized = ImportedImageNormalizer.encode(
             resized: image,
             preservingPNG: hasAlpha
@@ -748,7 +773,7 @@ actor ReaderStyleAssetStore {
         return try prepareImage(data: data)
     }
 
-    private static func thumbnail(from image: UIImage, hasAlpha: Bool) -> UIImage {
+    private static func thumbnail(from image: PlatformImage, hasAlpha: Bool) -> PlatformImage {
         let width = image.size.width * image.scale
         let height = image.size.height * image.scale
         let ratio = min(
@@ -759,10 +784,7 @@ actor ReaderStyleAssetStore {
             width: max(1, (width * ratio).rounded()),
             height: max(1, (height * ratio).rounded())
         )
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = !hasAlpha
-        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        return PlatformGraphics.image(size: size, scale: 1, opaque: !hasAlpha) {
             image.draw(in: CGRect(origin: .zero, size: size))
         }
     }
@@ -823,13 +845,13 @@ actor ReaderStyleAssetStore {
 final class ReaderStyleAssetImageCache: Sendable {
     static let shared = ReaderStyleAssetImageCache()
 
-    private let images = OSAllocatedUnfairLock(initialState: [UUID: UIImage]())
+    private let images = OSAllocatedUnfairLock(initialState: [UUID: PlatformImage]())
 
-    func image(for id: UUID) -> UIImage? {
+    func image(for id: UUID) -> PlatformImage? {
         images.withLock { $0[id] }
     }
 
-    func insert(_ image: UIImage, for id: UUID) {
+    func insert(_ image: PlatformImage, for id: UUID) {
         images.withLock { $0[id] = image }
     }
 

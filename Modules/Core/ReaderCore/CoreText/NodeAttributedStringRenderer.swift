@@ -1348,7 +1348,7 @@ struct NodeAttributedStringRenderer: Sendable {
         // into the font matrix. CoreText's CTFrameDraw ignores the `.obliqueness` attribute, so the
         // shear has to live in the font itself — otherwise the italic silently renders flat here.
         if italic && !font.fontDescriptor.symbolicTraits.contains(.traitItalic) {
-            font = HTMLAttributedStringBuilder.synthesizedObliqueFont(from: font)
+            font = FontTraits.synthesizedObliqueFont(from: font)
         }
         return font
     }
@@ -1407,7 +1407,7 @@ struct NodeAttributedStringRenderer: Sendable {
             desc = desc.addingAttributes(attrs)
         }
         if italic {
-            let obliqued = HTMLAttributedStringBuilder.synthesizedObliqueFont(from: UIFont(descriptor: desc, size: size))
+            let obliqued = FontTraits.synthesizedObliqueFont(from: UIFont(descriptor: desc, size: size))
             desc = obliqued.fontDescriptor
         }
         return UIFont(descriptor: desc.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size)), size: size)

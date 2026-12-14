@@ -1,7 +1,12 @@
 import YueduCoreText
+import YueduCoreTextTypography
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 enum RegexHighlightError: Error, Equatable, Sendable {
     case invalidPattern(ruleID: String, message: String)
@@ -363,8 +368,8 @@ enum RegexHighlightEngine {
             )
 
             if style.overwritesFont {
-                let current = run.attributes[.font] as? UIFont
-                    ?? UIFont.systemFont(ofSize: UIFont.systemFontSize)
+                let current = run.attributes[.font] as? PlatformFont
+                    ?? PlatformFont.systemFont(ofSize: PlatformFont.systemFontSize)
                 attributedString.addAttribute(
                     .font,
                     value: resolvedFont(from: current, style: style),
@@ -436,11 +441,11 @@ enum RegexHighlightEngine {
         // Stops run along the text; an angle pointing back the way the text came (CSS
         // `to left`) starts them from the far end.
         let isReversed = sin(gradient.angleDegrees * .pi / 180) < -0.001
-        var colors: [Int: UIColor] = [:]
+        var colors: [Int: PlatformColor] = [:]
 
         func paint(step: Int, from start: Int, to end: Int) {
             guard end > start, step >= 0 else { return }
-            let painted: UIColor
+            let painted: PlatformColor
             if let cached = colors[step] {
                 painted = cached
             } else {
@@ -519,16 +524,16 @@ enum RegexHighlightEngine {
     }
 
     private static func resolvedFont(
-        from publisherFont: UIFont,
+        from publisherFont: PlatformFont,
         style: ReaderStyleTextStyle
-    ) -> UIFont {
+    ) -> PlatformFont {
         let size = max(CGFloat(style.fontSize ?? Double(publisherFont.pointSize)), 0.01)
         // Cascade entries carry a concrete point size, so a rule with its own 字級 must
         // re-attach them — otherwise CJK fallback glyphs keep the body size. Done before
         // the italic pass, whose synthesized shear lives in the font matrix and would not
         // survive being rebuilt from a descriptor.
         var font = ReaderFontCascade.preservingPrimary(
-            style.fontPostScriptName.flatMap { UIFont(name: $0, size: size) }
+            style.fontPostScriptName.flatMap { PlatformFont(name: $0, size: size) }
                 ?? publisherFont.withSize(size),
             size: size
         )
@@ -547,23 +552,23 @@ enum RegexHighlightEngine {
     }
 
     private static func applyingWeight(
-        _ weight: UIFont.Weight,
-        to font: UIFont,
+        _ weight: PlatformFont.Weight,
+        to font: PlatformFont,
         size: CGFloat
-    ) -> UIFont {
+    ) -> PlatformFont {
         var traits = font.fontDescriptor.symbolicTraits
-        if weight.rawValue >= UIFont.Weight.semibold.rawValue {
+        if weight.rawValue >= PlatformFont.Weight.semibold.rawValue {
             traits.insert(.traitBold)
         } else {
             traits.remove(.traitBold)
         }
         var descriptor = font.fontDescriptor.addingAttributes([
-            .traits: [UIFontDescriptor.TraitKey.weight: weight],
+            .traits: [PlatformFontDescriptor.TraitKey.weight: weight],
         ])
-        if let withTraits = descriptor.withSymbolicTraits(traits) {
+        if let withTraits = descriptor.withSymbolicTraitsIfAvailable(traits) {
             descriptor = withTraits
         }
-        return UIFont(descriptor: descriptor, size: size)
+        return PlatformFont.resolving(descriptor, size: size)
     }
 
     /// CJK families ship no italic face, and CoreText answers an unsatisfiable italic request by
@@ -572,13 +577,13 @@ enum RegexHighlightEngine {
     /// embedded fonts; glyph advances are unchanged by the shear, so pagination does not move.
     private static func applyingItalic(
         _ italic: Bool,
-        to font: UIFont,
+        to font: PlatformFont,
         size: CGFloat
-    ) -> UIFont {
+    ) -> PlatformFont {
         var traits = font.fontDescriptor.symbolicTraits
         guard italic else {
             traits.remove(.traitItalic)
-            let descriptor = font.fontDescriptor.withSymbolicTraits(traits) ?? font.fontDescriptor
+            let descriptor = font.fontDescriptor.withSymbolicTraitsIfAvailable(traits) ?? font.fontDescriptor
             // An identity matrix is required to undo a *synthesized* slant: the shear rides along
             // in the descriptor, so re-creating the font without one keeps rendering it italic.
             //
@@ -592,20 +597,20 @@ enum RegexHighlightEngine {
                 descriptor as CTFontDescriptor,
                 size,
                 &identity
-            ) as UIFont
+            ) as PlatformFont
         }
 
         traits.insert(.traitItalic)
-        if let descriptor = font.fontDescriptor.withSymbolicTraits(traits) {
-            let candidate = UIFont(descriptor: descriptor, size: size)
+        if let descriptor = font.fontDescriptor.withSymbolicTraitsIfAvailable(traits) {
+            let candidate = PlatformFont.resolving(descriptor, size: size)
             if candidate.fontDescriptor.symbolicTraits.contains(.traitItalic) {
                 return candidate
             }
         }
-        return HTMLAttributedStringBuilder.synthesizedObliqueFont(from: font)
+        return FontTraits.synthesizedObliqueFont(from: font)
     }
 
-    private static func uiFontWeight(from cssWeight: Int) -> UIFont.Weight {
+    private static func uiFontWeight(from cssWeight: Int) -> PlatformFont.Weight {
         switch cssWeight {
         case ..<450: return .regular
         case 450..<550: return .medium
@@ -616,8 +621,8 @@ enum RegexHighlightEngine {
         }
     }
 
-    private static func color(hex: UInt32) -> UIColor {
-        UIColor(
+    private static func color(hex: UInt32) -> PlatformColor {
+        PlatformColor(
             red: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255,

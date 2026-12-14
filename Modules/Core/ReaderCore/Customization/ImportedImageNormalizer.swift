@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Decides what bytes an imported image is stored as, and under which extension.
 ///
@@ -29,7 +33,7 @@ enum ImportedImageNormalizer {
     ///     accept (WebP) survives untouched.
     /// - Returns: nil only when the data can't be re-encoded at all.
     static func normalize(
-        image: UIImage,
+        image: PlatformImage,
         data: Data,
         fallbackExtension: String,
         allowedExtensions: Set<String>
@@ -51,7 +55,7 @@ enum ImportedImageNormalizer {
 
     /// Re-encodes a resized image, keeping PNG only when the source was PNG
     /// (transparency) — otherwise JPEG, which is far smaller for photographs.
-    static func encode(resized image: UIImage, preservingPNG sourceWasPNG: Bool) -> Output? {
+    static func encode(resized image: PlatformImage, preservingPNG sourceWasPNG: Bool) -> Output? {
         if sourceWasPNG, let png = image.pngData() {
             return Output(data: png, fileExtension: "png")
         }

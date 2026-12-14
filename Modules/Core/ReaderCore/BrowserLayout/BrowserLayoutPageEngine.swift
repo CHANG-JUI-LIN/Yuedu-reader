@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 import YueduCoreTextTypography
 
@@ -25,12 +29,14 @@ final class BrowserLayoutPageEngine {
             return self.pageBarsProvider?(self.spinePageOffsets[spine] + local)
         }
         delegate.refreshPageBars()
+        #if canImport(UIKit)
         for page in annotationPages.allObjects {
             if let position = page.readingPositionForBars,
                let index = pageIndex(for: position) {
                 page.pageBars = pageBarsProvider?(index)
             }
         }
+        #endif
     }
 
 
@@ -40,9 +46,9 @@ final class BrowserLayoutPageEngine {
     private(set) var currentPage: Int = 0
     #if canImport(UIKit)
     var layouts: [Int: CoreTextPaginator.ChapterLayout] { delegate.layouts }
+    var offsetStore: CharOffsetStore { delegate.offsetStore }
     #endif
     private(set) var renderSize: CGSize = .zero
-    var offsetStore: CharOffsetStore { delegate.offsetStore }
 
     var onChapterReady: ((Int?) -> Void)?
     /// A browser chapter's source text and picture characters, on the main actor, before
@@ -69,10 +75,10 @@ final class BrowserLayoutPageEngine {
         didSet { delegate.writingModes = writingModes }
     }
     private var regexHighlightNeedsRelayout = false
-    private var themeTextColor: UIColor
-    private var themeBackgroundColor: UIColor
+    private var themeTextColor: PlatformColor
+    private var themeBackgroundColor: PlatformColor
     private var cachedReaderBackgroundImageURL: URL?
-    private var cachedReaderBackgroundImage: UIImage?
+    private var cachedReaderBackgroundImage: PlatformImage?
 
     // MARK: - Per-chapter state
 
@@ -171,7 +177,10 @@ final class BrowserLayoutPageEngine {
     /// Stored for future annotation/selection integration (data structures must
     /// not block later work).
     private var textAnnotations: [CoreTextTextAnnotation] = []
+    #if canImport(UIKit)
+    /// The page views this engine vended, so new bars and annotations reach them in place.
     private let annotationPages = NSHashTable<BrowserLayoutPageView>.weakObjects()
+    #endif
     private var engineStatus: [Int: String] = [:]
     /// Bounded page-artifact window cache: ±2 pages around the current page keep
     /// their paint artifacts; farther pages rebuild on demand (DisplayLists
@@ -1193,15 +1202,15 @@ final class BrowserLayoutPageEngine {
     /// Same one-entry cache as `CoreTextPageEngine`: the placeholder page needs the
     /// artwork a laid-out page draws for itself, and decoding it per page turn is not
     /// something a loading screen should pay for.
-    private func currentReaderBackgroundImage() -> UIImage? {
+    private func currentReaderBackgroundImage() -> PlatformImage? {
         let url = settings.readerBackgroundImageURL
         guard cachedReaderBackgroundImageURL != url else { return cachedReaderBackgroundImage }
         cachedReaderBackgroundImageURL = url
-        cachedReaderBackgroundImage = url.flatMap { UIImage(contentsOfFile: $0.path) }
+        cachedReaderBackgroundImage = url.flatMap { PlatformImage(contentsOfFile: $0.path) }
         return cachedReaderBackgroundImage
     }
 
-    func applyThemeChange(textColor: UIColor, backgroundColor: UIColor) {
+    func applyThemeChange(textColor: PlatformColor, backgroundColor: PlatformColor) {
         if textColor != themeTextColor || backgroundColor != themeBackgroundColor { discardScrollPreparation() }
         delegate.applyThemeChange(textColor: textColor, backgroundColor: backgroundColor)
         themeTextColor = textColor
@@ -1254,11 +1263,13 @@ final class BrowserLayoutPageEngine {
     func setTextAnnotations(_ annotations: [CoreTextTextAnnotation]) {
         textAnnotations = annotations
         delegate.setTextAnnotations(annotations)
+        #if canImport(UIKit)
         for page in annotationPages.allObjects { page.textInteraction?.annotations = annotations }
+        #endif
     }
 
     #if canImport(UIKit)
-    func renderSnapshot(forPage globalPage: Int) -> UIImage? {
+    func renderSnapshot(forPage globalPage: Int) -> PlatformImage? {
         let (spine, local) = localPosition(for: globalPage)
         switch choices[spine] ?? .browser {
         case .browser:
@@ -1932,11 +1943,15 @@ extension BrowserLayoutPageEngine {
                     renderWidth: contentSize.width), for: source)
             }
             // The host shows the page background the moment the chapter appears; a
-            // `UIImage(data:)` would decode during that commit, on the main thread.
+            // `PlatformImage(data:)` would decode during that commit, on the main thread.
             // A prepared copy when the system can make one (nil is documented for
             // images it cannot prepare), otherwise the image as loaded.
             let loadedBackground = owner.facts.backgroundImageSource.flatMap { store.image(for: $0) }
+            #if canImport(UIKit)
             let pageBackgroundImage = await loadedBackground?.byPreparingForDisplay() ?? loadedBackground
+            #else
+            let pageBackgroundImage = loadedBackground
+            #endif
             try Task.checkCancellation()
             // The chapter's first screen, so a chapter entering from its top has
             // text. Geometry below it stays estimated until the host asks for it.

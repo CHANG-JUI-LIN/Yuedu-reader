@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// One browser-laid-out chapter: pages, source text, anchors, and the
@@ -36,8 +40,8 @@ struct BrowserChapterLayout {
     /// source, so this is what its reading position is found by (`BrowserAddedContent`).
     private(set) var pageAddedStarts: [Int?] = []
     let fontSize: CGFloat
-    let themeTextColor: UIColor
-    let themeBackgroundColor: UIColor
+    let themeTextColor: PlatformColor
+    let themeBackgroundColor: PlatformColor
     /// Lifecycle accounting: estimated retained bytes for this chapter's
     /// style tree / box tree / fragments (released on chapter eviction).
     var estimatedStyleBytes: Int64 = 0
@@ -54,7 +58,7 @@ struct BrowserChapterLayout {
          pronunciationHints: [TTSPronunciationHint] = [],
          paragraphRanges: [NSRange] = [],
          pictureOffsets: BrowserPictureOffsets = BrowserPictureOffsets([]),
-         fontSize: CGFloat, themeTextColor: UIColor, themeBackgroundColor: UIColor) {
+         fontSize: CGFloat, themeTextColor: PlatformColor, themeBackgroundColor: PlatformColor) {
         self.spineIndex = spineIndex
         self.pictureOffsets = pictureOffsets
         self.pages = pages
@@ -91,7 +95,7 @@ struct BrowserChapterLayout {
                                       addedStarts: pageAddedStarts, sourceText: sourceText)
     }
 
-    func displayList(forPage localPage: Int, themeTextColor: UIColor, oldThemeColor: UIColor) -> DisplayList {
+    func displayList(forPage localPage: Int, themeTextColor: PlatformColor, oldThemeColor: PlatformColor) -> DisplayList {
         guard pages.indices.contains(localPage) else { return .empty }
         return DisplayListBuilder.build(for: pages[localPage], sourceText: sourceText,
             themeTextColor: themeTextColor, oldThemeColor: oldThemeColor)

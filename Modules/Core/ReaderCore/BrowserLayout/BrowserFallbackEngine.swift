@@ -17,9 +17,9 @@ protocol BrowserFallbackEngine: AnyObject {
     var onNavigateToPage: ((Int) -> Void)? { get set }
     var onLinkNavigate: ((Int) -> Void)? { get set }
     var writingModes: BookWritingModes? { get set }
-    var offsetStore: CharOffsetStore { get }
 
     func start(renderSize: CGSize, bookId: String, preloadingFirstChapter: Bool) async
+    @discardableResult
     func preloadChapter(at spineIndex: Int) async -> ChapterLayoutOutcome
     func invalidateLayout(newSize: CGSize) async
     func warmUpNext(currentGlobalPage: Int)

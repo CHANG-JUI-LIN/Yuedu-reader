@@ -1,18 +1,5 @@
 import UIKit
 
-/// How a page bitmap draws a template card that has glass panels (`ReviewCardImage`).
-///
-/// The system's glass samples what is behind it as it is shown, so it lives in a
-/// `ReviewCardGlassView` over the page, never in a bitmap. A bitmap under that view must leave
-/// the card out, or the glass would refract the card's own text.
-enum ReviewCardGlassDrawing: Sendable {
-    /// A page on screen: the card is left to its `ReviewCardGlassView`.
-    case liveViews
-    /// A picture of the page that no view sits on — curl back pages, cover-transition and
-    /// auto-read snapshots: the card is drawn over a still stand-in for its glass.
-    case baked
-}
-
 extension CoreTextPaginator.RenderedAttachment {
     /// The card image when this attachment is a template card with glass panels.
     var reviewCardGlassImage: ReviewCardImage? {

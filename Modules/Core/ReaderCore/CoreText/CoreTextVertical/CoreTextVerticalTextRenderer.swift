@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import CoreText
 
 /// CoreText shortens the first vertical column by firstLineHeadIndent but returns

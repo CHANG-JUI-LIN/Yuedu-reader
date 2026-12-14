@@ -1,6 +1,7 @@
 import CoreText
 import Foundation
 import Testing
+import YueduCoreText
 import UIKit
 @testable import yuedu_app
 
@@ -31,7 +32,7 @@ struct RegexHighlightTextStyleTests {
     @Test("turning italic off clears a synthesized slant")
     func italicOffRemovesSyntheticSlant() throws {
         let base = try #require(UIFont(name: "PingFangSC-Regular", size: 16))
-        let oblique = HTMLAttributedStringBuilder.synthesizedObliqueFont(from: base)
+        let oblique = FontTraits.synthesizedObliqueFont(from: base)
         #expect(isSlanted(oblique))
 
         let font = try resolvedFont(italic: false, fontWeight: nil, base: oblique)

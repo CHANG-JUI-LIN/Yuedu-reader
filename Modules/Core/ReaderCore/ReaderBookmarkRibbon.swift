@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 頁面右上角的書籤緞帶：這一頁有書籤，這一頁就掛著它——不管書籤是從頂部按鈕、
 /// 觸控區還是下拉加的。
@@ -21,7 +25,7 @@ enum ReaderBookmarkRibbon {
     static let trailingInset: CGFloat = 32
     static let notchDepth: CGFloat = 6
     /// The top bar's filled bookmark is SwiftUI `.orange`, which is this colour.
-    static var color: UIColor { .systemOrange }
+    static var color: PlatformColor { .systemOrange }
 
     /// Where the ribbon hangs on a page with these bounds.
     static func frame(in pageBounds: CGRect) -> CGRect {

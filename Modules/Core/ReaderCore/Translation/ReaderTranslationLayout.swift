@@ -1,20 +1,10 @@
 import CryptoKit
 import Foundation
+#if canImport(UIKit)
 import UIKit
-
-/// How the reader shows 整章翻譯. Part of `ReaderRenderSettings`, so switching it re-runs layout.
-struct ReaderTranslationPresentation: Equatable, Codable, Sendable {
-    enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
-        case off, bilingual, translationOnly
-        var id: String { rawValue }
-    }
-
-    var mode: Mode = .off
-    var language: AIAnswerLanguage = .current
-
-    static let off = ReaderTranslationPresentation(mode: .off)
-    var isActive: Bool { mode != .off }
-}
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The paragraphs of a chapter as translation sees them.
 ///
@@ -328,13 +318,13 @@ struct ReaderTranslationLayout: Equatable, Sendable {
 
     /// Runs styled alike, for finding the paragraph's main text.
     private struct Signature: Hashable {
-        let font: UIFont?
-        let color: UIColor?
+        let font: PlatformFont?
+        let color: PlatformColor?
         let boxed: Bool
 
         init(_ attributes: [NSAttributedString.Key: Any]) {
-            font = attributes[.font] as? UIFont
-            color = attributes[.foregroundColor] as? UIColor
+            font = attributes[.font] as? PlatformFont
+            color = attributes[.foregroundColor] as? PlatformColor
             boxed = attributes[HTMLAttributedStringBuilder.inlineBorderBoxAttribute] != nil
         }
     }
@@ -344,9 +334,9 @@ struct ReaderTranslationLayout: Equatable, Sendable {
     /// unless it is outlined, drawn by its stroke alone.
     private static func isVisible(_ attributes: [NSAttributedString.Key: Any]) -> Bool {
         guard attributes[ChapterTitleAttributedBuilder.designRenderPlanAttribute] == nil else { return false }
-        if ((attributes[.foregroundColor] as? UIColor)?.cgColor.alpha ?? 1) > 0.01 { return true }
+        if ((attributes[.foregroundColor] as? PlatformColor)?.cgColor.alpha ?? 1) > 0.01 { return true }
         guard let width = attributes[.strokeWidth] as? NSNumber, width.doubleValue != 0 else { return false }
-        return ((attributes[.strokeColor] as? UIColor)?.cgColor.alpha ?? 0) > 0.01
+        return ((attributes[.strokeColor] as? PlatformColor)?.cgColor.alpha ?? 0) > 0.01
     }
 
     /// The text's look: font (a synthesized italic lives in its matrix, a synthesized bold in

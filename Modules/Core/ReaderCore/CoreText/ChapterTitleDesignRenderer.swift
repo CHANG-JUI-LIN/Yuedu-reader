@@ -329,9 +329,9 @@ enum ChapterTitleDesignRenderer {
                 let candidate = UIFont(descriptor: descriptor, size: fontSize)
                 font = candidate.familyName == font.familyName
                     ? candidate
-                    : HTMLAttributedStringBuilder.synthesizedObliqueFont(from: font)
+                    : FontTraits.synthesizedObliqueFont(from: font)
             } else {
-                font = HTMLAttributedStringBuilder.synthesizedObliqueFont(from: font)
+                font = FontTraits.synthesizedObliqueFont(from: font)
             }
         }
         font = UIFontMetrics.default.scaledFont(for: font)

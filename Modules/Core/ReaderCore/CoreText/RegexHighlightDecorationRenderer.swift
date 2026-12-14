@@ -1,6 +1,10 @@
 import YueduCoreText
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 /// Paints immutable regex-highlight decorations before CoreText draws their glyphs.
@@ -207,10 +211,10 @@ enum RegexHighlightDecorationRenderer {
         of range: NSRange,
         in attributedString: NSAttributedString,
         inVerticalLine: Bool = false
-    ) -> (font: UIFont?, raise: CGFloat, isUpright: Bool) {
-        var runs: [(font: UIFont?, raise: CGFloat, isUpright: Bool, length: Int)] = []
+    ) -> (font: PlatformFont?, raise: CGFloat, isUpright: Bool) {
+        var runs: [(font: PlatformFont?, raise: CGFloat, isUpright: Bool, length: Int)] = []
         attributedString.enumerateAttributes(in: range, options: []) { attributes, run, _ in
-            let font = attributes[.font] as? UIFont
+            let font = attributes[.font] as? PlatformFont
             let raise = (attributes[.baselineOffset] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
             let isUpright = font.map(isVerticalVariant) ?? false
                 || inVerticalLine && (attributes[verticalFormsKey] as? NSNumber)?.boolValue == true
@@ -222,7 +226,7 @@ enum RegexHighlightDecorationRenderer {
                 runs.append((font, raise, isUpright, run.length))
             }
         }
-        var dominant: (font: UIFont?, raise: CGFloat, isUpright: Bool, length: Int)?
+        var dominant: (font: PlatformFont?, raise: CGFloat, isUpright: Bool, length: Int)?
         for run in runs where run.length > (dominant?.length ?? 0) {
             dominant = run
         }
@@ -231,7 +235,7 @@ enum RegexHighlightDecorationRenderer {
             return (dominant.font, dominant.raise, dominant.isUpright)
         }
         return (
-            CTFontCreateCopyWithAttributes(font as CTFont, 0, nil, horizontalOrientationDescriptor()) as UIFont,
+            CTFontCreateCopyWithAttributes(font as CTFont, 0, nil, horizontalOrientationDescriptor()) as PlatformFont,
             dominant.raise,
             true
         )
@@ -241,7 +245,7 @@ enum RegexHighlightDecorationRenderer {
 
     /// Whether `font` is CoreText's vertical variant of a font: what it draws upright text in a
     /// vertical line with.
-    private static func isVerticalVariant(_ font: UIFont) -> Bool {
+    private static func isVerticalVariant(_ font: PlatformFont) -> Bool {
         (CTFontCopyAttribute(font as CTFont, kCTFontOrientationAttribute) as? NSNumber)?.uint32Value
             == CTFontOrientation.vertical.rawValue
     }
@@ -451,7 +455,7 @@ enum RegexHighlightDecorationRenderer {
                 blur: CGFloat(shadow.radius),
                 color: color(hex: shadow.colorHex).cgColor
             )
-            context.setFillColor(UIColor.black.cgColor)
+            context.setFillColor(PlatformColor.black.cgColor)
             context.addPath(path)
             context.fillPath()
             context.restoreGState()
@@ -486,7 +490,7 @@ enum RegexHighlightDecorationRenderer {
         let style = fragment.decoration.style
         guard let presentation = style.backgroundImage,
               let image = fragment.decoration.cachedBackgroundImage,
-              let cgImage = image.cgImage else { return }
+              let cgImage = image.platformCGImage else { return }
 
         context.saveGState()
         context.setAlpha(CGFloat(style.opacity ?? 1) * CGFloat(presentation.opacity))
@@ -669,7 +673,7 @@ enum RegexHighlightDecorationRenderer {
             max(0, CGFloat(radius ?? 0)),
             min(rect.width, rect.height) / 2
         )
-        return UIBezierPath(roundedRect: rect, cornerRadius: safeRadius).cgPath
+        return PlatformBezierPath(roundedRect: rect, cornerRadius: safeRadius).cgPath
     }
 
     private static func borderSegment(
@@ -726,8 +730,8 @@ enum RegexHighlightDecorationRenderer {
         )
     }
 
-    private static func color(hex: UInt32) -> UIColor {
-        UIColor(
+    private static func color(hex: UInt32) -> PlatformColor {
+        PlatformColor(
             red: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255,

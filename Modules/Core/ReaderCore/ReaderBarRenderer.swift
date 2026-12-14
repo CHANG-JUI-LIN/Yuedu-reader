@@ -1,5 +1,9 @@
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Model
 
@@ -17,17 +21,17 @@ struct ReaderBarRenderModel: Equatable {
     static let slotCount = 3
 
     enum Field: Equatable {
-        case text(String, color: UIColor? = nil)
-        case progress(Double, color: UIColor? = nil)
+        case text(String, color: PlatformColor? = nil)
+        case progress(Double, color: PlatformColor? = nil)
         /// Battery, either the system symbol or an imported template, already
         /// rendered to an image and tinted.
-        case image(UIImage, percentage: String?, color: UIColor? = nil)
+        case image(PlatformImage, percentage: String?, color: PlatformColor? = nil)
     }
 
     var bar: ReaderBar
     var slots: [[Field]]
-    var font: UIFont
-    var color: UIColor
+    var font: PlatformFont
+    var color: PlatformColor
     var opacity: Double
     var horizontalPadding: CGFloat
     var showsDivider: Bool
@@ -55,7 +59,7 @@ struct ReaderBarRenderModel: Equatable {
 /// This is the only place a bar is turned into pixels. Paged mode draws it inside
 /// `CoreTextPageView.renderPage`, so the bar automatically appears on the live
 /// page, on curl back-pages, on cover-transition snapshots and on the auto-read
-/// reveal image — all four of those are `UIImage`s produced by that one function,
+/// reveal image — all four of those are `PlatformImage`s produced by that one function,
 /// which is why a UIKit subview on the page controller would have been invisible
 /// on three of them.
 enum ReaderBarRenderer {
@@ -83,7 +87,7 @@ enum ReaderBarRenderer {
     /// reason (`legado-upstream/.../PageViewComposable.kt:419`).
     nonisolated static func rowHeight(fontSize: CGFloat) -> CGFloat {
         let size = max(1, fontSize)
-        let line = UIFont.systemFont(ofSize: size).lineHeight
+        let line = PlatformFont.systemFont(ofSize: size).lineHeight
         return ceil(max(size * minimumLineHeightMultiple, line))
     }
 
@@ -160,11 +164,11 @@ enum ReaderBarRenderer {
         enum Content {
             case line(CTLine)
             case progress(Double)
-            case image(UIImage)
+            case image(PlatformImage)
         }
         var content: Content
         var width: CGFloat
-        var color: UIColor? = nil
+        var color: PlatformColor? = nil
     }
 
     private struct Group {
@@ -207,8 +211,8 @@ enum ReaderBarRenderer {
 
     private nonisolated static func makeLine(
         _ text: String,
-        font: UIFont,
-        color: UIColor? = nil,
+        font: PlatformFont,
+        color: PlatformColor? = nil,
         syntheticBoldOffset: CGFloat
     ) -> Element? {
         guard !text.isEmpty else { return nil }
@@ -253,9 +257,9 @@ enum ReaderBarRenderer {
         _ group: Group,
         at originX: CGFloat,
         midY: CGFloat,
-        color: UIColor,
+        color: PlatformColor,
         imageAlpha: CGFloat,
-        font: UIFont,
+        font: PlatformFont,
         syntheticBoldOffset: CGFloat,
         canvasHeight: CGFloat,
         context ctx: CGContext
@@ -290,8 +294,8 @@ enum ReaderBarRenderer {
         _ line: CTLine,
         x: CGFloat,
         midY: CGFloat,
-        color: UIColor,
-        font: UIFont,
+        color: PlatformColor,
+        font: PlatformFont,
         syntheticBoldOffset: CGFloat,
         canvasHeight: CGFloat,
         context ctx: CGContext
@@ -329,8 +333,8 @@ enum ReaderBarRenderer {
         x: CGFloat,
         midY: CGFloat,
         width: CGFloat,
-        color: UIColor,
-        font: UIFont,
+        color: PlatformColor,
+        font: PlatformFont,
         context ctx: CGContext
     ) {
         let height = max(2, (font.pointSize / 4).rounded())
@@ -352,7 +356,7 @@ enum ReaderBarRenderer {
 
     // MARK: Shared sizing (kept identical to the SwiftUI field view it replaces)
 
-    nonisolated static func imageSize(font: UIFont) -> CGSize {
+    nonisolated static func imageSize(font: PlatformFont) -> CGSize {
         let height = metricLineHeight(font)
         return CGSize(width: height * DSLayout.readerOverlayBatteryAspectRatio, height: height)
     }
@@ -363,8 +367,8 @@ enum ReaderBarRenderer {
     /// commonly is), and sizing from it would grow the battery past the percentage
     /// beside it and the row it sits in. The system font's line height does not vary
     /// with weight, so the default 系統字體 bar measures what it always did.
-    private nonisolated static func metricLineHeight(_ font: UIFont) -> CGFloat {
-        UIFont.systemFont(ofSize: font.pointSize).lineHeight
+    private nonisolated static func metricLineHeight(_ font: PlatformFont) -> CGFloat {
+        PlatformFont.systemFont(ofSize: font.pointSize).lineHeight
     }
 
     private nonisolated static func aspectFit(_ size: CGSize, in box: CGRect) -> CGRect {
@@ -379,7 +383,7 @@ enum ReaderBarRenderer {
         )
     }
 
-    nonisolated static func progressWidth(font: UIFont) -> CGFloat {
+    nonisolated static func progressWidth(font: PlatformFont) -> CGFloat {
         min(
             max(
                 DSLayout.readerOverlayProgressMinimumWidth,

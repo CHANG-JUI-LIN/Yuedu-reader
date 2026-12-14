@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 import YueduCoreTextTypography
 
@@ -19,9 +23,9 @@ struct BrowserLayoutConfigInputs: Sendable {
     var fontScalePolicy: PublicationFontScalePolicy
     var contentWidth: CGFloat
     var contentHeight: CGFloat
-    var textColor: UIColor
-    var backgroundColor: UIColor
-    var contentInsets: UIEdgeInsets
+    var textColor: PlatformColor
+    var backgroundColor: PlatformColor
+    var contentInsets: PlatformEdgeInsets
     var cjkTypographyStyle: CJKTypographyStyle?
     var publicationFontResolver: BrowserFontResolver?
     /// The chapter asks to sit in the middle of its page (`PublicationPageAlignment`). Paged only.
@@ -77,17 +81,17 @@ enum BrowserReaderBodyWeightFallback {
         "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji", "fangsong",
     ]
 
-    static func systemFont(families: [String], weight: Int, italic: Bool, size: CGFloat, bodyWeight: Int) -> UIFont? {
+    static func systemFont(families: [String], weight: Int, italic: Bool, size: CGFloat, bodyWeight: Int) -> PlatformFont? {
         guard ReaderBodyFontWeight.clamped(bodyWeight) != ReaderBodyFontWeight.regular else { return nil }
         let resolvesOnItsOwn = families.contains { family in
             let name = family.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "'\"")))
-            return genericFamilies.contains(name.lowercased()) || UIFont(name: name, size: size) != nil
+            return genericFamilies.contains(name.lowercased()) || PlatformFont(name: name, size: size) != nil
         }
         guard !resolvesOnItsOwn else { return nil }
-        let font = UIFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight))
+        let font = PlatformFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight))
         guard italic,
-              let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic))
+              let descriptor = font.fontDescriptor.withSymbolicTraitsIfAvailable(font.fontDescriptor.symbolicTraits.union(.traitItalic))
         else { return font }
-        return UIFont(descriptor: descriptor, size: size)
+        return PlatformFont.resolving(descriptor, size: size)
     }
 }

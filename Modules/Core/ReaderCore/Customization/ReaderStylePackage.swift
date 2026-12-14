@@ -429,7 +429,12 @@ enum ReaderStylePackage {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         // Temporary package data is never authoritative. A cleanup failure can only leave an
         // unreachable cache directory and must not change an otherwise successful transaction.
-        try? FileManager.default.removeItem(at: url)
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            AppLogger.cache("⟐ reading-style package staging not removed", error: error,
+                            context: ["directory": url.lastPathComponent])
+        }
     }
 }
 
