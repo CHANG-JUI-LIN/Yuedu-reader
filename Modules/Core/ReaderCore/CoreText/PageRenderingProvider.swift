@@ -290,6 +290,9 @@ protocol AnnotationApplying: AnyObject {
 /// identity is its reading position, and an image cannot carry one.
 @MainActor
 protocol SnapshotRenderable: AnyObject {
+    /// False for an engine whose `renderSnapshot` is always nil: a 覆蓋 or 水波紋 drag has
+    /// nothing to draw with there, so the reader turns its pages without a picture.
+    var rendersPageSnapshots: Bool { get }
     func renderSnapshot(forPage globalPage: Int) -> UIImage?
     /// Draws the pages around `globalPage` off the main thread before a turn
     /// needs them. Engines that draw a page cheaply, or not at all, ignore it.
@@ -297,6 +300,7 @@ protocol SnapshotRenderable: AnyObject {
 }
 
 extension SnapshotRenderable {
+    var rendersPageSnapshots: Bool { true }
     func renderSnapshot(forPage globalPage: Int) -> UIImage? { nil }
     func prefetchPageImages(around globalPage: Int) {}
 }

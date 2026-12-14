@@ -51,6 +51,16 @@ struct ReaderPresentationContractTests {
         #expect(none.disablesBuiltInSwipe)
         #expect(!none.usesCoverOverlay)
         #expect(none.usesInstantPan)
+
+        // An engine with no page pictures (a fixed-layout book): 覆蓋 and 水波紋 have
+        // nothing to drag, so a swipe turns the page as 無 does.
+        for style in [PageTurnStyle.cover, .ripple] {
+            let pictureless = PageViewControllerPagingAdapterDescriptor(pageTurnStyle: style, rendersSnapshots: false)
+            #expect(pictureless.disablesBuiltInSwipe)
+            #expect(!pictureless.usesCoverOverlay)
+            #expect(!pictureless.usesRippleOverlay)
+            #expect(pictureless.usesInstantPan)
+        }
     }
 
     @Test("a 仿真 spread turns around the centre spine; a fixed-layout one keeps the outer spine")

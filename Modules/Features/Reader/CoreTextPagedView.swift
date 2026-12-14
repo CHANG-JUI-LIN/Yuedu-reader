@@ -52,7 +52,8 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
         PageViewControllerPagingAdapterDescriptor(
             pageTurnStyle: pageTurnStyle,
             isDoublePageSpread: isDoublePageSpread,
-            pairsOwnSpreads: engine is FixedLayoutSpreadPairingProviding
+            pairsOwnSpreads: engine is FixedLayoutSpreadPairingProviding,
+            rendersSnapshots: engine.rendersPageSnapshots
         )
     }
 
@@ -1288,7 +1289,8 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             self.pagingAdapter = PageViewControllerPagingAdapterDescriptor(
                 pageTurnStyle: pageTurnStyle,
                 isDoublePageSpread: isDoublePageSpread,
-                pairsOwnSpreads: engine is FixedLayoutSpreadPairingProviding
+                pairsOwnSpreads: engine is FixedLayoutSpreadPairingProviding,
+                rendersSnapshots: engine.rendersPageSnapshots
             )
             self.spreadGutter = spreadGutter
             self.sessionCoordinator = sessionCoordinator
@@ -1599,10 +1601,13 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 }
             }
 
-            guard let primary = currentEngine.renderSnapshot(forPage: page) else { return nil }
-            let secondaryPage = page + 1
+            // The pages the spread on screen pairs (`displayViewController`): a chapter that
+            // ends on an odd page leaves its last spread's second side blank, and the next
+            // chapter's first page drawn there vanished when the turn landed.
+            let pairStart = currentEngine.spreadStart(containing: page)
+            guard let primary = currentEngine.renderSnapshot(forPage: pairStart) else { return nil }
             let secondary: UIImage?
-            if secondaryPage < currentEngine.totalPages {
+            if let secondaryPage = currentEngine.spreadPartner(of: pairStart, pageCount: currentEngine.totalPages) {
                 guard let image = currentEngine.renderSnapshot(forPage: secondaryPage) else { return nil }
                 secondary = image
             } else {
@@ -2842,7 +2847,8 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
         }
 
         @objc func handleInstantPan(_ gesture: UIPanGestureRecognizer) {
-            guard pageTurnStyle == .none,
+            // 無, or 覆蓋 / 水波紋 over an engine with no page pictures to drag.
+            guard pagingAdapter.usesInstantPan,
                   let pvc = instantPanPageViewController,
                   let view = gesture.view else { return }
 

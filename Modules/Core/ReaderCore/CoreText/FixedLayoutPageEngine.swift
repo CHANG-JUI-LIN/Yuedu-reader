@@ -186,5 +186,6 @@ final class FixedLayoutPageEngine: PageRenderingProvider, FixedLayoutSpreadPairi
         pageViewController(at: max(0, min(position.spineIndex, totalPages - 1)))
     }
 
+    var rendersPageSnapshots: Bool { false }
     func renderSnapshot(forPage globalPage: Int) -> UIImage? { nil }
 }

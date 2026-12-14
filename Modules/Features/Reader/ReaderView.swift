@@ -669,7 +669,8 @@ struct ReaderView: View {
         PageViewControllerPagingAdapterDescriptor(
             pageTurnStyle: effectivePageTurnStyle,
             isDoublePageSpread: isDoublePageSpreadActive,
-            pairsOwnSpreads: usesFixedLayoutRenderer
+            pairsOwnSpreads: usesFixedLayoutRenderer,
+            rendersSnapshots: !usesFixedLayoutRenderer
         )
     }
 

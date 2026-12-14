@@ -146,7 +146,14 @@ struct PageViewControllerPagingAdapterDescriptor: Equatable {
     /// A spread is showing and turns around the centre spine.
     let usesMidSpine: Bool
 
-    init(pageTurnStyle: PageTurnStyle, isDoublePageSpread: Bool = false, pairsOwnSpreads: Bool = false) {
+    /// - Parameter rendersSnapshots: whether the engine draws page pictures. 覆蓋 and
+    ///   水波紋 drag one over the page; without them a drag turns the page as 無 does.
+    init(
+        pageTurnStyle: PageTurnStyle,
+        isDoublePageSpread: Bool = false,
+        pairsOwnSpreads: Bool = false,
+        rendersSnapshots: Bool = true
+    ) {
         style = ReaderPagingStyle(pageTurnStyle: pageTurnStyle)
         spreadTurnsAroundMidSpine = pageTurnStyle == .curl && !pairsOwnSpreads
         usesMidSpine = spreadTurnsAroundMidSpine && isDoublePageSpread
@@ -169,15 +176,15 @@ struct PageViewControllerPagingAdapterDescriptor: Equatable {
         case .cover:
             transitionStyle = .scroll
             disablesBuiltInSwipe = true
-            usesCoverOverlay = true
+            usesCoverOverlay = rendersSnapshots
             usesRippleOverlay = false
-            usesInstantPan = false
+            usesInstantPan = !rendersSnapshots
         case .ripple:
             transitionStyle = .scroll
             disablesBuiltInSwipe = true
             usesCoverOverlay = false
-            usesRippleOverlay = true
-            usesInstantPan = false
+            usesRippleOverlay = rendersSnapshots
+            usesInstantPan = !rendersSnapshots
         case .none:
             transitionStyle = .scroll
             disablesBuiltInSwipe = true
