@@ -12,8 +12,8 @@
 
 | 區塊 | Swift 檔 | `import UIKit` | 說明 |
 |---|---:|---:|---|
-| `Core/` 非閱讀部分（BookSource、RuleEngine、Replace、TXT、MOBI、Aozora、Dictionary、AI…） | 249 | 19 | 幾乎平台無關 |
-| `Services/`（Network、Online、OPDS、RSS、LibraryStore、WebDAV、iCloud、Works、RuleModules…） | 321 | 27 | 幾乎平台無關；UIKit 多是 `UIImage`、`UIApplication` 背景任務 |
+| `Core/` 非閱讀部分（BookSource、RuleEngine、Replace、TXT、MOBI、Aozora、Dictionary、AI…） | 249 | 19 | UIKit 少，但和 App 層綁在一起，見「依賴實測」 |
+| `Services/`（Network、Online、OPDS、RSS、LibraryStore、WebDAV、iCloud、Works、RuleModules…） | 321 | 27 | UIKit 多是 `UIImage`、`UIApplication` 背景任務；和 App 層綁在一起，見「依賴實測」 |
 | `Core/ReaderCore` | 192 | 97 | 排版層（paginator、attributed string、CSS）只用 `UIColor`/`UIFont`/`UIImage`/`UIBezierPath`/`UIEdgeInsets`/`UIGraphicsImageRenderer`，靠型別別名就能跨平台；真正的 UIKit view 集中在 `CoreTextPageView`、`FixedLayoutPageViewController`、翻頁控制器、選取選單與手勢 |
 | `Features/`（SwiftUI 畫面） | 419 | 139 | 371 個檔 `import SwiftUI`。iOS 專屬修飾：toolbar 位置 98 檔、鍵盤／自動大寫 31 檔、`fullScreenCover` 19 檔、`UIViewRepresentable` 37 檔、`UIApplication` 46 檔 |
 | YueduCoreText（`../YueduCoreText`） | 104 | 58 | 幾乎只有 `UIFont`（116 處）、`UIColor`（81）、`UIImage`（43）；`UIView` 1 處。`Package.swift` 只宣告 iOS |
@@ -23,6 +23,18 @@
 - **Readium**（swift-toolkit 3.8.0）只宣告 iOS，`ReadiumShared` 有 10 個沒加條件的 `import UIKit`（封面服務、HTTP client、PDF、媒體）、`ReadiumStreamer` 1 個。我們只在 14 個檔用 `ReadiumShared`/`ReadiumStreamer`（開 EPUB 容器、讀資源）。Mac 需要：照 `Packages/` 慣例 vendor 一份加上 macOS 條件的 Shared＋Streamer，或改用自己的 ZIPFoundation 容器讀取。
 - **LNPopupUI**（TTS 正在播放列）只有 UIKit：Mac 改用自己的播放列。
 - iOS 專屬框架：ActivityKit（下載 Live Activity）、BackgroundTasks（書源檢查、RSS 背景刷新）、VisionKit、SafariServices；Widget 與 ShareExtension target。Mac 排除或替換。
+
+## 依賴實測（2026-12-14）
+
+原本打算照 `Core/Concurrency`、`Core/Replace`、`Core/RuleEngine`、`Core/BookSource`、`Services/Network`、`Core/TXT`、`Core/EPUB` 的順序逐個資料夾搬進 Mac target。實測只有 `Core/Concurrency`（加記錄鏈）能單獨進去，其餘的不行。以下數字是照名稱比對頂層宣告估的（同名宣告在多個檔的名稱略過），是估計值：
+
+- `Core/Replace` 要用 `Core/RuleEngine` 的 `JSCoreEngine`、`JSScriptWatchdog`、`LegadoRhinoNormalizer`、`RegexMatching`。
+- `Core/RuleEngine`、`Core/BookSource`、`Services/Network`、`Services/Online` 互相引用，是一個循環。它們還直接用 App 層：`BookStore`、`GlobalSettings`、`AppConfig`、`RSSStore`、`ChapterFetcher`、`ReadingPositionStore`。
+- `Core/TXT`、`Core/EPUB` 要用 `BookStore`、`Models.swift`、`ReaderCore` 的幾個型別、`Core/Aozora`、`Core/Markdown`、`Services/RemoteLibrary`。
+- `Core/` 和 `Services/` 約有 45 處引用 `Features/`、`SharedUI/` 裡宣告的型別（約 30 個檔）。例如 `BookReaderSettingsStore` 用 `FixedPageReadingMode`；`CoreTextPageEngine`、`BrowserLayoutPageEngine` 用 `Features/Reader/ReaderBarRenderer.swift` 的 `ReaderPageBars`；`CoreTextPageView` 用 `FootnotePopoverHost`；`Services/RSS/RSSNotificationManager.swift` 裡的 `RSSAppNotificationDelegate` 其實是整個 App 的 `UIApplicationDelegate`。
+- 從那 7 個資料夾照名稱算遞移閉包，會拉進約 1100 個檔，幾乎是整個 App。
+
+所以接下來先在 iOS 上拆這些反向依賴，每一步 iOS 建置與行為不變：純值型別從 `Features/` 搬到 `Core/`／`Services/`；`AppConfig` 搬進 `Modules/`；App delegate 搬回 `Targets/Yuedu/`；`ReaderCore` 的 UIKit view 和引擎分開資料夾。設定的值型別和 `UserDefaults` 讀寫搬進共用層，iOS 的 `GlobalSettings` 只留 iOS 專屬的部分；不在 Mac 另寫一份讀同一組鍵的設定物件，避免同一件事兩條路。哪一個功能先在 Mac 上能用（本機 EPUB／TXT 閱讀，或線上書源）由擁有者決定，決定前不往下搬。
 
 ## 做法比較
 
