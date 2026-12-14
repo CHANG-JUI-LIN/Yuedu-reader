@@ -242,8 +242,10 @@ final class WebDAVManager: @MainActor ObservableObject {
 
         // ── Conflict Detection ──────────────────────────────────────────────────────
         if !skipConflictCheck {
-            if let manifestData = try? await get(path: "/yuedu/manifest.json"),
-               let remote = try? JSONDecoder().decode(SyncManifest.self, from: manifestData) {
+            // No manifest is a backup from before the check. Any other failure (the
+            // connection, the sign-in, a manifest that does not decode) is thrown: restoring
+            // without the check could put an older device's backup over this one's data.
+            if let remote = try await remoteManifest() {
                 let isOtherDevice = remote.deviceId != Self.deviceId
                 // Local has synced before → cloud may be an older backup from another device,
                 // potentially overwriting newer local data.
