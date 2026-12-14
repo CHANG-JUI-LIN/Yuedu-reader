@@ -354,7 +354,6 @@ enum ReplaceRuleEngine {
     /// next character; converting $1 to \1 made it the literal character 1.
     private static func templateParts(_ template: String, captureCount: Int) -> [TemplatePart] {
         let units = Array(template.utf16)
-        let maxDigits = String(captureCount).count
         var parts: [TemplatePart] = []
         var literal: [UInt16] = []
         var index = 0
@@ -372,12 +371,16 @@ enum ReplaceRuleEngine {
                 index += 1
             } else if unit == 36, index < units.count, (48...57).contains(units[index]) {
                 flush()
-                var group = 0
-                var digits = 0
-                while index < units.count, digits < maxDigits, (48...57).contains(units[index]) {
-                    group = group * 10 + Int(units[index] - 48)
+                // Java's `appendReplacement`: the first digit always, then each further one
+                // only while the number it makes is still a group, so with ten groups
+                // `$12` is group 1 and a literal 2.
+                var group = Int(units[index] - 48)
+                index += 1
+                while index < units.count, (48...57).contains(units[index]) {
+                    let longer = group * 10 + Int(units[index] - 48)
+                    guard longer <= captureCount else { break }
+                    group = longer
                     index += 1
-                    digits += 1
                 }
                 parts.append(.capture(group))
             } else if unit != 92 {

@@ -83,6 +83,17 @@ struct ReplaceRuleScriptTests {
         #expect(Self.applied([Self.rule("(價)", "@js:'[$1]'")], to: "總價") == "總[價]")
     }
 
+    /// Java reads a further digit only while it still names a group: with ten groups `$12`
+    /// is group 1 then "2", for every match.
+    @Test("$12 under ten groups is group 1 and a literal 2, in scripts and templates")
+    func multiDigitGroupReference() {
+        let tenGroups = "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)"
+        let text = "abcdefghij-abcdefghij"
+        #expect(Self.applied([Self.rule(tenGroups, "@js:'$12'")], to: text) == "a2-a2")
+        #expect(Self.applied([Self.rule(tenGroups, "$12")], to: text) == "a2-a2")
+        #expect(Self.applied([Self.rule(tenGroups, "@js:'$10'")], to: text) == "j-j")
+    }
+
     @Test("a replacement without @js: keeps the template behaviour")
     func templateUnchanged() {
         #expect(Self.applied([Self.rule("第(\\d+)章", "Chapter $1")], to: "第12章") == "Chapter 12")
