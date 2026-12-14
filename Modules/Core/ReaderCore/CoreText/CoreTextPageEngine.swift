@@ -94,11 +94,9 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
     private var startupBeganUptime: TimeInterval?
     private var didLogProgressFallback = false
     private var didLogProgressByteMode = false
-    /// Raw data size (bytes) per chapter, used for global progress estimation
-    private var chapterByteSizes: [Int] = []
-    /// Prefix-summed byte units for stable O(1) reading metrics. Unlike layouts,
-    /// this metadata is not evicted by the chapter LRU.
-    private var contentUnitMap: ReaderContentUnitMap?
+    /// Raw data size (bytes) per chapter and their prefix sums, used for global progress.
+    /// Unlike layouts, this metadata is not evicted by the chapter LRU.
+    private var contentUnits = BookContentUnits()
 
     private(set) var isRelaying = false
 
@@ -259,8 +257,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
 
         // 1. Background scan of all chapter data sizes (does not block the main open-book flow)
         chapterByteScanTask?.cancel()
-        chapterByteSizes = []
-        contentUnitMap = nil
+        contentUnits = BookContentUnits()
         startupTrace("byteScan launch mode=background")
         chapterByteScanTask = Task { [weak self] in
             guard let self else { return }
@@ -341,27 +338,28 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
         if attributedBuilder.prefersLazyByteScan {
             guard !Task.isCancelled else { return }
             guard currentBookId == bookId else { return }
-            chapterByteSizes = [Int](repeating: 0, count: attributedBuilder.chapterCount)
-            contentUnitMap = nil
+            contentUnits = .unscanned(chapterCount: attributedBuilder.chapterCount)
             startupTrace("byteScan lazy chapters=\(attributedBuilder.chapterCount)")
             rebuildPageOffsets()
             onChapterReady?(nil)
             return
         }
 
-        var sizes = [Int](repeating: 0, count: attributedBuilder.chapterCount)
-        for i in 0..<attributedBuilder.chapterCount {
-            if Task.isCancelled { return }
-            sizes[i] = await attributedBuilder.chapterDataSize(at: i)
-            if i == 0 || i == attributedBuilder.chapterCount - 1 || i % 200 == 0 {
-                startupTrace("byteScan progress=\(i + 1)/\(attributedBuilder.chapterCount)")
+        let builder = attributedBuilder
+        let count = builder.chapterCount
+        guard let sizes = await BookContentUnits.scan(
+            chapterCount: count,
+            size: { await builder.chapterDataSize(at: $0) },
+            progress: { i in
+                if i == 0 || i == count - 1 || i % 200 == 0 {
+                    self.startupTrace("byteScan progress=\(i + 1)/\(count)")
+                }
             }
-        }
+        ) else { return }
 
         guard !Task.isCancelled else { return }
         guard currentBookId == bookId else { return }
-        chapterByteSizes = sizes
-        contentUnitMap = ReaderContentUnitMap(chapterUnitCounts: sizes)
+        contentUnits = BookContentUnits(scanned: sizes)
         let totalBytes = sizes.reduce(0, +)
         startupTrace("byteScan done chapters=\(sizes.count) totalBytes=\(totalBytes)")
         rebuildPageOffsets()
@@ -398,7 +396,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
             return Double(metrics.currentUnitOffset) / Double(metrics.totalUnitCount)
         }
 
-        guard !chapterByteSizes.isEmpty else {
+        guard !contentUnits.chapterByteSizes.isEmpty else {
             if !didLogProgressFallback {
                 didLogProgressFallback = true
                 startupTrace("totalProgress mode=fallback spine=\(spineIndex) clamped=\(clampedSpine) totalChapters=\(totalChapters)")
@@ -407,22 +405,11 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
         }
         if !didLogProgressByteMode {
             didLogProgressByteMode = true
-            startupTrace("totalProgress mode=bytes chapterByteSizesReady count=\(chapterByteSizes.count)")
+            startupTrace("totalProgress mode=bytes chapterByteSizesReady count=\(contentUnits.chapterByteSizes.count)")
         }
-        let total = chapterByteSizes.reduce(0, +)
-        guard total > 0 else { return 0 }
-        let prior = chapterByteSizes.prefix(spineIndex).reduce(0, +)
-
-        // Convert the current chapter's charOffset proportionally to bytes
-        let currentChapterBytes = chapterByteSizes.indices.contains(spineIndex) ? chapterByteSizes[spineIndex] : 0
-        let currentChapterChars = layouts[spineIndex]?.sourceLength ?? currentChapterBytes
-        let scaledOffset: Int
-        if currentChapterChars > 0 {
-            scaledOffset = Int(Double(charOffset) / Double(currentChapterChars) * Double(currentChapterBytes))
-        } else {
-            scaledOffset = charOffset
-        }
-        return min(1.0, Double(prior + scaledOffset) / Double(total))
+        return contentUnits.byteProgress(
+            spineIndex: spineIndex, charOffset: charOffset, characterCount: layouts[spineIndex]?.sourceLength
+        ) ?? 0
     }
 
     func contentMetrics(
@@ -430,16 +417,14 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
         charOffset: Int,
         currentChapterCharacterCount: Int?
     ) -> ReaderContentMetrics? {
-        guard !attributedBuilder.prefersLazyByteScan,
-              let contentUnitMap
-        else {
+        guard !attributedBuilder.prefersLazyByteScan else {
             return nil
         }
         let characterCount = currentChapterCharacterCount
             ?? _layouts[spineIndex]?.sourceLength
-        return contentUnitMap.metrics(
+        return contentUnits.metrics(
             spineIndex: spineIndex,
-            localCharacterOffset: charOffset,
+            charOffset: charOffset,
             currentChapterCharacterCount: characterCount
         )
     }
@@ -459,27 +444,14 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
             return (idx, charOffset)
         }
 
-        guard !chapterByteSizes.isEmpty else {
+        guard let position = contentUnits.position(
+            forProgress: progress, chapterCount: totalChapters, characterCount: { self.layouts[$0]?.sourceLength }
+        ) else {
             let idx = Int(progress * Double(max(0, totalChapters - 1)))
             let clamped = max(0, min(idx, totalChapters - 1))
             return (clamped, 0)
         }
-
-        let totalBytes = chapterByteSizes.reduce(0, +)
-        guard totalBytes > 0 else { return (0, 0) }
-        let targetByte = Int(progress * Double(totalBytes))
-
-        var currentSum = 0
-        for (i, size) in chapterByteSizes.enumerated() {
-            if currentSum + size > targetByte {
-                let byteOffsetInChapter = targetByte - currentSum
-                let charLength = layouts[i]?.sourceLength ?? size
-                let charOffset = Int(Double(byteOffsetInChapter) / Double(max(1, size)) * Double(charLength))
-                return (i, charOffset)
-            }
-            currentSum += size
-        }
-        return (max(0, totalChapters - 1), 0)
+        return position
     }
 
     func updateReadingPosition(_ position: CoreTextReadingPosition) {
@@ -832,14 +804,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
 
     private func updateChapterDataSize(at spineIndex: Int) async {
         let size = await attributedBuilder.chapterDataSize(at: spineIndex)
-        if spineIndex < chapterByteSizes.count {
-            chapterByteSizes[spineIndex] = size
-        } else if chapterByteSizes.count == spineIndex {
-            chapterByteSizes.append(size)
-        }
-        if !attributedBuilder.prefersLazyByteScan {
-            contentUnitMap = ReaderContentUnitMap(chapterUnitCounts: chapterByteSizes)
-        }
+        contentUnits.setSize(size, at: spineIndex, rebuildsMap: !attributedBuilder.prefersLazyByteScan)
     }
 
     func notifyChapterDataChanged(at spineIndex: Int) async {
@@ -1616,9 +1581,9 @@ _layouts.removeAll()
                 // displayPageCount: real count when complete, extrapolated
                 // estimate while the chapter is still partially paginated.
                 offset += layout.displayPageCount
-            } else if i < chapterByteSizes.count && chapterByteSizes[i] > 0 {
+            } else if i < contentUnits.chapterByteSizes.count && contentUnits.chapterByteSizes[i] > 0 {
                 // Estimate page count from byte size
-                offset += max(1, chapterByteSizes[i] / avgBytesPerPage)
+                offset += max(1, contentUnits.chapterByteSizes[i] / avgBytesPerPage)
             } else {
                 // Without layout or byte info, estimate 1 page to keep spinePageOffsets and totalPages from breaking
                 offset += 1

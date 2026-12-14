@@ -12,7 +12,7 @@ import YueduCoreTextTypography
 /// The browser engine depends only on `BrowserLayoutResourceProviding` and
 /// reader MODEL types — never on ReaderView/GlobalSettings/Readium UI.
 @MainActor
-final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProviding, PageBarsProviding {
+final class BrowserLayoutPageEngine {
     var pageBarsProvider: ((Int) -> ReaderPageBars?)? {
         didSet { refreshPageBars() }
     }
@@ -38,7 +38,9 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
 
     private(set) var totalPages: Int = 0
     private(set) var currentPage: Int = 0
+    #if canImport(UIKit)
     var layouts: [Int: CoreTextPaginator.ChapterLayout] { delegate.layouts }
+    #endif
     private(set) var renderSize: CGSize = .zero
     var offsetStore: CharOffsetStore { delegate.offsetStore }
 
@@ -55,7 +57,7 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
     // MARK: - Dependencies
 
     private let resource: any BrowserLayoutResourceProviding
-    private let delegate: CoreTextPageEngine
+    private let delegate: any BrowserFallbackDelegate
     private var settings: ReaderRenderSettings
     /// The settings chapters are laid out with now.
     var renderSettings: ReaderRenderSettings { settings }
@@ -201,7 +203,7 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
 
     init(
         resource: any BrowserLayoutResourceProviding,
-        delegate: CoreTextPageEngine,
+        delegate: any BrowserFallbackDelegate,
         settings: ReaderRenderSettings,
         mode: EPUBLayoutEngineMode = BrowserLayoutFeature.mode,
         showDebugOverlay: Bool = BrowserLayoutFeature.showDebugOverlay
@@ -1255,6 +1257,7 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
         for page in annotationPages.allObjects { page.textInteraction?.annotations = annotations }
     }
 
+    #if canImport(UIKit)
     func renderSnapshot(forPage globalPage: Int) -> UIImage? {
         let (spine, local) = localPosition(for: globalPage)
         switch choices[spine] ?? .browser {
@@ -1272,6 +1275,7 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
             return delegate.renderSnapshot(forPage: delegatePageIndex(for: spine, localPage: local))
         }
     }
+    #endif
 
     /// Browser chapters draw from display lists and are left as they are; the
     /// CoreText chapters this engine hands to `delegate` prefetch there.
@@ -1285,6 +1289,7 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
         }
     }
 
+    #if canImport(UIKit)
     // MARK: - PageViewControllerVending
 
     func pageViewController(at index: Int) -> UIViewController {
@@ -1516,6 +1521,7 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
         }
         return controller
     }
+    #endif
 
     /// The ONE place a link activation turns into an action. Every kind of link
     /// — same-spine anchor, cross-spine anchor, note reference, backlink,
@@ -1541,7 +1547,11 @@ final class BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProvid
 
         switch linkResolver.resolve(href: href, fromSpine: spine) {
         case .external(let url):
+            #if canImport(UIKit)
             UIApplication.shared.open(url)
+            #else
+            NSWorkspace.shared.open(url)
+            #endif
         case .unresolvable(let raw):
             AppLogger.render(
                 "⟐ browserLink unresolvable href spine=\(spine) href=\(raw.prefix(120))"
@@ -2010,3 +2020,7 @@ extension BrowserLayoutPageEngine {
         }
     }
 }
+
+#if canImport(UIKit)
+extension BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProviding, PageBarsProviding {}
+#endif
