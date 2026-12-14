@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4D0C00000000000000000013 /* YueduCoreText in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000011 /* YueduCoreText */; };
+		4D0C00000000000000000014 /* YueduCoreTextTypography in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000012 /* YueduCoreTextTypography */; };
 		1C081706E1002E557584EDC6 /* YueduCoreTextTypography in Frameworks */ = {isa = PBXBuildFile; productRef = 3D3ACA9A6DDE978E3B91280C /* YueduCoreTextTypography */; };
 		1E90D290C84CF7DFB61183AB /* yuedu_app_Widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2EE60C00FD763A43CFCAC2A0 /* yuedu_app_ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -245,6 +247,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D0C00000000000000000014 /* YueduCoreTextTypography in Frameworks */,
+				4D0C00000000000000000013 /* YueduCoreText in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -464,6 +468,8 @@
 			);
 			name = "Yuedu Mac";
 			packageProductDependencies = (
+				4D0C00000000000000000012 /* YueduCoreTextTypography */,
+				4D0C00000000000000000011 /* YueduCoreText */,
 			);
 			productName = "Yuedu Mac";
 			productReference = 4D0C00000000000000000002 /* YueduReader.app */;
@@ -1347,7 +1353,7 @@
 			repositoryURL = "https://github.com/CHANG-JUI-LIN/YueduCoreText";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.30.1;
+				minimumVersion = 0.31.0;
 			};
 		};
 		463C854A2FA4F38E008F9AD7 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
@@ -1401,6 +1407,16 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		4D0C00000000000000000011 /* YueduCoreText */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
+			productName = YueduCoreText;
+		};
+		4D0C00000000000000000012 /* YueduCoreTextTypography */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
+			productName = YueduCoreTextTypography;
+		};
 		3D3ACA9A6DDE978E3B91280C /* YueduCoreTextTypography */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
