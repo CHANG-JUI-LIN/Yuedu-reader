@@ -178,13 +178,11 @@ final class WorkIndexService {
     }
 
     nonisolated static func load(_ url: URL) -> LoadOutcome {
-        guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
         let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            AppLogger.cache("⟐ works index could not be read; it will not be written over", error: error)
-            return .unreadable
+        switch StoredFile.readBytes(url, named: "Works index") {
+        case .missing: return .missing
+        case .unreadable: return .unreadable
+        case .read(let bytes): data = bytes
         }
         return SourcePerfTrace.span("works.index.load", "bytes=\(data.count)", thresholdMs: 1) {
             do {

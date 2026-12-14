@@ -1782,7 +1782,12 @@ class BookStore: @MainActor ObservableObject {
     private func encodeBooksMetadata() -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try? encoder.encode(books)
+        do {
+            return try encoder.encode(books)
+        } catch {
+            AppLogger.error("Bookshelf metadata could not be encoded", error: error, context: ["books": books.count])
+            return nil
+        }
     }
 
     /// - Parameter records: the records `data` was encoded from — on a background write,
@@ -1898,96 +1903,69 @@ class BookStore: @MainActor ObservableObject {
     @discardableResult
     private func loadMeta() -> Bool {
         metadataWritesBlocked = false
-        let shelfFileExists = FileManager.default.fileExists(atPath: metadataFileURL.path)
+        let shelfFileExists: Bool
         // Prefer the file-based store.
-        if shelfFileExists {
+        switch StoredFile.readBytes(metadataFileURL, named: "Bookshelf metadata") {
+        case .missing:
+            shelfFileExists = false
+        case .unreadable:
+            // Not even the bytes are in hand, so nothing may be written over them.
+            shelfFileExists = true
+            metadataWritesBlocked = true
+        case .read(let data):
+            shelfFileExists = true
             do {
-                let data = try Data(contentsOf: metadataFileURL)
-                do {
-                    let decoded = try SourcePerfTrace.span("library.shelf.load", "bytes=\(data.count)", thresholdMs: 5) {
-                        try JSONDecoder().decode([ReadingBook].self, from: data)
-                    }
-                    records = Self.sanitizingInlineChapterURLs(decoded)
-                    markMetadataPersisted(data, records: records)
-                    return true
-                } catch {
-                    // The shelf opens empty when this happens, and nothing on screen says why.
-                    AppLogger.error(
-                        "Bookshelf metadata could not be decoded",
-                        error: error,
-                        context: ["file": metadataFileURL.lastPathComponent]
-                    )
-                    metadataWritesBlocked = !keptUnreadableMetadataAside(
-                        data, of: metadataFileURL, named: "Bookshelf metadata"
-                    )
-                    if !metadataWritesBlocked {
-                        // The bytes are safe in their copy, so the file may be written over:
-                        // the write queue is told what it holds now.
-                        let files = persistedFiles
-                        Self.persistQueue.async { files.shelfData = data }
-                    }
+                let decoded = try SourcePerfTrace.span("library.shelf.load", "bytes=\(data.count)", thresholdMs: 5) {
+                    try JSONDecoder().decode([ReadingBook].self, from: data)
                 }
+                records = Self.sanitizingInlineChapterURLs(decoded)
+                markMetadataPersisted(data, records: records)
+                return true
             } catch {
-                // Not even the bytes are in hand, so nothing may be written over them.
+                // The shelf opens empty when this happens, and nothing on screen says why.
                 AppLogger.error(
-                    "Bookshelf metadata could not be read",
+                    "Bookshelf metadata could not be decoded",
                     error: error,
                     context: ["file": metadataFileURL.lastPathComponent]
                 )
-                metadataWritesBlocked = true
+                metadataWritesBlocked = !StoredFile.keepAside(data, of: metadataFileURL, named: "Bookshelf metadata")
+                if !metadataWritesBlocked {
+                    // The bytes are safe in their copy, so the file may be written over:
+                    // the write queue is told what it holds now.
+                    let files = persistedFiles
+                    Self.persistQueue.async { files.shelfData = data }
+                }
             }
         }
 
         // One-time migration: pull legacy data out of UserDefaults, write to disk,
         // then remove the UserDefaults entry so it no longer inflates the plist.
-        if let data = UserDefaults.standard.data(forKey: legacyMetaKey),
-           let decoded = try? JSONDecoder().decode([ReadingBook].self, from: data)
-        {
+        if let data = UserDefaults.standard.data(forKey: legacyMetaKey) {
+            let decoded: [ReadingBook]
+            do {
+                decoded = try JSONDecoder().decode([ReadingBook].self, from: data)
+            } catch {
+                // Left where it is: a later build that reads it can still move it.
+                AppLogger.error("Legacy bookshelf in UserDefaults could not be decoded", error: error,
+                                context: ["bytes": data.count])
+                return !shelfFileExists
+            }
             records = Self.sanitizingInlineChapterURLs(decoded)
-            if !metadataWritesBlocked, let migrated = encodeBooksMetadata() {
-                chapterStore.flush()
-                try? migrated.write(to: metadataFileURL, options: .atomic)
+            // The UserDefaults copy is the only one: it stays until a write lands.
+            guard !metadataWritesBlocked, let migrated = encodeBooksMetadata() else { return true }
+            chapterStore.flush()
+            do {
+                try migrated.write(to: metadataFileURL, options: .atomic)
                 markMetadataPersisted(migrated, records: records)
+            } catch {
+                AppLogger.error("Legacy bookshelf could not be written to its file", error: error,
+                                context: ["file": metadataFileURL.lastPathComponent])
+                return true
             }
             UserDefaults.standard.removeObject(forKey: legacyMetaKey)
             return true
         }
         return !shelfFileExists
-    }
-
-    /// Copies a file of the library — the shelf, or the reading records — that did not decode
-    /// next to itself, before anything writes over it.
-    ///
-    /// Named after the file's own modification time, so the next launch recognises the copy it
-    /// already made instead of filling the folder with duplicates. Returns whether the bytes
-    /// are safely preserved; when they are not, the file is left exactly as it is for this
-    /// launch — an empty shelf written over the only copy is how a library disappears.
-    private func keptUnreadableMetadataAside(_ data: Data, of fileURL: URL, named name: String) -> Bool {
-        let modified = try? fileURL
-            .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        let stamp = Int((modified ?? Date()).timeIntervalSince1970)
-        let backupURL = fileURL
-            .deletingPathExtension()
-            .appendingPathExtension("corrupt-\(stamp).json")
-        do {
-            try data.write(to: backupURL, options: .withoutOverwriting)
-            AppLogger.error(
-                "\(name) kept aside as \(backupURL.lastPathComponent)",
-                context: ["bytes": data.count]
-            )
-            return true
-        } catch {
-            if let existing = try? Data(contentsOf: backupURL), existing == data {
-                // An earlier launch already kept exactly these bytes.
-                return true
-            }
-            AppLogger.error(
-                "\(name) could not be kept aside; this launch will not write over it",
-                error: error,
-                context: ["backup": backupURL.lastPathComponent]
-            )
-            return false
-        }
     }
 
     /// Whether every reading-only record is known: the file decoded, or there is none.
@@ -1998,19 +1976,16 @@ class BookStore: @MainActor ObservableObject {
     @discardableResult
     private func loadReadingRecords() -> Bool {
         readingRecordsWritesBlocked = false
-        guard FileManager.default.fileExists(atPath: readingMetadataFileURL.path) else { return true }
         let data: Data
-        do {
-            data = try Data(contentsOf: readingMetadataFileURL)
-        } catch {
+        switch StoredFile.readBytes(readingMetadataFileURL, named: "Remote reading records") {
+        case .missing:
+            return true
+        case .unreadable:
             // Not even the bytes are in hand, so nothing may be written over them.
-            AppLogger.error(
-                "Remote reading records could not be read",
-                error: error,
-                context: ["file": readingMetadataFileURL.lastPathComponent]
-            )
             readingRecordsWritesBlocked = true
             return false
+        case .read(let bytes):
+            data = bytes
         }
         do {
             let decoded = Self.sanitizingInlineChapterURLs(try JSONDecoder().decode([ReadingBook].self, from: data))
@@ -2024,7 +1999,7 @@ class BookStore: @MainActor ObservableObject {
                 error: error,
                 context: ["file": readingMetadataFileURL.lastPathComponent]
             )
-            readingRecordsWritesBlocked = !keptUnreadableMetadataAside(
+            readingRecordsWritesBlocked = !StoredFile.keepAside(
                 data, of: readingMetadataFileURL, named: "Remote reading records"
             )
             if !readingRecordsWritesBlocked {

@@ -295,6 +295,7 @@ final class MetadataFillLedger {
     private let file: URL
     /// copy id → "type:id" of the provider → entry.
     private var entries: [String: [String: Entry]] = [:]
+    private var writesBlocked = false
 
     init(worksDirectory: URL) {
         file = worksDirectory.appendingPathComponent("metadata-fill.json")
@@ -320,32 +321,22 @@ final class MetadataFillLedger {
 
     private static func name(_ key: SourceInstanceKey) -> String { "\(key.type.rawValue):\(key.id)" }
 
+    /// A ledger that does not read or decode is not written over unless it was first kept
+    /// aside (`StoredFile`); the fill then starts over.
     private func load() {
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch {
-            AppLogger.cache("⟐ metadata fill ledger could not be read", error: error)
-            return
-        }
-        do {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            entries = try decoder.decode([String: [String: Entry]].self, from: data)
-        } catch {
-            // Kept aside so a later look can tell what went wrong; the fill starts over.
-            let backup = file.deletingPathExtension().appendingPathExtension("corrupt-\(Int(Date().timeIntervalSince1970)).json")
-            do {
-                try FileManager.default.moveItem(at: file, to: backup)
-                AppLogger.cache("⟐ unreadable metadata fill ledger kept aside as \(backup.lastPathComponent)", error: error)
-            } catch let moveError {
-                AppLogger.cache("⟐ unreadable metadata fill ledger could not be kept aside", error: moveError)
-            }
-        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let load = StoredFile.load([String: [String: Entry]].self, from: file, named: "Metadata fill ledger",
+                                   decoder: decoder)
+        writesBlocked = !load.writesAllowed
+        entries = load.value ?? [:]
     }
 
     private func save() {
+        guard !writesBlocked else {
+            AppLogger.cache("⟐ metadata fill ledger not saved: the file could not be read, and is kept as it is")
+            return
+        }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()

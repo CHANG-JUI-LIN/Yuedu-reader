@@ -136,14 +136,15 @@ final class WorkDecisionsStore: @unchecked Sendable {
     private struct Version: Decodable { var schemaVersion: Int }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let data: Data
-        do {
-            data = try Data(contentsOf: fileURL)
-        } catch {
-            AppLogger.error("Work decisions could not be read; they will not be written over", error: error)
+        switch StoredFile.readBytes(fileURL, named: "Work decisions") {
+        case .missing:
+            return
+        case .unreadable:
             writesBlocked = true
             return
+        case .read(let bytes):
+            data = bytes
         }
         do {
             let version = try JSONDecoder().decode(Version.self, from: data).schemaVersion
@@ -159,23 +160,7 @@ final class WorkDecisionsStore: @unchecked Sendable {
             stored = try JSONDecoder().decode(File.self, from: data).decisions
         } catch {
             AppLogger.error("Work decisions could not be decoded", error: error)
-            writesBlocked = !keepAside(data)
-        }
-    }
-
-    /// Copies an undecodable file next to itself, named after its modification time so a
-    /// second launch finds the copy it already made. Returns whether the bytes are safe.
-    private func keepAside(_ data: Data) -> Bool {
-        let modified = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date) ?? Date()
-        let copy = fileURL.deletingLastPathComponent()
-            .appendingPathComponent("decisions.corrupt-\(Int(modified.timeIntervalSince1970)).json")
-        if FileManager.default.fileExists(atPath: copy.path) { return true }
-        do {
-            try data.write(to: copy, options: .withoutOverwriting)
-            return true
-        } catch {
-            AppLogger.error("Undecodable work decisions could not be kept aside; they will not be written over", error: error)
-            return false
+            writesBlocked = !StoredFile.keepAside(data, of: fileURL, named: "Work decisions")
         }
     }
 

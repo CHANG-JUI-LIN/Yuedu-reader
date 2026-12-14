@@ -640,14 +640,15 @@ final class HomePageStore: ObservableObject {
     }
 
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let data: Data
-        do {
-            data = try Data(contentsOf: fileURL)
-        } catch {
-            AppLogger.cache("⟐ explore home could not be read; it will not be written over", error: error)
+        switch StoredFile.readBytes(fileURL, named: "Explore home") {
+        case .missing:
+            return
+        case .unreadable:
             isReadOnly = true
             return
+        case .read(let bytes):
+            data = bytes
         }
         do {
             let version = try JSONDecoder().decode(Version.self, from: data).schemaVersion
@@ -686,7 +687,7 @@ final class HomePageStore: ObservableObject {
             if removed || restyled { write() }
         } catch {
             AppLogger.cache("⟐ explore home could not be decoded", error: error)
-            isReadOnly = !keepAside(data)
+            isReadOnly = !StoredFile.keepAside(data, of: fileURL, named: "Explore home")
         }
     }
 
@@ -696,29 +697,6 @@ final class HomePageStore: ObservableObject {
         } catch {
             // The page itself decoded; only the old list is lost, and with it nothing to move.
             AppLogger.cache("⟐ explore home's old 排除的來源 could not be read", error: error)
-        }
-    }
-
-    /// Copies an undecodable file next to itself, named after its modification time so a
-    /// second launch finds the copy it already made. Returns whether the bytes are safe.
-    private func keepAside(_ data: Data) -> Bool {
-        let modified: Date
-        do {
-            modified = try FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date ?? Date()
-        } catch {
-            AppLogger.cache("⟐ explore home's modification date could not be read", error: error)
-            modified = Date()
-        }
-        let copy = fileURL.deletingLastPathComponent()
-            .appendingPathComponent("explore_home.corrupt-\(Int(modified.timeIntervalSince1970)).json")
-        if FileManager.default.fileExists(atPath: copy.path) { return true }
-        do {
-            try data.write(to: copy, options: .withoutOverwriting)
-            AppLogger.cache("⟐ explore home kept aside as \(copy.lastPathComponent)")
-            return true
-        } catch {
-            AppLogger.cache("⟐ undecodable explore home could not be kept aside; it will not be written over", error: error)
-            return false
         }
     }
 }

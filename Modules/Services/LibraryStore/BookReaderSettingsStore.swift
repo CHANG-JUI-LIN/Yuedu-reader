@@ -216,46 +216,16 @@ final class BookReaderSettingsStore {
 
     // MARK: Persistence
 
+    /// A file that does not read or decode is not written over unless it was first kept
+    /// aside (`StoredFile`).
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        let data: Data
-        do {
-            data = try Data(contentsOf: fileURL)
-        } catch {
-            writesBlocked = true
-            AppLogger.error("本書設定：無法讀取設定檔，這次啟動不寫入，以免蓋掉它", error: error)
-            return
-        }
-        do {
-            let file = try JSONDecoder().decode(File.self, from: data)
-            settingsByBook = Dictionary(
-                file.books.map { ($0.bookID, $0) },
-                uniquingKeysWith: { _, later in later }
-            )
-        } catch {
-            keepUnreadableFile(data, decodingError: error)
-        }
-    }
-
-    /// A file that does not decode is copied aside under a new name before anything is
-    /// written over it, as the header/footer layout does with its corrupt data.
-    private func keepUnreadableFile(_ data: Data, decodingError: Error) {
-        let stamp = Int(Date().timeIntervalSince1970)
-        let backupURL = fileURL.deletingPathExtension().appendingPathExtension("corrupt-\(stamp).json")
-        do {
-            try data.write(to: backupURL, options: .withoutOverwriting)
-            AppLogger.error(
-                "本書設定：設定檔無法解析，原檔已另存為 \(backupURL.lastPathComponent)",
-                error: decodingError
-            )
-        } catch {
-            writesBlocked = true
-            AppLogger.error(
-                "本書設定：設定檔無法解析，也無法另存，這次啟動不寫入",
-                error: error,
-                context: ["decodingError": String(describing: decodingError)]
-            )
-        }
+        let load = StoredFile.load(File.self, from: fileURL, named: "本書設定")
+        writesBlocked = !load.writesAllowed
+        guard let file = load.value else { return }
+        settingsByBook = Dictionary(
+            file.books.map { ($0.bookID, $0) },
+            uniquingKeysWith: { _, later in later }
+        )
     }
 
     @discardableResult

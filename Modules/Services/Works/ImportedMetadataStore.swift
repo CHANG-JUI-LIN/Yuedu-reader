@@ -160,20 +160,17 @@ final class ImportedMetadataStore: @unchecked Sendable {
             return
         }
         var merged = metadata
-        if manager.fileExists(atPath: url.path) {
-            let existing: Data
-            do {
-                existing = try Data(contentsOf: url)
-            } catch {
-                AppLogger.cache("⟐ imported metadata not written: the file on disk could not be read", error: error,
-                                context: ["copy": metadata.copyID.uuidString])
-                return
-            }
+        switch StoredFile.readBytes(url, named: "Imported metadata \(metadata.copyID.uuidString)") {
+        case .missing:
+            break
+        case .unreadable:
+            return
+        case .read(let existing):
             do {
                 merged = Self.merging(metadata, into: try JSONDecoder.imported.decode(ImportedMetadata.self, from: existing))
             } catch {
                 AppLogger.cache("⟐ imported metadata could not be decoded", error: error, context: ["copy": metadata.copyID.uuidString])
-                guard keepAside(existing, of: url) else { return }
+                guard StoredFile.keepAside(existing, of: url, named: "Imported metadata") else { return }
             }
         }
         do {
@@ -195,22 +192,6 @@ final class ImportedMetadataStore: @unchecked Sendable {
             !replaced.contains("\($0.field.rawValue)|\($0.provider.type.rawValue)|\($0.provider.id)")
         }
         return result
-    }
-
-    /// Named after the file's modification time, so a second attempt reuses the copy it made.
-    private func keepAside(_ data: Data, of url: URL) -> Bool {
-        let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        let stamp = Int((modified ?? Date()).timeIntervalSince1970)
-        let backup = url.deletingPathExtension().appendingPathExtension("corrupt-\(stamp).json")
-        do {
-            try data.write(to: backup, options: .withoutOverwriting)
-            AppLogger.cache("⟐ unreadable imported metadata kept aside as \(backup.lastPathComponent)")
-            return true
-        } catch {
-            if let kept = try? Data(contentsOf: backup), kept == data { return true }
-            AppLogger.cache("⟐ imported metadata not written: an unreadable file could not be kept aside", error: error)
-            return false
-        }
     }
 
     private func removeFile(_ url: URL) {
