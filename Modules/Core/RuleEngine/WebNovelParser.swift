@@ -52,7 +52,11 @@ enum WebNovelParser {
 
     static func parseTOC(html: String, pageURL: String) -> [WebChapterModel] {
         guard let document = try? SwiftSoup.parse(html, pageURL) else { return [] }
+        return parseTOC(document: document, pageURL: pageURL)
+    }
 
+    /// Selects only: the document is left as it was, so content can be read from it after.
+    private static func parseTOC(document: Document, pageURL: String) -> [WebChapterModel] {
         let host = URL(string: pageURL)?.host?.lowercased() ?? ""
         var anchors: [Element] = []
 
@@ -114,9 +118,43 @@ enum WebNovelParser {
         }
     }
 
+    /// A whole page read once, for 網址匯入: its chapter links and its text from one SwiftSoup
+    /// document. Parsing the page twice (once for each) cost a 920 KB page seconds on the main
+    /// thread (回饋中心 #322, Crashlytics 0d8ff3e0). Links are read first because reading the
+    /// text removes nav, header and footer, where a page may keep its chapter list.
+    static func parsePage(html: String, pageURL: String) -> (content: String, tocRefs: [OnlineChapterRef]) {
+        var foundBy = "parse"
+        var tocCount = 0
+        return SourcePerfTrace.span(
+            "webNovel.content",
+            "bytes=\(html.utf8.count) via=\(foundBy) toc=\(tocCount) main=\(Thread.isMainThread)",
+            thresholdMs: 5,
+            measuresCPU: true
+        ) {
+            let document: Document
+            do {
+                document = try SwiftSoup.parse(html, pageURL)
+            } catch {
+                AppLogger.parse("webNovel.page parse failed bytes=\(html.utf8.count)", error: error)
+                return (html.strippedHTML, [])
+            }
+            let refs = parseTOC(document: document, pageURL: pageURL).map {
+                OnlineChapterRef(index: $0.index, title: $0.title, url: $0.url)
+            }
+            tocCount = refs.count
+            let content = extractContent(document: document, html: html, pageURL: pageURL, foundBy: &foundBy)
+            return (content, refs)
+        }
+    }
+
     private static func extractContent(html: String, pageURL: String, foundBy: inout String) -> String {
         guard let document = try? SwiftSoup.parse(html, pageURL) else { return html.strippedHTML }
+        return extractContent(document: document, html: html, pageURL: pageURL, foundBy: &foundBy)
+    }
 
+    private static func extractContent(
+        document: Document, html: String, pageURL: String, foundBy: inout String
+    ) -> String {
         _ = try? document.select("script,style,noscript,iframe,header,footer,nav").remove()
         let host = URL(string: pageURL)?.host?.lowercased() ?? ""
 

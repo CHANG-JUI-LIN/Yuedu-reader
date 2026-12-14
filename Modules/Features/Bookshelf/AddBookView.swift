@@ -179,7 +179,7 @@ struct URLImportTab: View {
     @State private var titleInput = ""
     @State private var authorInput = ""
     @State private var fetchedContent: String? = nil
-    @State private var fetchedPreviewText: String? = nil
+    @State private var fetchedCharacterCount: Int? = nil
     @State private var detectedTOCRefs: [OnlineChapterRef] = []
     @State private var isLoading = false
     @State private var errorMsg: String? = nil
@@ -225,8 +225,8 @@ struct URLImportTab: View {
                         TextField(localized("作者（選填）"), text: $authorInput)
                             .padding(12).background(Color.secondary.opacity(0.15))
                             .clipShape(RoundedRectangle(cornerRadius: 10))
-                        if let preview = fetchedPreviewText {
-                            Text(String(format: localized("已抓取約 %d 字"), preview.count))
+                        if let characterCount = fetchedCharacterCount {
+                            Text(String(format: localized("已抓取約 %d 字"), characterCount))
                                 .font(DSFont.caption).foregroundColor(DSColor.textSecondary)
                         }
                         if !detectedTOCRefs.isEmpty {
@@ -282,41 +282,23 @@ struct URLImportTab: View {
         errorMsg = nil
         detectedTOCRefs = []
 
+        let importer = dependencies.webPageImporter
         Task {
             do {
-                let html = try await dependencies.webContentFetcher.fetchHTML(
-                    url: url,
-                    method: "GET",
-                    body: nil,
-                    headers: [:],
-                    baseURL: url.absoluteString,
-                    charset: nil
-                )
-                let text = WebNovelParser.extractContent(html: html, pageURL: url.absoluteString)
-                let refs = WebNovelParser.parseTOCRefs(html: html, pageURL: url.absoluteString)
-
-                await MainActor.run {
-                    isLoading = false
-                    if text.count < 120 && refs.isEmpty {
-                        errorMsg = localized("抓取到的文字太少，網站可能不支援直接抓取")
-                        return
-                    }
-                    fetchedContent = html
-                    fetchedPreviewText = text.isEmpty ? html.strippedHTML : text
-                    detectedTOCRefs = refs
-                    if titleInput.isEmpty,
-                       let r = html.range(
-                        of: "(?<=<title>)[^<]+(?=</title>)",
-                        options: .regularExpression)
-                    {
-                        titleInput = String(html[r]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
+                let page = try await importer.fetchPage(url: url)
+                isLoading = false
+                fetchedContent = page.html
+                fetchedCharacterCount = page.previewCharacterCount
+                detectedTOCRefs = page.tocRefs
+                if titleInput.isEmpty, let title = page.title {
+                    titleInput = title
                 }
+            } catch WebPageImportError.tooLittleText {
+                isLoading = false
+                errorMsg = localized("抓取到的文字太少，網站可能不支援直接抓取")
             } catch {
-                await MainActor.run {
-                    isLoading = false
-                    errorMsg = localized("抓取失敗：") + error.localizedDescription
-                }
+                isLoading = false
+                errorMsg = localized("抓取失敗：") + error.localizedDescription
             }
         }
     }
