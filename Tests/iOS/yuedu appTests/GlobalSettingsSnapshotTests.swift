@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import yuedu_app
 
-/// `GlobalSettings.snapshot` is what chapter building, search and network TTS read off the
+/// `GlobalSettingsSnapshot.current` is what chapter building, search and network TTS read off the
 /// main thread. Every field it mirrors has to refresh it, or those readers keep drawing and
 /// requesting with the value from before the change.
 @Suite("GlobalSettings snapshot for off-main readers", .serialized)
@@ -36,35 +36,35 @@ struct GlobalSettingsSnapshotTests {
         }
 
         settings.commentBubbleFollowsSourceSVG.toggle()
-        #expect(GlobalSettings.snapshot.commentBubbleFollowsSourceSVG == !old.follows)
+        #expect(GlobalSettingsSnapshot.current.commentBubbleFollowsSourceSVG == !old.follows)
 
         let mode: ReaderCommentBubblePresetMode = old.mode == .square ? .builtin : .square
         settings.commentBubblePresetMode = mode
-        #expect(GlobalSettings.snapshot.commentBubblePresetMode == mode)
+        #expect(GlobalSettingsSnapshot.current.commentBubblePresetMode == mode)
 
         let scale = old.scale == 1.5 ? 1.25 : 1.5
         settings.commentBubbleScale = scale
-        #expect(GlobalSettings.snapshot.commentBubbleScale == scale)
+        #expect(GlobalSettingsSnapshot.current.commentBubbleScale == scale)
 
         settings.selectedReaderFontPostScript = "Snapshot-Test-Font"
-        #expect(GlobalSettings.snapshot.selectedReaderFontPostScript == "Snapshot-Test-Font")
+        #expect(GlobalSettingsSnapshot.current.selectedReaderFontPostScript == "Snapshot-Test-Font")
 
         settings.searchCacheDays = old.cacheDays + 3
-        #expect(GlobalSettings.snapshot.searchCacheDays == old.cacheDays + 3)
+        #expect(GlobalSettingsSnapshot.current.searchCacheDays == old.cacheDays + 3)
 
         let template = "https://snapshot-tts.example/speak?text={{speakText}}"
         settings.httpTtsUrlTemplate = template
-        #expect(GlobalSettings.snapshot.httpTtsUrlTemplate == template)
+        #expect(GlobalSettingsSnapshot.current.httpTtsUrlTemplate == template)
 
         settings.httpTtsHeaders = ["X-Snapshot": "1"]
-        #expect(GlobalSettings.snapshot.httpTtsHeaders == ["X-Snapshot": "1"])
+        #expect(GlobalSettingsSnapshot.current.httpTtsHeaders == ["X-Snapshot": "1"])
 
         // The active source is derived from the template and the imported list, so adding the
         // matching source alone has to change it.
-        #expect(GlobalSettings.snapshot.activeTTSSource == nil)
+        #expect(GlobalSettingsSnapshot.current.activeTTSSource == nil)
         let source = ImportedTTSSource(name: "snapshot voice", urlTemplate: template)
         settings.importedTTSSources = old.sources + [source]
-        #expect(GlobalSettings.snapshot.activeTTSSource == source)
+        #expect(GlobalSettingsSnapshot.current.activeTTSSource == source)
     }
 
     /// Editing the worn style keeps its ID and changes only its SVG; the bubble image cache
@@ -84,16 +84,16 @@ struct GlobalSettingsSnapshotTests {
         }
 
         settings.upsertCommentBubbleCustomStyle(style)
-        #expect(GlobalSettings.snapshot.commentBubbleSelectedCustomStyleID == style.id)
-        #expect(GlobalSettings.snapshot.commentBubbleSelectedCustomStyle?.svg == "<svg id=\"a\"/>")
-        #expect(GlobalSettings.snapshot.commentBubblePresetMode == .custom)
+        #expect(GlobalSettingsSnapshot.current.commentBubbleSelectedCustomStyleID == style.id)
+        #expect(GlobalSettingsSnapshot.current.commentBubbleSelectedCustomStyle?.svg == "<svg id=\"a\"/>")
+        #expect(GlobalSettingsSnapshot.current.commentBubblePresetMode == .custom)
 
         // `store…` replaces the style without touching the selection: only the library's
         // `didSet` runs.
         style.svg = "<svg id=\"b\"/>"
         settings.storeCommentBubbleCustomStyle(style)
-        #expect(GlobalSettings.snapshot.commentBubbleSelectedCustomStyleID == style.id)
-        #expect(GlobalSettings.snapshot.commentBubbleSelectedCustomStyle?.svg == "<svg id=\"b\"/>")
+        #expect(GlobalSettingsSnapshot.current.commentBubbleSelectedCustomStyleID == style.id)
+        #expect(GlobalSettingsSnapshot.current.commentBubbleSelectedCustomStyle?.svg == "<svg id=\"b\"/>")
     }
 
     @Test("a reader off the main thread sees the value main just wrote")
@@ -103,7 +103,7 @@ struct GlobalSettingsSnapshotTests {
         defer { settings.searchCacheDays = old }
 
         settings.searchCacheDays = old + 7
-        let seen = await Task.detached { GlobalSettings.snapshot.searchCacheDays }.value
+        let seen = await Task.detached { GlobalSettingsSnapshot.current.searchCacheDays }.value
         #expect(seen == old + 7)
     }
 }

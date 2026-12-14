@@ -537,7 +537,7 @@ final class CustomHTTPProvider: TTSAudioProvider {
 
     func audioData(for text: String, title: String, rate: Float) async throws -> Data {
         // One read: the template, the source and the headers belong to the same voice.
-        let settings = GlobalSettings.snapshot
+        let settings = GlobalSettingsSnapshot.current
         if var request = DirectChapterAudioResolver.request(from: text) {
             for (field, value) in settings.httpTtsHeaders {
                 if request.value(forHTTPHeaderField: field) == nil {

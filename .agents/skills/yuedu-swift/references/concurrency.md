@@ -98,7 +98,7 @@ final class Worker { func work() async -> Bool { onMainThread() } }
   `NowPlayingHub` and `ReadingStatsStore` are all main-actor isolated, so a synchronous read
   from background code does not compile. Background readers use the stores' nonisolated,
   lock-guarded snapshots: `BookSourceStore.source(id:)` (it waits for the launch read),
-  `ReplaceRuleStore.rules(for:)` and `GlobalSettings.snapshot`. Otherwise pass a Sendable
+  `ReplaceRuleStore.rules(for:)` and `GlobalSettingsSnapshot.current`. Otherwise pass a Sendable
   value taken on main. Never reach store state through `nonisolated(unsafe)`,
   `@unchecked Sendable` or `assumeIsolated`.
 

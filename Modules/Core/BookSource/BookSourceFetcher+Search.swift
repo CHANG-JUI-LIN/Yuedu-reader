@@ -158,7 +158,7 @@ extension BookSourceFetcher {
         usesCache: Bool = true
     ) async throws -> BookSourceSearchOutcome {
         guard !source.searchUrl.isEmpty else { throw FetchError.noSearchURL }
-        let cacheDays = GlobalSettings.snapshot.searchCacheDays
+        let cacheDays = GlobalSettingsSnapshot.current.searchCacheDays
         let cacheEligible = usesCache && page == 1 && earlyFilter == nil
         if usesCache, page == 1, let cached = SearchResultCache.shared.freshBooks(
             query: query,
@@ -330,7 +330,7 @@ extension BookSourceFetcher {
         onBatch: @escaping @Sendable ([OnlineBook]) async -> Void
     ) async throws -> SearchStreamingOutcome {
         guard !source.searchUrl.isEmpty else { throw FetchError.noSearchURL }
-        let cacheDays = GlobalSettings.snapshot.searchCacheDays
+        let cacheDays = GlobalSettingsSnapshot.current.searchCacheDays
         if let cached = SearchResultCache.shared.freshBooks(
             query: query,
             source: source,

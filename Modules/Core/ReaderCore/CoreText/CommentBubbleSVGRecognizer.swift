@@ -488,7 +488,7 @@ struct CommentBubbleSVGRecognizer {
     ) -> UIImage? {
         // One read for the key and the image, so a settings change between them cannot file
         // an image drawn with the new settings under the old key.
-        let settings = GlobalSettings.snapshot
+        let settings = GlobalSettingsSnapshot.current
         let cacheKey = ReaderDocumentTrace.measuringSync("bubbleKey") {
             bubbleImageCacheKey(
                 settings: settings,
@@ -540,7 +540,7 @@ struct CommentBubbleSVGRecognizer {
         guard let template = recognize(src: "", svgContent: svg) else {
             return nil
         }
-        let shown = CommentBubbleCount.displayText(count, maximum: GlobalSettings.snapshot.commentBubbleMaxCount)
+        let shown = CommentBubbleCount.displayText(count, maximum: GlobalSettingsSnapshot.current.commentBubbleMaxCount)
         return resolvedBubbleImage(
             src: "",
             svgContent: svg,

@@ -99,7 +99,7 @@ enum ReviewCardRaster {
         let isNight = reader.isNight
         var source = ReviewCardTemplate.builtinSource(for: card.kind)
         var customColor: String?
-        if case .custom(let style)? = GlobalSettings.snapshot.wornCommentCardTemplate(for: card.kind) {
+        if case .custom(let style)? = GlobalSettingsSnapshot.current.wornCommentCardTemplate(for: card.kind) {
             source = style.svg
             customColor = style.colorHex(isNight: isNight)
         }
@@ -131,7 +131,7 @@ enum ReviewCardRaster {
         reader: Reader,
         path: String
     ) -> String? {
-        let settings = GlobalSettings.snapshot
+        let settings = GlobalSettingsSnapshot.current
         let anyTemplateWorn = ReaderCommentCardKind.allCases.contains {
             settings.wornCommentCardTemplate(for: $0) != nil
         }

@@ -11,7 +11,7 @@ touches, and reading a stored struct subscribes to the whole struct.
 `GlobalSettings` is `@MainActor @Observable` (since 2026-10-10; it had 137 `@Published`
 observed in ~600 places, and a brightness tick re-rendered the root, the reader and the
 shelf). Views hold it as `@Bindable private var gs = GlobalSettings.shared`; code off main
-(the CoreText attributed-string builders) reads the Sendable `GlobalSettings.snapshot`. Things views draw that are
+(the CoreText attributed-string builders) reads the Sendable `GlobalSettingsSnapshot.current`. Things views draw that are
 not stored settings need an explicit dependency: fonts come from `GlobalAppTypography`
 statics, so its builders read `GlobalSettings.typographyRevision`; themes come from the
 `appThemes` environment value, never the `AppearanceThemePreset.activeAppThemes` global;

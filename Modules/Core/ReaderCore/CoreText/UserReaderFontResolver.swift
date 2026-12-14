@@ -26,11 +26,11 @@ enum UserReaderFontResolver {
     /// with the reader font without changing line metrics.
     private static let syntheticBoldStrokeWidth = -2.5 as NSNumber
 
-    /// Read from `GlobalSettings.snapshot`, so chapter building can call it off main. A view
+    /// Read from `GlobalSettingsSnapshot.current`, so chapter building can call it off main. A view
     /// that must redraw when the font changes reads `GlobalSettings.selectedReaderFontPostScript`
     /// through `postScriptName(_:)` instead.
     static var selectedPostScriptName: String? {
-        postScriptName(GlobalSettings.snapshot.selectedReaderFontPostScript)
+        postScriptName(GlobalSettingsSnapshot.current.selectedReaderFontPostScript)
     }
 
     /// The stored selection as a font name: an empty one means the system font.

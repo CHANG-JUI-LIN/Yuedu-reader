@@ -6,7 +6,7 @@ import os
 /// `GlobalSettings` is main-actor state the UI mutates; these readers get a copy instead,
 /// replaced whenever one of its fields changes.
 ///
-/// Read it once per operation (`let settings = GlobalSettings.snapshot`) so one bubble's cache
+/// Read it once per operation (`let settings = GlobalSettingsSnapshot.current`) so one bubble's cache
 /// key and image, or one TTS request's template and headers, come from the same settings.
 ///
 /// A SwiftUI view that draws through these readers does not observe the snapshot; it must read
@@ -39,44 +39,23 @@ struct GlobalSettingsSnapshot: Sendable, Equatable {
     var activeTTSSource: ImportedTTSSource?
 }
 
-extension GlobalSettings {
-    /// Published by `GlobalSettings.init` and by every change to a field it mirrors.
+extension GlobalSettingsSnapshot {
+    /// Published by the app's settings store when it is created and on every change to a field
+    /// this mirrors (`GlobalSettings.publishSnapshot()`).
     private nonisolated static let published = OSAllocatedUnfairLock<GlobalSettingsSnapshot?>(initialState: nil)
 
-    /// The settings as last written, for readers off the main thread.
-    nonisolated static var snapshot: GlobalSettingsSnapshot {
+    /// The settings as last published, for readers off the main thread.
+    nonisolated static var current: GlobalSettingsSnapshot {
         guard let snapshot = published.withLock({ $0 }) else {
             // `GlobalSettings.shared` is created on main in `yuedu_appApp.init`, which also runs
             // before hosted unit tests; every reader comes after it.
-            preconditionFailure("GlobalSettings.snapshot read before GlobalSettings.shared was created")
+            preconditionFailure("GlobalSettingsSnapshot.current read before GlobalSettings.shared was created")
         }
         return snapshot
     }
 
-    /// Call from the `didSet` of every property `GlobalSettingsSnapshot` mirrors, and at the
-    /// end of `init` (which runs no `didSet`).
-    func publishSnapshot() {
-        let snapshot = GlobalSettingsSnapshot(
-            commentBubbleFollowsSourceSVG: commentBubbleFollowsSourceSVG,
-            commentBubblePresetMode: commentBubblePresetMode,
-            commentBubbleSelectedCustomStyleID: commentBubbleSelectedCustomStyleID,
-            commentBubbleSelectedCustomStyle: commentBubbleSelectedCustomStyle,
-            commentBubbleScale: commentBubbleScale,
-            commentBubbleMaxCount: commentBubbleMaxCount,
-            commentCardChoices: commentCardChoices,
-            commentCardCustomStyles: commentCardCustomStyles,
-            selectedReaderFontPostScript: selectedReaderFontPostScript,
-            readerTextUnderlineDecorationEnabled: readerTextUnderlineDecorationEnabled,
-            readerTextUnderlineDecorationColorHex: readerTextUnderlineDecorationColorHex,
-            readerTextUnderlineThickness: readerTextUnderlineThickness,
-            readerTextUnderlineOffset: readerTextUnderlineOffset,
-            readerTextUnderlineStyle: readerTextUnderlineStyle,
-            searchCacheDays: searchCacheDays,
-            httpTtsUrlTemplate: httpTtsUrlTemplate,
-            httpTtsHeaders: httpTtsHeaders,
-            activeTTSSource: activeTTSSource
-        )
-        Self.published.withLock { $0 = snapshot }
+    nonisolated static func publish(_ snapshot: GlobalSettingsSnapshot) {
+        published.withLock { $0 = snapshot }
     }
 }
 

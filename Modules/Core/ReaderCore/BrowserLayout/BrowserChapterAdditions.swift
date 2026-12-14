@@ -123,7 +123,7 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
     /// A bubble's width in ems: a full-width character's, by the reader's 氣泡大小, as in a
     /// chapter document (`NodeAttributedStringRenderer.textSizedImageWidth`).
     static var bubbleWidthEm: CGFloat {
-        let settings = GlobalSettings.snapshot
+        let settings = GlobalSettingsSnapshot.current
         return settings.commentBubbleFollowsSourceSVG ? 1 : min(max(CGFloat(settings.commentBubbleScale), 0.5), 2)
     }
 

@@ -117,12 +117,12 @@ struct ReaderCommentStyleImportTests {
     func preferenceOffWearsSourceCard() {
         withRestoredSettings { settings in
             settings.selectCommentCardStyle(id: nil, for: .hotComment)
-            #expect(GlobalSettings.snapshot.wornCommentCardTemplate(for: .hotComment) == .builtin)
+            #expect(GlobalSettingsSnapshot.current.wornCommentCardTemplate(for: .hotComment) == .builtin)
 
             settings.setCommentCardPrefersSelectedStyle(false, for: .hotComment)
 
             #expect(settings.wornCommentCardTemplate(for: .hotComment) == nil)
-            #expect(GlobalSettings.snapshot.wornCommentCardTemplate(for: .hotComment) == nil)
+            #expect(GlobalSettingsSnapshot.current.wornCommentCardTemplate(for: .hotComment) == nil)
         }
     }
 

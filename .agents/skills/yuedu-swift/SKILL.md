@@ -115,7 +115,7 @@ Details: [references/swiftui.md](references/swiftui.md).
 23. `MainActor.assumeIsolated` only in callbacks guaranteed on main (UIKit delegates,
     `queue: .main` observers) — never in a lazy static initializer.
 24. Background code reads stores only via their nonisolated snapshots
-    (`BookSourceStore.source(id:)`, `ReplaceRuleStore.rules(for:)`, `GlobalSettings.snapshot`)
+    (`BookSourceStore.source(id:)`, `ReplaceRuleStore.rules(for:)`, `GlobalSettingsSnapshot.current`)
     or a Sendable value passed in from main — never via `nonisolated(unsafe)`,
     `@unchecked Sendable` or `assumeIsolated`.
 25. Prefer `.task`/`.task(id:)` (auto-cancelled) over `onAppear { Task {} }`; stored `Task`s

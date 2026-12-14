@@ -12,10 +12,10 @@ struct ReaderTextUnderlineDecoration: Equatable {
     let offset: CGFloat
     let style: ReaderTextUnderlineStyle
 
-    /// Reads `GlobalSettings.snapshot`: page prerendering draws off main. `nil` when the
+    /// Reads `GlobalSettingsSnapshot.current`: page prerendering draws off main. `nil` when the
     /// decoration is off.
     static func current() -> ReaderTextUnderlineDecoration? {
-        let settings = GlobalSettings.snapshot
+        let settings = GlobalSettingsSnapshot.current
         guard settings.readerTextUnderlineDecorationEnabled else { return nil }
         return ReaderTextUnderlineDecoration(
             color: PlatformColor(rgbHex: settings.readerTextUnderlineDecorationColorHex)
