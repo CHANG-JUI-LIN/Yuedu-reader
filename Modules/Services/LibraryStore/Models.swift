@@ -111,25 +111,25 @@ struct Bookmark: Identifiable, Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        id = c.lenient(UUID.self, forKey: .id, in: decoder) ?? UUID()
         chapterIndex = try c.decode(Int.self, forKey: .chapterIndex)
         chapterTitle = try c.decode(String.self, forKey: .chapterTitle)
-        if let decodedPosition = try? c.decode(CoreTextReadingPosition.self, forKey: .position) {
+        if let decodedPosition = c.lenient(CoreTextReadingPosition.self, forKey: .position, in: decoder) {
             position = decodedPosition
         } else {
-            let legacySpine = (try? c.decode(Int.self, forKey: .spineIndex)) ?? chapterIndex
-            let legacyOffset = (try? c.decode(Int.self, forKey: .charOffset)) ?? 0
+            let legacySpine = c.lenient(Int.self, forKey: .spineIndex, in: decoder) ?? chapterIndex
+            let legacyOffset = c.lenient(Int.self, forKey: .charOffset, in: decoder) ?? 0
             position = CoreTextReadingPosition(spineIndex: legacySpine, charOffset: legacyOffset)
         }
-        length = (try? c.decode(Int.self, forKey: .length)) ?? 0
-        kind = (try? c.decode(Kind.self, forKey: .kind)) ?? .bookmark
-        date = (try? c.decode(Date.self, forKey: .date)) ?? Date()
-        note = (try? c.decode(String.self, forKey: .note)) ?? ""
-        excerpt = (try? c.decode(String.self, forKey: .excerpt)) ?? ""
-        annotationStyle = try? c.decode(AnnotationStyle.self, forKey: .annotationStyle)
-        annotationColor = try? c.decode(AnnotationColor.self, forKey: .annotationColor)
-        textVersion = try? c.decode(Int.self, forKey: .textVersion)
-        txtIndex = try? c.decode(String.self, forKey: .txtIndex)
+        length = c.lenient(Int.self, forKey: .length, in: decoder) ?? 0
+        kind = c.lenient(Kind.self, forKey: .kind, in: decoder) ?? .bookmark
+        date = c.lenient(Date.self, forKey: .date, in: decoder) ?? Date()
+        note = c.lenient(String.self, forKey: .note, in: decoder) ?? ""
+        excerpt = c.lenient(String.self, forKey: .excerpt, in: decoder) ?? ""
+        annotationStyle = c.lenient(AnnotationStyle.self, forKey: .annotationStyle, in: decoder)
+        annotationColor = c.lenient(AnnotationColor.self, forKey: .annotationColor, in: decoder)
+        textVersion = c.lenient(Int.self, forKey: .textVersion, in: decoder)
+        txtIndex = c.lenient(String.self, forKey: .txtIndex, in: decoder)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -443,7 +443,9 @@ struct ReadingBook: Identifiable, Codable {
         self.offlineDownloadTask = nil
     }
 
-    // Custom decoder: missing new fields fall back to defaults instead of crashing
+    // Custom decoder: missing new fields fall back to defaults instead of crashing. A value
+    // that is there and does not decode falls back too, but is logged and recorded
+    // (`DecodeLosses`), so the store keeps the file's bytes before it writes the loss in.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -451,54 +453,56 @@ struct ReadingBook: Identifiable, Codable {
         author = try c.decode(String.self, forKey: .author)
         source = try c.decode(String.self, forKey: .source)
         contentFilename = try c.decode(String.self, forKey: .contentFilename)
+        let decodedIsOnline = c.lenient(Bool.self, forKey: .isOnline, in: decoder) ?? false
         contentPipelineKind =
-            (try? c.decode(BookPipelineKind.self, forKey: .contentPipelineKind))
+            c.lenient(BookPipelineKind.self, forKey: .contentPipelineKind, in: decoder)
             ?? Self.inferPipelineKind(
                 source: source,
                 contentFilename: contentFilename,
-                isOnline: (try? c.decode(Bool.self, forKey: .isOnline)) ?? false
+                isOnline: decodedIsOnline
             )
         currentPosition = try c.decode(Double.self, forKey: .currentPosition)
         addedDate = try c.decode(Date.self, forKey: .addedDate)
-        lastOpenedDate = try? c.decode(Date.self, forKey: .lastOpenedDate)
+        lastOpenedDate = c.lenient(Date.self, forKey: .lastOpenedDate, in: decoder)
         isInBookshelf = try c.decodeIfPresent(Bool.self, forKey: .isInBookshelf) ?? true
         remoteSource = try c.decodeIfPresent(RemoteBookReference.self, forKey: .remoteSource)
-        isOnline = (try? c.decode(Bool.self, forKey: .isOnline)) ?? false
-        bookSourceId = try? c.decode(UUID.self, forKey: .bookSourceId)
-        bookInfoURL = try? c.decode(String.self, forKey: .bookInfoURL)
-        tocURL = try? c.decode(String.self, forKey: .tocURL)
-        runtimeVariables = try? c.decode([String: String].self, forKey: .runtimeVariables)
+        isOnline = decodedIsOnline
+        bookSourceId = c.lenient(UUID.self, forKey: .bookSourceId, in: decoder)
+        bookInfoURL = c.lenient(String.self, forKey: .bookInfoURL, in: decoder)
+        tocURL = c.lenient(String.self, forKey: .tocURL, in: decoder)
+        runtimeVariables = c.lenient([String: String].self, forKey: .runtimeVariables, in: decoder)
         // Builds before `BookChapterStore`, and a shelf an older build wrote after this
         // one, keep the list inside the record. `BookStore` moves it into the store on load.
-        onlineChapters = try? decoder.container(keyedBy: InlineChapterListKey.self)
-            .decode([OnlineChapterRef].self, forKey: .onlineChapters)
-        totalChapterNum = try? c.decode(Int.self, forKey: .totalChapterNum)
-        latestChapterTitle = try? c.decode(String.self, forKey: .latestChapterTitle)
-        coverUrl = try? c.decode(String.self, forKey: .coverUrl)
-        hasNewChapterUpdate = (try? c.decode(Bool.self, forKey: .hasNewChapterUpdate)) ?? false
-        bookmarks = (try? c.decode([Bookmark].self, forKey: .bookmarks)) ?? []
-        coverImagePath = try? c.decode(String.self, forKey: .coverImagePath)
-        customCoverUrl = try? c.decode(String.self, forKey: .customCoverUrl)
-        originalCoverImagePath = try? c.decode(String.self, forKey: .originalCoverImagePath)
+        onlineChapters = try decoder.container(keyedBy: InlineChapterListKey.self)
+            .lenient([OnlineChapterRef].self, forKey: .onlineChapters, in: decoder)
+        totalChapterNum = c.lenient(Int.self, forKey: .totalChapterNum, in: decoder)
+        latestChapterTitle = c.lenient(String.self, forKey: .latestChapterTitle, in: decoder)
+        coverUrl = c.lenient(String.self, forKey: .coverUrl, in: decoder)
+        hasNewChapterUpdate = c.lenient(Bool.self, forKey: .hasNewChapterUpdate, in: decoder) ?? false
+        // One bookmark that does not decode is left out, not every bookmark of the book.
+        bookmarks = c.lenientElements(Bookmark.self, forKey: .bookmarks, in: decoder) ?? []
+        coverImagePath = c.lenient(String.self, forKey: .coverImagePath, in: decoder)
+        customCoverUrl = c.lenient(String.self, forKey: .customCoverUrl, in: decoder)
+        originalCoverImagePath = c.lenient(String.self, forKey: .originalCoverImagePath, in: decoder)
         rendererPreference =
-            (try? c.decode(BookRendererPreference.self, forKey: .rendererPreference))
+            c.lenient(BookRendererPreference.self, forKey: .rendererPreference, in: decoder)
             ?? .defaultWeb
         compatibilityState =
-            (try? c.decode(BookCompatibilityState.self, forKey: .compatibilityState))
+            c.lenient(BookCompatibilityState.self, forKey: .compatibilityState, in: decoder)
             ?? .defaultWeb
         offlineDownloadState =
-            (try? c.decode(BookOfflineDownloadState.self, forKey: .offlineDownloadState))
+            c.lenient(BookOfflineDownloadState.self, forKey: .offlineDownloadState, in: decoder)
             ?? .none
-        downloadedChapterCount = (try? c.decode(Int.self, forKey: .downloadedChapterCount)) ?? 0
-        offlineDownloadTask = try? c.decode(BookOfflineDownloadTask.self, forKey: .offlineDownloadTask)
-        group = (try? c.decode(String.self, forKey: .group)) ?? ""
-        mangaChapterIndex = (try? c.decode(Int.self, forKey: .mangaChapterIndex)) ?? 0
-        mangaPage = (try? c.decode(Int.self, forKey: .mangaPage)) ?? 0
-        audioChapterIndex = (try? c.decode(Int.self, forKey: .audioChapterIndex)) ?? 0
-        audioTimeSeconds = (try? c.decode(Double.self, forKey: .audioTimeSeconds)) ?? 0
-        audioPlayMode = try? c.decode(AudiobookPlayMode.self, forKey: .audioPlayMode)
-        audioOpenCreditsSeconds = try? c.decode(Int.self, forKey: .audioOpenCreditsSeconds)
-        audioCloseCreditsSeconds = try? c.decode(Int.self, forKey: .audioCloseCreditsSeconds)
+        downloadedChapterCount = c.lenient(Int.self, forKey: .downloadedChapterCount, in: decoder) ?? 0
+        offlineDownloadTask = c.lenient(BookOfflineDownloadTask.self, forKey: .offlineDownloadTask, in: decoder)
+        group = c.lenient(String.self, forKey: .group, in: decoder) ?? ""
+        mangaChapterIndex = c.lenient(Int.self, forKey: .mangaChapterIndex, in: decoder) ?? 0
+        mangaPage = c.lenient(Int.self, forKey: .mangaPage, in: decoder) ?? 0
+        audioChapterIndex = c.lenient(Int.self, forKey: .audioChapterIndex, in: decoder) ?? 0
+        audioTimeSeconds = c.lenient(Double.self, forKey: .audioTimeSeconds, in: decoder) ?? 0
+        audioPlayMode = c.lenient(AudiobookPlayMode.self, forKey: .audioPlayMode, in: decoder)
+        audioOpenCreditsSeconds = c.lenient(Int.self, forKey: .audioOpenCreditsSeconds, in: decoder)
+        audioCloseCreditsSeconds = c.lenient(Int.self, forKey: .audioCloseCreditsSeconds, in: decoder)
         aozora = try c.decodeIfPresent(AozoraBookSource.self, forKey: .aozora)
         mobi = try c.decodeIfPresent(MOBIBookSource.self, forKey: .mobi)
         continueReadingHiddenAt = try c.decodeIfPresent(Date.self, forKey: .continueReadingHiddenAt)

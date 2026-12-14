@@ -173,6 +173,7 @@ class ReadingStatsStore: ObservableObject {
     }()
 
     private let fileURL: URL
+    private var writesBlocked = false
 
     init(fileURL: URL = ReadingStatsStore.defaultFileURL) {
         self.fileURL = fileURL
@@ -228,16 +229,24 @@ class ReadingStatsStore: ObservableObject {
 
     // MARK: - Persistence
 
+    /// A file that does not read or decode is not written over unless it was first kept
+    /// aside (`StoredFile`): the next finished session would otherwise be the only one left.
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode([ReadingSession].self, from: data)
-        else { return }
-        sessions = decoded
+        let load = StoredFile.load([ReadingSession].self, from: fileURL, named: "Reading stats")
+        writesBlocked = !load.writesAllowed
+        if let sessions = load.value { self.sessions = sessions }
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(sessions) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        guard !writesBlocked else {
+            AppLogger.cache("⟐ reading stats not saved: the file could not be read, and is kept as it is",
+                            context: ["sessions": sessions.count])
+            return
+        }
+        do {
+            try JSONEncoder().encode(sessions).write(to: fileURL, options: .atomic)
+        } catch {
+            AppLogger.cache("⟐ reading stats could not be saved", error: error, context: ["sessions": sessions.count])
+        }
     }
 }

@@ -99,6 +99,116 @@ struct StoredFileOverwriteTests {
         #expect(try keptCopies(of: "rss_article_status") == [original])
     }
 
+    // MARK: 書籤劃線
+
+    @Test("one bookmark that does not decode leaves out only itself, and the shelf is kept aside")
+    func oneBadBookmarkKeepsTheOthers() throws {
+        var book = ReadingBook(title: "書", author: "作者", contentFilename: "")
+        book.bookmarks = [
+            Bookmark(chapterIndex: 0, chapterTitle: "一", position: CoreTextReadingPosition(spineIndex: 0, charOffset: 5)),
+            Bookmark(chapterIndex: 1, chapterTitle: "二", position: CoreTextReadingPosition(spineIndex: 1, charOffset: 9)),
+        ]
+        let file = directory.appendingPathComponent("books_meta.json")
+        // The second bookmark lost its chapter title, as a newer or broken build may write it.
+        var shelf = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode([book])) as? [[String: Any]])
+        var bookmarks = try #require(shelf[0]["bookmarks"] as? [[String: Any]])
+        bookmarks[1]["chapterTitle"] = nil
+        shelf[0]["bookmarks"] = bookmarks
+        let original = try JSONSerialization.data(withJSONObject: shelf)
+        try original.write(to: file)
+
+        let store = BookStore(metadataFileURL: file)
+        #expect(store.books.first?.bookmarks.map(\.chapterTitle) == ["一"])
+        store.addBookmark(bookId: book.id, bookmark: Bookmark(
+            chapterIndex: 2, chapterTitle: "三", position: CoreTextReadingPosition(spineIndex: 2, charOffset: 0)))
+
+        #expect(try keptCopies(of: "books_meta") == [original])
+    }
+
+    @Test("a healthy book decodes with nothing left out and encodes to the same bytes")
+    func healthyBookRoundTripsByteIdentical() throws {
+        var book = ReadingBook(title: "書", author: "作者", contentFilename: "book.epub")
+        book.isOnline = true
+        book.bookSourceId = UUID()
+        book.bookInfoURL = "https://example.com/book"
+        book.tocURL = "https://example.com/toc"
+        book.runtimeVariables = ["k": "v"]
+        book.totalChapterNum = 12
+        book.latestChapterTitle = "第十二章"
+        book.coverUrl = "https://example.com/cover.jpg"
+        book.hasNewChapterUpdate = true
+        book.group = "分組"
+        book.lastOpenedDate = Date(timeIntervalSince1970: 1_000)
+        book.mangaChapterIndex = 3
+        book.audioTimeSeconds = 12.5
+        book.bookmarks = [Bookmark(chapterIndex: 1, chapterTitle: "一", position: CoreTextReadingPosition(spineIndex: 1, charOffset: 2),
+                                   length: 4, kind: .highlight, note: "註", excerpt: "摘錄",
+                                   date: Date(timeIntervalSince1970: 2_000), textVersion: 2, txtIndex: "idx")]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let bytes = try encoder.encode([book])
+
+        let losses = DecodeLosses()
+        let decoded = try JSONDecoder().recordingLosses(into: losses).decode([ReadingBook].self, from: bytes)
+
+        #expect(losses.isEmpty)
+        #expect(try encoder.encode(decoded) == bytes)
+    }
+
+    // MARK: 閱讀位置
+
+    @Test("a position file that does not decode is kept aside before the reader saves over it")
+    func undecodablePositionIsKeptAside() async throws {
+        let bookId = UUID().uuidString
+        let file = directory.appendingPathComponent("\(bookId).json")
+        let original = Data(#"{"spineIndex": "seven"}"#.utf8)
+        try original.write(to: file)
+
+        let store = JSONFileReadingPositionStore(baseURL: directory)
+        #expect(store.loadSync(for: bookId) == nil)
+        await store.save(CoreTextReadingPosition(spineIndex: 0, charOffset: 0), for: bookId, arrival: .chosen)
+
+        #expect(try keptCopies(of: bookId) == [original])
+    }
+
+    @Test("a position file that cannot be read is not replaced by the page the book opened at")
+    func unreadablePositionIsNotWrittenOver() async throws {
+        let bookId = UUID().uuidString
+        let file = directory.appendingPathComponent("\(bookId).json")
+        let original = try JSONEncoder().encode(CoreTextReadingPosition(spineIndex: 7, charOffset: 300))
+        try original.write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+
+        let store = JSONFileReadingPositionStore(baseURL: directory)
+        #expect(store.loadSync(for: bookId) == nil)
+        await store.save(CoreTextReadingPosition(spineIndex: 0, charOffset: 0), for: bookId, arrival: .chosen)
+
+        Self.makeReadable(file)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
+    // MARK: 閱讀統計
+
+    @Test("reading stats that cannot be read are not replaced by the next session")
+    func unreadableStatsAreNotWrittenOver() throws {
+        let file = directory.appendingPathComponent("reading_stats.json")
+        let original = try JSONEncoder().encode([
+            ReadingSession(id: UUID(), bookId: "kept", bookTitle: "Kept", startDate: Date(timeIntervalSince1970: 100),
+                           duration: 60, charactersRead: 75),
+        ])
+        try original.write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+
+        let store = ReadingStatsStore(fileURL: file)
+        store.recordSession(ReadingSession(id: UUID(), bookId: "new", bookTitle: "New",
+                                           startDate: Date(timeIntervalSince1970: 200), duration: 30, charactersRead: 10))
+
+        Self.makeReadable(file)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
     // MARK: StoredFile
 
     @Test("a second read of the same undecodable bytes reuses the copy it made")

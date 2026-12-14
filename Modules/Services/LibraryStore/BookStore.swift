@@ -1915,11 +1915,17 @@ class BookStore: @MainActor ObservableObject {
         case .read(let data):
             shelfFileExists = true
             do {
+                let losses = DecodeLosses()
                 let decoded = try SourcePerfTrace.span("library.shelf.load", "bytes=\(data.count)", thresholdMs: 5) {
-                    try JSONDecoder().decode([ReadingBook].self, from: data)
+                    try JSONDecoder().recordingLosses(into: losses).decode([ReadingBook].self, from: data)
                 }
                 records = Self.sanitizingInlineChapterURLs(decoded)
                 markMetadataPersisted(data, records: records)
+                if !losses.isEmpty {
+                    // The next save would write the left-out values out of the file.
+                    metadataWritesBlocked = !keepAsideAfterLosses(losses, data: data, of: metadataFileURL,
+                                                                 named: "Bookshelf metadata")
+                }
                 return true
             } catch {
                 // The shelf opens empty when this happens, and nothing on screen says why.
@@ -1968,6 +1974,17 @@ class BookStore: @MainActor ObservableObject {
         return !shelfFileExists
     }
 
+    /// Keeps a library file aside when its records decoded with values left out
+    /// (`DecodeLosses`): its next save would write them out of the file. Returns whether the
+    /// file may be written.
+    private func keepAsideAfterLosses(_ losses: DecodeLosses, data: Data, of url: URL, named name: String) -> Bool {
+        let fields = losses.all
+        AppLogger.error("\(name) decoded with values left out", context: [
+            "file": url.lastPathComponent, "count": fields.count, "fields": fields.prefix(20).joined(separator: ","),
+        ])
+        return StoredFile.keepAside(data, of: url, named: name)
+    }
+
     /// Whether every reading-only record is known: the file decoded, or there is none.
     ///
     /// A file that exists but does not decode is kept aside before anything writes over it,
@@ -1988,10 +2005,17 @@ class BookStore: @MainActor ObservableObject {
             data = bytes
         }
         do {
-            let decoded = Self.sanitizingInlineChapterURLs(try JSONDecoder().decode([ReadingBook].self, from: data))
+            let losses = DecodeLosses()
+            let decoded = Self.sanitizingInlineChapterURLs(
+                try JSONDecoder().recordingLosses(into: losses).decode([ReadingBook].self, from: data)
+            )
             let shelfIDs = Set(records.map(\.id))
             records.append(contentsOf: decoded.filter { !$0.isInBookshelf && !shelfIDs.contains($0.id) })
             notePersistedReadingData(data)
+            if !losses.isEmpty {
+                readingRecordsWritesBlocked = !keepAsideAfterLosses(losses, data: data, of: readingMetadataFileURL,
+                                                                   named: "Remote reading records")
+            }
             return true
         } catch {
             AppLogger.error(
