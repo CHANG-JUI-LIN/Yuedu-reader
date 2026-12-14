@@ -565,6 +565,75 @@ class JSCoreEngine {
         return .completed(value.value)
     }
 
+    /// What `LegadoRhinoNormalizer`'s rewrites and Java's string calls need in a context, with
+    /// no bridge: the source engine's contexts and replace scripts' sandbox
+    /// (`ReplaceRuleScript`) both install it.
+    static func installRhinoCompatibility(in ctx: JSContext) {
+        // The normalizer rewrites a no-argument `.length()` call to this: a Java String's
+        // `length()` (every `java.*` result under Rhino) is the JS string's `length`, and an
+        // object that really has a `length()` method still gets it called.
+        ctx.evaluateScript("""
+            Object.defineProperty(Object.prototype, '__yueduJavaLength', {
+                value: function () {
+                    var length = this.length;
+                    return typeof length === 'function' ? length.call(this) : length;
+                },
+                enumerable: false, configurable: true, writable: true
+            });
+        """)
+
+        // Under Rhino a `java.*` call returns a wrapped `java.lang.String`, and its
+        // `replaceAll(/re/, s)` is Java's `String.replaceAll(String, String)`: the RegExp
+        // converts to its `/source/flags` text and is read as a Java regex, and nothing throws
+        // (rhino 1.8.1, `oracle/cases/string-replaceall-regexp.json`). Our strings are all JS
+        // strings, and JS throws on a non-global RegExp — as Rhino does for a JS string, so a
+        // source that works on Legado made this call on a Java String. Only that call takes
+        // Java's meaning: a global RegExp or a string pattern works on both engines, and our
+        // strings carry no mark of having come from Java (string patterns on `java.*` results
+        // are Java regexes on Legado and stay literal here). 紫云宫 (YCK1330) strips
+        // zero-width characters from each decrypted chapter with one.
+        let javaReplaceAllBlock: @convention(block) (String, String, String) -> JSValue? = { text, pattern, replacement in
+            guard let context = JSContext.current() else { return nil }
+            guard let replaced = RegexCache.shared.replaceMatches(
+                in: text, pattern: pattern, replacement: replacement
+            ) else {
+                context.exception = JSValue(
+                    newErrorFromMessage: "java.util.regex.PatternSyntaxException: \(pattern)", in: context
+                )
+                return nil
+            }
+            return JSValue(object: replaced, in: context)
+        }
+        ctx.setObject(javaReplaceAllBlock, forKeyedSubscript: "__yueduJavaReplaceAll" as NSString)
+        ctx.evaluateScript("""
+            (function () {
+                var replaceAll = String.prototype.replaceAll;
+                Object.defineProperty(String.prototype, 'replaceAll', {
+                    value: function (pattern, replacement) {
+                        if (pattern instanceof RegExp && !pattern.global) {
+                            return __yueduJavaReplaceAll(String(this), String(pattern), String(replacement));
+                        }
+                        return replaceAll.call(this, pattern, replacement);
+                    },
+                    enumerable: false, configurable: true, writable: true
+                });
+            })();
+        """)
+
+        // The normalizer rewrites an E4X descendant access (`x..name`) to a member whose key is
+        // this call. Legado's Rhino parses E4X (`FEATURE_E4X` is on for `VERSION_ES6`) but ships
+        // without `rhino-xml`, so no XML object exists and evaluating one always throws
+        // `TypeError: … is not an xml object.` (verified against rhino 1.8.1).
+        ctx.evaluateScript("""
+            Object.defineProperty(this, '__yueduE4XDescendants', {
+                value: function (name) {
+                    throw new TypeError('..' + name + ': not an xml object.');
+                },
+                enumerable: false, configurable: false, writable: false
+            });
+        """)
+    }
+
     // MARK: - JS network attribution
     //
     // Forwards to the java bridge's accumulator so a caller (ModernParserBridge) can measure
@@ -1181,69 +1250,8 @@ class JSCoreEngine {
         ctx.setObject(ruleEvalBlock, forKeyedSubscript: LegadoRuleScope.evalWrapper as NSString)
         ctx.evaluateScript(LegadoRuleScope.registry)
 
-        // The normalizer rewrites a no-argument `.length()` call to this: a Java String's
-        // `length()` (every `java.*` result under Rhino) is the JS string's `length`, and an
-        // object that really has a `length()` method still gets it called.
-        ctx.evaluateScript("""
-            Object.defineProperty(Object.prototype, '__yueduJavaLength', {
-                value: function () {
-                    var length = this.length;
-                    return typeof length === 'function' ? length.call(this) : length;
-                },
-                enumerable: false, configurable: true, writable: true
-            });
-        """)
-
-        // Under Rhino a `java.*` call returns a wrapped `java.lang.String`, and its
-        // `replaceAll(/re/, s)` is Java's `String.replaceAll(String, String)`: the RegExp
-        // converts to its `/source/flags` text and is read as a Java regex, and nothing throws
-        // (rhino 1.8.1, `oracle/cases/string-replaceall-regexp.json`). Our strings are all JS
-        // strings, and JS throws on a non-global RegExp — as Rhino does for a JS string, so a
-        // source that works on Legado made this call on a Java String. Only that call takes
-        // Java's meaning: a global RegExp or a string pattern works on both engines, and our
-        // strings carry no mark of having come from Java (string patterns on `java.*` results
-        // are Java regexes on Legado and stay literal here). 紫云宫 (YCK1330) strips
-        // zero-width characters from each decrypted chapter with one.
-        let javaReplaceAllBlock: @convention(block) (String, String, String) -> JSValue? = { text, pattern, replacement in
-            guard let context = JSContext.current() else { return nil }
-            guard let replaced = RegexCache.shared.replaceMatches(
-                in: text, pattern: pattern, replacement: replacement
-            ) else {
-                context.exception = JSValue(
-                    newErrorFromMessage: "java.util.regex.PatternSyntaxException: \(pattern)", in: context
-                )
-                return nil
-            }
-            return JSValue(object: replaced, in: context)
-        }
-        ctx.setObject(javaReplaceAllBlock, forKeyedSubscript: "__yueduJavaReplaceAll" as NSString)
-        ctx.evaluateScript("""
-            (function () {
-                var replaceAll = String.prototype.replaceAll;
-                Object.defineProperty(String.prototype, 'replaceAll', {
-                    value: function (pattern, replacement) {
-                        if (pattern instanceof RegExp && !pattern.global) {
-                            return __yueduJavaReplaceAll(String(this), String(pattern), String(replacement));
-                        }
-                        return replaceAll.call(this, pattern, replacement);
-                    },
-                    enumerable: false, configurable: true, writable: true
-                });
-            })();
-        """)
-
-        // The normalizer rewrites an E4X descendant access (`x..name`) to a member whose key is
-        // this call. Legado's Rhino parses E4X (`FEATURE_E4X` is on for `VERSION_ES6`) but ships
-        // without `rhino-xml`, so no XML object exists and evaluating one always throws
-        // `TypeError: … is not an xml object.` (verified against rhino 1.8.1).
-        ctx.evaluateScript("""
-            Object.defineProperty(this, '__yueduE4XDescendants', {
-                value: function (name) {
-                    throw new TypeError('..' + name + ': not an xml object.');
-                },
-                enumerable: false, configurable: false, writable: false
-            });
-        """)
+        // Rhino's string calls the normalizer rewrites, shared with replace scripts.
+        Self.installRhinoCompatibility(in: ctx)
 
         // JSON is always natively available in JSContext — this guard is a safety net only.
         // The eval() fallback from the original Legado port has been removed (eval is disabled).

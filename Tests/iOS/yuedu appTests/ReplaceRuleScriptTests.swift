@@ -113,6 +113,22 @@ struct ReplaceRuleScriptTests {
         #expect(Self.applied([Self.rule("a", script)], to: "a a") == "new new")
     }
 
+    /// #320's script reads an undeclared `r`. Another rule, on another book, that left an `r`
+    /// behind must not hand it that book's text.
+    @Test("a name one rule leaves behind is not there for another rule's script")
+    func noGlobalsAcrossRules() {
+        #expect(ReplaceRuleEngine.apply([Self.rule("[\\s\\S]+", "@js:r=result; result")], to: "甲書正文") == "甲書正文")
+        let reader = Self.rule("[\\s\\S]+", "@js:r=r.replace(/a/g,'b')")
+        #expect(Self.applied([reader], to: "乙書") == "乙書")
+    }
+
+    /// The normalizer turns Rhino's `.length()` into `__yueduJavaLength()`.
+    @Test("a Java-style length() call works, directly and through eval")
+    func javaLength() {
+        #expect(Self.applied([Self.rule("a+", "@js:java.t2s(result).length()")], to: "aaa") == "3")
+        #expect(Self.applied([Self.rule("a+", "@js:eval('result.length()')")], to: "aa") == "2")
+    }
+
     @Test("the off-main entry point runs the script too")
     func offMain() async {
         let rules = [Self.rule("a", "@js:result.toUpperCase()")]

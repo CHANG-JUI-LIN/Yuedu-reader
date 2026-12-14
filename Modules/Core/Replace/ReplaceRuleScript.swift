@@ -19,18 +19,19 @@ import JavaScriptCore
 /// - `chapter` and `book` are not bound: no caller of `ReplaceRuleEngine` has them.
 /// - `get`/`put` share one store across the matches of one rule over one text, as legado-E's
 ///   `RuleData` does for one `replace` call; a new text or rule starts empty.
-/// - Names a script assigns without declaring become globals of the shared context, which
-///   Rhino's fresh `ScriptBindings` would drop.
-/// - A script that runs away is abandoned after 30 s, with its context, as `JSCoreEngine`
-///   abandons a source script: the regex timeout (3 s) is checked between matches.
+/// - Each rule over each text gets a context of its own, so a name a script assigns without
+///   declaring lives on across that rule's matches (Rhino's fresh `ScriptBindings` would drop
+///   it) but never reaches another rule or another book's text.
+/// - A script that runs away is stopped after 30 s by `JSScriptWatchdog`, as `JSCoreEngine`
+///   stops a source script: the regex timeout (3 s) is checked between matches.
 struct ReplaceRuleScript {
     private static let prefix = "@js:"
 
     /// The script, without its `@js:` prefix.
     let source: String
     private(set) var runs = 0
-    /// `java.put`'s store for this rule over this text.
-    private let data = DataStore()
+    /// This rule's context and `java.put`'s store, over this text.
+    private let state = RunState()
 
     enum Outcome {
         case output(String)
@@ -48,7 +49,7 @@ struct ReplaceRuleScript {
     /// as null, which `.toString()` turns into "null" (`RhinoScriptEngine.unwrapReturnValue`).
     mutating func run(on match: String) -> Outcome {
         runs += 1
-        return Self.sandbox.run(LegadoRhinoNormalizer.normalize(source).source, result: match, data: data)
+        return Self.sandbox.run(LegadoRhinoNormalizer.normalize(source).source, result: match, state: state)
     }
 
     /// Legado's `quoteReplacementJs`: backslashes doubled, nothing else, so the
@@ -57,42 +58,66 @@ struct ReplaceRuleScript {
         output.replacingOccurrences(of: "\\", with: "\\\\")
     }
 
-    final class DataStore: @unchecked Sendable {
-        private let lock = NSLock()
-        private var values: [String: String] = [:]
-        func put(_ key: String, _ value: String) { lock.lock(); values[key] = value; lock.unlock() }
-        func get(_ key: String) -> String { lock.lock(); defer { lock.unlock() }; return values[key] ?? "" }
+    /// One rule over one text: its context, made on first use in the sandbox's VM, and its
+    /// `get`/`put` values. Touched only on the sandbox's queue, under its lock.
+    final class RunState: @unchecked Sendable {
+        fileprivate var context: JSContext?
+        fileprivate var generation = -1
+        fileprivate var values: [String: String] = [:]
     }
 
-    /// One context for every replace script, as Legado shares one Rhino engine: Markdown
-    /// applies the rules to every block. Each match runs inside a function call of its own,
-    /// so what a script declares stays in that call. Every caller of `ReplaceRuleEngine` runs
-    /// off the main thread, so waiting on the sandbox never blocks it.
+    /// Replace scripts' one virtual machine, the serial queue every script runs on, and the
+    /// watchdog that stops a script past the timeout. Contexts are per rule over a text
+    /// (`RunState`), in one VM until a timeout gives up on it.
     private static let sandbox = Sandbox()
 
-    /// The JSContext and the serial queue it runs on. A script past the timeout leaves both
-    /// behind (JavaScriptCore cannot stop it) and the next run makes new ones.
     final class Sandbox: @unchecked Sendable {
         static let timeout: TimeInterval = 30
         private let lock = NSLock()
-        private var current: (context: JSContext, queue: DispatchQueue)?
+        private var machine: Machine?
 
-        func run(_ source: String, result: String, data: DataStore) -> Outcome {
+        /// A VM, its queue, and the watchdog armed on its context group when it was made.
+        private struct Machine {
+            let vm: JSVirtualMachine
+            let queue: DispatchQueue
+            let watchdog: JSScriptWatchdog.Handle?
+
+            init() {
+                vm = JSVirtualMachine()
+                queue = DispatchQueue(label: "yuedu.replace-script")
+                // Every context of a VM shares its group, where the watchdog lives. Made
+                // before anything runs in the VM, so this thread touches it alone.
+                watchdog = JSContext(virtualMachine: vm).flatMap { JSScriptWatchdog.arm($0) }
+            }
+        }
+        /// Bumped when a timeout gives up on the VM: a `RunState` holding a context of an
+        /// older one makes a new context.
+        private var generation = 0
+
+        func run(_ source: String, result: String, state: RunState) -> Outcome {
             lock.lock()
             defer { lock.unlock() }
-            let (context, queue) = current ?? Self.make()
-            current = (context, queue)
+            let current = machine ?? Machine()
+            machine = current
+            let generation = self.generation
+            nonisolated(unsafe) let vm = current.vm
             let box = OutcomeBox()
             let done = DispatchSemaphore(value: 0)
-            // Only ever touched on its own serial queue.
-            nonisolated(unsafe) let jsContext = context
-            queue.async {
-                box.set(Self.evaluate(source, result: result, data: data, in: jsContext))
+            current.queue.async {
+                if state.context == nil || state.generation != generation {
+                    state.context = Self.makeContext(in: vm)
+                    state.generation = generation
+                }
+                box.set(Self.evaluate(source, result: result, state: state))
                 done.signal()
             }
             if done.wait(timeout: .now() + Self.timeout) == .timedOut {
-                current = nil
-                AppLogger.parse("replace script abandoned after \(Int(Self.timeout)) s")
+                // The watchdog stops the script at its next tick. What runs next runs in a new
+                // VM on a new queue, so a script the watchdog cannot stop holds up nothing.
+                current.watchdog?.abandon()
+                machine = nil
+                self.generation += 1
+                AppLogger.parse("replace script stopped after \(Int(Self.timeout)) s")
                 return .failed("script timed out after \(Int(Self.timeout)) s")
             }
             return box.get() ?? .failed("script gave no outcome")
@@ -105,13 +130,14 @@ struct ReplaceRuleScript {
             func get() -> Outcome? { lock.lock(); defer { lock.unlock() }; return outcome }
         }
 
-        private static func evaluate(_ source: String, result: String, data: DataStore, in context: JSContext) -> Outcome {
+        private static func evaluate(_ source: String, result: String, state: RunState) -> Outcome {
+            guard let context = state.context else { return .failed("no script context") }
             var thrown: String?
             context.exceptionHandler = { _, exception in
                 thrown = exception?.toString() ?? "script error"
             }
             defer { context.exceptionHandler = nil }
-            let java = javaObject(data: data, in: context)
+            let java = javaObject(state: state, in: context)
             let run = context.objectForKeyedSubscript("__yueduReplaceRun")
             let value = run?.call(withArguments: [source, result, java as Any])
             if let thrown { return .failed(thrown) }
@@ -120,7 +146,7 @@ struct ReplaceRuleScript {
         }
 
         /// legado-E's `RegexJsExtensions`, and nothing more.
-        private static func javaObject(data: DataStore, in context: JSContext) -> JSValue? {
+        private static func javaObject(state: RunState, in context: JSContext) -> JSValue? {
             guard let java = JSValue(newObjectIn: context) else { return nil }
             let log: @convention(block) (JSValue) -> JSValue = { message in
                 AppLogger.parse("replace script log: \(message.toString() ?? "")")
@@ -132,11 +158,12 @@ struct ReplaceRuleScript {
             let s2t: @convention(block) (String) -> String = {
                 $0.applyingTransform(.init("Traditional-Simplified"), reverse: true) ?? $0
             }
+            // Called from the script, on the sandbox's queue.
             let put: @convention(block) (String, JSValue) -> JSValue = { key, value in
-                data.put(key, value.toString() ?? "")
+                state.values[key] = value.toString() ?? ""
                 return value
             }
-            let get: @convention(block) (String) -> String = { data.get($0) }
+            let get: @convention(block) (String) -> String = { state.values[$0] ?? "" }
             java.setObject(log, forKeyedSubscript: "log" as NSString)
             java.setObject(t2s, forKeyedSubscript: "t2s" as NSString)
             java.setObject(s2t, forKeyedSubscript: "s2t" as NSString)
@@ -145,14 +172,15 @@ struct ReplaceRuleScript {
             return java
         }
 
-        private static func make() -> (JSContext, DispatchQueue) {
-            let context = JSContext()!
+        private static func makeContext(in vm: JSVirtualMachine) -> JSContext {
+            let context = JSContext(virtualMachine: vm)!
             // A direct eval in the script is Rhino source too (`LegadoRhinoNormalizer`).
             let rhinoSource: @convention(block) (JSValue) -> JSValue = { value in
                 guard value.isString, let source = value.toString() else { return value }
                 return JSValue(object: LegadoRhinoNormalizer.normalize(source).source, in: value.context)
             }
             context.setObject(rhinoSource, forKeyedSubscript: "__yueduRhinoSource" as NSString)
+            JSCoreEngine.installRhinoCompatibility(in: context)
             // Direct eval inside a function: the script's value is its completion value, and
             // its declarations belong to this call.
             context.evaluateScript("""
@@ -160,7 +188,7 @@ struct ReplaceRuleScript {
                     return eval(__yueduReplaceSource);
                 };
                 """)
-            return (context, DispatchQueue(label: "yuedu.replace-script"))
+            return context
         }
     }
 }
