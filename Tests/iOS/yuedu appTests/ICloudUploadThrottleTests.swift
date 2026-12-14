@@ -126,4 +126,22 @@ struct ICloudUploadThrottleTests {
         _ = await uploadPass(throttle, refusal: CKError(.serviceUnavailable))
         #expect(throttle.currentHold == nil)
     }
+
+    /// A rate-limit hold with no quota hold before it leaves `quotaInterval` at 0; a full
+    /// iCloud after it starts at an hour, not at 0 × 2.
+    @Test func quotaAfterARateLimitStartsAtAnHour() async {
+        let clock = Clock()
+        let throttle = makeThrottle(clock, defaults: freshDefaults())
+        let limited = CKError(.requestRateLimited, userInfo: [CKErrorRetryAfterKey: NSNumber(value: 30)])
+        _ = await uploadPass(throttle, refusal: limited)
+        clock.advance(31)
+
+        _ = await uploadPass(throttle, refusal: CKError(.quotaExceeded))
+        #expect(throttle.currentHold?.kind == .quotaExceeded)
+        #expect(throttle.currentHold?.quotaInterval == ICloudUploadThrottle.firstQuotaInterval)
+        let before = uploadWrites
+        clock.advance(5)
+        _ = await uploadPass(throttle, refusal: CKError(.quotaExceeded))
+        #expect(uploadWrites == before)
+    }
 }

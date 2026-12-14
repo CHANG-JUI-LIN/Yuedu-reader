@@ -108,7 +108,12 @@ final class ICloudUploadThrottle: Sendable {
         switch ckError.code {
         case .quotaExceeded:
             next = hold.withLock { hold in
-                let interval = hold.map { min($0.quotaInterval * 2, Self.longestQuotaInterval) } ?? Self.firstQuotaInterval
+                // A rate-limit hold carries the last quota interval, 0 when iCloud has not been
+                // full yet: doubling that would hold nothing, and every pass would write again.
+                let previous = hold?.quotaInterval ?? 0
+                let interval = previous > 0
+                    ? min(previous * 2, Self.longestQuotaInterval)
+                    : Self.firstQuotaInterval
                 let held = Hold(kind: .quotaExceeded, until: now.addingTimeInterval(interval), quotaInterval: interval)
                 hold = held
                 return held
