@@ -400,7 +400,9 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             if isRTL {
                 direction = direction == .forward ? .reverse : .forward
             }
-            let shouldAnimate = command.animated && (pageTurnStyle != .none)
+            // 無, and 覆蓋 / 水波紋 over an engine with no page pictures (a fixed-layout
+            // book), turn without a picture: the same test the swipe uses.
+            let shouldAnimate = command.animated && !pagingAdapter.usesInstantPan
             let traceCommand = { (route: StaticString) in
                 context.coordinator.pageTurnTrace.commandExecuted(
                     version: command.version, target: target.page, visible: visiblePage,
