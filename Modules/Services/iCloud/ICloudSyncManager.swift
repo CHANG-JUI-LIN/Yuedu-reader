@@ -513,6 +513,11 @@ final class ICloudSyncManager: ObservableObject {
                 fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) },
                 kept: BookSourceStore.dedupedByURL,
                 localIsIncomplete: BookSourceStore.shared.readIsIncomplete,
+                whenReconciled: {
+                    await MainActor.run {
+                        BookSourceStore.shared.markReconciledWithSync(expectedMutationRevision: sourceMutationRevision)
+                    }
+                },
                 applyLocally: { merged in
                     // The network merge can outlive a user deletion. Only apply its result when
                     // the store still has the exact snapshot that was merged; otherwise the
@@ -835,6 +840,9 @@ final class ICloudSyncManager: ObservableObject {
                     hash: { Self.stableHash($0.strippedForSync()) },
                     fallbackUpdatedAt: { $0.lastOpenedDate ?? $0.addedDate },
                     localIsIncomplete: shelfIsIncomplete,
+                    whenReconciled: {
+                        await MainActor.run { store.markReconciledWithSync(expectedMutationRevision: bookMutationRevision) }
+                    },
                     applyLocally: { merged in
                         // Refused while the shelf is not the one merged: a page turn or a
                         // narrated paragraph during the round trip moves it.
@@ -1230,6 +1238,7 @@ final class ICloudSyncManager: ObservableObject {
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         leavesAlone: (([T]) -> Bool)? = nil,
         localIsIncomplete: Bool = false,
+        whenReconciled: (() async -> Void)? = nil,
         applyLocally: ([T]) async throws -> Bool
     ) async throws -> CloudSyncMergeResult<T> {
         let remote = try await downloadRecords(recordName, as: T.self, id: id, fallbackUpdatedAt: fallbackUpdatedAt)
@@ -1241,24 +1250,21 @@ final class ICloudSyncManager: ObservableObject {
             return CloudSyncMergeResult(values: local, uploaded: false)
         }
         let loadedShadow = SyncShadowStore.load(shadowKey)
-        // A store that could not read all it held (`StoredFile`) has fewer items than the
-        // shadow, and the shadow would read each missing one as deleted here and send its
-        // tombstone to every device. Merged as a first merge instead: nothing is deleted,
-        // and what the cloud has comes back.
         if localIsIncomplete {
-            AppLogger.sync("⟐ merge \(recordName): the local store did not read completely; merged without its shadow",
+            AppLogger.sync("⟐ merge \(recordName): the local store did not read completely; nothing it lacks is read as deleted",
                            level: .notice)
         }
         let result = Self.resolveMerge(
             local: local,
             remote: remote.records,
-            shadow: localIsIncomplete ? [:] : loadedShadow,
+            shadow: loadedShadow,
             id: id,
             hash: hash,
             fallbackUpdatedAt: fallbackUpdatedAt,
             editedAt: editedAt,
             kept: kept,
-            firstMergeKeepsRemote: firstMergeKeepsRemote
+            firstMergeKeepsRemote: firstMergeKeepsRemote,
+            localMayLack: localIsIncomplete
         )
         let uploaded = try await uploadRecords(
             recordName,
@@ -1268,6 +1274,12 @@ final class ICloudSyncManager: ObservableObject {
             remotePayloadHash: remote.payloadHash
         )
         let applied = result.shouldApplyLocally ? try await applyLocally(result.values) : true
+        // The store holds what the cloud and this device agree on: what it could not read is
+        // in the cloud or nowhere, so a deletion made from now on is one. An apply clears it
+        // in the store itself.
+        if localIsIncomplete, !result.shouldApplyLocally, let whenReconciled {
+            await whenReconciled()
+        }
         let shadow = Self.shadowToCommit(
             previous: loadedShadow,
             merge: result,
@@ -1408,6 +1420,7 @@ final class ICloudSyncManager: ObservableObject {
         editedAt: ((T) -> Date?)? = nil,
         kept: ([T]) -> [T] = { $0 },
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
+        localMayLack: Bool = false,
         now: Date = Date()
     ) -> (values: [T], shadow: [String: SyncShadowEntry], shouldApplyLocally: Bool) {
         let localFingerprint = collectionFingerprint(allLocal, id: id, hash: hash)
@@ -1429,7 +1442,11 @@ final class ICloudSyncManager: ObservableObject {
         // Local deletions: an id we synced before but no longer have locally was
         // deleted on this device → tombstone it (newer than the remote copy) so the
         // deletion propagates and the item isn't resurrected from the cloud.
-        for (key, entry) in shadow where !entry.deleted && !localIDs.contains(key) {
+        // Not while the store may lack what it holds (`localMayLack`: a file that did not
+        // read or decode, `StoredFile`): a missing id there is unknown, and its tombstone
+        // would delete it on every device. The cloud's copy comes back instead. The shadow
+        // still dates every edit, so an item read here is merged as any other.
+        for (key, entry) in shadow where !localMayLack && !entry.deleted && !localIDs.contains(key) {
             shadow[key] = SyncShadowEntry(updatedAt: now, hash: "", deleted: true)
         }
         // Local edits since last sync (hash changed) must advance the item's merge

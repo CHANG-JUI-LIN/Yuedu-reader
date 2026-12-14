@@ -108,6 +108,78 @@ struct StoredFileOverwriteTests {
         #expect(try Data(contentsOf: shelf) == original)
     }
 
+    @Test("a bookmark on a shelf book is saved while the reading records cannot be read")
+    func shelfEditIsSavedWhileReadingRecordsAreUnreadable() throws {
+        let book = ReadingBook(title: "書架上的書", author: "作者", source: "local_epub", contentFilename: "")
+        let shelf = directory.appendingPathComponent("books_meta.json")
+        try JSONEncoder().encode([book]).write(to: shelf)
+        let reading = BookStore.readingMetadataFileURL(forShelf: shelf)
+        try JSONEncoder().encode([ReadingBook]()).write(to: reading)
+        try Self.makeUnreadable(reading)
+        defer { Self.makeReadable(reading) }
+
+        let store = BookStore(metadataFileURL: shelf)
+        store.addBookmark(bookId: book.id, bookmark: Bookmark(chapterIndex: 1, chapterTitle: "一",
+                                                              position: CoreTextReadingPosition(spineIndex: 1, charOffset: 2)))
+        store.saveMetaImmediately()
+        store.waitForQueuedWrites()
+
+        let saved = try JSONDecoder().decode([ReadingBook].self, from: Data(contentsOf: shelf))
+        #expect(saved.first?.bookmarks.count == 1)
+    }
+
+    @Test("a sync's books are not applied while the reading records cannot be read")
+    func syncedBooksAreNotAppliedWhileReadingRecordsAreUnreadable() async throws {
+        let book = ReadingBook(title: "書架上的書", author: "作者", source: "local_epub", contentFilename: "")
+        let shelf = directory.appendingPathComponent("books_meta.json")
+        try JSONEncoder().encode([book]).write(to: shelf)
+        let reading = BookStore.readingMetadataFileURL(forShelf: shelf)
+        try JSONEncoder().encode([ReadingBook]()).write(to: reading)
+        try Self.makeUnreadable(reading)
+        defer { Self.makeReadable(reading) }
+
+        let store = BookStore(metadataFileURL: shelf)
+        let arrived = ReadingBook(title: "別台裝置的書", author: "作者", source: "local_epub", contentFilename: "")
+        let snapshot = try #require(store.snapshotForSync([book, arrived], expectedMutationRevision: store.mutationRevision))
+        let prepared = try await BookStore.encodeSyncSnapshot(snapshot)
+
+        // Taken as applied, the shadow would hold a book on disk nowhere here, and the next
+        // sync would delete it on every device.
+        #expect(!store.applySyncSnapshot(prepared))
+        #expect(store.shelfReadIsIncomplete)
+    }
+
+    @Test("a synced position is not written over a position file that cannot be read")
+    func syncedPositionIsNotWrittenOverAnUnreadableFile() throws {
+        let bookId = UUID().uuidString
+        let file = directory.appendingPathComponent("\(bookId).json")
+        let original = try JSONEncoder().encode(CoreTextReadingPosition(spineIndex: 7, charOffset: 300))
+        try original.write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+
+        let written = JSONFileReadingPositionStore(baseURL: directory).applySyncItems([
+            ReadingPositionSyncItem(bookId: bookId, position: CoreTextReadingPosition(spineIndex: 1, charOffset: 0))
+        ])
+
+        #expect(written == 0)
+        Self.makeReadable(file)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test("a source library that did not decode is complete once a sync finds it agrees with the cloud")
+    func agreeingSyncCompletesAnUndecodableSourceLibrary() async throws {
+        try Data(#"[{"bookSourceUrl": 42}"#.utf8).write(to: directory.appendingPathComponent("book_sources.json"))
+        let store = BookSourceStore(directory: directory)
+        await store.waitUntilLoaded()
+        #expect(store.readIsIncomplete)
+
+        store.markReconciledWithSync(expectedMutationRevision: store.mutationRevision &+ 1)
+        #expect(store.readIsIncomplete, "not after the library changed during the sync")
+        store.markReconciledWithSync(expectedMutationRevision: store.mutationRevision)
+        #expect(!store.readIsIncomplete)
+    }
+
     @Test("source pins that cannot be read are not pruned or written over")
     func unreadablePinsAreNotWrittenOver() async throws {
         let library = directory.appendingPathComponent("book_sources.json")

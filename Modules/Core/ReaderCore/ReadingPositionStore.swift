@@ -59,23 +59,11 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
 
     private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) {
         let url = fileURL(for: bookId)
-        // The file this write would replace, decided here and not by an earlier load, so that
-        // every instance, and a save no load came before (a chapter picked on 作品詳情), meet
-        // it alike. One that does not read is the only copy of a place: it stays. One that
-        // does not decode is kept aside first (`StoredFile`).
         let existing: (data: Data, position: StoredPosition)?
-        switch StoredFile.readBytes(url, named: "Reading position") {
-        case .missing:
-            existing = nil
-        case .unreadable:
-            return
-        case .read(let data):
-            if let position = storedPosition(in: data, bookId: bookId) {
-                existing = (data, position)
-            } else {
-                guard StoredFile.keepAside(data, of: url, named: "Reading position") else { return }
-                existing = nil
-            }
+        switch fileToReplace(at: url, bookId: bookId) {
+        case .keep: return
+        case .nothing: existing = nil
+        case .position(let data, let position): existing = (data, position)
         }
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
@@ -242,6 +230,29 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         }
     }
 
+    private enum FileToReplace {
+        case nothing
+        case position(Data, StoredPosition)
+        /// A file that does not read, or does not decode and could not be kept aside.
+        case keep
+    }
+
+    /// The file a write would replace, decided by each write and not by an earlier load, so
+    /// that every instance, a save no load came before (a chapter picked on 作品詳情) and a
+    /// position another device synced meet it alike. One that does not read is the only copy
+    /// of a place: it stays. One that does not decode is kept aside first (`StoredFile`).
+    private func fileToReplace(at url: URL, bookId: String) -> FileToReplace {
+        switch StoredFile.readBytes(url, named: "Reading position") {
+        case .missing:
+            return .nothing
+        case .unreadable:
+            return .keep
+        case .read(let data):
+            if let position = storedPosition(in: data, bookId: bookId) { return .position(data, position) }
+            return StoredFile.keepAside(data, of: url, named: "Reading position") ? .nothing : .keep
+        }
+    }
+
     private func storedPosition(in data: Data, bookId: String) -> StoredPosition? {
         do {
             return try decoder.decode(StoredPosition.self, from: data)
@@ -367,16 +378,20 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         var written = 0
         for item in items {
             let url = fileURL(for: item.bookId)
-            if FileManager.default.fileExists(atPath: url.path) {
-                do {
-                    let saved = try decoder.decode(StoredPosition.self, from: Data(contentsOf: url))
-                    if ReadingPositionSyncItem(bookId: item.bookId, saved) == item { continue }
-                    if (saved.textVersion ?? ConvertedTextVersions.unstamped) != (item.textVersion ?? ConvertedTextVersions.unstamped) {
-                        AppLogger.cache("[ConvertedText] synced position of another text version kept apart bookId=\(item.bookId) saved=\(saved.textVersion.map(String.init) ?? "none") synced=\(item.textVersion.map(String.init) ?? "none")", level: .notice)
-                        continue
-                    }
-                } catch {
-                    AppLogger.cache("[PositionSync] unreadable position file bookId=\(item.bookId), replaced: \(error)", level: .error)
+            switch fileToReplace(at: url, bookId: item.bookId) {
+            case .keep:
+                // Its place may be newer than the cloud's. Its shadow entry takes the synced
+                // one, so once it reads again it differs from the shadow and goes out as an
+                // edit made here.
+                AppLogger.cache("[PositionSync] synced position not written over a file that does not read bookId=\(item.bookId)", level: .error)
+                continue
+            case .nothing:
+                break
+            case .position(_, let saved):
+                if ReadingPositionSyncItem(bookId: item.bookId, saved) == item { continue }
+                if (saved.textVersion ?? ConvertedTextVersions.unstamped) != (item.textVersion ?? ConvertedTextVersions.unstamped) {
+                    AppLogger.cache("[ConvertedText] synced position of another text version kept apart bookId=\(item.bookId) saved=\(saved.textVersion.map(String.init) ?? "none") synced=\(item.textVersion.map(String.init) ?? "none")", level: .notice)
+                    continue
                 }
             }
             // A TXT's is written whichever index it counts in: its reader decides as it opens

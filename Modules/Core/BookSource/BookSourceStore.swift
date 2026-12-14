@@ -1240,6 +1240,13 @@ class BookSourceStore: @MainActor ObservableObject {
         return true
     }
 
+    /// A sync found the library and the cloud in agreement: what this launch could not read
+    /// is in the cloud or nowhere, so a deletion made from now on is one.
+    func markReconciledWithSync(expectedMutationRevision: Int) {
+        guard mutationRevision == expectedMutationRevision else { return }
+        incompleteRead.withLock { $0 = false }
+    }
+
     /// Puts in the sources of a restored file that was just written whole and decoded: the
     /// file is readable now, so edits are saved again.
     func replaceSourcesWithRestoredFile(_ restored: [BookSource]) {

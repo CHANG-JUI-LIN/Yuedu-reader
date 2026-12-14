@@ -236,6 +236,16 @@
 
 **怎麼驗**：每一處一個單元測試——放一個壞檔，做一次會觸發存檔的操作，確認原檔內容沒被改。
 
+**做完的部分（2026-12-15）**：上表前 8 列加上 `GlobalSettings` 的 15 種設定都改走 `StoredFile`／`StoredDefaults`，每種一個測試；新檢查 [silent-read] 守住同類（欠帳 283 → 211）。讀不完整的來源配置、書架、閱讀位置在 iCloud 合併時不推斷刪除（`resolveMerge(localMayLack:)`）；書架兩個檔只擋「書從能寫的檔搬到不能寫的檔」那一種寫入（`BookStore.keepsEveryBook`）。
+
+**還沒做**：
+- 表中 `SyncShadowStore.load`、`ICloudSyncManager.swift:1591` 的隨機雜湊、`BookStore` 舊版遷移刪 key、Keychain、ShareExtension 這 5 列。
+- 存不進去時畫面沒有任何提示：這次啟動不再存檔，只記 log。
+  - 來源配置檔讀不到時，新增和匯入仍會成功關掉確認畫面（`BookSourceStore.importSources` 回傳筆數，`BookSourceImportCoordinator.confirmImport` 照常關閉）。重啟後新加的不見。
+  - RSS 訂閱檔讀不到時，匯入 OPML／Legado JSON 仍顯示成功並開始抓文章（`RSSListView.swift:665-668`）。重啟後訂閱不見，文章卻可能已存。
+  - 修法：在改記憶體前先問 store 能不能寫，不能就把失敗傳回入口，畫面顯示錯誤、保留使用者還沒存的內容。兩處都要新的錯誤字串（五種語言）。
+- 只壞了一部分的書（單一欄位或單筆書籤解不開）仍算讀完整，同步會把少掉的那部分上傳。壞掉的原檔已另存一份。
+
 ## 五、C 組：中等工作量
 
 **C1. iCloud 同步：沒變動也整份下載；每項雜湊 4–5 次；閱讀進度排在書源後面**（兩份一致）

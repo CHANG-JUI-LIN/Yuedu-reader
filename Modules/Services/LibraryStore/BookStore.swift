@@ -229,6 +229,16 @@ class BookStore: @MainActor ObservableObject {
     /// by every load, but cleared once a sync's books are applied: the shelf then holds what
     /// the cloud has, and a deletion made after that is one.
     var shelfReadIsIncomplete = false
+    /// A sync's books are applied only while both files may be written: the shelf it brings
+    /// is taken as stored here, and one that is not would read as deleted next launch.
+    var syncAppliesAreStored: Bool { !metadataWritesBlocked && !readingRecordsWritesBlocked }
+
+    /// A sync found the shelf and the cloud in agreement: what this launch could not read is
+    /// in the cloud or nowhere, so a deletion made from now on is one.
+    func markReconciledWithSync(expectedMutationRevision: UInt64) {
+        guard mutationRevision == expectedMutationRevision else { return }
+        shelfReadIsIncomplete = false
+    }
     private var lastPersistedPositionSnapshots: [UUID: PersistedPositionSnapshot] = [:]
     private var lastPersistedPositionSaveUptimeByBook: [UUID: TimeInterval] = [:]
 
@@ -1513,11 +1523,18 @@ class BookStore: @MainActor ObservableObject {
         let url = isShelf ? metadataFileURL : readingMetadataFileURL
         do {
             // The caller publishes the new chapter index only once these bookmarks are durable.
-            // Either file: a book that moved between them would leave this one and reach neither.
-            if metadataWritesBlocked || readingRecordsWritesBlocked { throw MetadataFileUnwritable() }
+            if isShelf ? metadataWritesBlocked : readingRecordsWritesBlocked { throw MetadataFileUnwritable() }
+            // While the other file may not be written, this one is written only if no book
+            // left it for that one (`keepsEveryBook`).
+            let otherFileNow = try (isShelf ? readingRecordsWritesBlocked : metadataWritesBlocked)
+                ? encoder.encode(output.filter { $0.isInBookshelf != isShelf }) : nil
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 Self.persistQueue.async { [self] in
                     do {
+                        if let otherFileNow, !Self.keepsEveryBook(writing: data, over: isShelf ? files.shelfData : files.readingData,
+                                                                  otherFileNow: otherFileNow) {
+                            throw MetadataFileUnwritable()
+                        }
                         chapterStore.flush()
                         try data.write(to: url, options: .atomic)
                         if isShelf { files.shelfData = data } else { files.readingData = data }
@@ -1711,18 +1728,14 @@ class BookStore: @MainActor ObservableObject {
             thresholdMs: 5
         ) {
             do {
-                // A book moves between the two files. While one of them may not be written,
-                // writing the other would take a moved book out of it and put it nowhere.
-                if input.writesBlocked != input.readingWritesBlocked {
-                    AppLogger.cache("A library file could not be read and was not kept aside; neither file is written",
-                                    context: ["shelfBlocked": input.writesBlocked, "readingBlocked": input.readingWritesBlocked])
-                    return
-                }
                 // Write the shelf first: a crash while promoting a reading record must
                 // leave at least one durable copy. Loading gives shelf IDs precedence.
                 if input.writesBlocked {
                     // What is on disk is the only copy of a shelf this launch could not read.
                     AppLogger.cache("Bookshelf metadata is unreadable and was not kept aside; leaving it as it is")
+                } else if input.readingWritesBlocked,
+                          !Self.keepsEveryBook(writing: shelfData, over: files.shelfData, otherFileNow: readingData) {
+                    AppLogger.cache("A book moved to the reading records, which cannot be written; the shelf is left as it is")
                 } else {
                     // The lists go before the shelf that no longer carries them: a shelf moved out
                     // of an older build's file must not be written until its lists are on disk.
@@ -1745,6 +1758,9 @@ class BookStore: @MainActor ObservableObject {
                 if input.readingWritesBlocked {
                     // What is on disk is the only copy of the books only read, which this launch could not read.
                     AppLogger.cache("Reading records are unreadable and were not kept aside; leaving them as they are")
+                } else if input.writesBlocked,
+                          !Self.keepsEveryBook(writing: readingData, over: files.readingData, otherFileNow: shelfData) {
+                    AppLogger.cache("A book moved onto the shelf, which cannot be written; the reading records are left as they are")
                 } else if let readingData, readingData != files.readingData {
                     try readingData.write(to: readingMetadataFileURL, options: .atomic)
                     DiskWriteTally.record("shelf", reason: "reading", bytes: readingData.count)
@@ -1756,6 +1772,31 @@ class BookStore: @MainActor ObservableObject {
             }
         }
         return written
+    }
+
+    /// Whether writing `new` over one of the two library files keeps every book it held,
+    /// for when the other file may not be written (`metadataWritesBlocked`,
+    /// `readingRecordsWritesBlocked`). A book moves between them — a remote book taken off
+    /// the shelf stays as a reading record, one read again goes back — and a book that left
+    /// this file for the other would be on disk nowhere. A book that left both was deleted.
+    nonisolated static func keepsEveryBook(writing new: Data?, over old: Data?, otherFileNow other: Data?) -> Bool {
+        // What this launch could not decode, it holds none of (`StoredFile.keepAside`).
+        guard let old, let oldIDs = bookIDs(in: old) else { return true }
+        guard let newIDs = bookIDs(in: new ?? Data("[]".utf8)), let otherIDs = bookIDs(in: other ?? Data("[]".utf8)) else {
+            return false
+        }
+        return oldIDs.subtracting(newIDs).isDisjoint(with: otherIDs)
+    }
+
+    private struct BookID: Decodable { let id: UUID }
+
+    nonisolated private static func bookIDs(in data: Data) -> Set<UUID>? {
+        do {
+            return Set(try JSONDecoder().decode([BookID].self, from: data).map(\.id))
+        } catch {
+            AppLogger.cache("Library file books could not be listed", context: ["error": "\(error)"])
+            return nil
+        }
     }
 
     nonisolated private static func file(_ url: URL, holds data: Data?) -> Bool {
@@ -2055,17 +2096,18 @@ class BookStore: @MainActor ObservableObject {
     /// The caller's `saveMetaImmediately()` holds the app until both have landed. It used to
     /// wait for the write on the main thread, behind every write already queued.
     private func persistReadingRecords() {
-        // Either file, as in `writeMetadata`: a book moved onto a shelf that may not be
-        // written would leave this file and reach neither.
-        guard !readingRecordsWritesBlocked, !metadataWritesBlocked else {
-            AppLogger.cache("A library file is unreadable and was not kept aside; the reading records are left as they are")
+        guard !readingRecordsWritesBlocked else {
+            AppLogger.cache("Reading records are unreadable and were not kept aside; leaving them as they are")
             return
         }
         let data: Data
+        // While the shelf may not be written, as in `writeMetadata`.
+        let shelfNow: Data?
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             data = try encoder.encode(records.filter { !$0.isInBookshelf })
+            shelfNow = metadataWritesBlocked ? try encoder.encode(books) : nil
         } catch {
             AppLogger.error("Remote reading records could not be saved", error: error)
             return
@@ -2075,6 +2117,10 @@ class BookStore: @MainActor ObservableObject {
         let url = readingMetadataFileURL
         Self.persistQueue.async { [self] in
             guard data != files.readingData else { return }
+            if let shelfNow, !Self.keepsEveryBook(writing: data, over: files.readingData, otherFileNow: shelfNow) {
+                AppLogger.cache("A book moved onto the shelf, which cannot be written; the reading records are left as they are")
+                return
+            }
             do {
                 try data.write(to: url, options: .atomic)
                 files.readingData = data

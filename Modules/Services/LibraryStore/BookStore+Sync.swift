@@ -125,6 +125,10 @@ extension BookStore {
     @MainActor
     private func applySyncSnapshot(_ prepared: EncodedSyncSnapshot, inBackground: Bool) -> Bool {
         guard prepared.snapshot.revision == mutationRevision else { return false }
+        guard syncAppliesAreStored else {
+            AppLogger.cache("⟐ synced books not applied: a library file could not be read, and is kept as it is")
+            return false
+        }
         replaceRecords(prepared.snapshot.records)
         shelfReadIsIncomplete = false
         cancelPendingMetadataSave()
