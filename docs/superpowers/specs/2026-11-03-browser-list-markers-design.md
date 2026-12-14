@@ -142,6 +142,12 @@
 
 **和實測對照：** iOS 27.2 的探針沒有直接讀出編號，但每個符號的墨跡寬度和位數對得上（測試書 S001c）：06-start 是 5、6；06-reversed 是 3、2、1；06-reversed-start 是 10、9；06-value 是 1、7、8、−2、−1、0；13-li-block 的第三項是 2（block 的 `li` 不佔號）；13-li-in-div 的三項是 1、2、3（包在 div 裡的照算）。**沒量：** `reversed` 而且沒有 `start` 時，起始值數的是「擁有的項目」還是「直接子節點的 `li`」。量過的倒數清單只有三個直接子節點的 `li`，兩種算法結果相同；清單裡有 block 的 `li` 或包在 div 裡的 `li` 時才會分出來。
 
+**已知漏網（2026-12-14 發現，未修）：** 有一個複製點沒有把序號傳下去。
+- 重現：`BrowserLayoutLineBreakBaselineTests/lineBreakingMatchesGolden()` 排《紅樓夢＋大觀紅樓》（人民文學版）整本時，除錯版停在 `ListMarker.swift:99` 的 assert，訊息是 `list item node[61] reached the box tree without an ordinal`。這個測試只在本機有那本書時才跑。
+- 版本：套件 0.31.0 和 0.32.0 都會停。0.30.1→0.31.0 的差異只有平台型別改名和繪製轉接，沒有碰序號和盒子樹，所以問題在這之前就有，最晚從清單符號上線（`278365c`）起就有。
+- 使用者看到的：正式版不 assert，這個項目不畫符號，診斷 sink 記一筆 `list item has no ordinal`。
+- 要修的是哪一個複製點沒傳序號；修好之前，這個整本測試在除錯版不能當排版改動的證據。
+
 ## 8. 符號掛在哪一行
 
 照 WebKit main 分支的 `RenderListItem::firstFormattedLineRootFor` 和 `markerSearchBoxType` 的規則寫。**不沿用 `ownsFirstFormattedLine`**：那是單一容器內 `text-indent` 的歸屬，不會往下跨進子區塊。
