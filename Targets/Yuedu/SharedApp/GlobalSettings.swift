@@ -500,10 +500,6 @@ final class ReaderConfig: ObservableObject {
     }
 }
 
-func localized(_ key: String, bundle: Bundle = .main) -> String {
-    NSLocalizedString(key, bundle: bundle, comment: "")
-}
-
 enum AppearanceColorScheme: String, Equatable {
     case light
     case dark

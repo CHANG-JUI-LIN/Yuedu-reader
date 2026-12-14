@@ -7,10 +7,20 @@
 // The patterns are fnmatch(3) patterns in which `*` stops at `/`, so each level of nesting
 // needs its own pattern: `F/*` is a folder's own files, `F/*/*` its subfolders' files, and so
 // on. Four levels cover the deepest folder in Modules/ today.
+//
+// A folder whose other files reach into iOS-only services comes in file by file instead
+// (YUEDU_MAC_PORT_DIAGNOSTICS: the logging chain every ported folder calls, without the
+// diagnostics screens and uploaders). A single file listed there for a folder that is
+// ported later moves into that folder's patterns then.
 
 YUEDU_MAC_ALL_MODULES = "$(SRCROOT)/Modules/*" "$(SRCROOT)/Modules/*/*" "$(SRCROOT)/Modules/*/*/*" "$(SRCROOT)/Modules/*/*/*/*" "$(SRCROOT)/Modules/*/*/*/*/*" "$(SRCROOT)/Modules/*/*/*/*/*/*" "$(SRCROOT)/Modules/*/*/*/*/*/*/*"
 
-YUEDU_MAC_PORTED_MODULES = "$(SRCROOT)/Modules/Core/Platform/*" "$(SRCROOT)/Modules/Core/Platform/*/*" "$(SRCROOT)/Modules/Core/Platform/*/*/*" "$(SRCROOT)/Modules/Core/Platform/*/*/*/*"
+YUEDU_MAC_PORT_PLATFORM = "$(SRCROOT)/Modules/Core/Platform/*" "$(SRCROOT)/Modules/Core/Platform/*/*" "$(SRCROOT)/Modules/Core/Platform/*/*/*" "$(SRCROOT)/Modules/Core/Platform/*/*/*/*"
+YUEDU_MAC_PORT_LOCALIZATION = "$(SRCROOT)/Modules/Core/Localization/*" "$(SRCROOT)/Modules/Core/Localization/*/*" "$(SRCROOT)/Modules/Core/Localization/*/*/*" "$(SRCROOT)/Modules/Core/Localization/*/*/*/*"
+YUEDU_MAC_PORT_DIAGNOSTICS = "$(SRCROOT)/Modules/Services/Diagnostics/AppLogger.swift" "$(SRCROOT)/Modules/Services/Diagnostics/DiagnosticLog.swift" "$(SRCROOT)/Modules/Services/Diagnostics/DiagnosticEntry.swift" "$(SRCROOT)/Modules/Services/Diagnostics/CrashContext.swift" "$(SRCROOT)/Modules/Services/Diagnostics/MetricKitCallStack.swift" "$(SRCROOT)/Modules/Services/Diagnostics/MainThreadMonitor.swift" "$(SRCROOT)/Modules/Core/BookSource/SourcePerfTrace.swift" "$(SRCROOT)/Modules/Services/LibraryStore/StorageLocations.swift"
+YUEDU_MAC_PORT_CONCURRENCY = "$(SRCROOT)/Modules/Core/Concurrency/*" "$(SRCROOT)/Modules/Core/Concurrency/*/*" "$(SRCROOT)/Modules/Core/Concurrency/*/*/*" "$(SRCROOT)/Modules/Core/Concurrency/*/*/*/*"
+
+YUEDU_MAC_PORTED_MODULES = $(YUEDU_MAC_PORT_PLATFORM) $(YUEDU_MAC_PORT_LOCALIZATION) $(YUEDU_MAC_PORT_DIAGNOSTICS) $(YUEDU_MAC_PORT_CONCURRENCY)
 
 EXCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_ALL_MODULES)
 INCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_PORTED_MODULES)
