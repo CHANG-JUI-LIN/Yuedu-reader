@@ -155,8 +155,8 @@ final class EPUBBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         // image in an EPUB draws as missing on the Mac. Delete this branch when the loader
         // joins the Mac target (Technotes/MacAppPlan-2026-12-14.md).
         let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasPrefix("data:") || trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
-            AppLogger.render("[BrowserLayout] loadImage: inline or remote image not on macOS yet spine=\(index) prefix=\(src.prefix(60))")
+        if let scheme = ["data:", "http://", "https://"].first(where: { trimmed.hasPrefix($0) }) {
+            AppLogger.render("[BrowserLayout] loadImage: inline or remote image not on macOS yet spine=\(index) scheme=\(scheme)")
             return nil
         }
         #endif
