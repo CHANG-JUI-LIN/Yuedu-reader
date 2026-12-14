@@ -31,8 +31,10 @@ extension ReadiumImage {
             draw(in: targetRect)
         }
         #else
-        return NSImage(size: targetRect.size, flipped: false) { _ in
-            self.draw(in: targetRect)
+        // The canvas is targetRect.size, so draw at its origin: targetRect's own origin
+        // centres it in maxSize and would shift the cover off this smaller canvas.
+        return NSImage(size: targetRect.size, flipped: false) { canvas in
+            self.draw(in: canvas)
             return true
         }
         #endif

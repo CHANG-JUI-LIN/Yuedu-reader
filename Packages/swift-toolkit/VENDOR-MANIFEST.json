@@ -27,7 +27,7 @@
         "NSImage.pngData()"
       ],
       "upstreamCommit": "none (Yuedu macOS port)",
-      "reason": "Declares `public typealias ReadiumImage`, UIImage on iOS and NSImage on macOS. `scaleToFit(maxSize:)` draws with UIGraphicsImageRenderer on iOS as upstream, with an NSImage drawing handler on macOS. On macOS only, NSImage gains UIImage's `init(cgImage:)` (one point per pixel) and `pngData()`.",
+      "reason": "Declares `public typealias ReadiumImage`, UIImage on iOS and NSImage on macOS. `scaleToFit(maxSize:)` draws with UIGraphicsImageRenderer on iOS as upstream, and on macOS with an NSImage drawing handler that draws into its own canvas (upstream draws at the aspect-fit rect's origin inside a canvas of only its size, which offsets a cover that is narrower or shorter than maxSize). On macOS only, NSImage gains UIImage's `init(cgImage:)` (one point per pixel) and `pngData()`.",
       "removeWhen": "Upstream swift-toolkit declares macOS for ReadiumShared and ReadiumStreamer; then delete Packages/swift-toolkit and depend on the remote package again (products ReadiumShared and ReadiumStreamer only)."
     },
     {
