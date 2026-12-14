@@ -11,7 +11,7 @@ This document records the Swift Package dependencies configured in the Xcode pro
 | **GoogleSignIn** | `https://github.com/google/GoogleSignIn-iOS` | Up to Next Major Version (`9.1.0` < `10.0.0`) | `9.1.0` |
 | **iosMath** | `https://github.com/kostub/iosMath.git` | Up to Next Major Version (`2.3.1` < `3.0.0`) | `2.3.1` |
 | **Nuke** | `https://github.com/kean/Nuke` | Up to Next Major Version (`12.0.0` < `13.0.0`) | `12.0.0` |
-| **YueduCoreText** | `https://github.com/CHANG-JUI-LIN/YueduCoreText` (our own package, sibling checkout `../YueduCoreText`) | Up to Next Minor Version (`0.31.0` < `0.32.0`) | `0.31.0` |
+| **YueduCoreText** | `https://github.com/CHANG-JUI-LIN/YueduCoreText` (our own package, sibling checkout `../YueduCoreText`) | Up to Next Minor Version (`0.32.0` < `0.33.0`) | `0.32.0` |
 | **Readium** | `Packages/swift-toolkit` (vendored from `https://github.com/readium/swift-toolkit`, BSD-3-Clause) | Local package; products `ReadiumShared` and `ReadiumStreamer` only, with macOS 14 added for the Mac target, see its `VENDOR-MANIFEST.json` | `3.8.0` + macOS conditions |
 | **SwiftSoup** | `Packages/SwiftSoup` (vendored from `https://github.com/scinfu/SwiftSoup`) | Local package; also stands in for the copy Readium and YueduCoreText depend on | `2.13.7` + one backported fix, see its `VENDOR-MANIFEST.json` |
 | **CLexbor** | `Packages/CLexbor` (vendored from `https://github.com/lexbor/lexbor`) | Local package; linked into the app target but imported only by the experimental CSS-frontend tests (`Tests/iOS/yuedu appTests/Lexbor*`, `ExperimentalFrontend/`), see its `VENDOR-MANIFEST.json` and `scripts/verify_vendored_lexbor.sh` | `3.0.0` |
