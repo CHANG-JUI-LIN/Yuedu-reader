@@ -144,7 +144,7 @@ enum BackupPayload {
         if let data = files[FileName.bookSources] {
             let sources = try JSONDecoder().decode([BookSource].self, from: data)
             try data.write(to: StorageLocations.bookSourcesFile, options: .atomic)
-            await MainActor.run { BookSourceStore.shared.replaceSources(sources) }
+            await MainActor.run { BookSourceStore.shared.replaceSourcesWithRestoredFile(sources) }
         }
 
         if let data = files[FileName.books] {

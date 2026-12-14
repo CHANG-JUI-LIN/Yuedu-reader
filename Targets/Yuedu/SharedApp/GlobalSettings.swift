@@ -2570,12 +2570,15 @@ class GlobalSettings {
         commentBubbleSelectionSyncClock = UserDefaults.standard.object(
             forKey: Self.commentBubbleSelectionSyncClockKey
         ) as? Date
+        // The legacy keys go only once the library that replaces them is stored: when it
+        // could not be (`StoredDefaults`), they are the only copy of a recoverable style.
+        var libraryStored = true
         if shouldPersistLoadedLibrary {
-            Self.saveCommentBubbleCustomStyles(loadedCustomStyles)
+            libraryStored = Self.saveCommentBubbleCustomStyles(loadedCustomStyles)
             Self.saveCommentBubbleSelectedCustomStyleID(loadedSelectedCustomStyleID)
             defaults.set(loadedBubbleMode.rawValue, forKey: Self.commentBubblePresetModeKey)
         }
-        if shouldRemoveLegacyKeys {
+        if shouldRemoveLegacyKeys, libraryStored {
             defaults.removeObject(forKey: Self.commentBubbleCustomSVGKey)
             defaults.removeObject(forKey: Self.commentBubbleCustomStyleNameKey)
         }
@@ -2922,9 +2925,10 @@ class GlobalSettings {
         commentBubbleSelectionSyncClock = Date()
     }
 
+    @discardableResult
     private static func saveCommentBubbleCustomStyles(
         _ styles: [ReaderCommentBubbleCustomStyle]
-    ) {
+    ) -> Bool {
         StoredDefaults.save(styles, key: commentBubbleCustomStylesV2Key, named: "Comment bubble styles")
     }
 

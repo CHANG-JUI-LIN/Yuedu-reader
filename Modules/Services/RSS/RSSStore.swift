@@ -694,6 +694,11 @@ final class RSSStore: ObservableObject {
                             context: ["files": files.intersection(unwritableFiles).rawValue])
             files.subtract(unwritableFiles)
         }
+        if unwritableFiles.contains(.articles) {
+            // The feeds' ETag / Last-Modified describe the articles fetched with them. Stored
+            // without those articles, the next launch would be answered 304 and never get them.
+            files.remove(.feedMetadata)
+        }
         if files.contains(.sources) { save(sources, to: sourceStorageURL) }
         if files.contains(.folders) { save(folders, to: folderStorageURL) }
         if files.contains(.articles) { save(cachedArticlesBySource, to: articleStorageURL) }

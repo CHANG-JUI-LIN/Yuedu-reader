@@ -65,19 +65,23 @@ enum StoredDefaults {
         return true
     }
 
-    /// Stores `value` as JSON under `key`, unless the bytes there are not safe.
+    /// Stores `value` as JSON under `key`, unless the bytes there are not safe. Returns
+    /// whether it was stored.
+    @discardableResult
     static func save<Value: Encodable>(
         _ value: Value,
         key: String,
         named name: String,
         defaults: UserDefaults = .standard,
         encoder: JSONEncoder = JSONEncoder()
-    ) {
-        guard mayReplace(key, named: name) else { return }
+    ) -> Bool {
+        guard mayReplace(key, named: name) else { return false }
         do {
             defaults.set(try encoder.encode(value), forKey: key)
+            return true
         } catch {
             AppLogger.error("\(name) could not be encoded; the stored value stays", error: error, context: ["key": key])
+            return false
         }
     }
 

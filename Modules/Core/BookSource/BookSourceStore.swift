@@ -158,6 +158,12 @@ class BookSourceStore: @MainActor ObservableObject {
     /// else (`StoredFile`): edits then stay in memory, and the file is left as it is.
     /// Decided by every read of the file — the launch read, and `reloadFromDisk`.
     private nonisolated let writesAllowed = OSAllocatedUnfairLock(initialState: true)
+    private nonisolated let incompleteRead = OSAllocatedUnfairLock(initialState: false)
+    /// Whether the library in memory may lack sources the file held: it was there and did not
+    /// read or decode. A sync then must not read what is missing as deleted here
+    /// (`ICloudSyncManager.mergeType(localIsIncomplete:)`). Cleared once a sync has put the
+    /// cloud's sources in, and by a restore.
+    nonisolated var readIsIncomplete: Bool { incompleteRead.withLock { $0 } }
     private var loadWaiters: [([BookSource]) -> Void] = []
 
     nonisolated var isLoaded: Bool { loadState.withLock { $0.applied } }
@@ -171,6 +177,7 @@ class BookSourceStore: @MainActor ObservableObject {
             let load = readLibrary(url)
             let read = load.value ?? []
             self?.writesAllowed.withLock { $0 = load.writesAllowed }
+            self?.incompleteRead.withLock { $0 = load.lostContents }
             self?.snapshot.withLock {
                 $0.library = read
                 $0.positions = nil
@@ -1218,12 +1225,28 @@ class BookSourceStore: @MainActor ObservableObject {
         guard expectedMutationRevision == nil || expectedMutationRevision == mutationRevision else {
             return false
         }
+        // Not applied while the file holds sources this launch could not read: they would stay
+        // in memory only, and the sync would take them as stored here.
+        guard writesAllowed.withLock({ $0 }) else {
+            AppLogger.cache("⟐ synced book sources not applied: the file could not be read, and is kept as it is")
+            return false
+        }
         // Collapse any cross-device duplicates (same bookSourceUrl, different random id) the merge
         // couldn't unify, so an old cloud copy can't resurface next to a freshly imported one.
         replaceSources(Self.dedupedByURL(syncedSources))
         prunePins()
         save(reason: "sync")
+        incompleteRead.withLock { $0 = false }
         return true
+    }
+
+    /// Puts in the sources of a restored file that was just written whole and decoded: the
+    /// file is readable now, so edits are saved again.
+    func replaceSourcesWithRestoredFile(_ restored: [BookSource]) {
+        ensureLoaded()
+        writesAllowed.withLock { $0 = true }
+        incompleteRead.withLock { $0 = false }
+        replaceSources(restored)
     }
 
     /// Re-reads the on-disk store into memory. Used after an iCloud restore
@@ -1232,6 +1255,7 @@ class BookSourceStore: @MainActor ObservableObject {
         ensureLoaded()
         let load = Self.readLibrary(at: fileURL)
         writesAllowed.withLock { $0 = load.writesAllowed }
+        incompleteRead.withLock { $0 = load.lostContents }
         replaceSources(load.value ?? [])
         prunePins()
     }

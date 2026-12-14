@@ -126,6 +126,7 @@ extension BookStore {
     private func applySyncSnapshot(_ prepared: EncodedSyncSnapshot, inBackground: Bool) -> Bool {
         guard prepared.snapshot.revision == mutationRevision else { return false }
         replaceRecords(prepared.snapshot.records)
+        shelfReadIsIncomplete = false
         cancelPendingMetadataSave()
         let bookIDs = Set(records.map(\.id))
         if recordsLoadedCompletely {

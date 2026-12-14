@@ -512,6 +512,7 @@ final class ICloudSyncManager: ObservableObject {
                 hash: { Self.stableHash($0) },
                 fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) },
                 kept: BookSourceStore.dedupedByURL,
+                localIsIncomplete: BookSourceStore.shared.readIsIncomplete,
                 applyLocally: { merged in
                     // The network merge can outlive a user deletion. Only apply its result when
                     // the store still has the exact snapshot that was merged; otherwise the
@@ -811,9 +812,10 @@ final class ICloudSyncManager: ObservableObject {
                 // trip to the background.
                 // Main-thread hops of a sync are spans: a stall during one names it instead
                 // of "no instrumented span" (the field's background stalls, 3.0.0 (129)).
-                let (heldBooks, bookMutationRevision) = await MainActor.run {
+                let (heldBooks, bookMutationRevision, shelfIsIncomplete) = await MainActor.run {
                     SourcePerfTrace.span("sync.read.books", thresholdMs: 5) {
-                        (store.syncedBooks.map { $0.withoutTableOfContents() }, store.mutationRevision)
+                        (store.syncedBooks.map { $0.withoutTableOfContents() }, store.mutationRevision,
+                         store.shelfReadIsIncomplete)
                     }
                 }
                 BookSyncHashMigration.runOnce(
@@ -832,6 +834,7 @@ final class ICloudSyncManager: ObservableObject {
                     id: { $0.id.uuidString },
                     hash: { Self.stableHash($0.strippedForSync()) },
                     fallbackUpdatedAt: { $0.lastOpenedDate ?? $0.addedDate },
+                    localIsIncomplete: shelfIsIncomplete,
                     applyLocally: { merged in
                         // Refused while the shelf is not the one merged: a page turn or a
                         // narrated paragraph during the round trip moves it.
@@ -1189,7 +1192,7 @@ final class ICloudSyncManager: ObservableObject {
     /// book not here yet waits in its file for the book.
     nonisolated private func mergeReadingPositions() async throws -> CloudSyncMergeResult<ReadingPositionSyncItem> {
         let positionStore = JSONFileReadingPositionStore()
-        let saved = positionStore.syncItems()
+        let (saved, allRead) = positionStore.syncSnapshot()
         let savedAt = Dictionary(saved.map { ($0.item.bookId, $0.savedAt) }, uniquingKeysWith: { max($0, $1) })
         return try await mergeType(
             recordName: Self.readingPositionsRecordName,
@@ -1199,6 +1202,7 @@ final class ICloudSyncManager: ObservableObject {
             hash: { Self.stableHash($0) },
             fallbackUpdatedAt: { savedAt[$0.bookId] ?? .distantPast },
             firstMergeKeepsRemote: Self.unsyncedPositionYieldsToCloud,
+            localIsIncomplete: !allRead,
             applyLocally: { merged in
                 let written = positionStore.applySyncItems(merged)
                 AppLogger.sync("⟐ reading positions: \(written) written from another device", level: .notice)
@@ -1225,6 +1229,7 @@ final class ICloudSyncManager: ObservableObject {
         kept: ([T]) -> [T] = { $0 },
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         leavesAlone: (([T]) -> Bool)? = nil,
+        localIsIncomplete: Bool = false,
         applyLocally: ([T]) async throws -> Bool
     ) async throws -> CloudSyncMergeResult<T> {
         let remote = try await downloadRecords(recordName, as: T.self, id: id, fallbackUpdatedAt: fallbackUpdatedAt)
@@ -1236,10 +1241,18 @@ final class ICloudSyncManager: ObservableObject {
             return CloudSyncMergeResult(values: local, uploaded: false)
         }
         let loadedShadow = SyncShadowStore.load(shadowKey)
+        // A store that could not read all it held (`StoredFile`) has fewer items than the
+        // shadow, and the shadow would read each missing one as deleted here and send its
+        // tombstone to every device. Merged as a first merge instead: nothing is deleted,
+        // and what the cloud has comes back.
+        if localIsIncomplete {
+            AppLogger.sync("⟐ merge \(recordName): the local store did not read completely; merged without its shadow",
+                           level: .notice)
+        }
         let result = Self.resolveMerge(
             local: local,
             remote: remote.records,
-            shadow: loadedShadow,
+            shadow: localIsIncomplete ? [:] : loadedShadow,
             id: id,
             hash: hash,
             fallbackUpdatedAt: fallbackUpdatedAt,
@@ -1967,7 +1980,7 @@ final class ICloudSyncManager: ObservableObject {
             if let decoded = try? JSONDecoder().decode([BookSource].self, from: data) {
                 AppLogger.sync("restore: decoded \(decoded.count) book source(s)", level: .notice)
                 await MainActor.run {
-                    BookSourceStore.shared.replaceSources(decoded)
+                    BookSourceStore.shared.replaceSourcesWithRestoredFile(decoded)
                 }
             } else {
                 AppLogger.sync("restore: book_sources downloaded but FAILED to decode [BookSource]", level: .error)

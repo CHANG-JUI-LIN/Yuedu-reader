@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 protocol ReadingPositionStore: AnyObject, Sendable {
     func save(_ position: CoreTextReadingPosition, for bookId: String) async
@@ -41,10 +40,6 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     private let baseURL: URL
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
-    /// Books whose position file was there and could not be read, and whose bytes are not
-    /// safe anywhere else (`StoredFile`): the reader's first save would replace the place
-    /// with the page the book opened at. Decided by every `loadSync` of the book.
-    private let unwritableBooks = OSAllocatedUnfairLock<Set<String>>(initialState: [])
 
     init(baseURL: URL = StorageLocations.readingPosition) {
         self.baseURL = baseURL
@@ -63,9 +58,24 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     }
 
     private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) {
-        guard !unwritableBooks.withLock({ $0.contains(bookId) }) else {
-            AppLogger.cache("[ProgressTrace][PositionStore] not saved: the file could not be read, and is kept as it is bookId=\(bookId)", level: .error)
+        let url = fileURL(for: bookId)
+        // The file this write would replace, decided here and not by an earlier load, so that
+        // every instance, and a save no load came before (a chapter picked on 作品詳情), meet
+        // it alike. One that does not read is the only copy of a place: it stays. One that
+        // does not decode is kept aside first (`StoredFile`).
+        let existing: (data: Data, position: StoredPosition)?
+        switch StoredFile.readBytes(url, named: "Reading position") {
+        case .missing:
+            existing = nil
+        case .unreadable:
             return
+        case .read(let data):
+            if let position = storedPosition(in: data, bookId: bookId) {
+                existing = (data, position)
+            } else {
+                guard StoredFile.keepAside(data, of: url, named: "Reading position") else { return }
+                existing = nil
+            }
         }
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
@@ -79,14 +89,13 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             // Nor is that device's own place, which a session that restored it before the
             // index was known may still hold: saved again, it would go out as this index's.
             // A page turned to is reading, the same coordinates or not.
-            if arrival == .resting, let stored = storedPosition(at: fileURL(for: bookId), bookId: bookId),
+            if arrival == .resting, let stored = existing?.position,
                stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return }
         }
         let txtIndex = arrival == .chosen ? identities.stampForChosenChapter(of: bookId) : identities.stamp(for: bookId)
         let stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
-        let url = fileURL(for: bookId)
-        if arrival == .resting, !replacesApart, let txtIndex, case .read(let data) = StoredFile.readBytes(url, named: "Reading position"),
-           let saved = storedPosition(in: data, bookId: bookId) {
+        if arrival == .resting, !replacesApart, let txtIndex, let existing {
+            let (data, saved) = existing
             // A TXT place saved again where it stands is not reading: the reader saves as it
             // closes, read or not. Written, an unstamped place would carry this device's
             // stamp and a new time, and one taken from another device because it fits this
@@ -138,11 +147,10 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         let data: Data
         switch StoredFile.readBytes(url, named: "Reading position") {
         case .missing:
-            unwritableBooks.withLock { _ = $0.remove(bookId) }
             AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) result=miss")
             return nil
         case .unreadable:
-            unwritableBooks.withLock { _ = $0.insert(bookId) }
+            // Logged; the save that would replace it leaves it (`write`).
             return nil
         case .read(let bytes):
             data = bytes
@@ -154,15 +162,11 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             do {
                 position = try decoder.decode(CoreTextReadingPosition.self, from: data)
             } catch {
+                // The save that replaces it keeps it aside first (`write`).
                 AppLogger.error("Reading position could not be decoded", error: error, context: ["bookId": bookId])
-                let kept = StoredFile.keepAside(data, of: url, named: "Reading position")
-                unwritableBooks.withLock { books in
-                    if kept { books.remove(bookId) } else { books.insert(bookId) }
-                }
                 return nil
             }
         }
-        unwritableBooks.withLock { _ = $0.remove(bookId) }
         AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(position.charOffset)")
         if ConvertedTextVersions.shared.version(for: bookId) != nil {
             let stamp = storedPosition(in: data, bookId: bookId)?.textVersion
@@ -236,12 +240,6 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             AppLogger.cache("[TXTIndex] unreadable position conversion bookId=\(bookId): \(error)", level: .error)
             return nil
         }
-    }
-
-    /// The record `url` holds; nil when there is none, or it does not read or decode (logged).
-    private func storedPosition(at url: URL, bookId: String) -> StoredPosition? {
-        guard case .read(let data) = StoredFile.readBytes(url, named: "Reading position") else { return nil }
-        return storedPosition(in: data, bookId: bookId)
     }
 
     private func storedPosition(in data: Data, bookId: String) -> StoredPosition? {
@@ -326,14 +324,23 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     /// `<book id>.json` files, as they are stored: the folder also holds TXT re-index journals
     /// and conversions (`LocalReading`), which stay on this device.
     func syncItems() -> [(item: ReadingPositionSyncItem, savedAt: Date)] {
+        syncSnapshot().items
+    }
+
+    /// `syncItems`, and whether every position file was read: one that was not is missing
+    /// from the items, and a sync must not read it as deleted here.
+    func syncSnapshot() -> (items: [(item: ReadingPositionSyncItem, savedAt: Date)], allRead: Bool) {
         let names: [String]
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: baseURL.path)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return ([], true)
         } catch {
             AppLogger.cache("[PositionSync] position folder unreadable: \(error)", level: .error)
-            return []
+            return ([], false)
         }
-        return names.compactMap { name -> (item: ReadingPositionSyncItem, savedAt: Date)? in
+        var allRead = true
+        let items = names.compactMap { name -> (item: ReadingPositionSyncItem, savedAt: Date)? in
             guard name.hasSuffix(".json") else { return nil }
             let bookId = String(name.dropLast(".json".count))
             guard UUID(uuidString: bookId) != nil else { return nil }
@@ -344,9 +351,11 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
                 return (ReadingPositionSyncItem(bookId: bookId, saved), savedAt ?? .distantPast)
             } catch {
                 AppLogger.cache("[PositionSync] unreadable position file bookId=\(bookId): \(error)", level: .error)
+                allRead = false
                 return nil
             }
         }
+        return (items, allRead)
     }
 
     /// Writes the positions another device saved over this device's, as that device stamped

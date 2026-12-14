@@ -49,6 +49,65 @@ struct StoredFileOverwriteTests {
         #expect(try keptCopies(of: "book_sources") == [original])
     }
 
+    @Test("a restored source file makes the library writable again")
+    func restoredSourceFileMakesTheLibraryWritable() async throws {
+        let file = directory.appendingPathComponent("book_sources.json")
+        try JSONEncoder().encode([Self.source(1)]).write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+        let store = BookSourceStore(directory: directory)
+        await store.waitUntilLoaded()
+        #expect(!store.replaceSourcesFromSync([Self.source(9)]), "not applied while the file could not be read")
+
+        // A restore writes the backup's file whole, then hands the store its sources.
+        Self.makeReadable(file)
+        try JSONEncoder().encode([Self.source(2)]).write(to: file)
+        store.replaceSourcesWithRestoredFile([Self.source(2)])
+        store.add(Self.source(3))
+        store.waitForQueuedWrites()
+
+        let saved = try JSONDecoder().decode([BookSource].self, from: Data(contentsOf: file))
+        #expect(Set(saved.map(\.bookSourceUrl)) == Set([Self.source(2), Self.source(3)].map(\.bookSourceUrl)))
+    }
+
+    @Test("a source library that did not decode is merged as incomplete until a sync fills it")
+    func undecodableSourceLibraryIsIncompleteForSync() async throws {
+        try Data(#"[{"bookSourceUrl": 42}"#.utf8).write(to: directory.appendingPathComponent("book_sources.json"))
+        let store = BookSourceStore(directory: directory)
+        await store.waitUntilLoaded()
+        #expect(store.readIsIncomplete)
+
+        #expect(store.replaceSourcesFromSync([Self.source(1)]))
+        #expect(!store.readIsIncomplete)
+    }
+
+    // MARK: 書架
+
+    @Test("a shelf book moved off the shelf is not written out while the reading records cannot be read")
+    func shelfIsNotWrittenWhileReadingRecordsAreUnreadable() throws {
+        var book = ReadingBook(title: "遠端書庫的書", author: "作者", source: "local_epub", contentFilename: "")
+        book.remoteSource = RemoteBookReference(
+            connectionID: "connection", entryID: "entry",
+            format: RemoteLibraryFormat(url: try #require(URL(string: "https://example.com/book.epub")),
+                                        fileExtension: "epub", mimeType: "application/epub+zip"))
+        let shelf = directory.appendingPathComponent("books_meta.json")
+        let original = try JSONEncoder().encode([book])
+        try original.write(to: shelf)
+        let reading = BookStore.readingMetadataFileURL(forShelf: shelf)
+        try JSONEncoder().encode([ReadingBook]()).write(to: reading)
+        try Self.makeUnreadable(reading)
+        defer { Self.makeReadable(reading) }
+
+        let store = BookStore(metadataFileURL: shelf)
+        #expect(store.shelfReadIsIncomplete)
+        // Taken off the shelf, a remote book stays as a reading record: in the file that
+        // could not be read.
+        store.delete(bookId: book.id)
+        store.waitForQueuedWrites()
+
+        #expect(try Data(contentsOf: shelf) == original)
+    }
+
     @Test("source pins that cannot be read are not pruned or written over")
     func unreadablePinsAreNotWrittenOver() async throws {
         let library = directory.appendingPathComponent("book_sources.json")
@@ -141,9 +200,33 @@ struct StoredFileOverwriteTests {
         book.lastOpenedDate = Date(timeIntervalSince1970: 1_000)
         book.mangaChapterIndex = 3
         book.audioTimeSeconds = 12.5
+        book.audioChapterIndex = 4
+        book.audioPlayMode = .singleLoop
+        book.audioOpenCreditsSeconds = 30
+        book.audioCloseCreditsSeconds = 45
+        book.mangaPage = 7
+        book.remoteSource = RemoteBookReference(
+            connectionID: "connection", entryID: "entry",
+            format: RemoteLibraryFormat(url: try #require(URL(string: "https://example.com/book.epub")),
+                                        fileExtension: "epub", mimeType: "application/epub+zip"),
+            version: "v2", contentLength: 1_024, entityTag: "etag", lastModified: "Mon",
+            cachedFilename: "cached.epub", offlineFilename: "offline.epub")
+        book.onlineChapters = [OnlineChapterRef(index: 0, title: "一", url: "https://example.com/1", isVolume: true,
+                                                updateTime: "昨天", runtimeVariables: ["a": "b"],
+                                                audioStartSeconds: 1, audioDurationSeconds: 2, pdfPageCount: 3)]
+        book.coverImagePath = "cover.jpg"
+        book.customCoverUrl = "https://example.com/custom.jpg"
+        book.originalCoverImagePath = "original.jpg"
+        book.rendererPreference = .forcedLegacy
+        book.compatibilityState = .autoFallback
+        book.offlineDownloadState = .partial
+        book.downloadedChapterCount = 2
+        book.offlineDownloadTask = BookOfflineDownloadTask(requestedIndices: [0, 1, 2], isPaused: true,
+                                                           now: Date(timeIntervalSince1970: 3_000))
         book.bookmarks = [Bookmark(chapterIndex: 1, chapterTitle: "一", position: CoreTextReadingPosition(spineIndex: 1, charOffset: 2),
                                    length: 4, kind: .highlight, note: "註", excerpt: "摘錄",
-                                   date: Date(timeIntervalSince1970: 2_000), textVersion: 2, txtIndex: "idx")]
+                                   date: Date(timeIntervalSince1970: 2_000), annotationStyle: .underline,
+                                   annotationColor: .pink, textVersion: 2, txtIndex: "idx")]
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode([book])
@@ -164,11 +247,43 @@ struct StoredFileOverwriteTests {
         let original = Data(#"{"spineIndex": "seven"}"#.utf8)
         try original.write(to: file)
 
-        let store = JSONFileReadingPositionStore(baseURL: directory)
-        #expect(store.loadSync(for: bookId) == nil)
-        await store.save(CoreTextReadingPosition(spineIndex: 0, charOffset: 0), for: bookId, arrival: .chosen)
+        #expect(JSONFileReadingPositionStore(baseURL: directory).loadSync(for: bookId) == nil)
+        // Another instance, which never loaded the book: a chapter picked on 作品詳情.
+        await JSONFileReadingPositionStore(baseURL: directory)
+            .save(CoreTextReadingPosition(spineIndex: 0, charOffset: 0), for: bookId, arrival: .chosen)
 
         #expect(try keptCopies(of: bookId) == [original])
+    }
+
+    @Test("a position file that cannot be read is not replaced by an instance that never loaded it")
+    func unreadablePositionIsNotWrittenOverWithoutALoad() async throws {
+        let bookId = UUID().uuidString
+        let file = directory.appendingPathComponent("\(bookId).json")
+        let original = try JSONEncoder().encode(CoreTextReadingPosition(spineIndex: 7, charOffset: 300))
+        try original.write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+
+        await JSONFileReadingPositionStore(baseURL: directory)
+            .save(CoreTextReadingPosition(spineIndex: 0, charOffset: 0), for: bookId, arrival: .chosen)
+
+        Self.makeReadable(file)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test("a position file that does not read leaves the sync snapshot incomplete")
+    func unreadPositionLeavesTheSyncSnapshotIncomplete() throws {
+        let good = UUID().uuidString
+        try JSONEncoder().encode(CoreTextReadingPosition(spineIndex: 1, charOffset: 2))
+            .write(to: directory.appendingPathComponent("\(good).json"))
+        try Data("{ not json".utf8).write(to: directory.appendingPathComponent("\(UUID().uuidString).json"))
+
+        let snapshot = JSONFileReadingPositionStore(baseURL: directory).syncSnapshot()
+        #expect(snapshot.items.map(\.item.bookId) == [good])
+        #expect(!snapshot.allRead)
+
+        let none = JSONFileReadingPositionStore(baseURL: directory.appendingPathComponent("absent")).syncSnapshot()
+        #expect(none.items.isEmpty && none.allRead)
     }
 
     @Test("a position file that cannot be read is not replaced by the page the book opened at")
