@@ -98,3 +98,16 @@
 - Mac 版目前用 `#if os(iOS)` 關掉、之後要補的（都在書架相關檔裡，搜 `MacAppPlan` 就找得到）：作品索引、中繼資料補全、系列編號回填、同一作品合併（都要讀書源和遠端書庫）；遠端書庫的副本查詢；AI 角色記憶與對白分配、多角色朗讀的清理；漫畫、PDF、TXT（匯入、刪除時的快取、TXT 書籤遷移、重讀 TXT 標頭）；從書源下載或補回封面；從相簿挑封面（解碼和網路封面共用 `BookCoverLoader`）；固定頁面閱讀器的預設模式；閱讀位置推到 Firestore（Mac 只存在本機）。
 - Mac 結束程式時：`BackgroundTaskHold` 在 Mac 上只擋系統自己結束程式（sudden／automatic termination），使用者按「結束」不會等寫入佇列。Mac 殼要在 `applicationShouldTerminate` 回 `.terminateLater`，先呼叫 `BookStore.flushPendingMetadataSave()`（延遲兩秒的存檔這時還沒進寫入佇列），再等 `BookStore.queuedWritesLanded()`，之後才結束，否則最後一次的書架或進度寫入可能遺失。做 Mac 殼時一起做。
 - 2026-12-14 審查記下、還沒做：封面縮圖在 Mac 上直接寫 `NSImage(cgImage:size:)`，平台差異留在 `CoverImagePipeline` 裡；做 Mac 頁面、處理上面的 DPI 問題時，在平台圖片層補一個兩邊同名的 `PlatformImage(cgImage:)`，讓共用程式只寫一行。
+
+## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
+
+我和 Gemini 各自出了一份方案，合併如下。
+
+- 兩份一致的：只留一條排版路徑，Mac 不另外直接呼叫 YueduCoreText；閱讀位置一律是 (spineIndex, charOffset)；值型別（章節狀態、`BrowserChapterLayout`、排版設定、圖片快取）先拆成獨立檔；四個沒有 UIKit 的小檔直接進 Mac；`FootnoteStore` 讀舊排版樹的那段留在 iOS。
+- 採納 Gemini 的：全書進度其實由舊引擎算（`totalProgress`、`contentMetrics`、`position(forProgress:)` 都轉給它，靠每章位元組大小和 YueduCoreText 的 `ReaderContentUnitMap`）。所以進度計算要從 `CoreTextPageEngine` 抽出來兩邊共用；只給 Mac 一個什麼都不做的舊引擎，進度會壞。
+- 不採納的：
+  - Gemini 推薦把每章排版的狀態機搬進一個新類別、iOS 引擎改成委派給它。這是重新接線，不是搬檔，沒辦法像書架拆檔那樣逐行核對，所以先做兩邊都需要的步驟，再用 Mac 編譯器重量。剩下的錯誤如果能在原地少量處理，就維持一個類別。
+  - Gemini 替 Mac 另寫的翻頁函式（`positionAfter`／`positionBefore`）。那會是第二套翻頁邏輯。翻頁走既有的 `PagePositionWalking`；它指出的「往回翻進還沒排好的上一章會落在第 1 頁」如果屬實，iOS 也有，就在共用路徑修。
+- Mac 上新引擎不收的章節，不用 forced 模式：forced 會硬排不支援的章節。Mac 的做法是 admission 判定要交給舊引擎時，發出一頁終端佔位頁，用自己的原因和五種語言的文案（不是現在的「章節載入失敗」）。
+- 步驟（每一步 iOS 都照常建置、跑引擎測試）：拆值型別 → 小檔進 Mac → `FootnoteStore` 拆檔 → 抽出全書進度 → 舊引擎改成協定，牽涉舊型別的成員（`layouts`、`pageViewController`）放 iOS 專屬部分 → 頁面控制器和連續捲動移到 iOS 專屬檔 → 重量。
+- 第一張 Mac 頁面畫出來之前，先修 NSImage 依 DPI 縮小插圖的問題，不然插圖大小會讓分頁跑掉。

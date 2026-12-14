@@ -14,13 +14,6 @@ enum FootnoteStore {
     /// `spineIndex → noteID → text`. Written from chapter builds, read on footnote taps.
     private static let bySpine = OSAllocatedUnfairLock(initialState: [Int: [String: String]]())
 
-    /// Walks a freshly built chapter body and records every footnote item it finds.
-    static func index(body: HTMLAttributedStringBuilder.ElementNode, spineIndex: Int) {
-        var map: [String: String] = [:]
-        collect(node: body, into: &map)
-        index(notes: map, spineIndex: spineIndex)
-    }
-
     /// Records an already-collected `noteID → text` map. The browser-layout
     /// engine builds its own tree (`ComputedStyleNode`, not `ElementNode`), so
     /// it collects the notes while parsing and publishes them here — same store,
@@ -41,48 +34,5 @@ enum FootnoteStore {
     static func noteID(fromHref href: String) -> String {
         guard let hash = href.lastIndex(of: "#") else { return "" }
         return String(href[href.index(after: hash)...])
-    }
-
-    private static func collect(node: HTMLAttributedStringBuilder.ElementNode, into map: inout [String: String]) {
-        if node.tag == "li",
-           !node.id.isEmpty,
-           node.classes.contains(where: { $0.contains("footnote") }) {
-            let body = normalizedText(of: node)
-            if !body.isEmpty {
-                map[node.id] = body
-            }
-        }
-        for child in node.children {
-            if case .element(let element) = child {
-                collect(node: element, into: &map)
-            }
-        }
-    }
-
-    private static func normalizedText(of node: HTMLAttributedStringBuilder.ElementNode) -> String {
-        let raw = plainText(of: node)
-        let collapsed = raw.replacingOccurrences(
-            of: "[ \\t\\r\\n\\x{000C}]+",
-            with: " ",
-            options: .regularExpression
-        )
-        return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func plainText(of node: HTMLAttributedStringBuilder.ElementNode) -> String {
-        var result = ""
-        for child in node.children {
-            switch child {
-            case .text(let text):
-                result += text.text
-            case .lineBreak:
-                result += "\n"
-            case .pageBreak:
-                break
-            case .element(let element):
-                result += plainText(of: element)
-            }
-        }
-        return result
     }
 }

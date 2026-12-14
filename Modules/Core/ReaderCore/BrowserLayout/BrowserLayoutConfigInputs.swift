@@ -1,0 +1,93 @@
+import Foundation
+import UIKit
+import YueduCoreText
+import YueduCoreTextTypography
+
+/// What a chapter's `BrowserLayoutConfig` is made of: plain values the engine reads
+/// on the main actor, and the publication's Sendable font resolver.
+///
+/// `BrowserChapterDocument.evaluate` takes the configuration as `sending`, so it must
+/// be disconnected. One made in a main-actor method is not: the closures it forms there
+/// (`fontResolver`, `textTransform`) belong to the main actor. `makeConfiguration()` is
+/// nonisolated and reads only these Sendable inputs, so what it returns belongs to no one.
+struct BrowserLayoutConfigInputs: Sendable {
+    var settings: ReaderRenderSettings
+    /// The chapter's writing mode, which `settings.writingMode` is not: a publisher EPUB's chapters each
+    /// have their own (`BookWritingModes`). The cascade's inputs include it, so an admission evaluation
+    /// rebinds only to a configuration in the same mode.
+    var writingMode: ReaderWritingMode
+    var fontScalePolicy: PublicationFontScalePolicy
+    var contentWidth: CGFloat
+    var contentHeight: CGFloat
+    var textColor: UIColor
+    var backgroundColor: UIColor
+    var contentInsets: UIEdgeInsets
+    var cjkTypographyStyle: CJKTypographyStyle?
+    var publicationFontResolver: BrowserFontResolver?
+    /// The chapter asks to sit in the middle of its page (`PublicationPageAlignment`). Paged only.
+    var centresSinglePage = false
+
+    func makeConfiguration() -> BrowserLayoutConfig {
+        // Use the same reader-font policy as the EPUB builder before shaping.
+        // Snapshot the selection; an in-flight chapter must not read mutable UI state.
+        let selectedFont = settings.fontPostScriptName
+        let publicationResolver = publicationFontResolver
+        let bodyWeight = settings.fontWeight
+        return BrowserLayoutConfig(
+            renderWidth: contentWidth,
+            renderHeight: contentHeight,
+            rootFontSize: fontScalePolicy.rootFontSize(userSetting: settings.fontSize),
+            fontFamilies: settings.fontPostScriptName.map { [$0] } ?? [],
+            textColor: textColor,
+            backgroundColor: backgroundColor,
+            contentInsets: contentInsets,
+            lineHeight: settings.lineHeightMultiple,
+            lineSpacing: settings.lineSpacing,
+            paragraphSpacing: settings.paragraphSpacing,
+            letterSpacing: settings.letterSpacing,
+            // The engine knows bold or not; 字重's finer steps move the weight each face is
+            // resolved at below.
+            isBold: bodyWeight >= 600,
+            defaultTextAlignment: settings.bodyTextAlignment.nsTextAlignment,
+            textTransform: BrowserReaderAttributes.transform(settings: settings),
+            fontResolver: { families, weight, italic, size in
+                let shiftedWeight = ReaderBodyFontWeight.shifted(weight, body: bodyWeight)
+                return UserReaderFontResolver.epubOverride(postScriptName: selectedFont,
+                    size: size, weight: shiftedWeight, italic: italic)
+                ?? publicationResolver?(families, shiftedWeight, italic, size)
+                ?? BrowserReaderBodyWeightFallback.systemFont(
+                    families: families, weight: shiftedWeight, italic: italic, size: size, bodyWeight: bodyWeight)
+            },
+            writingMode: writingMode,
+            cjkTypographyStyle: cjkTypographyStyle,
+            // Scroll settings always carry false: a scroll column has no page bottom.
+            bottomJustify: settings.bottomJustify,
+            centersSinglePage: centresSinglePage
+        )
+    }
+}
+
+/// The system font at 字重's weight, for runs the browser engine would otherwise set in the
+/// system font itself: it knows only regular and bold, so a body at 300 or 500 would draw at
+/// one of those. Families the engine resolves on its own (an installed face, a generic family
+/// it picks per language) stay its choice, and at a regular body nothing changes.
+enum BrowserReaderBodyWeightFallback {
+    private static let genericFamilies: Set<String> = [
+        "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif",
+        "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji", "fangsong",
+    ]
+
+    static func systemFont(families: [String], weight: Int, italic: Bool, size: CGFloat, bodyWeight: Int) -> UIFont? {
+        guard ReaderBodyFontWeight.clamped(bodyWeight) != ReaderBodyFontWeight.regular else { return nil }
+        let resolvesOnItsOwn = families.contains { family in
+            let name = family.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "'\"")))
+            return genericFamilies.contains(name.lowercased()) || UIFont(name: name, size: size) != nil
+        }
+        guard !resolvesOnItsOwn else { return nil }
+        let font = UIFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight))
+        guard italic,
+              let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(.traitItalic))
+        else { return font }
+        return UIFont(descriptor: descriptor, size: size)
+    }
+}
