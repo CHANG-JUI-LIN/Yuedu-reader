@@ -6,7 +6,6 @@ import OSLog
 import SwiftSoup
 import SwiftUI
 import UIKit
-import ReadiumShared
 
 // MARK: - Book Chapter
 
