@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4D0C0000000000000000001A /* iosMath in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000019 /* iosMath */; };
 		4D0C00000000000000000018 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000017 /* FirebaseCrashlytics */; };
 		4D0C00000000000000000016 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000015 /* FirebaseCore */; };
 		4D0C00000000000000000013 /* YueduCoreText in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000011 /* YueduCoreText */; };
@@ -249,6 +250,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D0C0000000000000000001A /* iosMath in Frameworks */,
 				4D0C00000000000000000018 /* FirebaseCrashlytics in Frameworks */,
 				4D0C00000000000000000016 /* FirebaseCore in Frameworks */,
 				4D0C00000000000000000014 /* YueduCoreTextTypography in Frameworks */,
@@ -472,6 +474,7 @@
 			);
 			name = "Yuedu Mac";
 			packageProductDependencies = (
+				4D0C00000000000000000019 /* iosMath */,
 				4D0C00000000000000000017 /* FirebaseCrashlytics */,
 				4D0C00000000000000000015 /* FirebaseCore */,
 				4D0C00000000000000000012 /* YueduCoreTextTypography */,
@@ -1413,6 +1416,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		4D0C00000000000000000019 /* iosMath */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */;
+			productName = iosMath;
+		};
 		4D0C00000000000000000017 /* FirebaseCrashlytics */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
