@@ -113,7 +113,7 @@ final class RSSNotificationManager: Sendable {
         case Constants.markReadActionIdentifier:
             RSSStore.shared.markRead(articleId: articleID, isRead: true)
         case Constants.markStarredActionIdentifier:
-            RSSStore.shared.toggleFavorite(articleId: articleID)
+            RSSStore.shared.setFavorite(true, articleId: articleID)
         case Constants.openActionIdentifier, UNNotificationDefaultActionIdentifier:
             break // Handled by SceneDelegate deep link
         default:

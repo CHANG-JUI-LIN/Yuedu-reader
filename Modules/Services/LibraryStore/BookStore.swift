@@ -207,6 +207,10 @@ class BookStore: @MainActor ObservableObject {
     /// copied aside. The books only read (立即閱讀 copies, remote references taken off the
     /// shelf) are in no other file; writing would replace them with the few this launch knows.
     private var readingRecordsWritesBlocked = false
+    /// The bytes of a library file that decoded with values left out, or not at all, and could
+    /// not be copied aside at load: copied before the next write (`keepBlockedFilesAsideAgain`).
+    private var shelfBytesToKeep: Data?
+    private var readingBytesToKeep: Data?
 
     /// Thrown by a write that must land when `metadataWritesBlocked` or
     /// `readingRecordsWritesBlocked` keeps it from its file.
@@ -225,7 +229,10 @@ class BookStore: @MainActor ObservableObject {
     private var metadataWritesBlocked = false
     /// A sync's books are applied only while both files may be written: the shelf it brings
     /// is taken as stored here, and one that is not would read as deleted next launch.
-    var syncAppliesAreStored: Bool { !metadataWritesBlocked && !readingRecordsWritesBlocked }
+    var syncAppliesAreStored: Bool {
+        keepBlockedFilesAsideAgain()
+        return !metadataWritesBlocked && !readingRecordsWritesBlocked
+    }
     private var lastPersistedPositionSnapshots: [UUID: PersistedPositionSnapshot] = [:]
     private var lastPersistedPositionSaveUptimeByBook: [UUID: TimeInterval] = [:]
 
@@ -1496,6 +1503,7 @@ class BookStore: @MainActor ObservableObject {
         }
         var updated = records[index]
         updated.bookmarks = migrated
+        keepBlockedFilesAsideAgain()
         let output = records.map { $0.id == bookId ? updated : $0 }
         let isShelf = updated.isInBookshelf
         let thisFile = output.filter { $0.isInBookshelf == isShelf }
@@ -1659,6 +1667,7 @@ class BookStore: @MainActor ObservableObject {
     }
 
     private func persistMetadataIfChanged(inBackground: Bool) {
+        keepBlockedFilesAsideAgain()
         persist(
             MetadataWriteInput(
                 payload: .records(shelf: books, reading: records.filter { !$0.isInBookshelf }),
@@ -1671,6 +1680,7 @@ class BookStore: @MainActor ObservableObject {
     }
 
     func persistMetadata(_ data: Data, readingData: Data, inBackground: Bool) {
+        keepBlockedFilesAsideAgain()
         persist(
             MetadataWriteInput(
                 payload: .encoded(shelf: data, reading: readingData),
@@ -1964,6 +1974,7 @@ class BookStore: @MainActor ObservableObject {
     @discardableResult
     private func loadMeta() -> Bool {
         metadataWritesBlocked = false
+        shelfBytesToKeep = nil
         let shelfFileExists: Bool
         // Prefer the file-based store.
         switch StoredFile.readBytes(metadataFileURL, named: "Bookshelf metadata") {
@@ -1986,6 +1997,7 @@ class BookStore: @MainActor ObservableObject {
                     // The next save would write the left-out values out of the file.
                     metadataWritesBlocked = !keepAsideAfterLosses(losses, data: data, of: metadataFileURL,
                                                                  named: "Bookshelf metadata")
+                    if metadataWritesBlocked { shelfBytesToKeep = data }
                 }
                 return true
             } catch {
@@ -1996,7 +2008,9 @@ class BookStore: @MainActor ObservableObject {
                     context: ["file": metadataFileURL.lastPathComponent]
                 )
                 metadataWritesBlocked = !StoredFile.keepAside(data, of: metadataFileURL, named: "Bookshelf metadata")
-                if !metadataWritesBlocked {
+                if metadataWritesBlocked {
+                    shelfBytesToKeep = data
+                } else {
                     // The bytes are safe in their copy, so the file may be written over:
                     // the write queue is told what it holds now.
                     let files = persistedFiles
@@ -2035,6 +2049,27 @@ class BookStore: @MainActor ObservableObject {
         return !shelfFileExists
     }
 
+    /// A library file whose bytes could not be copied aside at load — the disk was full — is
+    /// tried again before each write: space freed since lets this launch's edits be stored,
+    /// with the old bytes beside the file, as a load that could copy them leaves it. A file
+    /// whose bytes could not be read at all is not: nothing of it is in hand to copy.
+    private func keepBlockedFilesAsideAgain() {
+        if metadataWritesBlocked, let data = shelfBytesToKeep,
+           StoredFile.keepAside(data, of: metadataFileURL, named: "Bookshelf metadata") {
+            metadataWritesBlocked = false
+            shelfBytesToKeep = nil
+            // The file still holds these bytes: nothing was written over it while blocked.
+            let files = persistedFiles
+            Self.persistQueue.async { files.shelfData = data }
+        }
+        if readingRecordsWritesBlocked, let data = readingBytesToKeep,
+           StoredFile.keepAside(data, of: readingMetadataFileURL, named: "Remote reading records") {
+            readingRecordsWritesBlocked = false
+            readingBytesToKeep = nil
+            notePersistedReadingData(data)
+        }
+    }
+
     /// Keeps a library file aside when its records decoded with values left out
     /// (`DecodeLosses`): its next save would write them out of the file. Returns whether the
     /// file may be written.
@@ -2054,6 +2089,7 @@ class BookStore: @MainActor ObservableObject {
     @discardableResult
     private func loadReadingRecords() -> Bool {
         readingRecordsWritesBlocked = false
+        readingBytesToKeep = nil
         let data: Data
         switch StoredFile.readBytes(readingMetadataFileURL, named: "Remote reading records") {
         case .missing:
@@ -2076,6 +2112,7 @@ class BookStore: @MainActor ObservableObject {
             if !losses.isEmpty {
                 readingRecordsWritesBlocked = !keepAsideAfterLosses(losses, data: data, of: readingMetadataFileURL,
                                                                    named: "Remote reading records")
+                if readingRecordsWritesBlocked { readingBytesToKeep = data }
             }
             return true
         } catch {
@@ -2087,7 +2124,9 @@ class BookStore: @MainActor ObservableObject {
             readingRecordsWritesBlocked = !StoredFile.keepAside(
                 data, of: readingMetadataFileURL, named: "Remote reading records"
             )
-            if !readingRecordsWritesBlocked {
+            if readingRecordsWritesBlocked {
+                readingBytesToKeep = data
+            } else {
                 // The bytes are safe in their copy, so the file may be written over: the
                 // write queue is told what it holds now.
                 notePersistedReadingData(data)
@@ -2101,6 +2140,7 @@ class BookStore: @MainActor ObservableObject {
     /// The caller's `saveMetaImmediately()` holds the app until both have landed. It used to
     /// wait for the write on the main thread, behind every write already queued.
     private func persistReadingRecords() {
+        keepBlockedFilesAsideAgain()
         guard !readingRecordsWritesBlocked else {
             AppLogger.cache("Reading records are unreadable and were not kept aside; leaving them as they are")
             return

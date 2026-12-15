@@ -34,7 +34,7 @@ struct RSSBackgroundRefreshTests {
         #expect(first)
         let article = try #require(fixture.store.articles(for: "ok").first)
         fixture.store.markRead(articleId: article.id, isRead: true)
-        fixture.store.toggleFavorite(articleId: article.id)
+        fixture.store.setFavorite(true, articleId: article.id)
         let second = await RSSFeedRefreshService.refreshAll(store: fixture.store, makeFetcher: fixture.makeFetcher, notify: { articles, _ in
             notifications += articles.map(\.id)
         })

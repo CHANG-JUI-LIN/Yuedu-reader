@@ -65,7 +65,7 @@ struct RSSStoreTests {
         )
         store.mergeFetchedItems([original], for: source.id)
         store.markRead(articleId: original.id, isRead: true)
-        store.toggleFavorite(articleId: original.id)
+        store.setFavorite(true, articleId: original.id)
 
         let updated = RSSItem(
             id: original.id,
@@ -217,7 +217,7 @@ struct RSSStoreTests {
         )
         store.mergeFetchedItems([item], for: source.id)
         store.markRead(articleId: item.id, isRead: true)
-        store.toggleFavorite(articleId: item.id)
+        store.setFavorite(true, articleId: item.id)
 
         store.removeSources(ids: [source.id])
 

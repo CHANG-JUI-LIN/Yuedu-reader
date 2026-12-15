@@ -190,7 +190,7 @@ struct RSSArticleLinkResolutionTests {
         let stored = RSSItem(id: id, title: "Post", link: id, sourceId: source.id)
         store.mergeFetchedItems([stored], for: source.id)
         store.markRead(articleId: id, isRead: true)
-        store.toggleFavorite(articleId: id)
+        store.setFavorite(true, articleId: id)
         return (store, source)
     }
 

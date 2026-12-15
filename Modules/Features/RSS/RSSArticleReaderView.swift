@@ -55,7 +55,7 @@ struct RSSArticleReaderView: View {
                 .toolbar {
                     ToolbarItemGroup(placement: .navigationBarTrailing) {
                         Button {
-                            store.toggleFavorite(articleId: article.id)
+                            store.setFavorite(!article.isFavorite, articleId: article.id)
                         } label: {
                             Label(
                                 article.isFavorite ? localized("取消收藏") : localized("收藏"),

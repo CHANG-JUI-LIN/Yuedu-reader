@@ -57,6 +57,59 @@ struct StoredDefaultsOverwriteTests {
         #expect(defaults.data(forKey: key) == original)
     }
 
+    @Test("a value that could not be kept aside is kept, and replaced, once it can be")
+    func valueKeptOnceItCan() throws {
+        defer { cleanUp() }
+        let key = "fonts-\(UUID().uuidString)"
+        let original = Data("{ not json".utf8)
+        defaults.set(original, forKey: key)
+        try Data().write(to: directory)
+        _ = StoredDefaults.load([String].self, key: key, named: "Test", defaults: defaults, keptIn: directory)
+        StoredDefaults.save(["舊的"], key: key, named: "Test", defaults: defaults)
+        #expect(defaults.data(forKey: key) == original)
+
+        // Space freed: the folder for kept values can be made now.
+        try FileManager.default.removeItem(at: directory)
+        #expect(StoredDefaults.save(["新的"], key: key, named: "Test", defaults: defaults))
+
+        #expect(try kept() == [original])
+        #expect(StoredDefaults.load([String].self, key: key, named: "Test", defaults: defaults, keptIn: directory) == ["新的"])
+    }
+
+    @Test("bubble styles that could not be kept aside take no synced style until they can be")
+    func syncedBubbleStylesWaitForTheStoredOnes() throws {
+        let settings = GlobalSettings.shared
+        let key = GlobalSettings.commentBubbleCustomStylesV2Key
+        let saved = UserDefaults.standard.data(forKey: key)
+        let before = settings.commentBubbleCustomStyles
+        let original = Data("{ not json".utf8)
+        UserDefaults.standard.set(original, forKey: key)
+        try Data().write(to: directory)
+        defer {
+            cleanUp()
+            UserDefaults.standard.set(saved, forKey: key)
+            _ = StoredDefaults.load([ReaderCommentBubbleCustomStyle].self, key: key, named: "Test")
+            settings.applyCommentBubbleSync(styles: before)
+            UserDefaults.standard.set(saved, forKey: key)
+        }
+        _ = StoredDefaults.load([ReaderCommentBubbleCustomStyle].self, key: key, named: "Test", keptIn: directory)
+        let arrived = ReaderCommentBubbleCustomStyle(name: "別台裝置的氣泡", svg: "<svg/>")
+
+        // Worn but not stored, the style would be missing next launch, and the next sync
+        // would read it as deleted here and delete it everywhere.
+        #expect(!settings.applyCommentBubbleSync(styles: before + [arrived]))
+
+        #expect(settings.commentBubbleCustomStyles == before)
+        #expect(UserDefaults.standard.data(forKey: key) == original)
+
+        // Space freed.
+        try FileManager.default.removeItem(at: directory)
+        #expect(settings.applyCommentBubbleSync(styles: before + [arrived]))
+
+        #expect(settings.commentBubbleCustomStyles.map(\.id) == before.map(\.id) + [arrived.id])
+        #expect(try kept() == [original])
+    }
+
     @Test("the same undecodable bytes are kept once across launches")
     func sameBytesAreKeptOnce() throws {
         defer { cleanUp() }

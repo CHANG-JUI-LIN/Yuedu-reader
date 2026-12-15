@@ -546,7 +546,7 @@ class GlobalSettings {
     private static let commentBubblePresetModeKey = "yd_comment_bubble_preset_mode"
     private static let commentBubbleCustomSVGKey = "yd_comment_bubble_custom_svg"
     private static let commentBubbleCustomStyleNameKey = "yd_comment_bubble_custom_style_name"
-    private static let commentBubbleCustomStylesV2Key = "yd_comment_bubble_custom_styles_v2"
+    static let commentBubbleCustomStylesV2Key = "yd_comment_bubble_custom_styles_v2"
     private static let commentBubbleSelectedCustomStyleIDKey = "yd_comment_bubble_selected_custom_style_id"
     private static let commentBubbleSelectionSyncClockKey = "yd_comment_bubble_selection_sync_clock"
     private static let commentBubbleScaleKey = "yd_comment_bubble_scale"
@@ -2884,8 +2884,15 @@ class GlobalSettings {
     /// Applies the iCloud-merged bubble style list (per-item last-write-wins).
     /// Does NOT re-stamp `updatedAt` — the merged values carry their own merge
     /// clock from the winning device.
-    @MainActor
-    func applyCommentBubbleSync(styles: [ReaderCommentBubbleCustomStyle]) {
+    ///
+    /// Returns false, changing nothing, while the stored styles did not decode and could not
+    /// be kept aside: worn but not stored, a style that arrived would be missing next launch,
+    /// and the sync after it would read it as deleted here.
+    @MainActor @discardableResult
+    func applyCommentBubbleSync(styles: [ReaderCommentBubbleCustomStyle]) -> Bool {
+        guard StoredDefaults.takesWrites(key: Self.commentBubbleCustomStylesV2Key, named: "Comment bubble styles") else {
+            return false
+        }
         var updates = SettingsUpdateBatch(self, reason: "bubbleStyles")
         defer { updates.finish() }
         updates.set(\.commentBubbleCustomStyles, ReaderCommentBubbleCustomStyleLibrary.uniqued(styles), field: "commentBubbleCustomStyles")
@@ -2894,9 +2901,10 @@ class GlobalSettings {
         guard commentBubblePresetMode == .custom,
               let selectedID = commentBubbleSelectedCustomStyleID,
               ReaderCommentBubbleCustomStyleLibrary.validatedSelectedID(selectedID, in: commentBubbleCustomStyles) == nil
-        else { return }
+        else { return true }
         updates.set(\.commentBubbleSelectedCustomStyleID, nil, field: "commentBubbleSelectedCustomStyleID")
         updates.set(\.commentBubblePresetMode, .builtin, field: "commentBubblePresetMode")
+        return true
     }
 
     /// Applies the iCloud-merged bubble selection (single last-write-wins

@@ -9,14 +9,16 @@ import os
 /// build, or damaged — still hold what the user made, and the next edit would replace them.
 /// They are copied to a file first (`keptDirectory`, named by their contents, so the same
 /// bytes are kept once however many launches meet them). When the copy cannot be made,
-/// `save` and `remove` leave the key as it is until a later `load` decides again.
+/// `save` and `remove` leave the key as it is, and each later write tries the copy again
+/// (`takesWrites`): space freed since lets it through.
 enum StoredDefaults {
     /// Where bytes that did not decode are kept: Application Support/Kept settings.
     static var keptDirectory: URL {
         URL.applicationSupportDirectory.appendingPathComponent("Kept settings", isDirectory: true)
     }
 
-    private static let blockedKeys = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    /// Keys whose bytes did not decode and could not be kept aside, with the folder they go to.
+    private static let blockedKeys = OSAllocatedUnfairLock<[String: URL]>(initialState: [:])
 
     /// The value under `key`; nil when there is none, or it does not decode. `name` names it
     /// in the log.
@@ -29,12 +31,12 @@ enum StoredDefaults {
         keptIn directory: URL = keptDirectory
     ) -> Value? {
         guard let data = defaults.data(forKey: key) else {
-            setBlocked(false, key)
+            unblock(key)
             return nil
         }
         do {
             let value = try decoder.decode(Value.self, from: data)
-            setBlocked(false, key)
+            unblock(key)
             return value
         } catch {
             AppLogger.error("\(name) could not be decoded", error: error, context: ["key": key, "bytes": data.count])
@@ -57,11 +59,29 @@ enum StoredDefaults {
             // An earlier launch may have kept exactly these bytes already.
             guard case .read(let kept) = StoredFile.readBytes(url, named: "\(name) kept aside"), kept == data else {
                 AppLogger.error("\(name) could not be kept aside; it will not be replaced", error: error, context: ["key": key])
-                setBlocked(true, key)
+                blockedKeys.withLock { $0[key] = directory }
                 return false
             }
         }
-        setBlocked(false, key)
+        unblock(key)
+        return true
+    }
+
+    /// Whether the value under `key` may be replaced: there is none, it decoded, or its bytes
+    /// are kept aside. Bytes that could not be kept are tried again here, so the block lasts
+    /// only as long as its cause. A caller that changes memory along with the value asks
+    /// first, and changes nothing when the answer is no.
+    static func takesWrites(key: String, named name: String, defaults: UserDefaults = .standard) -> Bool {
+        guard let directory = blockedKeys.withLock({ $0[key] }) else { return true }
+        guard let data = defaults.data(forKey: key) else {
+            unblock(key)
+            return true
+        }
+        guard keepAside(data, key: key, named: name, in: directory) else {
+            AppLogger.error("\(name) not stored: the value there did not decode and could not be kept aside",
+                            context: ["key": key])
+            return false
+        }
         return true
     }
 
@@ -75,7 +95,7 @@ enum StoredDefaults {
         defaults: UserDefaults = .standard,
         encoder: JSONEncoder = JSONEncoder()
     ) -> Bool {
-        guard mayReplace(key, named: name) else { return false }
+        guard takesWrites(key: key, named: name, defaults: defaults) else { return false }
         do {
             defaults.set(try encoder.encode(value), forKey: key)
             return true
@@ -87,20 +107,11 @@ enum StoredDefaults {
 
     /// Removes the value under `key`, unless the bytes there are not safe.
     static func remove(key: String, named name: String, defaults: UserDefaults = .standard) {
-        guard mayReplace(key, named: name) else { return }
+        guard takesWrites(key: key, named: name, defaults: defaults) else { return }
         defaults.removeObject(forKey: key)
     }
 
-    private static func mayReplace(_ key: String, named name: String) -> Bool {
-        guard blockedKeys.withLock({ $0.contains(key) }) else { return true }
-        AppLogger.error("\(name) not stored: the value there did not decode and could not be kept aside",
-                        context: ["key": key])
-        return false
-    }
-
-    private static func setBlocked(_ blocked: Bool, _ key: String) {
-        blockedKeys.withLock { keys in
-            if blocked { keys.insert(key) } else { keys.remove(key) }
-        }
+    private static func unblock(_ key: String) {
+        _ = blockedKeys.withLock { $0.removeValue(forKey: key) }
     }
 }

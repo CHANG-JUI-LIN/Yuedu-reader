@@ -573,9 +573,10 @@ final class ICloudSyncManager: ObservableObject {
                 id: { $0.id.uuidString },
                 hash: { Self.stableHash($0) },
                 fallbackUpdatedAt: { $0.updatedAt ?? .distantPast },
+                // Not applied while the stored styles cannot be written: what arrived stays new
+                // for the next sync instead of entering the shadow unstored.
                 applyLocally: { merged in
                     await onMain("sync.apply.bubbleStyles", "count=\(merged.count)") { GlobalSettings.shared.applyCommentBubbleSync(styles: merged) }
-                    return true
                 }
             )
             changedRemote = changedRemote || bubbleStyleMerge.uploaded

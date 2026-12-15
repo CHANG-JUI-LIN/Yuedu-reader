@@ -33,7 +33,7 @@ struct RSSUnreadCountTests {
                 store.markRead(articleId: item.id, isRead: true)
             }
             for (index, item) in items.enumerated() where index.isMultiple(of: 10) {
-                store.toggleFavorite(articleId: item.id)
+                store.setFavorite(true, articleId: item.id)
             }
         }
         return store

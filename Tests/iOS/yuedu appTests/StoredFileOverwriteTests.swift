@@ -394,6 +394,41 @@ struct StoredFileOverwriteTests {
         #expect(try keptCopies(of: "rss_article_status") == [original])
     }
 
+    @Test("a favorite set after the read states read again is set as the list showed it, not reversed")
+    func favoriteAfterStatusesReadAgainIsSetNotReversed() throws {
+        let file = directory.appendingPathComponent("rss_article_status.json")
+        try JSONEncoder().encode(["a1": RSSArticleStatus(articleId: "a1", isFavorite: true)]).write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+        let store = RSSStore(storageDirectory: directory)
+
+        // The list showed the article as not a favorite: its state could not be read. The
+        // device unlocked, and the user picked 收藏.
+        Self.makeReadable(file)
+        store.setFavorite(true, articleId: "a1")
+
+        let saved = try JSONDecoder().decode([String: RSSArticleStatus].self, from: Data(contentsOf: file))
+        #expect(saved["a1"]?.isFavorite == true)
+    }
+
+    @Test("a feed's old validators leave the file when its address changes while the article cache cannot be read")
+    func oldValidatorsLeaveWhileArticlesAreUnreadable() throws {
+        try JSONEncoder().encode(["s1": RSSFeedFetchMetadata(etag: "old", lastModified: "Mon")])
+            .write(to: directory.appendingPathComponent("rss_feed_metadata.json"))
+        let articles = directory.appendingPathComponent("rss_articles.json")
+        try JSONEncoder().encode([String: [RSSArticleRecord]]()).write(to: articles)
+        try Self.makeUnreadable(articles)
+        defer { Self.makeReadable(articles) }
+
+        let store = RSSStore(storageDirectory: directory)
+        #expect(store.feedMetadata(for: "s1")?.etag == "old")
+        store.clearFeedMetadata(for: "s1")
+
+        // Kept, the old ETag would be sent to the new address, and a 304 would leave the old
+        // feed's articles under it.
+        #expect(RSSStore(storageDirectory: directory).feedMetadata(for: "s1") == nil)
+    }
+
     // MARK: 書籤劃線
 
     @Test("one bookmark that does not decode leaves out only itself, and the shelf is kept aside")
@@ -418,6 +453,38 @@ struct StoredFileOverwriteTests {
             chapterIndex: 2, chapterTitle: "三", position: CoreTextReadingPosition(spineIndex: 2, charOffset: 0)))
 
         #expect(try keptCopies(of: "books_meta") == [original])
+    }
+
+    @Test("a shelf whose left-out values could not be kept aside saves the next edit once they can be")
+    func shelfKeptAsideLaterTakesTheNextEdit() throws {
+        var book = ReadingBook(title: "書", author: "作者", contentFilename: "")
+        book.bookmarks = [
+            Bookmark(chapterIndex: 0, chapterTitle: "一", position: CoreTextReadingPosition(spineIndex: 0, charOffset: 5)),
+            Bookmark(chapterIndex: 1, chapterTitle: "二", position: CoreTextReadingPosition(spineIndex: 1, charOffset: 9)),
+        ]
+        let file = directory.appendingPathComponent("books_meta.json")
+        var shelf = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode([book])) as? [[String: Any]])
+        var bookmarks = try #require(shelf[0]["bookmarks"] as? [[String: Any]])
+        bookmarks[1]["chapterTitle"] = nil
+        shelf[0]["bookmarks"] = bookmarks
+        let original = try JSONSerialization.data(withJSONObject: shelf)
+        try original.write(to: file)
+        // No copy can be made beside the file: the disk is full.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        defer { Self.makeWritable(directory) }
+        let store = BookStore(metadataFileURL: file)
+        #expect(try keptCopies(of: "books_meta").isEmpty)
+
+        // Space freed.
+        Self.makeWritable(directory)
+        store.addBookmark(bookId: book.id, bookmark: Bookmark(
+            chapterIndex: 2, chapterTitle: "三", position: CoreTextReadingPosition(spineIndex: 2, charOffset: 0)))
+        store.saveMetaImmediately()
+        store.waitForQueuedWrites()
+
+        #expect(try keptCopies(of: "books_meta") == [original])
+        let saved = try JSONDecoder().decode([ReadingBook].self, from: Data(contentsOf: file))
+        #expect(saved.first?.bookmarks.map(\.chapterTitle) == ["一", "三"])
     }
 
     @Test("a healthy book decodes with nothing left out and encodes to the same bytes")
@@ -613,6 +680,14 @@ struct StoredFileOverwriteTests {
     private static func makeUnreadable(_ url: URL) throws {
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
         #expect(throws: (any Error).self) { try Data(contentsOf: url) }
+    }
+
+    private static func makeWritable(_ folder: URL) {
+        do {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        } catch {
+            Issue.record("could not make \(folder.lastPathComponent) writable again: \(error)")
+        }
     }
 
     private static func makeReadable(_ url: URL) {

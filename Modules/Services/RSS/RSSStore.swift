@@ -11,6 +11,8 @@ final class RSSStore: ObservableObject {
     @Published private var cachedArticlesBySource: [String: [RSSArticleRecord]] = [:]
     @Published private var articleStatuses: [String: RSSArticleStatus] = [:]
     @Published private var feedMetadataBySource: [String: RSSFeedFetchMetadata] = [:]
+    /// The feed validators as the file holds them.
+    private var storedFeedMetadata: [String: RSSFeedFetchMetadata] = [:]
 
     private let sourceStorageURL: URL
     private let folderStorageURL: URL
@@ -370,10 +372,13 @@ final class RSSStore: ObservableObject {
         save()
     }
 
-    func toggleFavorite(articleId: String) {
+    /// Sets whether `articleId` is a favorite, to the state the button offered. The read states
+    /// may have just been read again (`filesTakeChanges`) and differ from what the list showed:
+    /// a toggle would then reverse the user's choice.
+    func setFavorite(_ isFavorite: Bool, articleId: String) {
         guard filesTakeChanges(.statuses) else { return }
         var status = articleStatuses[articleId] ?? RSSArticleStatus(articleId: articleId)
-        status.isFavorite.toggle()
+        status.isFavorite = isFavorite
         articleStatuses[articleId] = status
         updateCachedArticle(articleId: articleId, status: status)
         save()
@@ -646,6 +651,7 @@ final class RSSStore: ObservableObject {
         articleStatuses = load([String: RSSArticleStatus].self, from: statusStorageURL, file: .statuses) ?? [:]
         feedMetadataBySource = load([String: RSSFeedFetchMetadata].self, from: feedMetadataStorageURL,
                                     file: .feedMetadata) ?? [:]
+        storedFeedMetadata = feedMetadataBySource
         backfillFoldersFromSources()
     }
 
@@ -719,16 +725,26 @@ final class RSSStore: ObservableObject {
                             context: ["files": files.intersection(unwritableFiles).rawValue])
             files.subtract(unwritableFiles)
         }
-        if unwritableFiles.contains(.articles) {
+        if unwritableFiles.contains(.articles), files.contains(.feedMetadata) {
             // The feeds' ETag / Last-Modified describe the articles fetched with them. Stored
             // without those articles, the next launch would be answered 304 and never get them.
+            // The file keeps the validators it holds, less those dropped since — a feed's
+            // address changed, a feed was removed — whose next fetch is then a full one.
             files.remove(.feedMetadata)
+            let kept = storedFeedMetadata.filter { feedMetadataBySource[$0.key] != nil }
+            if kept.count != storedFeedMetadata.count {
+                save(kept, to: feedMetadataStorageURL)
+                storedFeedMetadata = kept
+            }
         }
         if files.contains(.sources) { save(sources, to: sourceStorageURL) }
         if files.contains(.folders) { save(folders, to: folderStorageURL) }
         if files.contains(.articles) { save(cachedArticlesBySource, to: articleStorageURL) }
         if files.contains(.statuses) { save(articleStatuses, to: statusStorageURL) }
-        if files.contains(.feedMetadata) { save(feedMetadataBySource, to: feedMetadataStorageURL) }
+        if files.contains(.feedMetadata) {
+            save(feedMetadataBySource, to: feedMetadataStorageURL)
+            storedFeedMetadata = feedMetadataBySource
+        }
         if !files.isDisjoint(with: [.articles, .statuses]) {
             RSSNotificationManager.shared.updateBadge(unreadCount: totalUnreadCount())
         }

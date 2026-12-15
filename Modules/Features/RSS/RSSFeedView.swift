@@ -77,7 +77,7 @@ struct RSSSmartFeedView: View {
                             .listRowBackground(Color.clear)
                             .swipeActions(edge: .leading) {
                                 Button {
-                                    store.toggleFavorite(articleId: article.id)
+                                    store.setFavorite(!article.isFavorite, articleId: article.id)
                                 } label: {
                                     Label(
                                         article.isFavorite ? localized("取消收藏") : localized("收藏"),
@@ -297,7 +297,7 @@ struct RSSFeedView: View {
                     .listRowBackground(Color.clear)
                     .swipeActions(edge: .leading) {
                         Button {
-                            store.toggleFavorite(articleId: article.id)
+                            store.setFavorite(!article.isFavorite, articleId: article.id)
                         } label: {
                             Label(
                                 article.isFavorite ? localized("取消收藏") : localized("收藏"),
