@@ -275,7 +275,7 @@ class BookSourceStore: @MainActor ObservableObject {
     private nonisolated let pinsFileURL: URL
     /// The saved pins. No file means nothing was ever pinned; a file that does not read or
     /// decode is not written over unless it was kept aside (`StoredFile`).
-    private let pinWritesAllowed: Bool
+    private var pinWritesAllowed: Bool
 
     /// A store on its own directory — tests and profiling fixtures, never the user's library.
     /// `readLibrary` lets a test hold the file read open, to ask for the library while it is
@@ -411,9 +411,13 @@ class BookSourceStore: @MainActor ObservableObject {
     /// content, the sync merge hashes the encoded source, and seeding the merge from the
     /// local array already preserves this device's order — so a reorder must not register
     /// as an edit and churn the sync.
-    func pinToTop(id: UUID) {
-        guard libraryTakesChanges() else { return }
-        guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
+    ///
+    /// Returns false when the change was refused because the library or the pins cannot be
+    /// read (`pinsTakeChanges`); an unknown id changes nothing and is not refused.
+    @discardableResult
+    func pinToTop(id: UUID) -> Bool {
+        guard libraryTakesChanges(), pinsTakeChanges() else { return false }
+        guard let idx = sources.firstIndex(where: { $0.id == id }) else { return true }
         let originalIndex = pinRecords[id]?.originalIndex ?? idx
         var reordered = sources
         let source = reordered.remove(at: idx)
@@ -426,14 +430,16 @@ class BookSourceStore: @MainActor ObservableObject {
         updatePins { $0[id] = SourcePinRecord(position: .top, originalIndex: originalIndex) }
         savePins()
         save(reason: "pinToTop")
+        return true
     }
 
     /// Moves a source to the tail of the list and marks it 置底. Newest-first like 置頂:
     /// the newest bottom pin sits at the group's head, right against the rest of the list.
-    /// See `pinToTop(id:)` for the ordering and sync-clock contract.
-    func pinToBottom(id: UUID) {
-        guard libraryTakesChanges() else { return }
-        guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
+    /// See `pinToTop(id:)` for the ordering and sync-clock contract, and what it returns.
+    @discardableResult
+    func pinToBottom(id: UUID) -> Bool {
+        guard libraryTakesChanges(), pinsTakeChanges() else { return false }
+        guard let idx = sources.firstIndex(where: { $0.id == id }) else { return true }
         let originalIndex = pinRecords[id]?.originalIndex ?? idx
         var reordered = sources
         let source = reordered.remove(at: idx)
@@ -446,16 +452,19 @@ class BookSourceStore: @MainActor ObservableObject {
         updatePins { $0[id] = SourcePinRecord(position: .bottom, originalIndex: originalIndex) }
         savePins()
         save(reason: "pinToBottom")
+        return true
     }
 
     /// 取消置頂／取消置底: drops the pin and returns the source to the position it held when
     /// pinned — inserted before the first unpinned source at or after the recorded index,
     /// or after the last unpinned source when everything else is pinned. Pins ahead in the
     /// array shift indices, so the position clamps naturally when the list shrank meanwhile.
-    func unpin(id: UUID) {
-        guard libraryTakesChanges() else { return }
+    /// Returns what `pinToTop(id:)` returns.
+    @discardableResult
+    func unpin(id: UUID) -> Bool {
+        guard libraryTakesChanges(), pinsTakeChanges() else { return false }
         guard let record = pinRecords[id],
-              let idx = sources.firstIndex(where: { $0.id == id }) else { return }
+              let idx = sources.firstIndex(where: { $0.id == id }) else { return true }
         updatePins { $0.removeValue(forKey: id) }
         var reordered = sources
         let source = reordered.remove(at: idx)
@@ -478,6 +487,7 @@ class BookSourceStore: @MainActor ObservableObject {
         replaceSources(reordered)
         savePins()
         save(reason: "unpin")
+        return true
     }
 
     nonisolated func pinRecord(for id: UUID) -> SourcePinRecord? {
@@ -485,6 +495,23 @@ class BookSourceStore: @MainActor ObservableObject {
     }
 
     // MARK: Pin Persistence
+
+    /// Whether the pins may take a change. A pins file this launch could not read holds pins
+    /// memory never got, and the next save would drop them: it is read again first — a launch
+    /// before the device's first unlock reads nothing — and what it holds is put in before the
+    /// change. One that still does not read refuses the change, the library's order with it:
+    /// the order would otherwise be saved without the pins that explain it.
+    private func pinsTakeChanges() -> Bool {
+        guard !pinWritesAllowed else { return true }
+        let load = Self.readPins(at: pinsFileURL)
+        guard load.writesAllowed else {
+            AppLogger.cache("⟐ book source pins not changed: the file still cannot be read")
+            return false
+        }
+        pinWritesAllowed = true
+        updatePins { $0 = load.value ?? [:] }
+        return true
+    }
 
     private func savePins() {
         guard pinWritesAllowed else {
@@ -1235,7 +1262,8 @@ class BookSourceStore: @MainActor ObservableObject {
             return false
         }
         // Not applied while the file holds sources this launch could not read: they would stay
-        // in memory only, and the sync would take them as stored here.
+        // in memory only, and the sync would take them as stored here. The launch read decides.
+        ensureLoaded()
         guard writesAllowed.withLock({ $0 }) else {
             AppLogger.cache("⟐ synced book sources not applied: the file could not be read, and is kept as it is")
             return false
@@ -1254,6 +1282,8 @@ class BookSourceStore: @MainActor ObservableObject {
     /// device's first unlock reads nothing — and what it holds now is put in before the
     /// change. One that still does not read refuses the change.
     private func libraryTakesChanges() -> Bool {
+        // Until the launch read lands, the flag still holds its initial value.
+        ensureLoaded()
         guard !writesAllowed.withLock({ $0 }) else { return true }
         reloadFromDisk()
         guard writesAllowed.withLock({ $0 }) else {

@@ -97,8 +97,14 @@ final class RSSStore: ObservableObject {
         save()
     }
 
-    func updateSource(_ source: RSSSource) {
-        guard filesTakeChanges([.sources, .folders]) else { return }
+    /// Throws `FileUnreadable`, changing nothing, when a file the edit goes in cannot be read:
+    /// the feeds, and the folders when the feed moves to another folder.
+    func updateSource(_ source: RSSSource) throws {
+        let current = sources.first { $0.id == source.id }
+        let movesFolder = current.map {
+            normalizedFolderName($0.sourceGroup) != normalizedFolderName(source.sourceGroup)
+        } ?? true
+        guard filesTakeChanges(movesFolder ? [.sources, .folders] : .sources) else { throw FileUnreadable() }
         if let index = sources.firstIndex(where: { $0.id == source.id }) {
             var normalized = source
             normalized.sourceGroup = normalizedFolderName(source.sourceGroup)

@@ -1774,21 +1774,31 @@ class BookStore: @MainActor ObservableObject {
     nonisolated static func carryingMovedBooks(_ books: [ReadingBook], movedTo other: [ReadingBook],
                                                from old: Data?, onShelf: Bool) -> [ReadingBook] {
         // What this launch could not decode, it holds none of (`StoredFile.keepAside`).
-        guard let old, let oldIDs = bookIDs(in: old) else { return books }
+        guard let old, let placements = placements(in: old) else { return books }
         let here = Set(books.map(\.id))
-        let moved = other.filter { oldIDs.contains($0.id) && !here.contains($0.id) }.map { book in
+        let moved = other.compactMap { book -> ReadingBook? in
+            guard let versionOf = placements[book.id], !here.contains(book.id) else { return nil }
             var book = book
             book.isInBookshelf = onShelf
+            // As it stood in this file: a copy kept as another's version (`ShelfWorkMerger.keep`)
+            // stays a shelf book of its own. Left a version on the shelf, the next merge of the
+            // work's copies could make it a version of itself, which `delete` follows forever.
+            book.versionOf = versionOf
             return book
         }
         return books + moved
     }
 
-    private struct BookID: Decodable { let id: UUID }
+    private struct BookPlacement: Decodable {
+        let id: UUID
+        let versionOf: UUID?
+    }
 
-    nonisolated private static func bookIDs(in data: Data) -> Set<UUID>? {
+    /// Each book the file holds, with the book it is a version of.
+    nonisolated private static func placements(in data: Data) -> [UUID: UUID?]? {
         do {
-            return Set(try JSONDecoder().decode([BookID].self, from: data).map(\.id))
+            let books = try JSONDecoder().decode([BookPlacement].self, from: data)
+            return Dictionary(books.map { ($0.id, $0.versionOf) }, uniquingKeysWith: { first, _ in first })
         } catch {
             AppLogger.cache("Library file books could not be listed", context: ["error": "\(error)"])
             return nil

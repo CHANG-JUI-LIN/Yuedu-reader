@@ -238,7 +238,7 @@ class ReadingStatsStore: ObservableObject {
     }
 
     private func save() {
-        guard !writesBlocked else {
+        guard !writesBlocked || fileReadsAgain() else {
             AppLogger.cache("⟐ reading stats not saved: the file could not be read, and is kept as it is",
                             context: ["sessions": sessions.count])
             return
@@ -248,5 +248,19 @@ class ReadingStatsStore: ObservableObject {
         } catch {
             AppLogger.cache("⟐ reading stats could not be saved", error: error, context: ["sessions": sessions.count])
         }
+    }
+
+    /// A file this launch could not read is read again before the next session is saved — a
+    /// launch before the device's first unlock reads nothing. Memory then holds only the
+    /// sessions finished since, so what the file holds goes in ahead of them (by id) and is
+    /// saved with them. One that still does not read keeps them in memory and the file as it is.
+    private func fileReadsAgain() -> Bool {
+        let load = StoredFile.load([ReadingSession].self, from: fileURL, named: "Reading stats")
+        guard load.writesAllowed else { return false }
+        writesBlocked = false
+        let stored = load.value ?? []
+        let storedIDs = Set(stored.map(\.id))
+        sessions = stored + sessions.filter { !storedIDs.contains($0.id) }
+        return true
     }
 }

@@ -790,22 +790,26 @@ struct BookSourceListView: View {
     private func pinSourceToTop(_ source: BookSource) {
         model.animateNextLibraryChange()
         model.revealAfterNextRebuild(source.id)
-        store.pinToTop(id: source.id)
+        guard store.pinToTop(id: source.id) else { return pinChangeRefused() }
         UIAccessibility.post(notification: .announcement, argument: localized("已置頂"))
     }
 
     private func pinSourceToBottom(_ source: BookSource) {
         model.animateNextLibraryChange()
         model.revealAfterNextRebuild(source.id)
-        store.pinToBottom(id: source.id)
+        guard store.pinToBottom(id: source.id) else { return pinChangeRefused() }
         UIAccessibility.post(notification: .announcement, argument: localized("已置底"))
     }
 
     private func unpinSource(_ source: BookSource, announcement: String) {
         model.animateNextLibraryChange()
         model.revealAfterNextRebuild(source.id)
-        store.unpin(id: source.id)
+        guard store.unpin(id: source.id) else { return pinChangeRefused() }
         UIAccessibility.post(notification: .announcement, argument: announcement)
+    }
+
+    private func pinChangeRefused() {
+        importError = localized("BookSource.Error.LibraryUnreadable")
     }
 
     private func deleteSelected() {

@@ -241,12 +241,20 @@
 - 來源配置檔、RSS 訂閱檔讀不到時，任何修改前先重讀一次（開機後第一次解鎖前在背景啟動就是這種情況）；讀得到就接上檔裡的內容再改，還是讀不到就擋下。新增和匯入跳出錯誤、保留使用者還沒存的內容（`BookSourceStore.libraryTakesChanges`、`RSSStore.filesTakeChanges`，錯誤字串五種語言）。
 - 從備份或 WebDAV 還原時，書架檔讀不到就在還原任何東西之前停下，說「書架檔目前讀不到」，不再說「書架正在變動」（`BackupError.shelfUnreadable`）。
 
+Codex 第 4 輪審查後再補：
+- 留在原檔的書恢復搬走前的版本關係（`carryingMovedBooks` 從原檔讀回 `versionOf`）。換源時被留下的本機書仍是書架上自己的一本書；之前會帶著「是線上那本的版本」留在書架上，下次合併同一部作品時可能變成自己的版本，刪書時無限遞迴。
+- 來源配置先等啟動那次讀檔完成，才判斷能不能改（`libraryTakesChanges`、`replaceSourcesFromSync` 都先 `ensureLoaded`）。之前啟動讀到一半就新增，旗標還是初始的「可寫」，畫面說成功、實際沒存。
+- 閱讀統計和來源配置的置頂記號檔：讀不到的檔在下次修改前先重讀。統計讀得到就和這次啟動後的紀錄按 ID 合併再存（`ReadingStatsStore.fileReadsAgain`）；置頂記號檔還是讀不到時，整個置頂、置底、取消都不做，排序和記號不會對不上，來源配置清單跳「操作失敗」（`pinsTakeChanges`）。
+- RSS 編輯訂閱只有換資料夾時才需要資料夾檔；被擋時編輯畫面不關、顯示原因，新網址的文章也不會寫到這個訂閱下（`updateSource` 改成會拋錯）。
+
 iCloud 和 Firestore 同步的行為和線上版一樣，只多一處：從 iCloud 還原時，還原的來源配置檔寫回後重新允許存檔（`replaceSourcesWithRestoredFile`）。同步那一半的設計在下一節，設計定案前不動同步的程式。
 
 **還沒做**：
 - 表中 `SyncShadowStore.load`、`ICloudSyncManager.swift:1591` 的隨機雜湊、`BookStore` 舊版遷移刪 key、Keychain、ShareExtension 這 5 列。
 - 取代規則（`ReplaceRuleStore.readRules`）、留言卡片樣式、自訂背景、閱讀設定同步紀錄在讀壞時仍回傳空的（記了 log），下次存檔會蓋掉；要改走 `StoredFile`／`StoredDefaults`。
 - 只壞了一部分的書（單一欄位或單筆書籤解不開）仍算讀完整。壞掉的原檔已另存一份。
+- 只有 RSS 資料夾檔讀不到的那次啟動，會照訂閱的分組補上臨時資料夾（新的 UUID）。檔案恢復後第一次重新命名、刪除或排序資料夾，用的是畫面上的舊 ID 和舊順序，會找不到目標而沒有作用（Codex 第 4 輪建議，未修）。
+- 換源搜尋和資源庫裡的置頂被擋時只記 log、不跳提示；只有來源配置清單會跳。
 - 同步那一半（下一節）。
 
 ### 同步那一半（設計，程式還沒動）

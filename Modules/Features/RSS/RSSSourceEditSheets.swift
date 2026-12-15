@@ -103,8 +103,7 @@ struct EditRSSSourceSheet: View {
             }
             .alert(localized("無法解析此網址"), isPresented: $showUnreachableConfirm) {
                 Button(localized("仍要儲存"), role: .destructive) {
-                    commit()
-                    dismiss()
+                    if commit() { dismiss() }
                 }
                 Button(localized("取消"), role: .cancel) {}
             } message: {
@@ -127,8 +126,7 @@ struct EditRSSSourceSheet: View {
 
         // Name / folder-only edits don't need a network round-trip.
         guard trimmedURL != source.url else {
-            commit()
-            dismiss()
+            if commit() { dismiss() }
             return
         }
 
@@ -147,8 +145,9 @@ struct EditRSSSourceSheet: View {
             return
         }
 
+        // The new feed's articles go under this subscription only once it points at that feed.
+        guard commit() else { return }
         store.clearFeedMetadata(for: source.id)
-        commit()
         store.applyResolvedFeedURL(fetcher.resolvedFeedURL, homepageURL: fetcher.resolvedHomepageURL, to: source.id)
         if let response = fetcher.response {
             store.applyFeedResponse(response, for: source.id)
@@ -173,14 +172,21 @@ struct EditRSSSourceSheet: View {
         return updated
     }
 
-    private func commit() {
+    /// Saves the edit; false, with the reason on the sheet, when it was refused.
+    private func commit() -> Bool {
         var updated = updatedSource()
         if trimmedURL != source.url {
             // The favicon/home page belonged to the old feed — let them re-resolve.
             updated.faviconURL = nil
             updated.homepageURL = nil
         }
-        store.updateSource(updated)
+        do {
+            try store.updateSource(updated)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 }
 

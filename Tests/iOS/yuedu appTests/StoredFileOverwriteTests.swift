@@ -64,6 +64,32 @@ struct StoredFileOverwriteTests {
         #expect(Set(store.sources.map(\.bookSourceUrl)) == Set(expected))
     }
 
+    @Test("a source added while the library's first read is still running waits for that read, and an unreadable file refuses it")
+    func additionDuringTheFirstReadWaitsForIt() async throws {
+        let file = directory.appendingPathComponent("book_sources.json")
+        let original = try JSONEncoder().encode([Self.source(1)])
+        try original.write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+        let gate = DispatchSemaphore(value: 0)
+        let store = BookSourceStore(directory: directory) { url in
+            gate.wait()
+            return BookSourceStore.readLibrary(at: url)
+        }
+
+        // The read finishes while the addition is under way.
+        DispatchQueue.global().async { gate.signal() }
+        do {
+            try store.add(Self.source(2))
+            Issue.record("a source was taken before the library's first read had finished")
+        } catch BookSourceStore.ImportError.libraryUnreadable {}
+        store.waitForQueuedWrites()
+
+        #expect(store.sources.isEmpty)
+        Self.makeReadable(file)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
     @Test("a source library that does not decode is kept aside before the next edit writes")
     func undecodableSourceLibraryIsKeptAside() async throws {
         let file = directory.appendingPathComponent("book_sources.json")
@@ -128,6 +154,40 @@ struct StoredFileOverwriteTests {
         let saved = try JSONDecoder().decode([ReadingBook].self, from: Data(contentsOf: shelf))
         #expect(Set(saved.map(\.id)) == [remote.id, other.id])
         #expect(saved.first { $0.id == other.id }?.bookmarks.count == 1)
+    }
+
+    @Test("a copy kept as a version while the reading records cannot be read stays a shelf book of its own")
+    func versionKeptWhileReadingRecordsAreUnreadableStaysAShelfBook() throws {
+        let local = ReadingBook(title: "同一部作品", author: "作者", source: "local_epub", contentFilename: "")
+        let online = ReadingBook(title: "同一部作品", author: "作者", source: "local_epub", contentFilename: "")
+        let shelf = directory.appendingPathComponent("books_meta.json")
+        try JSONEncoder().encode([local, online]).write(to: shelf)
+        let reading = BookStore.readingMetadataFileURL(forShelf: shelf)
+        try JSONEncoder().encode([ReadingBook]()).write(to: reading)
+        try Self.makeUnreadable(reading)
+        defer { Self.makeReadable(reading) }
+
+        let store = BookStore(metadataFileURL: shelf)
+        // 換源 keeps the local copy beside the online one as its version, off the shelf: in the
+        // file that could not be read.
+        ShelfWorkMerger(store: store, positionStore: JSONFileReadingPositionStore()).keep(local.id, beside: online.id)
+        store.saveMetaImmediately()
+        store.waitForQueuedWrites()
+
+        let saved = try JSONDecoder().decode([ReadingBook].self, from: Data(contentsOf: shelf))
+        let kept = try #require(saved.first { $0.id == local.id })
+        #expect(kept.isInBookshelf)
+        #expect(kept.versionOf == nil)
+
+        // The next launch reads both files and merges the two shelf copies of the work again:
+        // neither may end up a version of itself, which `BookStore.delete` follows forever.
+        Self.makeReadable(reading)
+        let relaunched = BookStore(metadataFileURL: shelf)
+        ShelfWorkMerger(store: relaunched, positionStore: JSONFileReadingPositionStore()).keep(online.id, beside: local.id)
+        #expect(relaunched.readingBook(id: local.id)?.versionOf != local.id)
+        #expect(relaunched.readingBook(id: online.id)?.versionOf == local.id)
+        relaunched.flushPendingMetadataSave()
+        relaunched.waitForQueuedWrites()
     }
 
     @Test("a bookmark on a shelf book is saved while the reading records cannot be read")
@@ -213,6 +273,49 @@ struct StoredFileOverwriteTests {
         #expect(try Data(contentsOf: pins) == original)
     }
 
+    @Test("a pin is refused while the pins cannot be read, and the library's order stays as it was")
+    func pinRefusedWhilePinsAreUnreadable() async throws {
+        let library = directory.appendingPathComponent("book_sources.json")
+        let first = Self.source(1), second = Self.source(2)
+        let originalLibrary = try JSONEncoder().encode([first, second])
+        try originalLibrary.write(to: library)
+        let pins = directory.appendingPathComponent("book_source_pins.json")
+        try JSONEncoder().encode([UUID: SourcePinRecord]()).write(to: pins)
+        try Self.makeUnreadable(pins)
+        defer { Self.makeReadable(pins) }
+
+        let store = BookSourceStore(directory: directory)
+        await store.waitUntilLoaded()
+        store.pinToTop(id: second.id)
+        store.waitForQueuedWrites()
+
+        #expect(store.sources.map(\.id) == [first.id, second.id])
+        #expect(store.pinRecord(for: second.id) == nil)
+        #expect(try Data(contentsOf: library) == originalLibrary)
+    }
+
+    @Test("pins that read again take the next pin on top of what they hold")
+    func pinsReadableAgainTakeTheNextPin() async throws {
+        let library = directory.appendingPathComponent("book_sources.json")
+        let first = Self.source(1), second = Self.source(2), third = Self.source(3)
+        try JSONEncoder().encode([first, second, third]).write(to: library)
+        let pins = directory.appendingPathComponent("book_source_pins.json")
+        try JSONEncoder().encode([third.id: SourcePinRecord(position: .bottom, originalIndex: 0)]).write(to: pins)
+        try Self.makeUnreadable(pins)
+        defer { Self.makeReadable(pins) }
+        let store = BookSourceStore(directory: directory)
+        await store.waitUntilLoaded()
+
+        // The device unlocked after a launch that could not read the pins.
+        Self.makeReadable(pins)
+        store.pinToTop(id: second.id)
+        store.waitForQueuedWrites()
+
+        let saved = try JSONDecoder().decode([UUID: SourcePinRecord].self, from: Data(contentsOf: pins))
+        #expect(saved[second.id]?.position == .top)
+        #expect(saved[third.id]?.position == .bottom)
+    }
+
     // MARK: RSS
 
     @Test("adding or importing a feed while the subscriptions cannot be read is refused, and the file is kept")
@@ -252,6 +355,31 @@ struct StoredFileOverwriteTests {
         let saved = try JSONDecoder().decode([RSSSource].self, from: Data(contentsOf: file))
         #expect(Set(saved.map(\.id)) == ["kept", "new"])
         #expect(Set(store.sources.map(\.id)) == ["kept", "new"])
+    }
+
+    @Test("renaming a feed is saved while only the folders cannot be read; moving it into a folder is refused")
+    func feedEditNeedsOnlyTheFilesItChanges() throws {
+        let sourcesFile = directory.appendingPathComponent("rss_sources.json")
+        try JSONEncoder().encode([RSSSource(id: "feed", name: "Feed", url: "https://feed.example/rss")]).write(to: sourcesFile)
+        let foldersFile = directory.appendingPathComponent("rss_folders.json")
+        try JSONEncoder().encode([RSSFolder]()).write(to: foldersFile)
+        try Self.makeUnreadable(foldersFile)
+        defer { Self.makeReadable(foldersFile) }
+        let store = RSSStore(storageDirectory: directory)
+
+        var renamed = try #require(store.sources.first)
+        renamed.name = "Renamed"
+        try store.updateSource(renamed)
+        var moved = renamed
+        moved.sourceGroup = "新資料夾"
+        #expect(throws: RSSStore.FileUnreadable.self) {
+            try store.updateSource(moved)
+        }
+
+        let saved = try JSONDecoder().decode([RSSSource].self, from: Data(contentsOf: sourcesFile))
+        #expect(saved.map(\.name) == ["Renamed"])
+        #expect(saved.first?.sourceGroup == nil)
+        #expect(store.sources.first?.sourceGroup == nil)
     }
 
     @Test("RSS read states that do not decode are kept aside before the next edit writes")
@@ -415,6 +543,30 @@ struct StoredFileOverwriteTests {
 
         Self.makeReadable(file)
         #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test("reading stats that read again keep the sessions finished meanwhile")
+    func statsReadableAgainKeepTheNewSessions() throws {
+        let file = directory.appendingPathComponent("reading_stats.json")
+        let kept = ReadingSession(id: UUID(), bookId: "kept", bookTitle: "Kept", startDate: Date(timeIntervalSince1970: 100),
+                                  duration: 60, charactersRead: 75)
+        try JSONEncoder().encode([kept]).write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+        let store = ReadingStatsStore(fileURL: file)
+        let first = ReadingSession(id: UUID(), bookId: "first", bookTitle: "First",
+                                   startDate: Date(timeIntervalSince1970: 200), duration: 30, charactersRead: 10)
+        store.recordSession(first)
+
+        // The device unlocked after a launch that could not read the file.
+        Self.makeReadable(file)
+        let second = ReadingSession(id: UUID(), bookId: "second", bookTitle: "Second",
+                                    startDate: Date(timeIntervalSince1970: 300), duration: 20, charactersRead: 5)
+        store.recordSession(second)
+
+        let saved = try JSONDecoder().decode([ReadingSession].self, from: Data(contentsOf: file))
+        #expect(Set(saved.map(\.id)) == [kept.id, first.id, second.id])
+        #expect(Set(store.sessions.map(\.id)) == [kept.id, first.id, second.id])
     }
 
     // MARK: StoredFile
