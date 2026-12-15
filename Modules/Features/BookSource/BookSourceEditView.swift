@@ -12,7 +12,8 @@ import UIKit
 struct BookSourceEditView: View {
     @State private var source: BookSource
     private let original: BookSource
-    let onSave: (BookSource) -> Void
+    /// Throws when the source could not be stored: the editor stays open with the draft.
+    let onSave: (BookSource) throws -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Bindable private var gs = GlobalSettings.shared
@@ -24,6 +25,7 @@ struct BookSourceEditView: View {
     @State private var showVariables = false
     @State private var showDiscardConfirm = false
     @State private var pasteFeedback: String? = nil
+    @State private var saveError: String? = nil
 
     enum EditTab: String, CaseIterable, Identifiable {
         case base = "基本"
@@ -35,7 +37,7 @@ struct BookSourceEditView: View {
         var id: String { rawValue }
     }
 
-    init(source: BookSource, onSave: @escaping (BookSource) -> Void) {
+    init(source: BookSource, onSave: @escaping (BookSource) throws -> Void) {
         _source = State(initialValue: source)
         original = source
         self.onSave = onSave
@@ -163,6 +165,12 @@ struct BookSourceEditView: View {
                 }
             } message: {
                 Text(pasteFeedback ?? localized("尚未保存，是否繼續編輯？"))
+            }
+            .alert(saveError ?? "", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button(localized("確定"), role: .cancel) { saveError = nil }
             }
         }
     }
@@ -301,8 +309,12 @@ struct BookSourceEditView: View {
         if gs.bookSourceAutoComplete {
             toSave = Self.applyAutoComplete(toSave)
         }
-        onSave(toSave)
-        dismiss()
+        do {
+            try onSave(toSave)
+            dismiss()
+        } catch {
+            saveError = error.localizedDescription
+        }
     }
 
     /// Legado's ruleComplete() pass: every field tagged with a completion type is

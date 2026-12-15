@@ -406,7 +406,11 @@ private struct RSSArticleReaderPreview: View {
         RSSArticleReaderView(articleID: articleID)
             .onAppear {
                 if !store.sources.contains(where: { $0.id == source.id }) {
-                    store.addSource(source)
+                    do {
+                        try store.addSource(source)
+                    } catch {
+                        AppLogger.error("Preview feed was not added", error: error)
+                    }
                 }
                 if store.article(id: articleID) == nil {
                     store.mergeFetchedItems([

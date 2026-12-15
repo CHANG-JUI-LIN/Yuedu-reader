@@ -656,6 +656,7 @@
 "選取 OPML 文件" = "Choose OPML File…";
 "已匯入 %d 個訂閱源" = "Imported %d feeds.";
 "OPML 匯入失敗：%@" = "Couldn't import OPML: %@";
+"RSS.Error.FileUnreadable" = "The feeds file can't be read right now, so nothing was saved.";
 "OPML 匯出失敗：%@" = "Couldn't export OPML: %@";
 "OPML 中沒有找到 RSS 訂閱源" = "No RSS feeds were found in the OPML file.";
 "全文" = "Full Text";
@@ -4398,6 +4399,7 @@
 "這本 EPUB 缺少需要的檔案" = "This EPUB is missing a file it needs.";
 "無法讀取這本 EPUB 裡的檔案" = "Couldn't read a file inside this EPUB.";
 "無法解析來源配置資料" = "Couldn't parse the source data.";
+"BookSource.Error.LibraryUnreadable" = "The sources file can't be read right now, so nothing was saved.";
 "無法解析來源配置資料：%@" = "Couldn't parse the source data: %@";
 "%@ 格式經過加密，無法直接匯入。請用原本的 App 匯出成 JSON 或 TXT。" = "The %@ format is encrypted and can't be imported directly. Export it as JSON or TXT from the app it came from.";
 "找不到分享過來的檔案" = "Couldn't find the shared file.";
@@ -4732,6 +4734,7 @@
 "還原失敗" = "Restore Failed";
 "LocalBackup.Error.NotABackup" = "This file isn't a Yuedu backup.";
 "LocalBackup.Error.ShelfBusy" = "The shelf is changing. Please try again in a moment.";
+"LocalBackup.Error.ShelfUnreadable" = "The shelf file can't be read right now, so nothing was restored.";
 "LocalBackup.Error.TooLarge" = "The backup file is too large to restore.";
 "Legado 字典規則 JSON 網址" = "Legado dictionary rule JSON URL";
 "字典" = "Dictionary";

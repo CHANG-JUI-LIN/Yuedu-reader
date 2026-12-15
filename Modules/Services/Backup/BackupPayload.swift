@@ -141,6 +141,12 @@ enum BackupPayload {
     ///   each device keeps for itself (downloads, update badges) stay. Nil before the app has
     ///   bound one, when the file is written for the next launch to read.
     static func apply(_ files: [String: Data], bookStore: BookStore?) async throws {
+        // A shelf this launch could not read takes no merge (`syncAppliesAreStored`): stopped
+        // here, before any store is restored, rather than after the sources.
+        if files[FileName.books] != nil, let bookStore,
+           await !MainActor.run(body: { bookStore.syncAppliesAreStored }) {
+            throw BackupError.shelfUnreadable
+        }
         if let data = files[FileName.bookSources] {
             let sources = try JSONDecoder().decode([BookSource].self, from: data)
             try data.write(to: StorageLocations.bookSourcesFile, options: .atomic)
@@ -205,8 +211,9 @@ enum BackupPayload {
             let (snapshot, revision) = await MainActor.run { (store.snapshotForSync(books), store.mutationRevision) }
             guard let snapshot else { continue }
             let prepared = try await BookStore.encodeSyncSnapshot(snapshot)
-            let applied = await MainActor.run { store.applySyncSnapshot(prepared) }
+            let (applied, stored) = await MainActor.run { (store.applySyncSnapshot(prepared), store.syncAppliesAreStored) }
             if applied { return }
+            guard stored else { throw BackupError.shelfUnreadable }
             AppLogger.sync("⟐ backup restore: shelf moved during the merge (revision \(revision)); merging again", level: .notice)
         }
         throw BackupError.shelfBusy
@@ -265,6 +272,9 @@ enum BackupError: LocalizedError {
     case notABackup
     /// The shelf kept changing while a restore merged into it.
     case shelfBusy
+    /// The shelf's files could not be read this launch, so the backup's shelf would not be
+    /// stored. Nothing was restored.
+    case shelfUnreadable
     /// The archive expands past what a backup can hold.
     case tooLarge
 
@@ -272,6 +282,7 @@ enum BackupError: LocalizedError {
         switch self {
         case .notABackup: return localized("LocalBackup.Error.NotABackup")
         case .shelfBusy: return localized("LocalBackup.Error.ShelfBusy")
+        case .shelfUnreadable: return localized("LocalBackup.Error.ShelfUnreadable")
         case .tooLarge: return localized("LocalBackup.Error.TooLarge")
         }
     }

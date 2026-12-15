@@ -305,7 +305,7 @@ private struct BookSourceAddFlowPresentations: ViewModifier {
             .sheet(isPresented: $flow.showsEditor) {
                 AdaptiveSheetContainer(maxWidth: DSLayout.readableExpandedWidth) {
                     BookSourceEditView(source: BookSource()) { source in
-                        flow.store.add(source)
+                        try flow.store.add(source)
                     }
                 }
             }

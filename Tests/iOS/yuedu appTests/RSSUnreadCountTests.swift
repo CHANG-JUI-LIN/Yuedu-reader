@@ -19,7 +19,7 @@ struct RSSUnreadCountTests {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         for feed in 0..<50 {
             let source = RSSSource(id: "feed-\(feed)", name: "Feed \(feed)", url: "https://feed.example/\(feed)")
-            store.addSource(source)
+            try store.addSource(source)
             let items = (0..<200).map { index in
                 RSSItem(
                     id: "https://example.com/\(feed)/\(index)", title: "Item \(index)",

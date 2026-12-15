@@ -296,11 +296,11 @@ final class SharedImportQueueDrainer: ObservableObject {
         importBookFile: ((URL) async throws -> Int)? = nil,
         importOPMLData: @escaping (Data) throws -> Int = { data in
             let sources = try RSSOPMLParser.parse(data: data)
-            return RSSStore.shared.addSourcesReturningAdded(sources).count
+            return try RSSStore.shared.addSourcesReturningAdded(sources).count
         },
         importLegadoRSSData: @escaping (Data) throws -> Int = { data in
             let sources = try LegadoSourceJSONParser.parse(data: data)
-            return RSSStore.shared.addSourcesReturningAdded(sources).count
+            return try RSSStore.shared.addSourcesReturningAdded(sources).count
         },
         importReplaceRuleData: @escaping (Data) throws -> Int = {
             try ReplaceRuleStore.shared.importFromLegadoData($0)

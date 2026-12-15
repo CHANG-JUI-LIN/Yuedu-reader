@@ -130,7 +130,6 @@ extension BookStore {
             return false
         }
         replaceRecords(prepared.snapshot.records)
-        shelfReadIsIncomplete = false
         cancelPendingMetadataSave()
         let bookIDs = Set(records.map(\.id))
         if recordsLoadedCompletely {

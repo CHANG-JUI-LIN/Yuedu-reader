@@ -20,7 +20,7 @@ struct RSSHomeRowVoiceOverActionsTests {
     @Test func eachRowOffersItsSwipeActionsOnce() async throws {
         let store = RSSStore.shared
         store.seedForTesting()
-        _ = store.addFolder(named: Self.folderName)
+        _ = try store.addFolder(named: Self.folderName)
         // Shown, whatever the simulator was left with.
         let defaults = UserDefaults.standard
         let keys = ["rss_main_feed_hide_read_feeds", "rss_main_feed_local_expanded"]

@@ -287,7 +287,7 @@ struct BookSourceStoreTests {
     }
 
     @Test("add() never lands above a 置頂 source")
-    func addRespectsTopPin() {
+    func addRespectsTopPin() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -299,7 +299,7 @@ struct BookSourceStoreTests {
         var newcomer = BookSource()
         newcomer.bookSourceName = "New"
         newcomer.bookSourceUrl = "https://example.com/new"
-        store.add(newcomer)
+        try store.add(newcomer)
 
         #expect(store.sources.map(\.id)
             == [sources[2].id, newcomer.id, sources[0].id, sources[1].id])

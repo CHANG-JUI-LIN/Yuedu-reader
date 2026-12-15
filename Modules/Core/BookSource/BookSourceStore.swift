@@ -158,12 +158,6 @@ class BookSourceStore: @MainActor ObservableObject {
     /// else (`StoredFile`): edits then stay in memory, and the file is left as it is.
     /// Decided by every read of the file — the launch read, and `reloadFromDisk`.
     private nonisolated let writesAllowed = OSAllocatedUnfairLock(initialState: true)
-    private nonisolated let incompleteRead = OSAllocatedUnfairLock(initialState: false)
-    /// Whether the library in memory may lack sources the file held: it was there and did not
-    /// read or decode. A sync then must not read what is missing as deleted here
-    /// (`ICloudSyncManager.mergeType(localIsIncomplete:)`). Cleared once a sync has put the
-    /// cloud's sources in, and by a restore.
-    nonisolated var readIsIncomplete: Bool { incompleteRead.withLock { $0 } }
     private var loadWaiters: [([BookSource]) -> Void] = []
 
     nonisolated var isLoaded: Bool { loadState.withLock { $0.applied } }
@@ -177,7 +171,6 @@ class BookSourceStore: @MainActor ObservableObject {
             let load = readLibrary(url)
             let read = load.value ?? []
             self?.writesAllowed.withLock { $0 = load.writesAllowed }
-            self?.incompleteRead.withLock { $0 = load.lostContents }
             self?.snapshot.withLock {
                 $0.library = read
                 $0.positions = nil
@@ -326,7 +319,8 @@ class BookSourceStore: @MainActor ObservableObject {
     // over 50,000 sources would have spent minutes there. Every method below edits one
     // local copy and assigns it once — one copy, one notification, one save.
 
-    func add(_ source: BookSource) {
+    func add(_ source: BookSource) throws {
+        guard libraryTakesChanges() else { throw ImportError.libraryUnreadable }
         var stamped = source
         // Stamp the local-modification clock so this creation wins the iCloud sync merge
         // (see importSources for why lastUpdateTime doubles as the last-write-wins clock).
@@ -344,6 +338,7 @@ class BookSourceStore: @MainActor ObservableObject {
     }
 
     func update(_ source: BookSource) {
+        guard libraryTakesChanges() else { return }
         var current = sources
         if let idx = current.firstIndex(where: { $0.id == source.id }) {
             // Nothing to save when only the clock would move: the save rewrites the whole
@@ -366,6 +361,7 @@ class BookSourceStore: @MainActor ObservableObject {
 
     @discardableResult
     func delete(ids: Set<UUID>) -> Int {
+        guard libraryTakesChanges() else { return 0 }
         guard !ids.isEmpty else { return 0 }
         var updated = sources
         let removedCount = Self.remove(ids, from: &updated)
@@ -393,6 +389,7 @@ class BookSourceStore: @MainActor ObservableObject {
     }
 
     func toggle(id: UUID) {
+        guard libraryTakesChanges() else { return }
         var current = sources
         if let idx = current.firstIndex(where: { $0.id == id }) {
             current[idx].enabled.toggle()
@@ -415,6 +412,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// local array already preserves this device's order — so a reorder must not register
     /// as an edit and churn the sync.
     func pinToTop(id: UUID) {
+        guard libraryTakesChanges() else { return }
         guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
         let originalIndex = pinRecords[id]?.originalIndex ?? idx
         var reordered = sources
@@ -434,6 +432,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// the newest bottom pin sits at the group's head, right against the rest of the list.
     /// See `pinToTop(id:)` for the ordering and sync-clock contract.
     func pinToBottom(id: UUID) {
+        guard libraryTakesChanges() else { return }
         guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
         let originalIndex = pinRecords[id]?.originalIndex ?? idx
         var reordered = sources
@@ -454,6 +453,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// or after the last unpinned source when everything else is pinned. Pins ahead in the
     /// array shift indices, so the position clamps naturally when the list shrank meanwhile.
     func unpin(id: UUID) {
+        guard libraryTakesChanges() else { return }
         guard let record = pinRecords[id],
               let idx = sources.firstIndex(where: { $0.id == id }) else { return }
         updatePins { $0.removeValue(forKey: id) }
@@ -524,6 +524,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// `lastUpdateTime`: an automated measurement
     /// shouldn't win the sync merge (same contract as `setEnabled`).
     func setRespondTime(id: UUID, ms: Int64) {
+        guard libraryTakesChanges() else { return }
         setRespondTimes([id: ms])
     }
 
@@ -535,6 +536,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// **entire** source file, and republished the whole `@Published` array — three
     /// thousand times. One pass, one save.
     func setRespondTimes(_ times: [UUID: Int64]) {
+        guard libraryTakesChanges() else { return }
         recordCheckResults(respondTimes: times, marks: [:])
     }
 
@@ -542,6 +544,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// and `// Error:` comment Legado writes onto a checked source (`BookSourceCheckMarks`).
     /// One change and one save, with no `lastUpdateTime` bump, like `setRespondTimes`.
     func recordCheckResults(respondTimes: [UUID: Int64], marks: [UUID: BookSourceCheckMarks]) {
+        guard libraryTakesChanges() else { return }
         guard !respondTimes.isEmpty || !marks.isEmpty else { return }
         var updated = sources
         let timed = Self.applyRespondTimes(respondTimes, to: &updated)
@@ -589,6 +592,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// contract — no `lastUpdateTime` bump — but one save instead of one per source,
     /// which matters when a run disables hundreds of sources out of a large pack.
     func setEnabled(ids: Set<UUID>, enabled: Bool) {
+        guard libraryTakesChanges() else { return }
         guard !ids.isEmpty else { return }
         var updated = sources
         guard Self.applyEnabled(enabled, to: ids, in: &updated) else { return }
@@ -624,6 +628,7 @@ class BookSourceStore: @MainActor ObservableObject {
         disable: Set<UUID>,
         delete: Set<UUID>
     ) -> Int {
+        guard libraryTakesChanges() else { return 0 }
         var updated = sources
         let timed = Self.applyRespondTimes(respondTimes, to: &updated)
         let marked = Self.applyCheckMarks(marks, to: &updated)
@@ -643,6 +648,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// win the iCloud sync merge — and saves once instead of once per source, which is what
     /// separates it from the health checker's `setEnabled(id:enabled:)`.
     func setEnabledByUser(ids: Set<UUID>, enabled: Bool) {
+        guard libraryTakesChanges() else { return }
         guard !ids.isEmpty else { return }
         let now = Self.currentMillis()
         var updated = sources
@@ -673,6 +679,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// Group membership is source content, so this advances the sync clock — otherwise the
     /// last-write-wins merge would resurrect the old group name from another device.
     func replaceGroup(_ old: String, with new: String, ids: Set<UUID>) {
+        guard libraryTakesChanges() else { return }
         guard !ids.isEmpty else { return }
         let old = old.trimmingCharacters(in: .whitespacesAndNewlines)
         let joining = BookSourceCheckMarks.groups(in: new)
@@ -723,6 +730,7 @@ class BookSourceStore: @MainActor ObservableObject {
     /// contract as `setGroup`). Returns how many sources changed group.
     @discardableResult
     func groupByDomain() -> Int {
+        guard libraryTakesChanges() else { return 0 }
         let now = Self.currentMillis()
         var updated = sources
         var changed = 0
@@ -914,6 +922,7 @@ class BookSourceStore: @MainActor ObservableObject {
         route: BookSourceImportRoute = .direct
     ) throws -> Int {
         guard !imported.isEmpty else { throw ImportError.parseError }
+        guard libraryTakesChanges() else { throw ImportError.libraryUnreadable }
         // iCloud/Firestore sync merges book sources last-write-wins, using `lastUpdateTime` as
         // the per-item clock (ties/older-remote win). A source's author-declared `lastUpdateTime`
         // is baked into the JSON — it is NOT a "modified locally now" time — so a freshly imported
@@ -1236,15 +1245,22 @@ class BookSourceStore: @MainActor ObservableObject {
         replaceSources(Self.dedupedByURL(syncedSources))
         prunePins()
         save(reason: "sync")
-        incompleteRead.withLock { $0 = false }
         return true
     }
 
-    /// A sync found the library and the cloud in agreement: what this launch could not read
-    /// is in the cloud or nowhere, so a deletion made from now on is one.
-    func markReconciledWithSync(expectedMutationRevision: Int) {
-        guard mutationRevision == expectedMutationRevision else { return }
-        incompleteRead.withLock { $0 = false }
+    /// Whether the library may take a change. While the file holds sources this launch could
+    /// not read (`writesAllowed`), memory holds none of them, and a change kept only there
+    /// would be gone at the next launch: the file is read again — a launch before the
+    /// device's first unlock reads nothing — and what it holds now is put in before the
+    /// change. One that still does not read refuses the change.
+    private func libraryTakesChanges() -> Bool {
+        guard !writesAllowed.withLock({ $0 }) else { return true }
+        reloadFromDisk()
+        guard writesAllowed.withLock({ $0 }) else {
+            AppLogger.cache("⟐ book sources not changed: the file still cannot be read")
+            return false
+        }
+        return true
     }
 
     /// Puts in the sources of a restored file that was just written whole and decoded: the
@@ -1252,7 +1268,6 @@ class BookSourceStore: @MainActor ObservableObject {
     func replaceSourcesWithRestoredFile(_ restored: [BookSource]) {
         ensureLoaded()
         writesAllowed.withLock { $0 = true }
-        incompleteRead.withLock { $0 = false }
         replaceSources(restored)
     }
 
@@ -1262,7 +1277,6 @@ class BookSourceStore: @MainActor ObservableObject {
         ensureLoaded()
         let load = Self.readLibrary(at: fileURL)
         writesAllowed.withLock { $0 = load.writesAllowed }
-        incompleteRead.withLock { $0 = load.lostContents }
         replaceSources(load.value ?? [])
         prunePins()
     }
@@ -1419,6 +1433,8 @@ class BookSourceStore: @MainActor ObservableObject {
         case encryptedFormat(String)
         case tooLarge(Int)
         case notUTF8
+        /// The library file could not be read this launch, and still cannot: nothing is written.
+        case libraryUnreadable
 
         var errorDescription: String? {
             switch self {
@@ -1429,6 +1445,7 @@ class BookSourceStore: @MainActor ObservableObject {
                     ByteCountFormatter.string(fromByteCount: Int64(BookSourceStore.maxImportBytes), countStyle: .file)
                 )
             case .notUTF8: return localized("檔案不是 UTF-8 編碼，無法讀取來源配置。")
+            case .libraryUnreadable: return localized("BookSource.Error.LibraryUnreadable")
             case .invalidData: return localized("無法讀取來源配置資料")
             case .parseError: return localized("無法解析來源配置資料")
             // The decoder's own words name the key or value a source's author has to fix.

@@ -18,8 +18,8 @@ struct StoredFileOverwriteTests {
 
     // MARK: 來源配置
 
-    @Test("a source library that cannot be read is not written over by the next edit")
-    func unreadableSourceLibraryIsNotWrittenOver() async throws {
+    @Test("adding or importing a source while the library cannot be read is refused, and the file is kept")
+    func unreadableSourceLibraryRefusesAdditions() async throws {
         let file = directory.appendingPathComponent("book_sources.json")
         let original = try JSONEncoder().encode([Self.source(1), Self.source(2)])
         try original.write(to: file)
@@ -28,11 +28,40 @@ struct StoredFileOverwriteTests {
 
         let store = BookSourceStore(directory: directory)
         await store.waitUntilLoaded()
-        store.add(Self.source(3))
+        do {
+            try store.add(Self.source(3))
+            Issue.record("an added source was taken while the library could not be read")
+        } catch BookSourceStore.ImportError.libraryUnreadable {}
+        let imported = String(decoding: try JSONEncoder().encode([Self.source(4)]), as: UTF8.self)
+        do {
+            try store.importFromJSON(imported)
+            Issue.record("an import was taken while the library could not be read")
+        } catch BookSourceStore.ImportError.libraryUnreadable {}
         store.waitForQueuedWrites()
 
+        #expect(store.sources.isEmpty)
         Self.makeReadable(file)
         #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test("a source library that reads again takes the next addition on top of what it holds")
+    func sourceLibraryReadableAgainTakesAdditions() async throws {
+        let file = directory.appendingPathComponent("book_sources.json")
+        try JSONEncoder().encode([Self.source(1), Self.source(2)]).write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+        let store = BookSourceStore(directory: directory)
+        await store.waitUntilLoaded()
+
+        // The device unlocked after a launch that could not read the file.
+        Self.makeReadable(file)
+        try store.add(Self.source(3))
+        store.waitForQueuedWrites()
+
+        let saved = try JSONDecoder().decode([BookSource].self, from: Data(contentsOf: file))
+        let expected = [Self.source(1), Self.source(2), Self.source(3)].map(\.bookSourceUrl)
+        #expect(Set(saved.map(\.bookSourceUrl)) == Set(expected))
+        #expect(Set(store.sources.map(\.bookSourceUrl)) == Set(expected))
     }
 
     @Test("a source library that does not decode is kept aside before the next edit writes")
@@ -43,7 +72,7 @@ struct StoredFileOverwriteTests {
 
         let store = BookSourceStore(directory: directory)
         await store.waitUntilLoaded()
-        store.add(Self.source(3))
+        try store.add(Self.source(3))
         store.waitForQueuedWrites()
 
         #expect(try keptCopies(of: "book_sources") == [original])
@@ -63,49 +92,42 @@ struct StoredFileOverwriteTests {
         Self.makeReadable(file)
         try JSONEncoder().encode([Self.source(2)]).write(to: file)
         store.replaceSourcesWithRestoredFile([Self.source(2)])
-        store.add(Self.source(3))
+        try store.add(Self.source(3))
         store.waitForQueuedWrites()
 
         let saved = try JSONDecoder().decode([BookSource].self, from: Data(contentsOf: file))
         #expect(Set(saved.map(\.bookSourceUrl)) == Set([Self.source(2), Self.source(3)].map(\.bookSourceUrl)))
     }
 
-    @Test("a source library that did not decode is merged as incomplete until a sync fills it")
-    func undecodableSourceLibraryIsIncompleteForSync() async throws {
-        try Data(#"[{"bookSourceUrl": 42}"#.utf8).write(to: directory.appendingPathComponent("book_sources.json"))
-        let store = BookSourceStore(directory: directory)
-        await store.waitUntilLoaded()
-        #expect(store.readIsIncomplete)
-
-        #expect(store.replaceSourcesFromSync([Self.source(1)]))
-        #expect(!store.readIsIncomplete)
-    }
-
     // MARK: 書架
 
-    @Test("a shelf book moved off the shelf is not written out while the reading records cannot be read")
-    func shelfIsNotWrittenWhileReadingRecordsAreUnreadable() throws {
-        var book = ReadingBook(title: "遠端書庫的書", author: "作者", source: "local_epub", contentFilename: "")
-        book.remoteSource = RemoteBookReference(
+    @Test("a book moved toward reading records that cannot be read stays in the shelf file, and the shelf still saves")
+    func movedBookStaysInTheShelfWhileReadingRecordsAreUnreadable() throws {
+        var remote = ReadingBook(title: "遠端書庫的書", author: "作者", source: "local_epub", contentFilename: "")
+        remote.remoteSource = RemoteBookReference(
             connectionID: "connection", entryID: "entry",
             format: RemoteLibraryFormat(url: try #require(URL(string: "https://example.com/book.epub")),
                                         fileExtension: "epub", mimeType: "application/epub+zip"))
+        let other = ReadingBook(title: "書架上的書", author: "作者", source: "local_epub", contentFilename: "")
         let shelf = directory.appendingPathComponent("books_meta.json")
-        let original = try JSONEncoder().encode([book])
-        try original.write(to: shelf)
+        try JSONEncoder().encode([remote, other]).write(to: shelf)
         let reading = BookStore.readingMetadataFileURL(forShelf: shelf)
         try JSONEncoder().encode([ReadingBook]()).write(to: reading)
         try Self.makeUnreadable(reading)
         defer { Self.makeReadable(reading) }
 
         let store = BookStore(metadataFileURL: shelf)
-        #expect(store.shelfReadIsIncomplete)
         // Taken off the shelf, a remote book stays as a reading record: in the file that
         // could not be read.
-        store.delete(bookId: book.id)
+        store.delete(bookId: remote.id)
+        store.addBookmark(bookId: other.id, bookmark: Bookmark(chapterIndex: 1, chapterTitle: "一",
+                                                               position: CoreTextReadingPosition(spineIndex: 1, charOffset: 2)))
+        store.saveMetaImmediately()
         store.waitForQueuedWrites()
 
-        #expect(try Data(contentsOf: shelf) == original)
+        let saved = try JSONDecoder().decode([ReadingBook].self, from: Data(contentsOf: shelf))
+        #expect(Set(saved.map(\.id)) == [remote.id, other.id])
+        #expect(saved.first { $0.id == other.id }?.bookmarks.count == 1)
     }
 
     @Test("a bookmark on a shelf book is saved while the reading records cannot be read")
@@ -146,38 +168,30 @@ struct StoredFileOverwriteTests {
         // Taken as applied, the shadow would hold a book on disk nowhere here, and the next
         // sync would delete it on every device.
         #expect(!store.applySyncSnapshot(prepared))
-        #expect(store.shelfReadIsIncomplete)
     }
 
-    @Test("a synced position is not written over a position file that cannot be read")
-    func syncedPositionIsNotWrittenOverAnUnreadableFile() throws {
-        let bookId = UUID().uuidString
-        let file = directory.appendingPathComponent("\(bookId).json")
-        let original = try JSONEncoder().encode(CoreTextReadingPosition(spineIndex: 7, charOffset: 300))
-        try original.write(to: file)
-        try Self.makeUnreadable(file)
-        defer { Self.makeReadable(file) }
+    @Test("a backup restore while the reading records cannot be read says so, and restores nothing")
+    func restoreWhileReadingRecordsAreUnreadableSaysSo() async throws {
+        let book = ReadingBook(title: "書架上的書", author: "作者", source: "local_epub", contentFilename: "")
+        let shelf = directory.appendingPathComponent("books_meta.json")
+        let original = try JSONEncoder().encode([book])
+        try original.write(to: shelf)
+        let reading = BookStore.readingMetadataFileURL(forShelf: shelf)
+        try JSONEncoder().encode([ReadingBook]()).write(to: reading)
+        try Self.makeUnreadable(reading)
+        defer { Self.makeReadable(reading) }
+        let store = BookStore(metadataFileURL: shelf)
 
-        let written = JSONFileReadingPositionStore(baseURL: directory).applySyncItems([
-            ReadingPositionSyncItem(bookId: bookId, position: CoreTextReadingPosition(spineIndex: 1, charOffset: 0))
-        ])
+        let restored = ReadingBook(title: "備份裡的書", author: "作者", source: "local_epub", contentFilename: "")
+        let files = [BackupPayload.FileName.books: try JSONEncoder().encode([restored])]
+        do {
+            try await BackupPayload.apply(files, bookStore: store)
+            Issue.record("the restore went on while the reading records could not be read")
+        } catch BackupError.shelfUnreadable {}
 
-        #expect(written == 0)
-        Self.makeReadable(file)
-        #expect(try Data(contentsOf: file) == original)
-    }
-
-    @Test("a source library that did not decode is complete once a sync finds it agrees with the cloud")
-    func agreeingSyncCompletesAnUndecodableSourceLibrary() async throws {
-        try Data(#"[{"bookSourceUrl": 42}"#.utf8).write(to: directory.appendingPathComponent("book_sources.json"))
-        let store = BookSourceStore(directory: directory)
-        await store.waitUntilLoaded()
-        #expect(store.readIsIncomplete)
-
-        store.markReconciledWithSync(expectedMutationRevision: store.mutationRevision &+ 1)
-        #expect(store.readIsIncomplete, "not after the library changed during the sync")
-        store.markReconciledWithSync(expectedMutationRevision: store.mutationRevision)
-        #expect(!store.readIsIncomplete)
+        store.waitForQueuedWrites()
+        #expect(store.books.map(\.id) == [book.id])
+        #expect(try Data(contentsOf: shelf) == original)
     }
 
     @Test("source pins that cannot be read are not pruned or written over")
@@ -201,8 +215,8 @@ struct StoredFileOverwriteTests {
 
     // MARK: RSS
 
-    @Test("RSS subscriptions that cannot be read are not written over by the next edit")
-    func unreadableRSSSubscriptionsAreNotWrittenOver() throws {
+    @Test("adding or importing a feed while the subscriptions cannot be read is refused, and the file is kept")
+    func unreadableRSSSubscriptionsRefuseAdditions() throws {
         let file = directory.appendingPathComponent("rss_sources.json")
         let original = try JSONEncoder().encode([
             RSSSource(id: "kept", name: "Kept", url: "https://kept.example/rss"),
@@ -212,10 +226,32 @@ struct StoredFileOverwriteTests {
         defer { Self.makeReadable(file) }
 
         let store = RSSStore(storageDirectory: directory)
-        store.addSource(RSSSource(id: "new", name: "New", url: "https://new.example/rss"))
+        #expect(throws: RSSStore.FileUnreadable.self) {
+            try store.addSource(RSSSource(id: "new", name: "New", url: "https://new.example/rss"))
+        }
+        #expect(throws: RSSStore.FileUnreadable.self) {
+            try store.addSourcesReturningAdded([RSSSource(id: "imported", name: "Imported", url: "https://imported.example/rss")])
+        }
 
+        #expect(store.sources.isEmpty)
         Self.makeReadable(file)
         #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test("RSS subscriptions that read again take the next feed on top of what they hold")
+    func rssSubscriptionsReadableAgainTakeAdditions() throws {
+        let file = directory.appendingPathComponent("rss_sources.json")
+        try JSONEncoder().encode([RSSSource(id: "kept", name: "Kept", url: "https://kept.example/rss")]).write(to: file)
+        try Self.makeUnreadable(file)
+        defer { Self.makeReadable(file) }
+        let store = RSSStore(storageDirectory: directory)
+
+        Self.makeReadable(file)
+        try store.addSource(RSSSource(id: "new", name: "New", url: "https://new.example/rss"))
+
+        let saved = try JSONDecoder().decode([RSSSource].self, from: Data(contentsOf: file))
+        #expect(Set(saved.map(\.id)) == ["kept", "new"])
+        #expect(Set(store.sources.map(\.id)) == ["kept", "new"])
     }
 
     @Test("RSS read states that do not decode are kept aside before the next edit writes")
@@ -341,21 +377,6 @@ struct StoredFileOverwriteTests {
 
         Self.makeReadable(file)
         #expect(try Data(contentsOf: file) == original)
-    }
-
-    @Test("a position file that does not read leaves the sync snapshot incomplete")
-    func unreadPositionLeavesTheSyncSnapshotIncomplete() throws {
-        let good = UUID().uuidString
-        try JSONEncoder().encode(CoreTextReadingPosition(spineIndex: 1, charOffset: 2))
-            .write(to: directory.appendingPathComponent("\(good).json"))
-        try Data("{ not json".utf8).write(to: directory.appendingPathComponent("\(UUID().uuidString).json"))
-
-        let snapshot = JSONFileReadingPositionStore(baseURL: directory).syncSnapshot()
-        #expect(snapshot.items.map(\.item.bookId) == [good])
-        #expect(!snapshot.allRead)
-
-        let none = JSONFileReadingPositionStore(baseURL: directory.appendingPathComponent("absent")).syncSnapshot()
-        #expect(none.items.isEmpty && none.allRead)
     }
 
     @Test("a position file that cannot be read is not replaced by the page the book opened at")

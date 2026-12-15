@@ -655,6 +655,7 @@
 "選取 OPML 文件" = "選取 OPML 檔案";
 "已匯入 %d 個訂閱源" = "已匯入 %d 個訂閱源";
 "OPML 匯入失敗：%@" = "OPML 匯入失敗：%@";
+"RSS.Error.FileUnreadable" = "訂閱檔目前讀不到，這次沒有存入。";
 "OPML 匯出失敗：%@" = "OPML 匯出失敗：%@";
 "OPML 中沒有找到 RSS 訂閱源" = "OPML 中沒有找到 RSS 訂閱源";
 "全文" = "全文";
@@ -4400,6 +4401,7 @@
 "這本 EPUB 缺少需要的檔案" = "這本 EPUB 缺少需要的檔案";
 "無法讀取這本 EPUB 裡的檔案" = "無法讀取這本 EPUB 裡的檔案";
 "無法解析來源配置資料" = "無法解析來源配置資料";
+"BookSource.Error.LibraryUnreadable" = "來源配置檔目前讀不到，這次沒有存入。";
 "無法解析來源配置資料：%@" = "無法解析來源配置資料：%@";
 "%@ 格式經過加密，無法直接匯入。請用原本的 App 匯出成 JSON 或 TXT。" = "%@ 格式經過加密，無法直接匯入。請用原本的 App 匯出成 JSON 或 TXT。";
 "找不到分享過來的檔案" = "找不到分享過來的檔案";
@@ -4734,6 +4736,7 @@
 "還原失敗" = "還原失敗";
 "LocalBackup.Error.NotABackup" = "這不是閱讀的備份檔。";
 "LocalBackup.Error.ShelfBusy" = "書架正在變動，請稍後再試。";
+"LocalBackup.Error.ShelfUnreadable" = "書架檔目前讀不到，沒有還原任何內容。";
 "LocalBackup.Error.TooLarge" = "備份檔過大，無法還原。";
 "Legado 字典規則 JSON 網址" = "Legado 字典規則 JSON 網址";
 "字典" = "字典";

@@ -52,7 +52,7 @@ struct RSSStoreTests {
     func refreshMergePreservesReadAndFavoriteState() throws {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         let source = RSSSource(id: "source-1", name: "BBC", url: "https://feed.example/rss")
-        store.addSource(source)
+        try store.addSource(source)
 
         let original = RSSItem(
             id: "https://example.com/article-1",
@@ -89,7 +89,7 @@ struct RSSStoreTests {
     func mergeToleratesDuplicateIDItems() throws {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         let source = RSSSource(id: "source-1", name: "BBC", url: "https://feed.example/rss")
-        store.addSource(source)
+        try store.addSource(source)
 
         // Real-world feeds fall back to link/title for uniqueID and routinely
         // emit duplicates. Before the fix, Dictionary(uniqueKeysWithValues:)
@@ -152,7 +152,7 @@ struct RSSStoreTests {
     func refreshMergeReportsNewUnreadArticles() throws {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         let source = RSSSource(id: "source-1", name: "BBC", url: "https://feed.example/rss")
-        store.addSource(source)
+        try store.addSource(source)
 
         let first = RSSItem(
             id: "https://example.com/first",
@@ -204,7 +204,7 @@ struct RSSStoreTests {
     func removingSourceClearsCachedArticlesAndStatuses() throws {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         let source = RSSSource(id: "source-1", name: "BBC", url: "https://feed.example/rss")
-        store.addSource(source)
+        try store.addSource(source)
 
         let item = RSSItem(
             id: "https://example.com/article-1",
@@ -370,7 +370,7 @@ struct RSSStoreTests {
     func feedResponseUpdatesSourceHomepageAndIconMetadata() throws {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         let source = RSSSource(id: "source-1", name: "https://feedx.net/rss/nytimes.xml", url: "https://feedx.net/rss/nytimes.xml")
-        store.addSource(source)
+        try store.addSource(source)
 
         let item = RSSItem(
             id: "https://cn.nytimes.com/business/20260424/china-renminbi-us-sanctions/",
@@ -405,7 +405,7 @@ struct RSSStoreTests {
     func searchMatchesArticleAndSourceText() throws {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         let source = RSSSource(id: "source-1", name: "BBC World", url: "https://feed.example/rss")
-        store.addSource(source)
+        try store.addSource(source)
         store.mergeFetchedItems([
             RSSItem(
                 id: "https://example.com/one",
@@ -490,7 +490,7 @@ struct RSSStoreTests {
     func notModifiedResponseKeepsCachedArticles() throws {
         let store = RSSStore(storageDirectory: try temporaryDirectory())
         let source = RSSSource(id: "source-1", name: "BBC", url: "https://feed.example/rss")
-        store.addSource(source)
+        try store.addSource(source)
         let item = RSSItem(
             id: "https://example.com/one",
             title: "Cached",
@@ -578,7 +578,7 @@ struct RSSStoreTests {
             sourceId: source.id
         )
 
-        store.addSource(source)
+        try store.addSource(source)
         store.mergeFetchedItems([item], for: source.id)
         store.updateReaderScrollY(articleId: item.id, scrollY: 480.5)
 
@@ -604,7 +604,7 @@ struct RSSStoreTests {
             sourceId: source.id
         )
 
-        store.addSource(source)
+        try store.addSource(source)
         store.mergeFetchedItems([item], for: source.id)
         store.updateFullText(
             articleId: item.id,

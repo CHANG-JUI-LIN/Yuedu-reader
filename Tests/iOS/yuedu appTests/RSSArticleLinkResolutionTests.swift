@@ -185,7 +185,7 @@ struct RSSArticleLinkResolutionTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let store = RSSStore(storageDirectory: directory)
         let source = RSSSource(id: "relative-feed", name: "No homepage", url: Self.feedURL)
-        store.addSource(source)
+        try store.addSource(source)
 
         let stored = RSSItem(id: id, title: "Post", link: id, sourceId: source.id)
         store.mergeFetchedItems([stored], for: source.id)

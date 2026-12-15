@@ -625,7 +625,7 @@ struct RSSListView: View {
 
             let data = try Data(contentsOf: url)
             let sources = try LegadoSourceJSONParser.parse(data: data)
-            let addedSources = store.addSourcesReturningAdded(sources)
+            let addedSources = try store.addSourcesReturningAdded(sources)
             importMessage = String(format: localized("已匯入 %d 個訂閱源"), addedSources.count)
             showImportResult = true
             Task { await refreshImportedSources(addedSources) }
@@ -662,7 +662,7 @@ struct RSSListView: View {
     private func importOPMLData(_ data: Data) {
         do {
             let sources = try RSSOPMLParser.parse(data: data)
-            let addedSources = store.addSourcesReturningAdded(sources)
+            let addedSources = try store.addSourcesReturningAdded(sources)
             importMessage = String(format: localized("已匯入 %d 個訂閱源"), addedSources.count)
             showImportResult = true
             Task { await refreshImportedSources(addedSources) }
@@ -1507,7 +1507,7 @@ struct ImportLegadoJSONURLSheet: View {
         do {
             let (data, _) = try await URLSession.trusting.data(from: url)
             let sources = try LegadoSourceJSONParser.parse(data: data)
-            let addedCount = store.addSources(sources)
+            let addedCount = try store.addSources(sources)
             message = String(format: localized("已匯入 %d 個訂閱源"), addedCount)
             showMessage = true
         } catch {
@@ -1531,6 +1531,7 @@ struct AddRSSSourceSheet: View {
     @State private var url = ""
     @State private var selectedFolderID = Self.rootFolderID
     @State private var isLoading = false
+    @State private var saveError: String?
 
     var body: some View {
         NavigationStack {
@@ -1586,6 +1587,12 @@ struct AddRSSSourceSheet: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
+            .alert(saveError ?? "", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button(localized("確定"), role: .cancel) { saveError = nil }
+            }
         }
     }
 
@@ -1623,7 +1630,12 @@ struct AddRSSSourceSheet: View {
             sortOrder: store.nextSourceSortOrder(in: folder),
             sourceGroup: folder?.name
         )
-        store.addSource(source)
+        do {
+            try store.addSource(source)
+        } catch {
+            saveError = error.localizedDescription
+            return
+        }
         await refreshInitialArticles(for: source)
         isPresented = false
     }
@@ -1648,6 +1660,7 @@ struct AddRSSFolderSheet: View {
     @ObservedObject var store: RSSStore
 
     @State private var name = ""
+    @State private var saveError: String?
 
     var body: some View {
         NavigationStack {
@@ -1680,12 +1693,22 @@ struct AddRSSFolderSheet: View {
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            .alert(saveError ?? "", isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )) {
+                Button(localized("確定"), role: .cancel) { saveError = nil }
+            }
         }
     }
 
     private func addFolder() {
-        _ = store.addFolder(named: name)
-        isPresented = false
+        do {
+            _ = try store.addFolder(named: name)
+            isPresented = false
+        } catch {
+            saveError = error.localizedDescription
+        }
     }
 }
 

@@ -17,10 +17,10 @@ struct RSSBackgroundRefreshTests {
     func refreshAndMerge() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.store.addSource(RSSSource(id: "ok", name: "Fixture", url: "https://rss.invalid/ok"))
+        try fixture.store.addSource(RSSSource(id: "ok", name: "Fixture", url: "https://rss.invalid/ok"))
         var disabled = RSSSource(id: "disabled", name: "Disabled", url: "https://rss.invalid/disabled")
         disabled.enabled = false
-        fixture.store.addSource(disabled)
+        try fixture.store.addSource(disabled)
         // Initial import deliberately stays quiet. Model an existing subscription
         // receiving a genuinely new article, then refreshing that same article again.
         let initialArticles = fixture.store.mergeFetchedItems([
@@ -50,8 +50,8 @@ struct RSSBackgroundRefreshTests {
     func failureContinues() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.store.addSource(RSSSource(id: "bad", name: "Bad", url: "https://rss.invalid/fail"))
-        fixture.store.addSource(RSSSource(id: "ok", name: "Good", url: "https://rss.invalid/ok"))
+        try fixture.store.addSource(RSSSource(id: "bad", name: "Bad", url: "https://rss.invalid/fail"))
+        try fixture.store.addSource(RSSSource(id: "ok", name: "Good", url: "https://rss.invalid/ok"))
         let succeeded = await RSSFeedRefreshService.refreshAll(store: fixture.store, makeFetcher: fixture.makeFetcher, notify: { _, _ in })
         #expect(!succeeded)
         #expect(fixture.store.articles(for: "bad").isEmpty)
@@ -63,8 +63,8 @@ struct RSSBackgroundRefreshTests {
     func cancellationStopsRefresh() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.store.addSource(RSSSource(id: "wait", name: "Wait", url: "https://rss.invalid/wait"))
-        fixture.store.addSource(RSSSource(id: "next", name: "Next", url: "https://rss.invalid/ok"))
+        try fixture.store.addSource(RSSSource(id: "wait", name: "Wait", url: "https://rss.invalid/wait"))
+        try fixture.store.addSource(RSSSource(id: "next", name: "Next", url: "https://rss.invalid/ok"))
         let (events, continuation) = AsyncStream<String>.makeStream()
         RSSRefreshHTTPStub.events.withLock { $0 = continuation }
         let work = Task {
@@ -84,7 +84,7 @@ struct RSSBackgroundRefreshTests {
     func disabledDuringRefresh() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.store.addSource(RSSSource(id: "ok", name: "Good", url: "https://rss.invalid/ok"))
+        try fixture.store.addSource(RSSSource(id: "ok", name: "Good", url: "https://rss.invalid/ok"))
         let succeeded = await RSSFeedRefreshService.refreshAll(store: fixture.store, makeFetcher: {
             fixture.store.sources[0].enabled = false
             return fixture.makeFetcher()
@@ -101,7 +101,7 @@ struct RSSBackgroundRefreshTests {
         defer { fixture.cleanup() }
         let ids = ["a", "b", "c"]
         for id in ids {
-            fixture.store.addSource(RSSSource(id: id, name: id, url: "https://rss.invalid/ok"))
+            try fixture.store.addSource(RSSSource(id: id, name: id, url: "https://rss.invalid/ok"))
         }
         let articles = fixture.store.writeCounts["rss_articles.json", default: 0]
         let metadata = fixture.store.writeCounts["rss_feed_metadata.json", default: 0]
@@ -125,8 +125,8 @@ struct RSSBackgroundRefreshTests {
     func cancelledRefreshKeepsMergedFeeds() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        fixture.store.addSource(RSSSource(id: "done", name: "Done", url: "https://rss.invalid/ok"))
-        fixture.store.addSource(RSSSource(id: "wait", name: "Wait", url: "https://rss.invalid/wait"))
+        try fixture.store.addSource(RSSSource(id: "done", name: "Done", url: "https://rss.invalid/ok"))
+        try fixture.store.addSource(RSSSource(id: "wait", name: "Wait", url: "https://rss.invalid/wait"))
         let (events, continuation) = AsyncStream<String>.makeStream()
         RSSRefreshHTTPStub.events.withLock { $0 = continuation }
         let work = Task {

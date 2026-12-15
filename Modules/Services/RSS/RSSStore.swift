@@ -29,7 +29,14 @@ final class RSSStore: ObservableObject {
         load()
     }
 
-    func addSource(_ source: RSSSource) {
+    /// A change refused because a file it goes in could not be read this launch, and still
+    /// cannot (`filesTakeChanges`): nothing was changed.
+    struct FileUnreadable: LocalizedError {
+        var errorDescription: String? { localized("RSS.Error.FileUnreadable") }
+    }
+
+    func addSource(_ source: RSSSource) throws {
+        guard filesTakeChanges([.sources, .folders]) else { throw FileUnreadable() }
         if let groupName = normalizedFolderName(source.sourceGroup) {
             ensureFolderExists(named: groupName)
         }
@@ -37,12 +44,13 @@ final class RSSStore: ObservableObject {
         save()
     }
 
-    func addSources(_ newSources: [RSSSource]) -> Int {
-        addSourcesReturningAdded(newSources).count
+    func addSources(_ newSources: [RSSSource]) throws -> Int {
+        try addSourcesReturningAdded(newSources).count
     }
 
-    func addSourcesReturningAdded(_ newSources: [RSSSource]) -> [RSSSource] {
+    func addSourcesReturningAdded(_ newSources: [RSSSource]) throws -> [RSSSource] {
         guard !newSources.isEmpty else { return [] }
+        guard filesTakeChanges([.sources, .folders]) else { throw FileUnreadable() }
         var existingURLs = Set(sources.map(\.url))
         var addedSources: [RSSSource] = []
 
@@ -74,6 +82,7 @@ final class RSSStore: ObservableObject {
 
     func removeSources(ids: [String]) {
         guard !ids.isEmpty else { return }
+        guard filesTakeChanges(.sources) else { return }
         let sourceIDs = Set(ids)
         let articleIDs = sourceIDs.flatMap { cachedArticlesBySource[$0]?.map(\.id) ?? [] }
 
@@ -89,6 +98,7 @@ final class RSSStore: ObservableObject {
     }
 
     func updateSource(_ source: RSSSource) {
+        guard filesTakeChanges([.sources, .folders]) else { return }
         if let index = sources.firstIndex(where: { $0.id == source.id }) {
             var normalized = source
             normalized.sourceGroup = normalizedFolderName(source.sourceGroup)
@@ -101,6 +111,7 @@ final class RSSStore: ObservableObject {
     }
 
     func applyResolvedFeedURL(_ feedURL: String?, homepageURL: String?, to sourceID: String) {
+        guard filesTakeChanges(.sources) else { return }
         guard let index = sources.firstIndex(where: { $0.id == sourceID }) else { return }
 
         var source = sources[index]
@@ -126,7 +137,8 @@ final class RSSStore: ObservableObject {
         }
     }
 
-    func addFolder(named name: String) -> Bool {
+    func addFolder(named name: String) throws -> Bool {
+        guard filesTakeChanges(.folders) else { throw FileUnreadable() }
         guard let name = normalizedFolderName(name),
               !folders.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
             return false
@@ -138,6 +150,7 @@ final class RSSStore: ObservableObject {
     }
 
     func updateFolder(_ folder: RSSFolder) {
+        guard filesTakeChanges([.sources, .folders]) else { return }
         guard let index = folders.firstIndex(where: { $0.id == folder.id }),
               let newName = normalizedFolderName(folder.name) else {
             return
@@ -152,6 +165,7 @@ final class RSSStore: ObservableObject {
     }
 
     func removeFolder(_ folder: RSSFolder, deleteSources: Bool = true) {
+        guard filesTakeChanges([.sources, .folders]) else { return }
         guard let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
         folders.remove(at: index)
         if deleteSources {
@@ -178,6 +192,7 @@ final class RSSStore: ObservableObject {
     }
 
     func moveSources(inFolderNamed folderName: String?, fromOffsets sourceOffsets: IndexSet, toOffset destination: Int) {
+        guard filesTakeChanges(.sources) else { return }
         var ordered = sources(inFolderNamed: normalizedFolderName(folderName))
         ordered.move(fromOffsets: sourceOffsets, toOffset: destination)
 
@@ -189,6 +204,7 @@ final class RSSStore: ObservableObject {
     }
 
     func moveFolders(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        guard filesTakeChanges(.folders) else { return }
         var ordered = orderedFolders()
         ordered.move(fromOffsets: offsets, toOffset: destination)
 
@@ -323,6 +339,7 @@ final class RSSStore: ObservableObject {
     }
 
     func markRead(articleId: String, isRead: Bool) {
+        guard filesTakeChanges(.statuses) else { return }
         var status = articleStatuses[articleId] ?? RSSArticleStatus(articleId: articleId)
         status.isRead = isRead
         if isRead {
@@ -337,6 +354,7 @@ final class RSSStore: ObservableObject {
     }
 
     func updateReaderScrollY(articleId: String, scrollY: Double) {
+        guard filesTakeChanges(.statuses) else { return }
         var status = articleStatuses[articleId] ?? RSSArticleStatus(articleId: articleId)
         let normalizedScrollY = max(0, scrollY)
         guard abs(status.readerScrollY - normalizedScrollY) > 1 else { return }
@@ -347,6 +365,7 @@ final class RSSStore: ObservableObject {
     }
 
     func toggleFavorite(articleId: String) {
+        guard filesTakeChanges(.statuses) else { return }
         var status = articleStatuses[articleId] ?? RSSArticleStatus(articleId: articleId)
         status.isFavorite.toggle()
         articleStatuses[articleId] = status
@@ -369,7 +388,7 @@ final class RSSStore: ObservableObject {
     }
 
     func markAllRead(articleIDs: [String], isRead: Bool = true) {
-        guard !articleIDs.isEmpty else { return }
+        guard !articleIDs.isEmpty, filesTakeChanges(.statuses) else { return }
 
         let now = Date()
         for articleID in articleIDs {
@@ -707,6 +726,48 @@ final class RSSStore: ObservableObject {
         if !files.isDisjoint(with: [.articles, .statuses]) {
             RSSNotificationManager.shared.updateBadge(unreadCount: totalUnreadCount())
         }
+    }
+
+    /// Whether `files` may take a change. A file this launch could not read starts empty and
+    /// is not written (`unwritableFiles`), so a change kept only in memory would be gone at
+    /// the next launch: such a file is read again — a launch before the device's first
+    /// unlock reads nothing — and what it holds now is put in before the change. One that
+    /// still does not read refuses the change, and memory stays as it is. The article cache
+    /// is not read again: what this launch fetched is in memory, and the feeds' validators
+    /// are not stored without it.
+    private func filesTakeChanges(_ files: StoredFiles) -> Bool {
+        let blocked = files.intersection(unwritableFiles)
+        guard !blocked.isEmpty else { return true }
+        if blocked.contains(.sources) {
+            unwritableFiles.remove(.sources)
+            let read = load([RSSSource].self, from: sourceStorageURL, file: .sources)
+            if !unwritableFiles.contains(.sources) { sources = read ?? [] }
+        }
+        if blocked.contains(.folders) {
+            unwritableFiles.remove(.folders)
+            let read = load([RSSFolder].self, from: folderStorageURL, file: .folders)
+            if !unwritableFiles.contains(.folders) { folders = read ?? [] }
+        }
+        // As at launch (`backfillFoldersFromSources`): a feed's group has its folder.
+        if !blocked.isDisjoint(with: [.sources, .folders]), unwritableFiles.isDisjoint(with: [.sources, .folders]) {
+            var addedFolder = false
+            for source in sources {
+                guard let groupName = normalizedFolderName(source.sourceGroup) else { continue }
+                addedFolder = ensureFolderExists(named: groupName) || addedFolder
+            }
+            if addedFolder { save(.folders) }
+        }
+        if blocked.contains(.statuses) {
+            unwritableFiles.remove(.statuses)
+            let read = load([String: RSSArticleStatus].self, from: statusStorageURL, file: .statuses)
+            if !unwritableFiles.contains(.statuses) { articleStatuses = read ?? [:] }
+        }
+        guard files.isDisjoint(with: unwritableFiles) else {
+            AppLogger.cache("⟐ RSS change refused: its file still cannot be read",
+                            context: ["files": files.intersection(unwritableFiles).rawValue])
+            return false
+        }
+        return true
     }
 
     /// A file that does not read or decode starts empty, and is not written over unless it

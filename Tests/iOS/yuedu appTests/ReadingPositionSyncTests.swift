@@ -56,43 +56,6 @@ struct ReadingPositionSyncTests {
         return (written, result.shouldApplyLocally)
     }
 
-    /// A position file that does not read leaves the store without its book. That book is
-    /// not deleted on every device, and a book read back since the last sync keeps where it
-    /// was read to: the shadow still dates its edit.
-    @Test func anUnreadPositionFileNeitherDeletesItsBookNorRollsBackTheOthers() async throws {
-        let iPhone = try Device()
-        let readBack = UUID().uuidString
-        let unread = UUID().uuidString
-        var cloud: [FirestoreSyncRecord<ReadingPositionSyncItem>] = []
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        try await iPhone.read(readBack, to: CoreTextReadingPosition(spineIndex: 10, charOffset: 0), at: start)
-        try await iPhone.read(unread, to: CoreTextReadingPosition(spineIndex: 5, charOffset: 0), at: start)
-        _ = sync(iPhone, cloud: &cloud, now: start.addingTimeInterval(10))
-
-        try await iPhone.read(readBack, to: CoreTextReadingPosition(spineIndex: 3, charOffset: 0), at: start.addingTimeInterval(100))
-        try Data("{ not json".utf8).write(to: iPhone.folder.appendingPathComponent("\(unread).json"))
-
-        let snapshot = iPhone.store.syncSnapshot()
-        #expect(!snapshot.allRead)
-        let savedAt = Dictionary(snapshot.items.map { ($0.item.bookId, $0.savedAt) }, uniquingKeysWith: { max($0, $1) })
-        let result = ICloudSyncManager.resolveMerge(
-            local: snapshot.items.map(\.item),
-            remote: cloud,
-            shadow: iPhone.shadow,
-            id: { $0.bookId },
-            hash: hash,
-            fallbackUpdatedAt: { savedAt[$0.bookId] ?? .distantPast },
-            firstMergeKeepsRemote: ICloudSyncManager.unsyncedPositionYieldsToCloud,
-            localMayLack: !snapshot.allRead,
-            now: start.addingTimeInterval(200)
-        )
-
-        let merged = Dictionary(result.values.map { ($0.bookId, $0) }, uniquingKeysWith: { first, _ in first })
-        #expect(merged[readBack]?.spineIndex == 3)
-        #expect(merged[unread]?.spineIndex == 5)
-        #expect(result.shadow[unread]?.deleted == false)
-    }
-
     @Test func aPositionReadOnOneDeviceOpensThereOnTheOther() async throws {
         let iPhone = try Device()
         let iPad = try Device()

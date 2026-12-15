@@ -236,15 +236,67 @@
 
 **怎麼驗**：每一處一個單元測試——放一個壞檔，做一次會觸發存檔的操作，確認原檔內容沒被改。
 
-**做完的部分（2026-12-15）**：上表前 8 列加上 `GlobalSettings` 的 15 種設定都改走 `StoredFile`／`StoredDefaults`，每種一個測試；新檢查 [silent-read] 守住同類（欠帳 283 → 211）。讀不完整的來源配置、書架、閱讀位置在 iCloud 合併時不推斷刪除（`resolveMerge(localMayLack:)`）；書架兩個檔只擋「書從能寫的檔搬到不能寫的檔」那一種寫入（`BookStore.keepsEveryBook`）。
+**做完的部分（2026-12-15）**：上表前 8 列加上 `GlobalSettings` 的 15 種設定都改走 `StoredFile`／`StoredDefaults`，每種一個測試；新檢查 [silent-read] 守住同類（欠帳 283 → 211）。本機這一半另外修了三件事：
+- 書架兩個檔其中一個寫不進去時，從能寫的檔搬去另一個檔的書留在原檔一起寫（`BookStore.carryingMovedBooks`），其他書照常存；下次啟動那本書回到搬之前的位置。
+- 來源配置檔、RSS 訂閱檔讀不到時，任何修改前先重讀一次（開機後第一次解鎖前在背景啟動就是這種情況）；讀得到就接上檔裡的內容再改，還是讀不到就擋下。新增和匯入跳出錯誤、保留使用者還沒存的內容（`BookSourceStore.libraryTakesChanges`、`RSSStore.filesTakeChanges`，錯誤字串五種語言）。
+- 從備份或 WebDAV 還原時，書架檔讀不到就在還原任何東西之前停下，說「書架檔目前讀不到」，不再說「書架正在變動」（`BackupError.shelfUnreadable`）。
+
+iCloud 和 Firestore 同步的行為和線上版一樣，只多一處：從 iCloud 還原時，還原的來源配置檔寫回後重新允許存檔（`replaceSourcesWithRestoredFile`）。同步那一半的設計在下一節，設計定案前不動同步的程式。
 
 **還沒做**：
 - 表中 `SyncShadowStore.load`、`ICloudSyncManager.swift:1591` 的隨機雜湊、`BookStore` 舊版遷移刪 key、Keychain、ShareExtension 這 5 列。
-- 存不進去時畫面沒有任何提示：這次啟動不再存檔，只記 log。
-  - 來源配置檔讀不到時，新增和匯入仍會成功關掉確認畫面（`BookSourceStore.importSources` 回傳筆數，`BookSourceImportCoordinator.confirmImport` 照常關閉）。重啟後新加的不見。
-  - RSS 訂閱檔讀不到時，匯入 OPML／Legado JSON 仍顯示成功並開始抓文章（`RSSListView.swift:665-668`）。重啟後訂閱不見，文章卻可能已存。
-  - 修法：在改記憶體前先問 store 能不能寫，不能就把失敗傳回入口，畫面顯示錯誤、保留使用者還沒存的內容。兩處都要新的錯誤字串（五種語言）。
-- 只壞了一部分的書（單一欄位或單筆書籤解不開）仍算讀完整，同步會把少掉的那部分上傳。壞掉的原檔已另存一份。
+- 取代規則（`ReplaceRuleStore.readRules`）、留言卡片樣式、自訂背景、閱讀設定同步紀錄在讀壞時仍回傳空的（記了 log），下次存檔會蓋掉；要改走 `StoredFile`／`StoredDefaults`。
+- 只壞了一部分的書（單一欄位或單筆書籤解不開）仍算讀完整。壞掉的原檔已另存一份。
+- 同步那一半（下一節）。
+
+### 同步那一半（設計，程式還沒動）
+
+**問題**：兩條同步路徑都用「影子有、本機沒有＝本機刪了」推斷刪除。iCloud 是 `ICloudSyncManager.mergeType` → `resolveMerge`，Firestore 是 `FirestoreSyncManager.pullCollection` → `FirestoreSyncMerge.merge`，兩者都對影子裡本機沒有的每個 id 寫墓碑。本機讀不完整時，缺的那部分就被當成刪除推上雲端，其他裝置跟著刪。反方向也有問題：合併結果寫不進讀不到的檔，影子卻記成已套用，下一次又把那些項目當成本機刪了。
+
+本機讀不完整有三種，前兩種本機那一半已經擋住覆蓋，第三種不會被擋：
+1. 讀不到（還沒解鎖、權限）：這次啟動不准寫，記憶體是空的。下次啟動多半讀得到。
+2. 解不開：原檔另存成 `<名稱>.corrupt-<時間>.<副檔名>`，從空的開始，准寫。之後的存檔讓檔案「完整但少了舊的」，下次啟動讀起來是完整的。
+3. 部分解不開（寬鬆解碼丟掉一筆書籤或一個欄位）：算讀完整。
+
+所以「讀不完整」要存到磁碟、跨啟動保留，直到一次同步確認本機和雲端一致為止。只放記憶體的標記擋不住第 2 種：下次啟動就忘了，那一次同步把另存的那些項目全部寫成墓碑。
+
+**範圍**：iCloud 20 種合併（加上一筆一檔的閱讀樣式圖片），Firestore 6 個集合（書架、來源配置、取代規則、RSS 訂閱、RSS 資料夾、RSS 文章狀態）。RSS 一共 5 個檔：訂閱、資料夾、文章狀態會同步；文章快取和 `feedMetadata` 只在本機，`feedMetadata` 跟著文章快取存（已在 `RSSStore.save` 處理）。
+
+| 同步種類 | 本機從哪讀 | 讀壞時現在怎樣 |
+|---|---|---|
+| 來源配置 | `book_sources.json`（`StoredFile`） | 分得出 1、2；同步照樣推斷刪除 |
+| 書架 | `books_meta.json`＋`books_meta.reading.json`（`StoredFile`） | 分得出 1、2；同步只在兩檔都能寫時套用（`syncAppliesAreStored`），上傳照樣推斷刪除 |
+| 閱讀位置 | 每本書一個檔（`StoredFile`） | 壞檔略過並記 log；同步照樣推斷刪除 |
+| 取代規則 | `replace_rules.json`（`try?`） | 分不出來，當空的 |
+| 留言氣泡樣式、氣泡選擇 | UserDefaults（`GlobalSettings`） | 解不開回傳空的並記 log |
+| 留言卡片樣式 | UserDefaults（`loadCommentCardCustomStyles`） | 回傳空的並記 log |
+| 自訂背景 | UserDefaults（`loadReaderCustomBackgrounds`） | 回傳空的並記 log |
+| 閱讀設定（各分區） | UserDefaults（`readingSettingSyncRecords`） | 回傳空的並記 log |
+| 閱讀樣式圖片 | 素材庫檔案 | 一筆一檔，沒有清單層級的刪除推斷，不在這次範圍 |
+| 選單列配置、螢幕常亮 | UserDefaults 單值 | 單一紀錄，讀壞給預設值；會把預設值當新值上傳 |
+| 模組、模組偏好、模組倉庫 | 模組庫檔案（`syncItems()`／`syncList()` 會拋錯） | 讀壞時拋錯，這一種的同步停下：已經安全 |
+| 首頁配置、選擇、順序、首頁照片 | `HomePageStore`（`StoredFile`；`syncItems()` 會拋錯） | 拋錯時停下；另存後從空的開始時照樣推斷刪除 |
+| 中繼資料補齊順序 | UserDefaults（`syncRecord()` 型別錯會拋錯） | 已經安全 |
+| 聚合設定 | UserDefaults（`AggregationSettingsStore`） | 解不開記 log 後用預設值 |
+| RSS 訂閱、資料夾、文章狀態（Firestore） | `rss_*.json`（`StoredFile`） | 分得出 1、2；`replaceFromSync` 照樣把合併結果放進記憶體（檔案不寫），上傳照樣推斷刪除 |
+
+**設計**：
+1. **持久標記**：新的 `SyncIncompleteLedger`，一個小 JSON 檔（Application Support，`StoredFile` 讀），每筆是「同步鍵 → 原因（讀不到／另存了哪個檔／部分解不開）＋記下的時間」。`StoredFile.load` 和 `StoredDefaults.load` 回報讀不到或 `lostContents` 時，由各 store 記上自己的同步鍵；`BookStore` 兩個檔共用書架的鍵。帳本本身讀不到時，當成每一種都不完整（寧可這次不推斷刪除）。
+2. **合併規則**：有標記的種類，合併時不從「影子有、本機沒有」推斷刪除。那些 id 照雲端的值（雲端也沒有就照影子）放回本機。兩條路徑都要改（`resolveMerge`、`FirestoreSyncMerge.merge`），不另做一套。
+3. **套用與影子**：本機寫不進去時，記憶體不動，也不推進影子；這一種這次只上傳本機確實有的新改動，不上傳墓碑。上線版已經有一半：`applyLocally` 回傳 false 時，本機和合併結果不同的鍵保留舊的影子。
+4. **什麼時候清掉標記**：這一種在「不推斷刪除」模式下合併、合併結果寫進可寫的檔、上傳成功，三件都完成才清。只要求「這次合併本機和雲端一致」不夠：第 3 輪審查找到的兩個 P1 都出在這裡（見下）。
+5. **設定類**（UserDefaults）：留言卡片樣式、自訂背景、閱讀設定紀錄、聚合設定先改走 `StoredDefaults`，`lostContents` 接到帳本。選單列配置和螢幕常亮是單值，讀壞時不上傳預設值，等使用者真的改過。
+6. **RSS**：`RSSStore.replaceFromSync` 對讀不到的檔不改記憶體（現在會改，只是不寫檔）；`pullCollection` 吃帳本的標記。
+
+**第 2、3 輪試過、沒採用的做法**（2026-12-15 的分支，沒推）：
+- `resolveMerge(localMayLack:)` 只放在記憶體：重啟就忘，擋不住第 2 種。
+- 本機讀不到時用空的影子合併：審查找到閱讀位置會被雲端舊值倒回。
+- 第 3 輪：略過的閱讀位置套用仍提交影子，之後本機較舊的值蓋掉雲端較新的；位置檔在同步中途變得可讀時，被雲端舊值蓋掉。結論：寫不進去時記憶體和影子都不能動；清標記要以「真的寫進檔」為準，不是「合併一致」。
+- 書架用 `keepsEveryBook` 擋寫入：書搬過一次後，之後所有書架修改都存不進去。本機那一半已改成把搬走的書留在原檔一起寫。
+
+**驗收**：每一種一個測試：放一個讀不到的檔和一個解不開的檔，跑一次同步，確認沒有墓碑上傳、雲端的項目放回本機；重啟一次（重建 store）標記還在；一次寫進檔的同步之後標記清掉。iCloud 用現有的合併測試替身，Firestore 用 `FirestoreSyncMerge` 的單元測試。
+
+**順序**：帳本＋`StoredFile`／`StoredDefaults` 的接口 → 兩條路徑的合併規則 → 來源配置、書架、閱讀位置、RSS → 設定類轉 `StoredDefaults` → 其餘種類。推送前跑 `codex-review --deep`：這是會刪使用者雲端資料的路徑。
 
 ## 五、C 組：中等工作量
 
