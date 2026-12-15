@@ -4,11 +4,12 @@ import Observation
 import YueduCoreText
 
 /// Where a library book's place is kept: its position file (`JSONFileReadingPositionStore`, as
-/// iOS keeps it) and the shelf's percentage on its record.
+/// iOS keeps it, written through this reading's `ReadingPlaceWriter`) and the shelf's percentage
+/// on its record.
 struct MacReadingRecord {
     let library: BookStore
     let bookID: UUID
-    let positions: JSONFileReadingPositionStore
+    let places: ReadingPlaceWriter
 }
 
 /// One EPUB open in a Mac reader window: the browser engine laying it out, and the place the
@@ -59,17 +60,9 @@ final class MacReaderSession {
     @ObservationIgnored private let record: MacReadingRecord?
     /// The window closed the book: nothing still running for it shows or saves a place.
     @ObservationIgnored private var isClosed = false
-    /// A place the position file could not take, tried again when the book closes; a later place
-    /// written replaces it. `written` is the book's count of places written when it failed
-    /// (`placesWritten`).
-    @ObservationIgnored private var unsavedPlace: (position: CoreTextReadingPosition, arrival: ReadingPositionArrival,
-                                                   written: Int)?
     /// The engine from the moment the book starts opening, so a close while it opens stops it too
     /// (`engine` is set once the reader's own place can show).
     @ObservationIgnored private var laidOutBy: BrowserLayoutPageEngine?
-    /// Places written to each book's position file, by any window: a place one window could not
-    /// write is older than one another window wrote after it, and is not written over it.
-    private static var placesWritten: [UUID: Int] = [:]
     /// This reading wrote a place, so the shelf record has a new percentage to write.
     @ObservationIgnored private var savedAPlace = false
     /// Every reader open in a window, for the app to close as it quits.
@@ -105,18 +98,7 @@ final class MacReaderSession {
         laidOutBy?.cancelPendingWork(cause: .readerTeardown)
         Self.openSessions.remove(self)
         guard let record else { return }
-        if let unsaved = unsavedPlace, Self.placesWritten[record.bookID, default: 0] != unsaved.written {
-            // Another window wrote a place after this one failed: that place is newer.
-            unsavedPlace = nil
-        }
-        if let unsaved = unsavedPlace {
-            if record.positions.saveNow(unsaved.position, for: record.bookID.uuidString, arrival: unsaved.arrival) {
-                unsavedPlace = nil
-                noteSaved(unsaved.position, in: record)
-            } else {
-                AppLogger.error("Mac reader's last place could not be saved", context: ["book": record.bookID.uuidString])
-            }
-        }
+        if let place = record.places.finish() { noteSaved(place, in: record) }
         // The percentage the shelf record already took: another window on the same book may have
         // given it a newer one than this reader shows.
         guard writesShelf, savedAPlace,
@@ -196,6 +178,13 @@ final class MacReaderSession {
             readsRightToLeft = modes.direction.isRTL
             chapterTitles = (0..<resource.chapterCount).map { resource.chapterTitle(at: $0) }
             await engine.start(renderSize: size, bookId: bookID)
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "mac-close-while-opening") {
+                // The window closes the book here: laid out, not yet shown.
+                AppLogger.info("[MacCheck] closing while the book opens")
+                close()
+            }
+            #endif
             guard !isClosed else { return }
             #if DEBUG
             let start = Self.checkStart ?? start
@@ -378,20 +367,15 @@ final class MacReaderSession {
     /// Writes the place to the book's position file, now (a small file, once a page), and its
     /// percentage to the shelf record, which saves on its own schedule and when the app quits. The
     /// shelf is not redrawn for it while the book is open (`close`). A place the file refuses is
-    /// kept for `close` to try again, and the shelf keeps the percentage of the last place written.
+    /// kept for `close` to try again (`ReadingPlaceWriter`), and the shelf keeps the percentage of
+    /// the last place written.
     private func save(_ arrival: ReadingPositionArrival) {
-        guard !isClosed, let record else { return }
-        guard record.positions.saveNow(position, for: record.bookID.uuidString, arrival: arrival) else {
-            unsavedPlace = (position, arrival, Self.placesWritten[record.bookID, default: 0])
-            return
-        }
-        unsavedPlace = nil
+        guard !isClosed, let record, record.places.write(position, arrival: arrival) else { return }
         noteSaved(position, in: record)
     }
 
     /// The shelf record takes the percentage of a place the position file took.
     private func noteSaved(_ place: CoreTextReadingPosition, in record: MacReadingRecord) {
-        Self.placesWritten[record.bookID, default: 0] += 1
         guard let engine else { return }
         savedAPlace = true
         record.library.updatePosition(

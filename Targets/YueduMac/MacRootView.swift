@@ -69,7 +69,9 @@ struct MacRootView: View {
         let positions = JSONFileReadingPositionStore()
         let key = book.id.uuidString
         var start = CoreTextReadingPosition.chapterStart(0)
-        var record: MacReadingRecord? = MacReadingRecord(library: library, bookID: book.id, positions: positions)
+        var record: MacReadingRecord? = MacReadingRecord(
+            library: library, bookID: book.id, places: ReadingPlaceWriter(store: positions, bookID: key)
+        )
         do {
             if let saved = try positions.loadChecked(for: key) { start = saved }
         } catch {

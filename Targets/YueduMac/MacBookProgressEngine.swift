@@ -39,7 +39,10 @@ final class MacBookProgressEngine: BrowserFallbackEngine {
         let size = chapterDataSize
         scanTask = Task { [weak self] in
             guard let sizes = await BookContentUnits.scan(chapterCount: count, size: size),
-                  let self, !Task.isCancelled else { return }
+                  let self, !Task.isCancelled else {
+                AppLogger.cache("[MacProgress] chapter size scan stopped", level: .notice)
+                return
+            }
             self.contentUnits = BookContentUnits(scanned: sizes)
             self.onChapterReady?(nil)
         }
