@@ -46,7 +46,7 @@ struct MacShelfView: View {
                                 .onTapGesture(count: 2) { onOpen(book) }
                                 .onTapGesture { selection = book.id }
                                 .contextMenu {
-                                    Button(localized("閱讀")) { onOpen(book) }
+                                    Button(localized("開始閱讀")) { onOpen(book) }
                                     Divider()
                                     Button(localized("刪除書籍"), role: .destructive) { bookToDelete = book }
                                 }

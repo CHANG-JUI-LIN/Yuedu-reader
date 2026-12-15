@@ -148,12 +148,15 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             AppLogger.cache("[TXTIndex] position of another chapter index not restored bookId=\(bookId)", level: .notice)
             return nil
         }
-        let url = fileURL(for: bookId)
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL(for: bookId))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            // Only a file that is not there is no place: `fileExists` also says false for a
+            // folder this process may not search, where the file stands.
             AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) result=miss")
             return nil
         }
-        let data = try Data(contentsOf: url)
         let position = try localReading(of: data, bookId: bookId)?.position
             ?? decoder.decode(CoreTextReadingPosition.self, from: data)
         AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(position.charOffset)")

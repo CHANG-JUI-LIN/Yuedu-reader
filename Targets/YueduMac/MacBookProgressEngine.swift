@@ -49,7 +49,12 @@ final class MacBookProgressEngine: BrowserFallbackEngine {
     func preloadChapter(at spineIndex: Int) async -> ChapterLayoutOutcome { .contentUnavailable }
     func invalidateLayout(newSize: CGSize) async {}
     func warmUpNext(currentGlobalPage: Int) {}
-    func cancelPendingWork(cause: LayoutInvalidationCause) {}
+    /// The book closed: the size scan stops. Only then: nothing starts it again.
+    func cancelPendingWork(cause: LayoutInvalidationCause) {
+        guard cause == .readerTeardown else { return }
+        scanTask?.cancel()
+        scanTask = nil
+    }
     func notifyChapterDataChanged(at spineIndex: Int) async {}
     func updateReadingPosition(_ position: CoreTextReadingPosition) {}
     func updateRenderSettings(_ settings: ReaderRenderSettings) {}

@@ -39,6 +39,15 @@ struct ReadingPositionLoadCheckTests {
         #expect(try Data(contentsOf: file) == bytes)
     }
 
+    @Test func aPlaceInAFolderThatCannotBeSearchedIsNotNoPlace() throws {
+        let book = UUID().uuidString
+        #expect(store.saveNow(CoreTextReadingPosition(spineIndex: 2, charOffset: 411), for: book, arrival: .read))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(book).json").path))
+        #expect(throws: (any Error).self) { try store.loadChecked(for: book) }
+    }
+
     @Test func aSaveThatCannotBeWrittenSaysSo() throws {
         let missing = folder.appendingPathComponent("removed", isDirectory: true)
         let refusing = JSONFileReadingPositionStore(baseURL: missing)
