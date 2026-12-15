@@ -57,6 +57,12 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         write(position, for: bookId, arrival: arrival)
     }
 
+    /// `save(_:for:arrival:)` on the calling thread, written when it returns: the Mac reader saves
+    /// each page it turns to, and nothing it saved can still be waiting when the app quits.
+    func saveNow(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) {
+        write(position, for: bookId, arrival: arrival)
+    }
+
     private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) {
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)

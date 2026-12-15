@@ -2,9 +2,18 @@ import AppKit
 import SwiftUI
 import YueduCoreText
 
+/// A key or click that turns the page. Left and right are where the reader pointed; which of
+/// them is the next page depends on the book's direction.
+enum MacPageTurn {
+    case left, right, forward, backward
+}
+
 /// One page of the book, drawn by AppKit from the browser engine's display list: the same
 /// drawing the iOS page view does (`ReaderDisplayListDrawer`), in a flipped view so the
 /// list's top-left origin is the view's.
+///
+/// The page is the window's first responder, so the arrow keys, Page Up and Down and the space
+/// bar turn it whatever was clicked last in the toolbar.
 final class MacReaderPageView: NSView {
     var content: BrowserPageContent? {
         didSet {
@@ -24,8 +33,46 @@ final class MacReaderPageView: NSView {
     /// live resize ends. The book is laid out again at it; during the drag the page keeps its
     /// layout.
     var onSizeSettled: ((CGSize) -> Void)?
+    var onTurn: ((MacPageTurn) -> Void)?
+    /// The view's appearance changed (light, dark).
+    var onAppearanceChange: ((NSAppearance) -> Void)?
 
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.makeFirstResponder(self)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?(effectiveAppearance)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let turn: MacPageTurn? = switch event.specialKey {
+        case .leftArrow: .left
+        case .rightArrow: .right
+        case .pageDown: .forward
+        case .pageUp: .backward
+        default:
+            event.charactersIgnoringModifiers == " "
+                ? (event.modifierFlags.contains(.shift) ? .backward : .forward) : nil
+        }
+        guard let turn else {
+            super.keyDown(with: event)
+            return
+        }
+        onTurn?(turn)
+    }
+
+    /// A click on the page's left or right half.
+    override func mouseUp(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return }
+        onTurn?(point.x < bounds.midX ? .left : .right)
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
@@ -114,17 +161,23 @@ final class MacReaderPageView: NSView {
 struct MacReaderPage: NSViewRepresentable {
     let content: BrowserPageContent?
     let pageText: String
+    var background: NSColor = .textBackgroundColor
     var onSizeSettled: (CGSize) -> Void = { _ in }
+    var onTurn: (MacPageTurn) -> Void = { _ in }
+    var onAppearanceChange: (NSAppearance) -> Void = { _ in }
 
     func makeNSView(context: Context) -> MacReaderPageView {
         let view = MacReaderPageView(frame: .zero)
-        view.onSizeSettled = onSizeSettled
+        updateNSView(view, context: context)
         return view
     }
 
     func updateNSView(_ view: MacReaderPageView, context: Context) {
         view.content = content
         view.pageText = pageText
+        if view.pageBackground != background { view.pageBackground = background }
         view.onSizeSettled = onSizeSettled
+        view.onTurn = onTurn
+        view.onAppearanceChange = onAppearanceChange
     }
 }

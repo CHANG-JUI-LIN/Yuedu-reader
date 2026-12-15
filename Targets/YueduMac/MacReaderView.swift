@@ -1,40 +1,41 @@
 import SwiftUI
 
-/// A book open in the window: one page at a time, turned with the arrow keys, the space bar
-/// or a click on either side of the page.
+/// A book open in the window: one page at a time, turned with the arrow keys, Page Up and Down,
+/// the space bar or a click on either half of the page (`MacReaderPageView`).
 struct MacReaderView: View {
     let reader: MacReaderSession
+    let onClose: () -> Void
     @State private var showsContents = false
-    @FocusState private var pageFocused: Bool
 
     var body: some View {
-        GeometryReader { geometry in
-            Group {
-                if let failure = reader.failure {
-                    ContentUnavailableView(localized("無法開啟書籍"), systemImage: "book.closed",
-                                           description: Text(failure))
-                } else {
-                    MacReaderPage(content: reader.content, pageText: reader.pageText) { size in
-                        Task { await reader.layOut(at: size) }
-                    }
-                    .onTapGesture(coordinateSpace: .local) { location in
-                        turn(towardRight: location.x > geometry.size.width / 2)
-                    }
-                }
+        Group {
+            if let failure = reader.failure {
+                ContentUnavailableView(localized("無法開啟書籍"), systemImage: "book.closed",
+                                       description: Text(failure))
+            } else {
+                MacReaderPage(
+                    content: reader.content,
+                    pageText: reader.pageText,
+                    background: reader.pageBackground,
+                    onSizeSettled: { size in Task { await reader.layOut(at: size) } },
+                    onTurn: turn,
+                    onAppearanceChange: { reader.appearanceChanged(to: $0) }
+                )
             }
         }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($pageFocused)
-        .onAppear { pageFocused = true }
-        .onKeyPress(.leftArrow) { turn(towardRight: false); return .handled }
-        .onKeyPress(.rightArrow) { turn(towardRight: true); return .handled }
-        .onKeyPress(.space) { reader.turn(by: 1); return .handled }
+        .navigationTitle(reader.title)
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button(action: onClose) {
+                    Label(localized("返回書架"), systemImage: "chevron.backward")
+                }
+                .help(localized("返回書架"))
+            }
             ToolbarItem {
                 Button { showsContents.toggle() } label: {
                     Label(localized("目錄"), systemImage: "list.bullet")
                 }
+                .help(localized("目錄"))
                 .popover(isPresented: $showsContents, arrowEdge: .bottom) {
                     contents
                 }
@@ -43,6 +44,8 @@ struct MacReaderView: View {
                 Text(reader.progress, format: .percent.precision(.fractionLength(1)))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .accessibilityLabel(localized("閱讀進度"))
+                    .accessibilityValue(reader.progress.formatted(.percent.precision(.fractionLength(1))))
             }
         }
     }
@@ -59,13 +62,18 @@ struct MacReaderView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(index == reader.position.spineIndex ? .isSelected : [])
         }
         .frame(width: 320, height: 420)
     }
 
     /// The page to the right is the next one, unless the book reads right to left.
-    private func turn(towardRight: Bool) {
-        reader.turn(by: towardRight != reader.readsRightToLeft ? 1 : -1)
+    private func turn(_ turn: MacPageTurn) {
+        switch turn {
+        case .forward: reader.turn(by: 1)
+        case .backward: reader.turn(by: -1)
+        case .left, .right: reader.turn(by: (turn == .right) != reader.readsRightToLeft ? 1 : -1)
+        }
     }
 }
 

@@ -3,6 +3,14 @@ import CryptoKit
 import Observation
 import YueduCoreText
 
+/// Where a library book's place is kept: its position file (`JSONFileReadingPositionStore`, as
+/// iOS keeps it) and the shelf's percentage on its record.
+struct MacReadingRecord {
+    let library: BookStore
+    let bookID: UUID
+    let positions: JSONFileReadingPositionStore
+}
+
 /// One EPUB open in a Mac reader window: the browser engine laying it out, and the place the
 /// reader is at.
 ///
@@ -12,6 +20,8 @@ import YueduCoreText
 @MainActor
 @Observable
 final class MacReaderSession {
+    /// The book's title once it is open.
+    private(set) var title = ""
     /// The book's spine chapters by title, for the table of contents.
     private(set) var chapterTitles: [String] = []
     private(set) var content: BrowserPageContent?
@@ -23,6 +33,9 @@ final class MacReaderSession {
     private(set) var readsRightToLeft = false
     private(set) var position = CoreTextReadingPosition.chapterStart(0)
     private(set) var failure: String?
+    /// The page's colour, resolved with its text colour for the same appearance: the engine bakes
+    /// the text colour into each page, so the page cannot follow the appearance on its own.
+    private(set) var pageBackground = NSColor.textBackgroundColor
 
     @ObservationIgnored private var engine: BrowserLayoutPageEngine?
     @ObservationIgnored private var publication: PublicationSession?
@@ -30,20 +43,43 @@ final class MacReaderSession {
     @ObservationIgnored private var pageIndex = 0
     /// The size the window last settled at; a layout for an older size gives way to it.
     @ObservationIgnored private var requestedSize: CGSize = .zero
+    /// The appearance the page's colours were resolved for.
+    @ObservationIgnored private var appearance = NSApp.effectiveAppearance
     /// The chapter a backward turn entered before all of it was laid out: once it is, the reader
     /// is on its last page, not its first.
     @ObservationIgnored private var landsOnChapterEnd: Int?
-    /// The place is not laid out yet, so `pageIndex` is only an estimate (`show(_:)`).
+    /// The place is not laid out yet (a relayout, a chapter picked), so `pageIndex` is only an
+    /// estimate (`show(_:)`).
     @ObservationIgnored private var placeIsPending = false
-    /// Turns asked for while the page they start from was not known yet; made once it is.
-    @ObservationIgnored private var pendingTurn = 0
+    /// Pages asked for and not turned yet: they are turned one at a time, each from a page known
+    /// exactly (`makePendingTurns`).
+    @ObservationIgnored private var pendingTurns = 0
     @ObservationIgnored private let bookID: String
     @ObservationIgnored private let fileURL: URL
+    @ObservationIgnored private let record: MacReadingRecord?
+    /// Every reader open in a window, for the app to close as it quits.
+    @ObservationIgnored private static let openSessions = NSHashTable<MacReaderSession>.weakObjects()
 
-    init(fileURL: URL, bookID: String, from start: CoreTextReadingPosition = .chapterStart(0)) {
+    init(fileURL: URL, bookID: String, from start: CoreTextReadingPosition = .chapterStart(0),
+         record: MacReadingRecord? = nil) {
         self.fileURL = fileURL
         self.bookID = bookID
+        self.record = record
         position = start
+        Self.openSessions.add(self)
+    }
+
+    /// Closes every open book, as the app quits.
+    static func closeOpenBooks() {
+        for session in openSessions.allObjects { session.close() }
+    }
+
+    /// The window is closing the book, or the app is quitting: the shelf record takes where the
+    /// book was left, written now (a page turn inside a chapter moves the percentage too little
+    /// for the shelf to write it on its own).
+    func close() {
+        guard let record else { return }
+        record.library.updatePosition(bookId: record.bookID, position: progress, forceSave: true)
     }
 
     /// Lays the book out at `size`: opens it the first time, lays it out again when the window
@@ -59,10 +95,32 @@ final class MacReaderSession {
             await opening?.value
         }
         guard let engine, size == requestedSize, size != engine.renderSize else { return }
-        await engine.invalidateLayout(newSize: size, ensuringSpine: position.spineIndex)
+        // The pages move: until the place is found again, a turn waits.
+        placeIsPending = true
+        let waitsFor = landsOnChapterEnd
+        await engine.invalidateLayout(newSize: size, ensuringSpine: waitsFor ?? position.spineIndex)
         guard size == requestedSize else { return }
-        show(position)
-        makePendingTurn()
+        if let waitsFor {
+            // A relayout that gave way to this one may have dropped the chapter the reader waits
+            // for the end of.
+            placeIsPending = false
+            if !engine.chapterIsLaidOut(waitsFor) { await engine.preloadChapter(at: waitsFor) }
+            chapterBecameReady(waitsFor)
+        } else {
+            show(position)
+            makePendingTurns()
+        }
+    }
+
+    /// The appearance changed (light, dark): the page is drawn again in its colours.
+    func appearanceChanged(to newAppearance: NSAppearance) {
+        guard newAppearance.name != appearance.name else { return }
+        appearance = newAppearance
+        let colors = Self.pageColors(for: newAppearance)
+        pageBackground = colors.background
+        // Laid-out pages keep their places; the engine redraws them in the new text colour and
+        // reports it (`chapterBecameReady`).
+        engine?.applyThemeChange(textColor: colors.text, backgroundColor: colors.background)
     }
 
     private func open(at size: CGSize, from start: CoreTextReadingPosition) async {
@@ -71,7 +129,8 @@ final class MacReaderSession {
                                                              cacheDirectory: Self.cacheDirectory(for: fileURL))
             let resource = EPUBBrowserLayoutResourceAdapter(session: session)
             let modes = await BookWritingModes.resolve(session: session, resource: resource)
-            var settings = Self.renderSettings()
+            let colors = Self.pageColors(for: appearance)
+            var settings = Self.renderSettings(colors)
             settings.writingMode = modes.direction.principalMode
             let behind = MacBookProgressEngine(chapterCount: resource.chapterCount) { index in
                 do {
@@ -86,6 +145,8 @@ final class MacReaderSession {
             engine.writingModes = modes
             engine.onChapterReady = { [weak self] spine in self?.chapterBecameReady(spine) }
             publication = session
+            title = session.bookTitle
+            pageBackground = colors.background
             readsRightToLeft = modes.direction.isRTL
             chapterTitles = (0..<resource.chapterCount).map { resource.chapterTitle(at: $0) }
             await engine.start(renderSize: size, bookId: bookID)
@@ -119,48 +180,28 @@ final class MacReaderSession {
         guard let path = UserDefaults.standard.string(forKey: "mac-snapshot-page"),
               case .page(_, let start) = shown, let engine else { return }
         let view = MacReaderPageView(frame: CGRect(origin: .zero, size: engine.renderSize))
+        view.pageBackground = pageBackground
         view.content = shown
         view.writeSnapshot(to: URL(fileURLWithPath: "\(path)-\(start.spineIndex)-\(start.charOffset).png"))
     }
     #endif
 
-    /// Turns `delta` pages toward the end of the book (negative: toward its start).
-    ///
-    /// A turn is made from a page known exactly. While the place waits for its layout, or a
-    /// backward turn waits for its chapter's end, the turn waits too; so does a forward turn out
-    /// of a chapter whose later pages are still being laid out (it would skip them).
+    /// Turns `delta` pages toward the end of the book (negative: toward its start), one page at a
+    /// time and each from a page known exactly (`makePendingTurns`).
     func turn(by delta: Int) {
-        guard let engine, engine.totalPages > 0 else { return }
-        if placeIsPending || landsOnChapterEnd != nil {
-            pendingTurn += delta
-            return
-        }
-        let target = min(max(pageIndex + delta, 0), engine.totalPages - 1)
-        guard target != pageIndex else { return }
-        let current = engine.localPosition(for: pageIndex).spineIndex
-        let targetSpine = engine.localPosition(for: target).spineIndex
-        if delta > 0, targetSpine != current, !engine.chapterIsLaidOut(current) {
-            pendingTurn += delta
-            return
-        }
-        if delta < 0, targetSpine != current, !engine.chapterIsLaidOut(targetSpine) {
-            // Its first pages may be published already; its end is what the turn lands on.
-            landsOnChapterEnd = targetSpine
-            pageIndex = target
-            _ = engine.pageContent(at: target)  // starts the chapter's layout if nothing has
-            content = .loading(chapterTitle: chapterTitles[targetSpine], position: nil)
-            return
-        }
-        showPage(target)
+        guard engine != nil else { return }
+        pendingTurns += delta
+        makePendingTurns()
     }
 
     /// Opens chapter `spineIndex` at its first page.
     func openChapter(_ spineIndex: Int) async {
         guard let engine, chapterTitles.indices.contains(spineIndex) else { return }
         landsOnChapterEnd = nil
-        pendingTurn = 0
+        pendingTurns = 0
+        show(.chapterStart(spineIndex), arrival: .chosen)
         await engine.preloadChapter(at: spineIndex)
-        show(.chapterStart(spineIndex))
+        if placeIsPending { show(position) }
     }
 
     /// A chapter laid out (its first page, or all of it) moves the pages after it: the page
@@ -176,22 +217,67 @@ final class MacReaderSession {
                 return
             }
             landsOnChapterEnd = nil
-            showPage(last)
+            showPage(last, arrival: .read)
         } else {
             show(position)
         }
-        makePendingTurn()
+        makePendingTurns()
     }
 
-    /// The turns that waited for the page they start from, once it is known.
-    private func makePendingTurn() {
-        guard pendingTurn != 0, !placeIsPending, landsOnChapterEnd == nil else { return }
-        let delta = pendingTurn
-        pendingTurn = 0
-        turn(by: delta)
+    /// What one page's turn found.
+    private enum Step {
+        /// The page was turned (or, back into a chapter not laid out to its end, is being).
+        case turned
+        /// The page it starts from, or where it lands, is not known yet; it is made when it is.
+        case waits
+        /// The book ends (or begins) here.
+        case bookEnds
     }
 
-    private func show(_ place: CoreTextReadingPosition) {
+    /// Turns the pages asked for, one at a time, as far as the pages are known.
+    private func makePendingTurns() {
+        while pendingTurns != 0, !placeIsPending, landsOnChapterEnd == nil {
+            let direction = pendingTurns > 0 ? 1 : -1
+            switch step(direction) {
+            case .turned: pendingTurns -= direction
+            case .waits: return
+            case .bookEnds: pendingTurns = 0
+            }
+        }
+    }
+
+    /// Turns one page, forward (`direction` 1) or back (-1). A chapter not laid out stands as one
+    /// page until it is, so a turn never crosses into or out of one on the strength of that page:
+    /// a turn out of a chapter waits for the chapter's last page, and a turn back into one lands
+    /// once its end is known.
+    private func step(_ direction: Int) -> Step {
+        guard let engine, engine.totalPages > 0 else { return .bookEnds }
+        let current = engine.localPosition(for: pageIndex).spineIndex
+        let target = pageIndex + direction
+        guard (0..<engine.totalPages).contains(target) else {
+            // The last page counted is the book's end only once its chapter is laid out.
+            return direction > 0 && !engine.chapterIsLaidOut(current) ? .waits : .bookEnds
+        }
+        let targetSpine = engine.localPosition(for: target).spineIndex
+        if targetSpine != current {
+            if direction > 0, !engine.chapterIsLaidOut(current) { return .waits }
+            if direction < 0, !engine.chapterIsLaidOut(targetSpine) {
+                // Its first pages may be published already; its last page is where this lands.
+                landsOnChapterEnd = targetSpine
+                pageIndex = target
+                _ = engine.pageContent(at: target)  // starts the chapter's layout if nothing has
+                content = .loading(chapterTitle: chapterTitles[targetSpine], position: nil)
+                pageText = chapterTitles[targetSpine]
+                return .turned
+            }
+        }
+        showPage(target, arrival: .read)
+        return .turned
+    }
+
+    /// Shows the page holding `place`, or waits for it to be laid out. `arrival` says the reader
+    /// came here (a chapter picked); nil is the page found again for the same place.
+    private func show(_ place: CoreTextReadingPosition, arrival: ReadingPositionArrival? = nil) {
         guard let engine, engine.totalPages > 0 else { return }
         guard let page = engine.pageIndex(for: place) else {
             // The chapter is not laid out as far as the place yet (its first page is published
@@ -199,17 +285,20 @@ final class MacReaderSession {
             // rather than standing in with the chapter's start.
             pageIndex = min(max(engine.estimatedGlobalPage(for: place) ?? pageIndex, 0), engine.totalPages - 1)
             placeIsPending = true
+            position = place
             if content == nil {
                 content = .loading(chapterTitle: chapterTitles[place.spineIndex], position: place)
             }
+            if let arrival { save(arrival) }
             return
         }
-        showPage(page, keeping: place)
+        showPage(page, keeping: place, arrival: arrival)
     }
 
     /// Shows global page `index`. `place` is kept as the reading position while the page shown
-    /// is the one that holds it; a turn takes the new page's own start.
-    private func showPage(_ index: Int, keeping place: CoreTextReadingPosition? = nil) {
+    /// is the one that holds it; a turn takes the new page's own start. `arrival` saves the place.
+    private func showPage(_ index: Int, keeping place: CoreTextReadingPosition? = nil,
+                          arrival: ReadingPositionArrival? = nil) {
         guard let engine else { return }
         pageIndex = index
         placeIsPending = false
@@ -226,7 +315,21 @@ final class MacReaderSession {
         position = place ?? start ?? engine.readingPosition(forPage: index) ?? position
         engine.updateReadingPosition(position)
         progress = engine.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset)
+        if let arrival { save(arrival) }
         layOutNeighbours(of: index)
+    }
+
+    /// Writes the place to the book's position file, now (a small file, once a page), and its
+    /// percentage to the shelf record, which saves on its own schedule and when the app quits. The
+    /// shelf is not redrawn for it while the book is open (`close`).
+    private func save(_ arrival: ReadingPositionArrival) {
+        guard let record, let engine else { return }
+        record.positions.saveNow(position, for: record.bookID.uuidString, arrival: arrival)
+        record.library.updatePosition(
+            bookId: record.bookID,
+            position: engine.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset),
+            notifyLibraryViews: false
+        )
     }
 
     /// The chapters either side of the page, laid out before a turn reaches them: the next one
@@ -253,18 +356,21 @@ final class MacReaderSession {
             .appendingPathComponent(name, isDirectory: true)
     }
 
-    /// The page in the system's text colours, as the app's appearance shows them when the book
-    /// opens. The engine bakes the text colour into each page, so the colours are resolved here
-    /// rather than left to follow the appearance.
-    private static func renderSettings() -> ReaderRenderSettings {
+    /// The system's text and page colours as `appearance` shows them, in sRGB: the engine bakes
+    /// the text colour into each page.
+    private static func pageColors(for appearance: NSAppearance) -> (text: NSColor, background: NSColor) {
         var text = NSColor.textColor
         var background = NSColor.textBackgroundColor
-        NSApp.effectiveAppearance.performAsCurrentDrawingAppearance {
+        appearance.performAsCurrentDrawingAppearance {
             text = NSColor.textColor.usingColorSpace(.sRGB) ?? text
             background = NSColor.textBackgroundColor.usingColorSpace(.sRGB) ?? background
         }
+        return (text, background)
+    }
+
+    private static func renderSettings(_ colors: (text: NSColor, background: NSColor)) -> ReaderRenderSettings {
         var settings = ReaderRenderSettings(
-            theme: "paper", textColor: text, backgroundColor: background,
+            theme: "paper", textColor: colors.text, backgroundColor: colors.background,
             fontSize: 19, lineHeightMultiple: 1.5, lineSpacing: 0, paragraphSpacing: 8,
             letterSpacing: 0, marginH: 40, marginV: 32, footerHeight: 0,
             contentInsets: NSEdgeInsets(top: 32, left: 40, bottom: 32, right: 40)

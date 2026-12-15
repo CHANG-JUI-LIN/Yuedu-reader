@@ -1239,8 +1239,8 @@ final class BrowserLayoutPageEngine {
         // ORIGINAL theme color (layout.themeTextColor stays unchanged, exactly
         // like the legacy engine's color-only relayout).
         //
-        // Which means the cached display lists are the OLD colours: they are
-        // keyed by global page alone, so without this the ±2 pages around the
+        // Which means the cached display lists are the OLD colours: their key
+        // is the page, not the theme, so without this the ±2 pages around the
         // reader kept the previous theme's text — switching to night mode left
         // black text on a dark page until the reader turned far enough for the
         // window to roll over.
