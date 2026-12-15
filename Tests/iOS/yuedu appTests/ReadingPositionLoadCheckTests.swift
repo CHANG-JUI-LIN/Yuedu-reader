@@ -56,7 +56,7 @@ struct ReadingPositionLoadCheckTests {
     }
 
     /// The store's folder could not be made when it was opened (a full disk) or was removed since:
-    /// a place saved once it can be written lands, in the folder made again.
+    /// a place the Mac reader saves once it can be written lands, in the folder made again.
     @Test func aSaveIntoAFolderThatIsGoneMakesItAgain() throws {
         let gone = folder.appendingPathComponent("removed", isDirectory: true)
         let store = JSONFileReadingPositionStore(baseURL: gone)
@@ -64,5 +64,14 @@ struct ReadingPositionLoadCheckTests {
         let place = CoreTextReadingPosition(spineIndex: 1, charOffset: 0)
         #expect(store.saveNow(place, for: book, arrival: .read))
         #expect(try store.loadChecked(for: book) == place)
+    }
+
+    /// The iOS reader's saves leave a missing folder missing: it may be one `StorageMigration` has
+    /// still to move in from Documents, whose places a new folder's would replace.
+    @Test func aReaderSaveDoesNotMakeAMissingFolder() async throws {
+        let gone = folder.appendingPathComponent("removed", isDirectory: true)
+        let store = JSONFileReadingPositionStore(baseURL: gone)
+        await store.save(CoreTextReadingPosition(spineIndex: 1, charOffset: 0), for: UUID().uuidString, arrival: .read)
+        #expect(!FileManager.default.fileExists(atPath: gone.path))
     }
 }

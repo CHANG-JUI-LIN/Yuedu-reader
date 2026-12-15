@@ -176,6 +176,25 @@ struct ReadingPlaceWriterTests {
         #expect(ledger.writeKeptPlaces().isEmpty)
     }
 
+    /// The file was replaced, since the place was kept, by one this build cannot read (another
+    /// build's): the kept place does not replace it, at close or at quit, until it reads again.
+    @Test func aKeptPlaceIsNotWrittenOverAFileThatCannotBeRead() throws {
+        let ledger = ReadingPlaceWriter.Ledger()
+        let writer = ReadingPlaceWriter(store: store, bookID: book, ledger: ledger)
+        let place = CoreTextReadingPosition(spineIndex: 2, charOffset: 4125)
+        #expect(!writer.write(place, arrival: .read, progress: 0.05))
+        try letWritesThrough()
+        let file = folder.appendingPathComponent("\(book).json")
+        let unreadable = Data("{\"spineIndex\": \"three\"".utf8)
+        try unreadable.write(to: file)
+        #expect(writer.finish() == nil)
+        #expect(ledger.writeKeptPlaces().isEmpty)
+        #expect(try Data(contentsOf: file) == unreadable)
+        try FileManager.default.removeItem(at: file)
+        #expect(ledger.writeKeptPlaces() == [book: .init(place: place, progress: 0.05)])
+        #expect(try store.loadChecked(for: book) == place)
+    }
+
     /// A deleted book's kept place is not written: it would leave a position file for no book.
     @Test func aDeletedBooksKeptPlaceIsNotWritten() throws {
         let ledger = ReadingPlaceWriter.Ledger()

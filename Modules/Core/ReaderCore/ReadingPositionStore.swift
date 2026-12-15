@@ -60,13 +60,17 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     /// `save(_:for:arrival:)` on the calling thread, written when it returns: the Mac reader saves
     /// each page it turns to, and nothing it saved can still be waiting when the app quits.
     /// False when the file could not be written; true when it was, or when this place needs no
-    /// write (`write`).
+    /// write (`write`). Makes the store's folder when it is missing: it could not be made when the
+    /// store opened (a full disk), or was removed since, and the place lands once space is back.
+    /// The iOS saves do not: there a missing folder may be one `StorageMigration` has still to
+    /// move in from Documents, and a place written into a new one would replace the moved one's.
     func saveNow(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) -> Bool {
-        write(position, for: bookId, arrival: arrival)
+        write(position, for: bookId, arrival: arrival, makesFolder: true)
     }
 
     @discardableResult
-    private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) -> Bool {
+    private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival,
+                       makesFolder: Bool = false) -> Bool {
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
         let identities = TXTIndexIdentities.shared
@@ -103,9 +107,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             if let theirs = reading?.txtIndex ?? saved.txtIndex, theirs != txtIndex { return true }
         }
         do {
-            // The folder may be missing: it could not be made when this store opened (a full
-            // disk), or was removed since. Made here, the place lands once space is back.
-            try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
+            if makesFolder { try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true) }
             try encoder.encode(stored).write(to: url, options: .atomic)
         } catch {
             // The record stands as it was, and so does what reads it: its conversion, and

@@ -10,6 +10,10 @@ struct MacReadingRecord {
     let library: BookStore
     let bookID: UUID
     let places: ReadingPlaceWriter
+    /// False when the book's saved place is there and cannot be read: this reading saves no place
+    /// over it. A place kept from an earlier reading is still tried when it closes, and is
+    /// written only if the file reads by then (`ReadingPlaceWriter`).
+    var savesPlaces = true
 }
 
 /// One EPUB open in a Mac reader window: the browser engine laying it out, and the place the
@@ -380,7 +384,7 @@ final class MacReaderSession {
     /// kept, with its percentage, to be written later (`ReadingPlaceWriter`): when the book closes,
     /// opens again or the app quits. The shelf keeps the percentage of the last place written.
     private func save(_ arrival: ReadingPositionArrival) {
-        guard !isClosed, let record, let engine else { return }
+        guard !isClosed, let record, record.savesPlaces, let engine else { return }
         let progress = engine.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset)
         guard record.places.write(position, arrival: arrival, progress: progress) else { return }
         noteSaved(progress, in: record)

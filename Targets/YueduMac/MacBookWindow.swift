@@ -81,7 +81,7 @@ struct MacBookWindow: View {
         let key = book.id.uuidString
         var start = CoreTextReadingPosition.chapterStart(0)
         let places = ReadingPlaceWriter(store: positions, bookID: key)
-        var record: MacReadingRecord? = MacReadingRecord(library: library, bookID: book.id, places: places)
+        var record = MacReadingRecord(library: library, bookID: book.id, places: places)
         do {
             if let saved = try positions.loadChecked(for: key) { start = saved }
         } catch {
@@ -89,7 +89,7 @@ struct MacBookWindow: View {
             // reading saves nothing over the file (it may be readable again, or by a newer build).
             AppLogger.error("Saved reading place could not be read; this reading does not replace it",
                             error: error, context: ["book": key])
-            record = nil
+            record.savesPlaces = false
         }
         // Read past the file's place before the disk filled: still kept, to be written.
         if let kept = places.keptPlace { start = kept }
