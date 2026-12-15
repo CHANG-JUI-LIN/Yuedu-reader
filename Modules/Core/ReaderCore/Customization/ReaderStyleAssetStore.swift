@@ -302,7 +302,7 @@ actor ReaderStyleAssetStore {
             return cached
         }
         let data = try imageData(for: id)
-        guard let image = PlatformImage(data: data) else {
+        guard let image = PlatformImage(pixelSizedData: data) else {
             throw ReaderStyleAssetStoreError.invalidImage
         }
         imageCache.insert(image, for: id)

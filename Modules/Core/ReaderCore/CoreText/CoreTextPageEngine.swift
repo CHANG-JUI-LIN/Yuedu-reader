@@ -388,28 +388,19 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
             return min(1.0, (Double(clampedSpine) + chapterFraction) / Double(totalChapters))
         }
 
-        if let metrics = contentMetrics(
-            forSpine: clampedSpine,
-            charOffset: charOffset,
-            currentChapterCharacterCount: nil
-        ) {
-            return Double(metrics.currentUnitOffset) / Double(metrics.totalUnitCount)
-        }
-
-        guard !contentUnits.chapterByteSizes.isEmpty else {
-            if !didLogProgressFallback {
+        if contentUnits.map == nil {
+            if contentUnits.chapterByteSizes.isEmpty, !didLogProgressFallback {
                 didLogProgressFallback = true
                 startupTrace("totalProgress mode=fallback spine=\(spineIndex) clamped=\(clampedSpine) totalChapters=\(totalChapters)")
+            } else if !contentUnits.chapterByteSizes.isEmpty, !didLogProgressByteMode {
+                didLogProgressByteMode = true
+                startupTrace("totalProgress mode=bytes chapterByteSizesReady count=\(contentUnits.chapterByteSizes.count)")
             }
-            return min(1.0, Double(clampedSpine) / Double(totalChapters))
         }
-        if !didLogProgressByteMode {
-            didLogProgressByteMode = true
-            startupTrace("totalProgress mode=bytes chapterByteSizesReady count=\(contentUnits.chapterByteSizes.count)")
-        }
-        return contentUnits.byteProgress(
-            spineIndex: spineIndex, charOffset: charOffset, characterCount: layouts[spineIndex]?.sourceLength
-        ) ?? 0
+        return contentUnits.progress(
+            spineIndex: clampedSpine, charOffset: charOffset, chapterCount: totalChapters,
+            characterCount: _layouts[clampedSpine]?.sourceLength
+        )
     }
 
     func contentMetrics(
@@ -444,14 +435,9 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
             return (idx, charOffset)
         }
 
-        guard let position = contentUnits.position(
-            forProgress: progress, chapterCount: totalChapters, characterCount: { self.layouts[$0]?.sourceLength }
-        ) else {
-            let idx = Int(progress * Double(max(0, totalChapters - 1)))
-            let clamped = max(0, min(idx, totalChapters - 1))
-            return (clamped, 0)
-        }
-        return position
+        return contentUnits.place(
+            forProgress: progress, chapterCount: totalChapters, characterCount: { self._layouts[$0]?.sourceLength }
+        )
     }
 
     func updateReadingPosition(_ position: CoreTextReadingPosition) {

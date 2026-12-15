@@ -166,7 +166,7 @@ final class EPUBBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         }
         do {
             let response = try await resourceAdapter.response(for: url)
-            guard let image = PlatformImage(data: response.data) else {
+            guard let image = PlatformImage(pixelSizedData: response.data) else {
                 AppLogger.render("[BrowserLayout] loadImage: undecodable image spine=\(index) bytes=\(response.data.count) url=\(url.lastPathComponent)")
                 return nil
             }

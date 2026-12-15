@@ -1069,15 +1069,12 @@ final class BrowserChapterFailureViewController: UIViewController,
         fatalError("init(coder:) is not supported")
     }
 
-    /// What the page says, and what VoiceOver reads after the chapter's title.
-    static var message: String { localized("章節載入失敗") }
-
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = themeBackgroundColor
         installBackgroundImageIfNeeded()
 
-        messageLabel.text = Self.message
+        messageLabel.text = diagnosticPage.message
         messageLabel.font = .preferredFont(forTextStyle: .body)
         messageLabel.textColor = themeTextColor.withAlphaComponent(0.6)
         titleLabel.text = chapterTitle
@@ -1128,13 +1125,13 @@ final class BrowserChapterFailureViewController: UIViewController,
         ])
     }
 
-    /// One element, "<chapter>，章節載入失敗", with the reader commands reachable — the
+    /// One element, "<chapter>，<what the page says>", with the reader commands reachable — the
     /// same contract as `PlaceholderPageViewController`: a blind user must never be left
     /// on a page with no way back to the toolbar.
     private func configureAccessibility() {
         view.isAccessibilityElement = true
         view.accessibilityTraits = .staticText
-        view.accessibilityLabel = Self.accessibilityLabel(chapterTitle: chapterTitle)
+        view.accessibilityLabel = Self.accessibilityLabel(chapterTitle: chapterTitle, message: diagnosticPage.message)
         view.accessibilityHint = localized("點兩下展開閱讀工具，三指左右滑動翻頁")
         view.accessibilityCustomActions = [
             accessibilityAction(named: localized("選單"), action: .toggleMenu),
@@ -1142,7 +1139,7 @@ final class BrowserChapterFailureViewController: UIViewController,
         ]
     }
 
-    static func accessibilityLabel(chapterTitle: String) -> String {
+    static func accessibilityLabel(chapterTitle: String, message: String) -> String {
         chapterTitle.isEmpty ? message : "\(chapterTitle)，\(message)"
     }
 

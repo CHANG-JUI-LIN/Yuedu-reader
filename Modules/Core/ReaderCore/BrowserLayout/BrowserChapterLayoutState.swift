@@ -20,6 +20,9 @@ enum BrowserChapterFailureReason: Equatable {
     /// 整章翻譯 is on: translations are spliced into the chapter document, which only the
     /// CoreText path lays out.
     case readerTranslation
+    /// Admission refused the chapter on a device with no engine to hand it to (the Mac,
+    /// `RefusedChapterHandling.placeholderPage`).
+    case noFallbackEngine
 
     var description: String {
         switch self {
@@ -30,6 +33,7 @@ enum BrowserChapterFailureReason: Equatable {
         case .resourceFailure(let r): return "resource-failure(\(r))"
         case .layoutFailure(let f): return "layout-failure(\(f))"
         case .readerTranslation: return "reader-translation"
+        case .noFallbackEngine: return "no-fallback-engine"
         }
     }
 
@@ -38,7 +42,8 @@ enum BrowserChapterFailureReason: Equatable {
     /// Failure pages split accordingly (unsupported vs failed).
     var isUnsupportedKind: Bool {
         switch self {
-        case .unsupportedSVG, .unsupportedLayoutProperty, .imageOnlyDocument, .emptyRenderableContent, .readerTranslation:
+        case .unsupportedSVG, .unsupportedLayoutProperty, .imageOnlyDocument, .emptyRenderableContent, .readerTranslation,
+             .noFallbackEngine:
             return true
         case .resourceFailure, .layoutFailure:
             return false
@@ -57,6 +62,28 @@ struct BrowserChapterFailurePage: Equatable {
     let spineIndex: Int
     let reason: BrowserChapterFailureReason
     let unsupportedFeatures: [UnsupportedFeature]
+
+    /// What the page says, and what VoiceOver reads after the chapter's title.
+    var message: String {
+        reason == .noFallbackEngine ? localized("Reader.ChapterNotOnMac") : localized("章節載入失敗")
+    }
+}
+
+/// What becomes of a chapter the browser engine's admission refuses.
+enum RefusedChapterHandling: Equatable {
+    /// The engine behind lays it out: on iOS, the legacy CoreText engine.
+    case fallbackEngine
+    /// It stands on one page of its own, saying it cannot be shown here: a device with no
+    /// engine behind (the Mac). Not forced mode, which lays the chapter out anyway.
+    case placeholderPage
+
+    static var platformDefault: RefusedChapterHandling {
+        #if os(iOS)
+        .fallbackEngine
+        #else
+        .placeholderPage
+        #endif
+    }
 }
 
 /// Explicit per-chapter lifecycle state for browser-engine chapters. The state

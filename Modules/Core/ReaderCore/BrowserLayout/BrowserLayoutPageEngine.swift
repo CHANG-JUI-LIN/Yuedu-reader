@@ -208,6 +208,7 @@ final class BrowserLayoutPageEngine {
     /// The app sets the mode before any engine exists, so pinning it at init
     /// changes nothing at runtime.
     private let mode: EPUBLayoutEngineMode
+    private let refusedChapters: RefusedChapterHandling
     private let showDebugOverlay: Bool
 
     init(
@@ -215,12 +216,14 @@ final class BrowserLayoutPageEngine {
         delegate: any BrowserFallbackDelegate,
         settings: ReaderRenderSettings,
         mode: EPUBLayoutEngineMode = BrowserLayoutFeature.mode,
+        refusedChapters: RefusedChapterHandling = .platformDefault,
         showDebugOverlay: Bool = BrowserLayoutFeature.showDebugOverlay
     ) {
         self.resource = resource
         self.delegate = delegate
         self.settings = settings
         self.mode = mode
+        self.refusedChapters = refusedChapters
         self.showDebugOverlay = showDebugOverlay
         self.themeTextColor = settings.textColor
         self.themeBackgroundColor = settings.backgroundColor
@@ -372,6 +375,16 @@ final class BrowserLayoutPageEngine {
                     reason = .unsupportedLayoutProperty("forced-scan-fallback")
                 }
                 publishFailurePage(spineIndex, reason: reason)
+                return
+            }
+            if refusedChapters == .placeholderPage {
+                // No engine to hand it to: the chapter is one page saying so.
+                AppLogger.render("[BrowserLayout] refused chapter stands on its placeholder page",
+                                 context: ["spine": spineIndex, "choice": choice.debugLabel])
+                if case .legacyFallback(let features) = choice {
+                    forcedUnsupportedFeatures[spineIndex] = features
+                }
+                publishFailurePage(spineIndex, reason: .noFallbackEngine)
                 return
             }
             await delegate.preloadChapter(at: spineIndex)

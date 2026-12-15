@@ -129,6 +129,7 @@ struct BrowserLayoutPageEngineTests {
         fontSize: CGFloat = 17,
         fontPostScriptName: String? = nil,
         mode: EPUBLayoutEngineMode = .browserAuto,
+        refusedChapters: RefusedChapterHandling = .fallbackEngine,
         builder: MockAttributedStringBuilder? = nil
     ) async -> (engine: BrowserLayoutPageEngine, resource: MockBrowserLayoutResource, delegate: CoreTextPageEngine) {
         let resource = MockBrowserLayoutResource(chapters: chapters)
@@ -138,7 +139,7 @@ struct BrowserLayoutPageEngineTests {
         settings.fontPostScriptName = fontPostScriptName
         let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: store)
         let engine = BrowserLayoutPageEngine(
-            resource: resource, delegate: delegate, settings: settings, mode: mode
+            resource: resource, delegate: delegate, settings: settings, mode: mode, refusedChapters: refusedChapters
         )
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: "test")
         return (engine, resource, delegate)
@@ -509,6 +510,28 @@ struct BrowserLayoutPageEngineTests {
         // Page view comes from the legacy engine.
         let vc = engine.pageViewController(at: 0)
         #expect(vc is CoreTextPageViewController)
+    }
+
+    /// With no engine behind (the Mac), a chapter admission refuses is one page of its own
+    /// saying it cannot be shown here; the delegate lays out nothing.
+    @Test func refusedChapterWithoutFallbackEngineIsItsOwnPage() async throws {
+        let chapter = MockBrowserLayoutResource.Chapter(
+            title: "floaty",
+            href: "f.xhtml",
+            html: "<html><body><div style=\"float: left\"><div style=\"float: left\">x</div></div></body></html>",
+            css: []
+        )
+        let (engine, _, delegate) = await makeEngine(chapters: [chapter], refusedChapters: .placeholderPage)
+        guard case .unsupportedDiagnostic(let page) = engine.testChapterLayoutStates[0] else {
+            Issue.record("expected unsupportedDiagnostic, got \(String(describing: engine.testChapterLayoutStates[0]))")
+            return
+        }
+        #expect(page.reason == .noFallbackEngine)
+        #expect(page.unsupportedFeatures.contains(.float))
+        #expect(page.message == localized("Reader.ChapterNotOnMac"))
+        #expect(delegate.layouts[0] == nil)
+        #expect(engine.totalPages == 1)
+        #expect(await engine.preloadChapter(at: 0) == .buildFailed)
     }
 
     /// A chapter the browser engine cannot show is its own failure page: one page,

@@ -11,6 +11,12 @@
 import UIKit
 
 extension UIImage {
+    /// The image the bytes hold, one point per pixel: `UIImage(data:)`, under the name the Mac
+    /// needs (see the AppKit side).
+    convenience init?(pixelSizedData data: Data) {
+        self.init(data: data)
+    }
+
     /// The image's bitmap: `cgImage`.
     var platformCGImage: CGImage? { cgImage }
 }
@@ -21,6 +27,17 @@ extension NSImage {
     /// An image of `cgImage` at one point per pixel, as `UIImage(cgImage:)` makes it.
     convenience init(cgImage: CGImage) {
         self.init(cgImage: cgImage, size: CGSize(width: cgImage.width, height: cgImage.height))
+    }
+
+    /// The image the bytes hold at one point per pixel, as `UIImage(data:)` reads them.
+    /// `NSImage(data:)` sizes a bitmap by the DPI saved in its file: a 300 × 150-pixel PNG
+    /// saved at 300 DPI comes out 72 × 36 points, and the page engine, which lays an image
+    /// out at its `size`, would draw it that small and paginate around it. An image without
+    /// pixels (a PDF) keeps the size it has.
+    convenience init?(pixelSizedData data: Data) {
+        self.init(data: data)
+        guard let rep = representations.first, rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return }
+        size = CGSize(width: rep.pixelsWide, height: rep.pixelsHigh)
     }
 
     /// The image's bitmap, from its best representation.

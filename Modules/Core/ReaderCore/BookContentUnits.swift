@@ -87,6 +87,37 @@ struct BookContentUnits {
         return min(1.0, Double(prior + scaledOffset) / Double(total))
     }
 
+    /// Progress through a book whose chapters are all scanned (a local one), 0...1, as the
+    /// progress bar shows it: by the content-unit map once the scan has finished, by bytes while
+    /// it has some sizes, and by chapter index before it has any. `characterCount` is the
+    /// current chapter's, where its layout knows it. Every engine reads progress here, so a place
+    /// reads as the same percentage whichever engine holds the book.
+    func progress(spineIndex: Int, charOffset: Int, chapterCount: Int, characterCount: Int?) -> Double {
+        let total = max(chapterCount, 1)
+        let spine = min(max(spineIndex, 0), total - 1)
+        if let metrics = metrics(spineIndex: spine, charOffset: charOffset, currentChapterCharacterCount: characterCount),
+           metrics.totalUnitCount > 0 {
+            return Double(metrics.currentUnitOffset) / Double(metrics.totalUnitCount)
+        }
+        return byteProgress(spineIndex: spine, charOffset: charOffset, characterCount: characterCount)
+            ?? min(1.0, Double(spine) / Double(total))
+    }
+
+    /// The place `progress` (0...1) falls on in a book whose chapters are all scanned: by bytes
+    /// once any size is known, otherwise the start of the chapter that far through the spine.
+    func place(
+        forProgress progress: Double,
+        chapterCount: Int,
+        characterCount: (Int) -> Int?
+    ) -> (spineIndex: Int, charOffset: Int) {
+        guard chapterCount > 0 else { return (0, 0) }
+        if let position = position(forProgress: progress, chapterCount: chapterCount, characterCount: characterCount) {
+            return position
+        }
+        let index = Int(progress * Double(max(0, chapterCount - 1)))
+        return (max(0, min(index, chapterCount - 1)), 0)
+    }
+
     /// The chapter and character offset `progress` (0...1) falls on, by bytes. Nil before any
     /// size is known; past the last byte, the start of chapter `chapterCount - 1`.
     func position(

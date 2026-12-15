@@ -243,12 +243,7 @@ enum CoverImageDecoder {
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else {
             return nil
         }
-        #if canImport(UIKit)
         return PlatformImage(cgImage: cgImage)
-        #else
-        // Sized in pixels, as `PlatformImage(cgImage:)` is at scale 1.
-        return NSImage(cgImage: cgImage, size: .zero)
-        #endif
     }
 
     /// The long edge at which an image of this size covers `box`'s 2:3 portrait
