@@ -85,6 +85,12 @@ final class MacReaderSession {
         for session in openSessions.allObjects { session.close(writesShelf: false) }
     }
 
+    /// Closes the book's reader, if a window reads it (one at most: `MacBookWindow`), before the
+    /// book is deleted.
+    static func closeBook(_ bookID: String) {
+        for session in openSessions.allObjects where session.bookID == bookID { session.close() }
+    }
+
     /// The window is closing the book, or the app is quitting. Work still running for the book
     /// stops, so it cannot save over a place saved later (the same book opened again). A place
     /// the position file refused is tried once more, and the shelf record's percentage is written
@@ -368,7 +374,7 @@ final class MacReaderSession {
 
     /// Writes the place to the book's position file, now (a small file, once a page), and its
     /// percentage to the shelf record, which saves on its own schedule and when the app quits. The
-    /// shelf is not redrawn for it while the book is open (`close`). A place the file refuses is
+    /// library window, open beside the book's, shows the new percentage. A place the file refuses is
     /// kept for `close` to try again (`ReadingPlaceWriter`), and the shelf keeps the percentage of
     /// the last place written.
     private func save(_ arrival: ReadingPositionArrival) {
@@ -382,8 +388,7 @@ final class MacReaderSession {
         savedAPlace = true
         record.library.updatePosition(
             bookId: record.bookID,
-            position: engine.totalProgress(forSpine: place.spineIndex, charOffset: place.charOffset),
-            notifyLibraryViews: false
+            position: engine.totalProgress(forSpine: place.spineIndex, charOffset: place.charOffset)
         )
     }
 

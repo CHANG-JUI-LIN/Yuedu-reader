@@ -1,17 +1,18 @@
 //
-//  MacRootView.swift
+//  MacLibraryWindow.swift
 //  Yuedu Mac
 //
-//  A window: the bookshelf, or the book opened from it. 匯入書籍… (the window's button, or the
-//  menu bar's ⌘O) copies EPUB files into the library with the iOS import
-//  (`BookStore.importEpub`), whether a book is open or not. Technotes/MacAppPlan-2026-12-14.md.
+//  The app's one library window: the bookshelf. A book opens in its own window
+//  (`MacBookWindow`). 匯入書籍… (the shelf's button, or the menu bar's ⌘O from any window) copies
+//  EPUB files into the library with the iOS import (`BookStore.importEpub`).
+//  Technotes/MacLayout-2026-12-16.md §4.1, Technotes/MacAppPlan-2026-12-14.md.
 //
 
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A window's 匯入書籍…, which the menu bar's command reaches through the focused window.
+/// The app's 匯入書籍…: the menu bar's command opens the library window and its file picker.
 @MainActor
 @Observable
 final class MacBookImport {
@@ -26,68 +27,50 @@ final class MacBookImport {
     }
 }
 
-struct MacRootView: View {
+struct MacLibraryWindow: View {
     @EnvironmentObject private var library: BookStore
-    @State private var reader: MacReaderSession?
-    @State private var bookImport = MacBookImport()
+    @Environment(MacBookImport.self) private var bookImport
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var importFailures: [String] = []
 
     var body: some View {
-        Group {
-            if let reader {
-                MacReaderView(reader: reader, onClose: closeBook)
-            } else {
-                MacShelfView(importing: bookImport.importing, onImport: bookImport.pickBooks, onOpen: open)
+        @Bindable var bookImport = bookImport
+        MacShelfView(importing: bookImport.importing, onImport: bookImport.pickBooks, onOpen: open, onDelete: delete)
+            .frame(minWidth: 640, minHeight: 480)
+            .fileImporter(isPresented: $bookImport.picksBooks, allowedContentTypes: [.epub], allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls):
+                    Task { await importBooks(urls) }
+                case .failure(let error):
+                    AppLogger.error("Mac book picker failed", error: error)
+                    importFailures = [error.localizedDescription]
+                }
             }
-        }
-        .frame(minWidth: 640, minHeight: 480)
-        .focusedSceneValue(\.macBookImport, bookImport)
-        .fileImporter(isPresented: $bookImport.picksBooks, allowedContentTypes: [.epub], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls):
-                Task { await importBooks(urls) }
-            case .failure(let error):
-                AppLogger.error("Mac book picker failed", error: error)
-                importFailures = [error.localizedDescription]
+            .alert(
+                localized("匯入失敗："),
+                isPresented: Binding(get: { !importFailures.isEmpty }, set: { if !$0 { importFailures = [] } })
+            ) {
+                Button(localized("好")) {}
+            } message: {
+                Text(importFailures.joined(separator: "\n"))
             }
-        }
-        .alert(
-            localized("匯入失敗："),
-            isPresented: Binding(get: { !importFailures.isEmpty }, set: { if !$0 { importFailures = [] } })
-        ) {
-            Button(localized("好")) {}
-        } message: {
-            Text(importFailures.joined(separator: "\n"))
-        }
-        .onDisappear { reader?.close() }
-        #if DEBUG
-        .task { openBookFromLaunchArguments() }
-        #endif
+            #if DEBUG
+            .task { openBookFromLaunchArguments() }
+            #endif
     }
 
+    /// Opens the book's window, or brings it forward if the book is already open.
     private func open(_ book: ReadingBook) {
-        let positions = JSONFileReadingPositionStore()
-        let key = book.id.uuidString
-        var start = CoreTextReadingPosition.chapterStart(0)
-        var record: MacReadingRecord? = MacReadingRecord(
-            library: library, bookID: book.id, places: ReadingPlaceWriter(store: positions, bookID: key)
-        )
-        do {
-            if let saved = try positions.loadChecked(for: key) { start = saved }
-        } catch {
-            // The saved place is there and cannot be read: the book opens at its start, and this
-            // reading saves nothing over the file (it may be readable again, or by a newer build).
-            AppLogger.error("Saved reading place could not be read; this reading does not replace it",
-                            error: error, context: ["book": key])
-            record = nil
-        }
-        library.updateLastOpened(bookId: book.id)
-        reader = MacReaderSession(fileURL: library.localEPUBURL(for: book), bookID: key, from: start, record: record)
+        openWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book.id))
     }
 
-    private func closeBook() {
-        reader?.close()
-        reader = nil
+    /// Closes the book's window first, so its reader stops and saves its place before the book's
+    /// file and record go.
+    private func delete(_ book: ReadingBook) {
+        MacReaderSession.closeBook(book.id.uuidString)
+        dismissWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book.id))
+        library.delete(bookId: book.id)
     }
 
     /// Copies each picked file into the library, one at a time; the files that could not be read
@@ -122,22 +105,24 @@ struct MacRootView: View {
     /// the app's container):
     /// - `-mac-import-book <path>` imports the file, then opens the shelf's newest book;
     /// - `-mac-open-shelf-book YES` opens the shelf's most recently read book where it was left;
+    ///   with `-mac-open-shelf-book-again YES` it asks for that book's window a second time;
     /// - `-mac-open-book <path>` opens a file outside the library (no saved place);
     /// - `-mac-quit-after <seconds>` quits as the menu's Quit does, so the shelf is written first;
-    ///   with `-mac-snapshot-window <path>` the window is drawn into a PNG at `<path>` just before.
+    ///   with `-mac-snapshot-window <path>` the library window is drawn into a PNG at `<path>`
+    ///   just before.
+    /// Add `-ApplePersistenceIgnoreState YES` so the windows of an earlier run are not restored.
     private func openBookFromLaunchArguments() {
         let defaults = UserDefaults.standard
         if defaults.double(forKey: "mac-quit-after") > 0 {
             Timer.scheduledTimer(withTimeInterval: defaults.double(forKey: "mac-quit-after"), repeats: false) { _ in
                 Task { @MainActor in
                     if let path = UserDefaults.standard.string(forKey: "mac-snapshot-window") {
-                        Self.snapshotWindow(to: URL(fileURLWithPath: path))
+                        Self.snapshotLibraryWindow(to: URL(fileURLWithPath: path))
                     }
                     NSApp.terminate(nil)
                 }
             }
         }
-        guard reader == nil else { return }
         if let path = defaults.string(forKey: "mac-import-book") {
             Task {
                 do {
@@ -151,14 +136,16 @@ struct MacRootView: View {
                   let book = library.records.filter(\.isInBookshelf)
                     .max(by: { ($0.lastOpenedDate ?? $0.addedDate) < ($1.lastOpenedDate ?? $1.addedDate) }) {
             open(book)
+            if defaults.bool(forKey: "mac-open-shelf-book-again") { open(book) }
         } else if let path = defaults.string(forKey: "mac-open-book") {
-            reader = MacReaderSession(fileURL: URL(fileURLWithPath: path), bookID: (path as NSString).lastPathComponent)
+            openWindow(id: MacWindowID.book, value: MacBookWindowTarget.file(path: path))
         }
     }
 
-    /// Draws the key (or first visible) window's content into a PNG.
-    private static func snapshotWindow(to url: URL) {
-        guard let view = (NSApp.keyWindow ?? NSApp.windows.first(where: \.isVisible))?.contentView,
+    /// Draws the library window's content into a PNG.
+    private static func snapshotLibraryWindow(to url: URL) {
+        guard let view = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(MacWindowID.library) == true })?.contentView
+                ?? NSApp.windows.first(where: \.isVisible)?.contentView,
               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         do {
@@ -170,26 +157,27 @@ struct MacRootView: View {
     #endif
 }
 
-extension FocusedValues {
-    /// The focused window's 匯入書籍….
-    @Entry var macBookImport: MacBookImport?
-}
-
-/// The menu bar's commands for the focused window.
+/// The menu bar's library commands, for every window: 匯入書籍… opens the library window and its
+/// file picker.
 struct MacLibraryCommands: Commands {
-    @FocusedValue(\.macBookImport) private var bookImport
+    let bookImport: MacBookImport
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
-            Button(localized("Mac.ImportBooks")) { bookImport?.pickBooks() }
-                .keyboardShortcut("o")
-                .disabled(bookImport == nil || bookImport?.importing == true)
+        CommandGroup(replacing: .newItem) {
+            Button(localized("Mac.ImportBooks")) {
+                openWindow(id: MacWindowID.library)
+                bookImport.pickBooks()
+            }
+            .keyboardShortcut("o")
+            .disabled(bookImport.importing)
         }
     }
 }
 
 #Preview {
-    MacRootView()
+    MacLibraryWindow()
         .environmentObject(BookStore(metadataFileURL: FileManager.default.temporaryDirectory
-            .appendingPathComponent("mac-root-preview.json")))
+            .appendingPathComponent("mac-library-preview.json")))
+        .environment(MacBookImport())
 }

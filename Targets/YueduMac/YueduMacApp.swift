@@ -14,22 +14,33 @@ import SwiftUI
 struct YueduMacApp: App {
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
 
+    /// The library window, and one window per open book (Technotes/MacLayout-2026-12-16.md §4.1).
     var body: some Scene {
-        WindowGroup {
-            MacRootView()
+        Window(localized("書架"), id: MacWindowID.library) {
+            MacLibraryWindow()
                 .environmentObject(appDelegate.library)
+                .environment(appDelegate.bookImport)
         }
         .commands {
-            MacLibraryCommands()
+            MacLibraryCommands(bookImport: appDelegate.bookImport)
             MacReaderCommands()
         }
+
+        // Keyed by the book: opening a book that has a window brings that window forward.
+        // No 新增視窗: a book window always reads a book.
+        WindowGroup(id: MacWindowID.book, for: MacBookWindowTarget.self) { $target in
+            MacBookWindow(target: target)
+                .environmentObject(appDelegate.library)
+        }
+        .commandsRemoved()
     }
 }
 
-/// Owns the app's one library, so quitting can wait for it to be written.
+/// Owns the app's one library, so quitting can wait for it to be written, and its 匯入書籍….
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let library = BookStore()
+    let bookImport = MacBookImport()
 
     /// Quits once the open books are closed and the shelf's pending save is on disk: the shelf
     /// debounces its writes, and a quit that did not wait would drop the last ones. Readers write

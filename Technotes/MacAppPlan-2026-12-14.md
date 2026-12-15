@@ -101,7 +101,7 @@
 - 2026-12-15：新引擎排不了的章節在 Mac 上是一頁佔位頁。iOS 交給舊排版器的章節（新引擎判定不支援的寫法），Mac 沒有舊排版器可交，引擎改成直接出一頁「目前無法在 Mac 上顯示這一章」（`BrowserChapterFailureReason.noFallbackEngine`，五語文案），並把不支援的特性記進診斷。哪個平台怎麼處理由 `RefusedChapterHandling.platformDefault` 決定：iOS 照舊交給舊引擎，Mac 出佔位頁。捲動模式在 Mac 上還會向後備引擎要這些章節，開放捲動模式前要先補。五語的 `Localizable.strings` 在第 2 批加進了 Mac target（見「Mac 閱讀器第一版」那則）。
 - 2026-12-15：全書進度的算法抽成 `BookContentUnits.progress(spineIndex:charOffset:chapterCount:characterCount:)` 和 `place(forProgress:chapterCount:characterCount:)`：掃完全書用 `ReaderContentUnitMap`，只掃了一部分用位元組，什麼都還沒掃用章節序號。`CoreTextPageEngine` 的本機書分支改呼叫它（線上書照舊用章節序號），Mac 的後備引擎接著也呼叫同一份，同一個位置兩邊的百分比一樣。
 - 2026-12-15：Mac 閱讀器第一版。視窗中間的「開啟書籍…」（⌘O）挑一本 EPUB（第 3 批換成書架和「匯入書籍…」，見下一則），視窗一次一頁：方向鍵、空白鍵或點頁面左右半邊翻頁（直排書左邊是下一頁），工具列有目錄和全書百分比。頁面由 `MacReaderPageView`（AppKit `NSView`）用 iOS 同一個 `ReaderDisplayListDrawer` 畫新引擎的顯示清單；內容從新加的跨平台 `BrowserLayoutPageEngine.pageContent(at:)` 拿（排好的頁、佔位頁或失敗頁的文字、還沒排到的章節），iOS 照舊走 `pageViewController(at:)`。新引擎背後的引擎在 Mac 是 `MacBookProgressEngine`：不排任何頁，只掃各章大小給全書進度用（和 iOS 同一份 `BookContentUnits`）。閱讀位置仍是 `(spineIndex, charOffset)`：章節排好、視窗換大小後都從位置重新找頁；位置所在的頁還沒排到時保留目前這頁，不先跳到章首；往回翻進還沒排完的章節（就算第一頁已經排好），等整章排完（`chapterIsLaidOut`）才落在它最後一頁；翻頁只從確定的那一頁出發：位置還在等排版、往回翻在等章尾，或往前翻出一章而那章後面的頁還沒排完時，翻頁先記著，排好再翻；顯示一頁時順便排好前後章。排版引擎的換頁快取改用「第幾章第幾頁」記，不用全書頁碼：前面的章節後來排好、頁碼往後移時，不會拿到別頁的畫面（iOS 同一份）。VoiceOver 唸的是 iOS 同一份 `DisplayList.spokenText`（有分段和清單編號）。每個挑選的檔案（路徑、大小、修改時間）各用一個目錄快取資料夾，同名的兩本書不會共用目錄。拖曳視窗大小時不重排，放手後才重排（`viewDidEndLiveResize`）。開檔用沙盒的「使用者選取的檔案（唯讀）」權限。五語 `Localizable.strings` 加進 Mac target（`YueduMac.xcconfig` 的 `YUEDU_MAC_PORT_STRINGS`；`Resources/` 其他檔不進 Mac）。用 Gutenberg 的《愛麗絲》在 Mac 上實測（都用下面的 Debug 參數，App 在背景開）：封面（書自己的灰底）、內文、往前翻三頁、從第三章章首往回翻一頁落在第二章最後一頁、再往回翻兩頁、視窗定下大小後重排仍停在同一段。**還沒實際點過**（要螢幕操作權限）：從「開啟書籍…」挑容器外的檔案（沙盒唯讀權限）、方向鍵和空白鍵、點左右半邊、目錄跳章、工具列百分比、拖曳視窗後重排、VoiceOver 實際唸出的內容。Debug 版可用 `-mac-open-book <路徑> -mac-snapshot-page <路徑> -mac-start-spine <n> -mac-turn-pages <n> -mac-turn-back <n>` 不點擊開書、翻頁並把每頁存成 PNG（路徑要在 App 的容器裡）。
-- 2026-12-15：Mac 書架與閱讀位置（第 3 批）。還沒進 main：審查第 3 輪找到的擋上線（兩個視窗都寫不進去時，先關的會讓後讀到的位置被丟掉）已修、還沒再審，跟下一批一起審、一起推。
+- 2026-12-15：Mac 書架與閱讀位置（第 3 批）。還沒進 main：審查第 3 輪找到的擋上線（兩個視窗都寫不進去時，先關的會讓後讀到的位置被丟掉）已修；第 4 輪又找到同一類，改做每本書一個視窗（見 12-16 那則），一起審、一起推。
   - 視窗先是書架：封面、書名、作者和讀到幾 %，最近讀的在前；雙擊或選取後按 Return 開書，右鍵可以刪除（和 iOS 同一個「確認刪除」）。書架是 App 唯一的 `BookStore`（`MacAppDelegate` 持有），封面走 iOS 同一條 `CoverImagePipeline`。
   - 「匯入書籍…」：書架工具列的「+」、空書架的按鈕、選單列「檔案」的 ⌘O（開著書也能用）。一次可選多個 EPUB，用 iOS 的 `BookStore.importEpub(requireValidPublication: true)` 複製進書庫；不是可讀 EPUB 的檔案不進書架，最後一起列在「匯入失敗：」。書進了書庫之後從書庫的副本開，不再需要沙盒的檔案權限。
   - 閱讀位置：每翻一頁、每次從目錄跳章，就把 `(spineIndex, charOffset)` 寫進和 iOS 同一個位置檔（`JSONFileReadingPositionStore`，新加的 `saveNow` 當場寫完），書架的 % 記在書的紀錄上。開書從位置檔接著讀。按「返回書架」、關視窗或結束 App 時，書架紀錄當場寫入（同一章裡翻頁，% 動得太少，書架自己不會寫）。結束 App 時在主執行緒等書架寫完才結束（`applicationShouldTerminate`）；用 `.terminateLater` 加 Task 不行：等回覆期間主執行緒的 run loop 跑在 modal panel 模式，主 actor 的工作不會執行，App 結束不了。
@@ -126,7 +126,21 @@
   - 選單列「前往」：下一頁（⌥⌘↓）、上一頁（⌥⌘↑，和「預覽程式」相同）、目錄；照閱讀順序，直排書也一樣。沒有開著書的視窗在前面時停用（`focusedSceneValue(\.macReader)`）。
   - VoiceOver：頁面是文字元素，值是這一頁的文字，換頁時通知 VoiceOver 重讀（`.valueChanged`）；動作有「下一頁」「上一頁」。
   - 實測（`-mac-check-commands YES`）：VoiceOver 讀到的是頁面內容、兩個動作都在，執行「下一頁」翻了一頁；選單項目和 ⌥⌘↓ 在，App 在背景時停用。**還沒實際點過**：App 在前面時選單會不會啟用、按了會不會翻頁（背景開的 App 沒有主視窗，測不到）；VoiceOver 實際唸出來的內容。
-  - Xcode 2026-12-16 自動更新到 27.3，系統的 CoreSimulator 還是舊版：`simctl` 每次都會先跑 `xcodebuild -runFirstLaunch`（要管理員密碼），`sim.sh` 和 iOS 測試在裝好之前都會卡住。Mac 建置不用模擬器，用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 直接建。
+  - Xcode 2026-12-16 自動更新到 27.3，系統的 CoreSimulator 還是舊版：`simctl` 每次都會先跑 `xcodebuild -runFirstLaunch`（要管理員密碼），`sim.sh` 和 iOS 測試在裝好之前都會卡住（擁有者 12-16 裝好了 1215.3）。Mac 建置不用模擬器，用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 直接建。
+- 2026-12-16：每本書一個視窗（和第 3、4 批一起推）。審查第 3、4 批時第 4 次找到「同一本書開在兩個視窗、兩邊都寫不進位置檔」的先後問題（兩次都失敗、磁碟在兩次關閉之間才恢復時，後關的視窗把較舊的位置寫進去）。這次不再補寫入器，改成從結構上不讓同一本書開兩個視窗（`Technotes/MacLayout-2026-12-16.md` §4.1）：
+  - 書架是 App 唯一的主視窗（`Window`，`MacLibraryWindow`），每本書開在自己的視窗（`WindowGroup(for: MacBookWindowTarget.self)`，`MacBookWindow`）。打開已經開著的書會叫出那個視窗，不開第二個；閱讀視窗沒有「新增視窗」（`.commandsRemoved()`）。
+  - 閱讀視窗不再有「返回書架」，⌘W 關書。書架和書並排時，書架的 % 隨翻頁更新（不再用 `notifyLibraryViews: false`）。
+  - 刪除開著的書：先關它的閱讀器（存好位置）、關掉視窗，再刪書。
+  - 「匯入書籍…」（⌘O）在任何視窗都能用：叫出書架視窗和檔案面板（`MacBookImport` 改由 `MacAppDelegate` 持有）。
+  - 系統會在下次啟動時重開上次開著的書的視窗；書已經刪掉的視窗顯示「無法開啟書籍」。
+  - `ReadingPlaceWriter` 的編號照舊留著（iOS 共用，沒有壞處）。
+  - 實測（`-mac-open-shelf-book YES -mac-open-shelf-book-again YES`，同一本書要求開兩次）：只開出一個視窗、只開一次書，翻 2 頁後位置檔 2-7098 → 2-8648。視窗一開始沒有閱讀器時要放佔位內容：空的 `Group` 不會 `onAppear`，視窗就不開書。**還沒實際點過**：雙擊已開的書叫出它的視窗、刪除開著的書、⌘W、從閱讀視窗按 ⌘O。
+  - 審查建議（不擋上線，之後的批次做）：
+    - 書架檔讀不出來（`metadataWritesBlocked`）時不准匯入，複製前就回報失敗。
+    - ⌘Q 時等還在進行的匯入做完（或取消並清掉檔案）再結束。
+    - 全書大小掃描完成後，用最後寫進去的位置重算書架 %。
+    - 閱讀器還沒準備好（引擎還沒建好）時，選單的翻頁和目錄先停用。
+    - VoiceOver 的「上一頁／下一頁」在書首書尾或沒翻動時回報失敗，或拿掉不能用的動作。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
 

@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// A book open in the window: one page at a time, turned with the arrow keys, Page Up and Down,
+/// A book open in its window (`MacBookWindow`): one page at a time, turned with the arrow keys, Page Up and Down,
 /// the space bar or a click on either half of the page (`MacReaderPageView`), and with the menu
 /// bar's 前往 menu (`MacReaderCommands`).
 struct MacReaderView: View {
     @Bindable var reader: MacReaderSession
-    let onClose: () -> Void
 
     var body: some View {
         Group {
@@ -26,12 +25,6 @@ struct MacReaderView: View {
         .navigationTitle(reader.title)
         .focusedSceneValue(\.macReader, reader)
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button(action: onClose) {
-                    Label(localized("返回書架"), systemImage: "chevron.backward")
-                }
-                .help(localized("返回書架"))
-            }
             ToolbarItem {
                 Button { reader.showsContents.toggle() } label: {
                     Label(localized("目錄"), systemImage: "list.bullet")

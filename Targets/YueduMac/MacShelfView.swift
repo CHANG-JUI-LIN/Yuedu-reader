@@ -3,7 +3,8 @@
 //  Yuedu Mac
 //
 //  The bookshelf: the books imported on this Mac, newest read first. A book opens with a double
-//  click or Return. Importing is the window's (`MacRootView`). Technotes/MacAppPlan-2026-12-14.md.
+//  click or Return, in its own window. Importing, opening and deleting are the library window's
+//  (`MacLibraryWindow`). Technotes/MacAppPlan-2026-12-14.md.
 //
 
 import AppKit
@@ -15,6 +16,8 @@ struct MacShelfView: View {
     let importing: Bool
     let onImport: () -> Void
     let onOpen: (ReadingBook) -> Void
+    /// Deletes a book the reader confirmed.
+    let onDelete: (ReadingBook) -> Void
 
     @State private var bookToDelete: ReadingBook?
     @State private var selection: UUID?
@@ -84,7 +87,7 @@ struct MacShelfView: View {
             isPresented: Binding(get: { bookToDelete != nil }, set: { if !$0 { bookToDelete = nil } })
         ) {
             Button(localized("刪除"), role: .destructive) {
-                if let book = bookToDelete { library.delete(bookId: book.id) }
+                if let book = bookToDelete { onDelete(book) }
             }
             Button(localized("取消"), role: .cancel) {}
         } message: {
@@ -178,7 +181,7 @@ private struct MacShelfBookCell: View {
 }
 
 #Preview {
-    MacShelfView(importing: false, onImport: {}, onOpen: { _ in })
+    MacShelfView(importing: false, onImport: {}, onOpen: { _ in }, onDelete: { _ in })
         .environmentObject(BookStore(metadataFileURL: FileManager.default.temporaryDirectory
             .appendingPathComponent("mac-shelf-preview.json")))
         .frame(width: 720, height: 480)
