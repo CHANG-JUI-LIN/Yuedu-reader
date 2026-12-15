@@ -260,8 +260,6 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
         var lastReportedSides: ReaderSideInsets?
         /// Whether the status bar was hidden as `latest` was measured, where that is known.
         var latestStatusBarHidden: Bool?
-        /// The view laid over the whole window that says when its safe area moves.
-        weak var watcher: UIView?
         /// The last report taken with the status bar hidden — what the page is laid out around —
         /// for each window size it was taken at. The size alone: the status bar adds to the side
         /// safe area it stands down (an open iPhone Duo's right side, 0pt reading, 84pt with the
@@ -292,6 +290,14 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .readerWindowProbe(window)
+            // An overlay, not a background: a platform view in `.background` reorders
+            // VoiceOver (`readerWindowProbe`).
+            .overlay {
+                ReaderWindowSafeAreaWatcher { reportAgainWithWindowSides() }
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .background {
                 // Measured over the whole window, not over the reader, which is the safe-area
                 // rectangle: SwiftUI hands a view only the reserved regions that reach its own
@@ -319,12 +325,6 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
                     } action: { obstructions in
                         report(obstructions)
                     }
-                    .background {
-                        ReaderWindowSafeAreaWatcher { watcher in
-                            held.watcher = watcher
-                            reportAgainWithWindowSides()
-                        }
-                    }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -344,7 +344,7 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
             let statusBarHidden = readerWindow.windowScene?.statusBarManager?.isStatusBarHidden ?? true
             held.latestStatusBarHidden = statusBarHidden
             action(Self.forReading(
-                Self.withSides(of: readerWindow, obstructions, watcher: held.watcher),
+                Self.withSides(of: readerWindow, obstructions),
                 statusBarHidden: statusBarHidden,
                 held: held
             ))
@@ -360,7 +360,7 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
                 held.awaitsWindow = false
                 guard let latest = held.latest else { return }
                 action(Self.forReading(
-                    Self.withSides(of: readerWindow, latest, watcher: held.watcher),
+                    Self.withSides(of: readerWindow, latest),
                     statusBarHidden: nil,
                     held: held
                 ))
@@ -388,7 +388,7 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
             guard let latest = held.latest, let readerWindow = window.window else { return }
             let statusBarHidden = readerWindow.windowScene?.statusBarManager?.isStatusBarHidden ?? true
             guard held.latestStatusBarHidden == statusBarHidden else { return }
-            let measured = Self.withSides(of: readerWindow, latest, watcher: held.watcher)
+            let measured = Self.withSides(of: readerWindow, latest)
             guard measured.sideSafeArea != held.lastReportedSides else { return }
             action(Self.forReading(measured, statusBarHidden: statusBarHidden, held: held))
         }
@@ -408,27 +408,13 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
     /// report found the window's insets already matching its new size (iOS 27.2, iPhone 18 Pro
     /// Max and iPhone Duo, 2026-11-07); the status bar hiding can move them after the report
     /// (`reportAgainWithWindowSides`).
-    ///
-    /// Each side is the lesser of the window's and that of the view laid over the whole window,
-    /// when it is. The window's lags: as the status bar hid on an open iPhone Duo in landscape,
-    /// the view's right safe area went from 84pt to 0 and the window's stayed at 84pt, after
-    /// every report (iOS 27.2 simulator, 2026-12-15). The view's takes in what a container
-    /// reserves on top of the window's, so once the window has caught up, the window's is the
-    /// lesser.
     private static func withSides(
         of readerWindow: UIWindow,
-        _ obstructions: ReaderWindowObstructions,
-        watcher: UIView?
+        _ obstructions: ReaderWindowObstructions
     ) -> ReaderWindowObstructions {
-        var left = readerWindow.safeAreaInsets.left
-        var right = readerWindow.safeAreaInsets.right
-        if let watcher, watcher.window === readerWindow,
-           watcher.convert(watcher.bounds, to: readerWindow) == readerWindow.bounds {
-            left = min(left, watcher.safeAreaInsets.left)
-            right = min(right, watcher.safeAreaInsets.right)
-        }
+        let insets = readerWindow.safeAreaInsets
         var obstructions = obstructions
-        obstructions.sideSafeArea = ReaderSideInsets(left: left, right: right)
+        obstructions.sideSafeArea = ReaderSideInsets(left: insets.left, right: insets.right)
         return obstructions
     }
 
@@ -467,30 +453,66 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
     }
 }
 
-/// Calls `onChange` with itself whenever its safe area moves. Laid over the whole window, its
-/// safe area is the window's; UIKit tells a view when that moves, where SwiftUI measures nothing
-/// new.
+/// Calls `onChange` whenever the safe area of the window it is in moves.
+///
+/// A view inside the reader is told only of the safe area SwiftUI hands it, which is not the
+/// window's: on a folded iPhone Duo on its side, one laid over the whole window had 0pt on the
+/// left where the window kept 84pt clear for its camera (iOS 27.2 simulator, 2026-12-15). So
+/// the view watched is one of the window's own, behind everything, covering it: its safe area
+/// is the window's, and UIKit tells it when that moves.
 private struct ReaderWindowSafeAreaWatcher: UIViewRepresentable {
-    let onChange: (UIView) -> Void
+    let onChange: () -> Void
 
-    func makeUIView(context: Context) -> WatcherView {
-        let view = WatcherView()
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
-        view.onChange = onChange
+        view.sentinel.onChange = onChange
         return view
     }
 
-    func updateUIView(_ uiView: WatcherView, context: Context) {
-        uiView.onChange = onChange
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        uiView.sentinel.onChange = onChange
     }
 
-    final class WatcherView: UIView {
-        var onChange: ((UIView) -> Void)?
+    static func dismantleUIView(_ uiView: AnchorView, coordinator: ()) {
+        uiView.sentinel.removeFromSuperview()
+    }
+
+    /// Lives in the reader and puts the sentinel in whichever window the reader is in.
+    final class AnchorView: UIView {
+        let sentinel = SentinelView()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard let window else {
+                sentinel.removeFromSuperview()
+                return
+            }
+            guard sentinel.superview !== window else { return }
+            sentinel.frame = window.bounds
+            sentinel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            window.insertSubview(sentinel, at: 0)
+        }
+    }
+
+    final class SentinelView: UIView {
+        var onChange: (() -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+            accessibilityElementsHidden = true
+            backgroundColor = .clear
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
         override func safeAreaInsetsDidChange() {
             super.safeAreaInsetsDidChange()
-            onChange?(self)
+            onChange?()
         }
     }
 }
