@@ -81,15 +81,19 @@ struct ReaderWindowObstructions: Equatable {
     /// One report on its way to the page: `measured` as the page is laid out, and the report to
     /// keep as the one taken while reading. A report taken with the status bar hidden is the
     /// reading one; any other — status bar shown, or not known for that measurement (`nil`) —
-    /// keeps the occlusions of the last reading one (`withOcclusions(whileReading:)`).
+    /// is laid out as the last reading one (`laidOutForReading(whileReading:)`).
     ///
     /// The reader hides the status bar while reading and shows it with its menu. A folded
     /// iPhone Duo stands its status bar down the right side, under the camera, and reports the
     /// housing grown to take it in: 84×82pt hidden, 84×174pt shown (iOS 27.2 simulator,
     /// 2026-11-15). 174pt reaches the first lines of text, so every tap that opened or closed the
     /// menu took the text's 84pt right inset away or gave it back, and the whole chapter was laid
-    /// out again behind a loading screen (221 pages read, 257 with the menu open). The page is
-    /// laid out for reading; the status bar shown over it with the menu is part of the menu.
+    /// out again behind a loading screen (221 pages read, 257 with the menu open). An open Duo
+    /// with its fold running down the screen keeps nothing clear while reading and, with the
+    /// status bar, an 84pt right side with an 84×124pt housing at its top (951×669pt, iOS 27.2
+    /// simulator, 2026-12-15): the housing pushed the chapter body down to 124pt, and the text
+    /// moved down and back up with every menu toggle (FB-328). The page is laid out for
+    /// reading; the status bar shown over it with the menu is part of the menu.
     ///
     /// Fallback, disclosed: with no report taken while reading for this window — a book opened
     /// from the shelf, whose first report still has the shelf's status bar, or a window resized
@@ -102,7 +106,7 @@ struct ReaderWindowObstructions: Equatable {
         whileReading: ReaderWindowObstructions?
     ) -> (laidOut: ReaderWindowObstructions, whileReading: ReaderWindowObstructions?) {
         if statusBarHidden == true {
-            if measured.occlusions.isEmpty, let whileReading, !whileReading.occlusions.isEmpty,
+            if measured.occlusions.isEmpty, let whileReading, whileReading.hasCornerHousing,
                measured.withOcclusions(whileReading: whileReading).occlusions == whileReading.occlusions {
                 // Fallback, disclosed: a report with no occlusions at all, for the window and
                 // the side safe areas a housing was just read beside, is one the system has not
@@ -112,16 +116,40 @@ struct ReaderWindowObstructions: Equatable {
                 // text from that side, and the text keeps 84pt clear on its right for as long as
                 // no later report arrives. The side safe area is there for the housing, so one
                 // cannot go without the other. Delete this once the system hands over a
-                // window's occlusions together with its safe areas.
+                // window's occlusions together with its safe areas. Only a housing a side safe
+                // area is there for: an open Duo's status bar housing, kept in a report whose
+                // window had already let go of the side it stands down, is no reason to keep it.
                 return (measured.withOcclusions(whileReading: whileReading), whileReading)
             }
             return (measured, measured)
         }
-        return (measured.withOcclusions(whileReading: whileReading), whileReading)
+        return (measured.laidOutForReading(whileReading: whileReading), whileReading)
+    }
+
+    /// A report taken with the status bar up, laid out as `whileReading` was: its side safe
+    /// areas and occlusions in place of these, when both were measured for the same window.
+    ///
+    /// The status bar only adds to what the window keeps clear: the side it stands down, the
+    /// housing it stands under. So the same window is the same size and keeps at least as much
+    /// clear on each side as it did while reading. Less on a side is another window of that
+    /// size — the device turned half way round, its housing on the other side — and these
+    /// stand as measured.
+    func laidOutForReading(whileReading: ReaderWindowObstructions?) -> ReaderWindowObstructions {
+        guard let whileReading,
+              whileReading.windowWidth == windowWidth,
+              whileReading.windowHeight == windowHeight,
+              sideSafeArea.left >= whileReading.sideSafeArea.left,
+              sideSafeArea.right >= whileReading.sideSafeArea.right
+        else { return self }
+        var laidOut = self
+        laidOut.sideSafeArea = whileReading.sideSafeArea
+        laidOut.occlusions = whileReading.occlusions
+        return laidOut
     }
 
     /// These, with the occlusions of `whileReading` in place of their own, when both were
-    /// measured for the same window: the same size and the same side safe areas.
+    /// measured for the same window with the status bar hidden: the same size and the same side
+    /// safe areas.
     func withOcclusions(whileReading: ReaderWindowObstructions?) -> ReaderWindowObstructions {
         guard let whileReading,
               whileReading.windowWidth == windowWidth,
@@ -176,6 +204,14 @@ struct ReaderWindowObstructions: Equatable {
         return result
     }
 
+    /// A housing in a corner that a side safe area is there for.
+    var hasCornerHousing: Bool {
+        occlusions.contains { rect in
+            let onLeft = rect.midX < windowWidth / 2
+            return isCornerHousing(rect, side: onLeft ? sideSafeArea.left : sideSafeArea.right, onLeft: onLeft)
+        }
+    }
+
     private func isCornerHousing(_ rect: CGRect, side: CGFloat, onLeft: Bool) -> Bool {
         guard side > 0 else { return false }
         let tolerance: CGFloat = 0.5
@@ -191,7 +227,7 @@ struct ReaderWindowObstructions: Equatable {
     /// A housing sits in a corner: flush with this side, flush with the top or the bottom, and
     /// exactly as wide as the inset, which is there for it — the folded iPhone Duo's is 84pt
     /// beside an 84pt inset, held upright or on its side, status bar shown or hidden (shown, it
-    /// also runs twice as far down: `withOcclusions(whileReading:)`).
+    /// also runs twice as far down: `laidOutForReading(whileReading:)`).
     ///
     /// An iPhone reports a 54pt band along the Dynamic Island's whole edge: across the top in
     /// portrait, where the sides have no inset, and down one side in landscape, narrower than
@@ -220,8 +256,17 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
     private final class HeldObstructions {
         var latest: ReaderWindowObstructions?
         var awaitsWindow = false
+        /// The window's side safe areas as the last report went out with them.
+        var lastReportedSides: ReaderSideInsets?
+        /// Whether the status bar was hidden as `latest` was measured, where that is known.
+        var latestStatusBarHidden: Bool?
+        /// The view laid over the whole window that says when its safe area moves.
+        weak var watcher: UIView?
         /// The last report taken with the status bar hidden — what the page is laid out around —
-        /// for each window it was taken in: its size and its side safe areas.
+        /// for each window size it was taken at. The size alone: the status bar adds to the side
+        /// safe area it stands down (an open iPhone Duo's right side, 0pt reading, 84pt with the
+        /// status bar), so a report taken with it up would never find the reading one under its
+        /// own sides. Whether the two are the same window is `laidOutForReading`'s to decide.
         ///
         /// One for each, not the last one alone. Going to the background, the system lays the
         /// scene out at other sizes for its snapshots: a folded iPhone Duo's 466×678pt reader was
@@ -233,18 +278,14 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
         var whileReading: [WindowKey: ReaderWindowObstructions] = [:]
     }
 
-    /// A window as a reading report belongs to it (`ReaderWindowObstructions.withOcclusions`).
+    /// The window size a reading report was taken at.
     private struct WindowKey: Hashable {
         let width: CGFloat
         let height: CGFloat
-        let left: CGFloat
-        let right: CGFloat
 
         init(_ obstructions: ReaderWindowObstructions) {
             width = obstructions.windowWidth
             height = obstructions.windowHeight
-            left = obstructions.sideSafeArea.left
-            right = obstructions.sideSafeArea.right
         }
     }
 
@@ -278,6 +319,12 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
                     } action: { obstructions in
                         report(obstructions)
                     }
+                    .background {
+                        ReaderWindowSafeAreaWatcher { watcher in
+                            held.watcher = watcher
+                            reportAgainWithWindowSides()
+                        }
+                    }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -294,13 +341,16 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
     private func report(_ obstructions: ReaderWindowObstructions) {
         held.latest = obstructions
         if let readerWindow = window.window {
+            let statusBarHidden = readerWindow.windowScene?.statusBarManager?.isStatusBarHidden ?? true
+            held.latestStatusBarHidden = statusBarHidden
             action(Self.forReading(
-                Self.withSides(of: readerWindow, obstructions),
-                statusBarHidden: readerWindow.windowScene?.statusBarManager?.isStatusBarHidden ?? true,
+                Self.withSides(of: readerWindow, obstructions, watcher: held.watcher),
+                statusBarHidden: statusBarHidden,
                 held: held
             ))
             return
         }
+        held.latestStatusBarHidden = nil
         guard !held.awaitsWindow else { return }
         held.awaitsWindow = true
         let held = held
@@ -310,11 +360,37 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
                 held.awaitsWindow = false
                 guard let latest = held.latest else { return }
                 action(Self.forReading(
-                    Self.withSides(of: readerWindow, latest),
+                    Self.withSides(of: readerWindow, latest, watcher: held.watcher),
                     statusBarHidden: nil,
                     held: held
                 ))
             }
+        }
+    }
+
+    /// The last report again, now that the window's safe area has moved. The safe area and
+    /// SwiftUI's reserved regions are not updated together: opening a book on an open iPhone Duo
+    /// in landscape, the report taken as the status bar hid had the status bar's housing gone but
+    /// 84pt still kept clear on the right, and nothing SwiftUI measures moved when that went, so
+    /// the text stayed 84pt narrower until the menu was opened (iOS 27.2 simulator, 2026-12-15).
+    /// Called from UIKit's layout, so the report goes out on the main actor once it is over.
+    ///
+    /// Only while SwiftUI's last report still stands for the status bar as it is. The other way
+    /// round — the safe area moving first, the menu opening or closing — SwiftUI's report of the
+    /// housing follows, and the last one still has the housing as it was: closing the menu, it
+    /// paired the status bar's housing with a right side that no longer kept clear for it, and
+    /// laid the body out 124pt down for one report (iOS 27.2 simulator, 2026-12-15).
+    private func reportAgainWithWindowSides() {
+        let held = held
+        let window = window
+        let action = action
+        Task { @MainActor in
+            guard let latest = held.latest, let readerWindow = window.window else { return }
+            let statusBarHidden = readerWindow.windowScene?.statusBarManager?.isStatusBarHidden ?? true
+            guard held.latestStatusBarHidden == statusBarHidden else { return }
+            let measured = Self.withSides(of: readerWindow, latest, watcher: held.watcher)
+            guard measured.sideSafeArea != held.lastReportedSides else { return }
+            action(Self.forReading(measured, statusBarHidden: statusBarHidden, held: held))
         }
     }
 
@@ -328,17 +404,31 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
     /// window, so the window's are the safe areas there are.
     ///
     /// Asked in the handler, never in the measuring closure: a SwiftUI update must not consult
-    /// UIKit's window geometry (`ReaderView.effectiveReaderSafeTop`). The window's insets move
-    /// only with its size or with what covers it, and both are measured: through a rotation,
-    /// every report found the window's insets already matching its new size (iOS 27.2, iPhone
-    /// 18 Pro Max and iPhone Duo, 2026-11-07).
+    /// UIKit's window geometry (`ReaderView.effectiveReaderSafeTop`). Through a rotation, every
+    /// report found the window's insets already matching its new size (iOS 27.2, iPhone 18 Pro
+    /// Max and iPhone Duo, 2026-11-07); the status bar hiding can move them after the report
+    /// (`reportAgainWithWindowSides`).
+    ///
+    /// Each side is the lesser of the window's and that of the view laid over the whole window,
+    /// when it is. The window's lags: as the status bar hid on an open iPhone Duo in landscape,
+    /// the view's right safe area went from 84pt to 0 and the window's stayed at 84pt, after
+    /// every report (iOS 27.2 simulator, 2026-12-15). The view's takes in what a container
+    /// reserves on top of the window's, so once the window has caught up, the window's is the
+    /// lesser.
     private static func withSides(
         of readerWindow: UIWindow,
-        _ obstructions: ReaderWindowObstructions
+        _ obstructions: ReaderWindowObstructions,
+        watcher: UIView?
     ) -> ReaderWindowObstructions {
-        let insets = readerWindow.safeAreaInsets
+        var left = readerWindow.safeAreaInsets.left
+        var right = readerWindow.safeAreaInsets.right
+        if let watcher, watcher.window === readerWindow,
+           watcher.convert(watcher.bounds, to: readerWindow) == readerWindow.bounds {
+            left = min(left, watcher.safeAreaInsets.left)
+            right = min(right, watcher.safeAreaInsets.right)
+        }
         var obstructions = obstructions
-        obstructions.sideSafeArea = ReaderSideInsets(left: insets.left, right: insets.right)
+        obstructions.sideSafeArea = ReaderSideInsets(left: left, right: right)
         return obstructions
     }
 
@@ -362,15 +452,45 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
         if let reading = step.whileReading {
             held.whileReading[WindowKey(reading)] = reading
         }
+        held.lastReportedSides = measured.sideSafeArea
         // What the text's side margins are decided from. A folded iPhone Duo's right margin
         // moves by 84pt with these, and only this line says which report moved it.
         AppLogger.render(
             "⟐ readerObstructions window=\(Int(measured.windowWidth))x\(Int(measured.windowHeight)) "
                 + "sides=\(measured.sideSafeArea.left)/\(measured.sideSafeArea.right) "
+                + "laidOutSides=\(step.laidOut.sideSafeArea.left)/\(step.laidOut.sideSafeArea.right) "
                 + "statusBarHidden=\(statusBarHidden.map(String.init) ?? "unknown") "
                 + "measured=\(measured.occlusions) laidOut=\(step.laidOut.occlusions) "
                 + "reading=\(step.whileReading.map { "\($0.occlusions)" } ?? "none")"
         )
         return step.laidOut
+    }
+}
+
+/// Calls `onChange` with itself whenever its safe area moves. Laid over the whole window, its
+/// safe area is the window's; UIKit tells a view when that moves, where SwiftUI measures nothing
+/// new.
+private struct ReaderWindowSafeAreaWatcher: UIViewRepresentable {
+    let onChange: (UIView) -> Void
+
+    func makeUIView(context: Context) -> WatcherView {
+        let view = WatcherView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ uiView: WatcherView, context: Context) {
+        uiView.onChange = onChange
+    }
+
+    final class WatcherView: UIView {
+        var onChange: ((UIView) -> Void)?
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            onChange?(self)
+        }
     }
 }

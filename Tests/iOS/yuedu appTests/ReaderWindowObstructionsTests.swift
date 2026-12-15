@@ -160,6 +160,110 @@ struct ReaderWindowObstructionsTests {
         #expect(first.whileReading == nil)
     }
 
+    /// An open iPhone Duo held with its fold running down the screen: while reading it keeps
+    /// nothing clear; with the menu's status bar, the window grows an 84pt right safe area and a
+    /// 84×124pt housing in its top right corner (iPhone Duo simulator, iOS 27.2, 2026-12-15).
+    private static let openDuoLandscape = ReaderWindowObstructions(
+        windowWidth: 951,
+        windowHeight: 669,
+        folds: [CGRect(x: 475.5, y: 0, width: 0, height: 669)]
+    )
+
+    private static let openDuoLandscapeWithStatusBar: ReaderWindowObstructions = {
+        var shown = openDuoLandscape
+        shown.sideSafeArea = ReaderSideInsets(left: 0, right: 84)
+        shown.occlusions = [CGRect(x: 867, y: 0, width: 84, height: 124)]
+        return shown
+    }()
+
+    /// As measured, the status bar's corner pushes the chapter body down to 124pt: every menu
+    /// toggle moved the page's text down and back up (FB-328).
+    @Test func openDuoStatusBarPushesTheBodyDown() {
+        #expect(Self.openDuoLandscapeWithStatusBar.bodyInsets(top: 64, bottom: 20).top == 124)
+        #expect(Self.openDuoLandscape.bodyInsets(top: 64, bottom: 20).top == 64)
+    }
+
+    /// The status bar adds the side safe area it stands in. Laid out for reading, the page keeps
+    /// the reading report's sides and occlusions, so opening and closing the menu moves nothing.
+    @Test func openDuoMenuOpenedAndClosedKeepsThePageStill() {
+        let reports: [(ReaderWindowObstructions, Bool?)] = [
+            (Self.openDuoLandscapeWithStatusBar, false), // the shelf's status bar, still up
+            (Self.openDuoLandscape, true),               // reading
+            (Self.openDuoLandscapeWithStatusBar, false), // menu
+            (Self.openDuoLandscape, true),
+            (Self.openDuoLandscapeWithStatusBar, nil),   // menu, handed on by the deferred path
+            (Self.openDuoLandscape, true),
+        ]
+        var whileReading: ReaderWindowObstructions?
+        var laidOut: [ReaderWindowObstructions] = []
+        for (measured, statusBarHidden) in reports {
+            let step = ReaderWindowObstructions.forReading(
+                measured,
+                statusBarHidden: statusBarHidden,
+                whileReading: whileReading
+            )
+            whileReading = step.whileReading
+            laidOut.append(step.laidOut)
+        }
+        #expect(laidOut[0] == Self.openDuoLandscapeWithStatusBar)
+        #expect(laidOut.dropFirst().allSatisfy { $0 == Self.openDuoLandscape })
+        #expect(whileReading == Self.openDuoLandscape)
+    }
+
+    /// The status bar only adds to what the window keeps clear. A status-bar report that keeps
+    /// less clear on a side than the reading one did is another window of the same size — the
+    /// device turned half way round — and stands as measured.
+    @Test func statusBarReportWithLessOnASideIsAnotherWindow() {
+        var turned = Self.foldedDuoWithStatusBar
+        turned.sideSafeArea = ReaderSideInsets(left: 84, right: 0)
+        let step = ReaderWindowObstructions.forReading(turned, statusBarHidden: false, whileReading: Self.foldedDuo)
+        #expect(step.laidOut == turned)
+        #expect(step.whileReading == Self.foldedDuo)
+    }
+
+    /// The window can let go of the status bar's side before SwiftUI lets go of its housing. A
+    /// report taken in between keeps the housing with no side safe area for it; the empty report
+    /// after is the real one, not one the system has yet to fill in.
+    @Test func housingWithoutItsSideIsNotKeptForAnEmptyReport() {
+        var inBetween = Self.openDuoLandscapeWithStatusBar
+        inBetween.sideSafeArea = .zero
+        #expect(!inBetween.hasCornerHousing)
+        #expect(Self.foldedDuo.hasCornerHousing)
+        let step = ReaderWindowObstructions.forReading(
+            Self.openDuoLandscape,
+            statusBarHidden: true,
+            whileReading: inBetween
+        )
+        #expect(step.laidOut == Self.openDuoLandscape)
+        #expect(step.whileReading == Self.openDuoLandscape)
+    }
+
+    /// Opening a book on an open Duo: the report taken as the status bar hid still had the
+    /// window's 84pt side; the window let go of it after, and the reporter reported again.
+    @Test func openDuoWindowCatchingUpLaysThePageOutWide() {
+        var staleSides = Self.openDuoLandscape
+        staleSides.sideSafeArea = ReaderSideInsets(left: 0, right: 84)
+        let reports: [(ReaderWindowObstructions, Bool?)] = [
+            (Self.openDuoLandscapeWithStatusBar, nil), // deferred, the shelf's status bar
+            (staleSides, true),                         // the housing gone, the side not yet
+            (Self.openDuoLandscape, true),              // the window caught up
+            (Self.openDuoLandscapeWithStatusBar, false), // menu
+            (Self.openDuoLandscape, true),
+        ]
+        var whileReading: ReaderWindowObstructions?
+        var laidOut: [ReaderWindowObstructions] = []
+        for (measured, statusBarHidden) in reports {
+            let step = ReaderWindowObstructions.forReading(
+                measured,
+                statusBarHidden: statusBarHidden,
+                whileReading: whileReading
+            )
+            whileReading = step.whileReading
+            laidOut.append(step.laidOut)
+        }
+        #expect(laidOut.dropFirst(2).allSatisfy { $0 == Self.openDuoLandscape })
+    }
+
     /// iPhone landscape: the Dynamic Island's side reports a band down its whole length,
     /// narrower than the inset, so it is no housing and nothing changes from the safe area.
     /// Measured on the iPhone 18 Pro Max simulator, iOS 27.2, status bar hidden.
