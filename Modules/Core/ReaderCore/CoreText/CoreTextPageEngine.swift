@@ -388,19 +388,21 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
             return min(1.0, (Double(clampedSpine) + chapterFraction) / Double(totalChapters))
         }
 
-        if contentUnits.map == nil {
-            if contentUnits.chapterByteSizes.isEmpty, !didLogProgressFallback {
-                didLogProgressFallback = true
-                startupTrace("totalProgress mode=fallback spine=\(spineIndex) clamped=\(clampedSpine) totalChapters=\(totalChapters)")
-            } else if !contentUnits.chapterByteSizes.isEmpty, !didLogProgressByteMode {
-                didLogProgressByteMode = true
-                startupTrace("totalProgress mode=bytes chapterByteSizesReady count=\(contentUnits.chapterByteSizes.count)")
-            }
-        }
-        return contentUnits.progress(
+        let progress = contentUnits.progress(
             spineIndex: clampedSpine, charOffset: charOffset, chapterCount: totalChapters,
             characterCount: _layouts[clampedSpine]?.sourceLength
         )
+        switch progress.basis {
+        case .chapters where !didLogProgressFallback:
+            didLogProgressFallback = true
+            startupTrace("totalProgress mode=fallback spine=\(spineIndex) clamped=\(clampedSpine) totalChapters=\(totalChapters)")
+        case .bytes where !didLogProgressByteMode:
+            didLogProgressByteMode = true
+            startupTrace("totalProgress mode=bytes chapterByteSizesReady count=\(contentUnits.chapterByteSizes.count)")
+        default:
+            break
+        }
+        return progress.fraction
     }
 
     func contentMetrics(

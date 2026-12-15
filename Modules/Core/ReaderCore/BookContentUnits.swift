@@ -87,20 +87,34 @@ struct BookContentUnits {
         return min(1.0, Double(prior + scaledOffset) / Double(total))
     }
 
+    /// What a progress figure was counted by.
+    enum ProgressBasis: Equatable {
+        /// The content-unit map: every chapter's size and the current chapter's characters.
+        case contentUnits
+        /// Bytes: some sizes are known, or the current chapter's characters are not.
+        case bytes
+        /// Chapter index: no size is known yet.
+        case chapters
+    }
+
     /// Progress through a book whose chapters are all scanned (a local one), 0...1, as the
     /// progress bar shows it: by the content-unit map once the scan has finished, by bytes while
     /// it has some sizes, and by chapter index before it has any. `characterCount` is the
     /// current chapter's, where its layout knows it. Every engine reads progress here, so a place
     /// reads as the same percentage whichever engine holds the book.
-    func progress(spineIndex: Int, charOffset: Int, chapterCount: Int, characterCount: Int?) -> Double {
+    func progress(
+        spineIndex: Int, charOffset: Int, chapterCount: Int, characterCount: Int?
+    ) -> (fraction: Double, basis: ProgressBasis) {
         let total = max(chapterCount, 1)
         let spine = min(max(spineIndex, 0), total - 1)
         if let metrics = metrics(spineIndex: spine, charOffset: charOffset, currentChapterCharacterCount: characterCount),
            metrics.totalUnitCount > 0 {
-            return Double(metrics.currentUnitOffset) / Double(metrics.totalUnitCount)
+            return (Double(metrics.currentUnitOffset) / Double(metrics.totalUnitCount), .contentUnits)
         }
-        return byteProgress(spineIndex: spine, charOffset: charOffset, characterCount: characterCount)
-            ?? min(1.0, Double(spine) / Double(total))
+        if let bytes = byteProgress(spineIndex: spine, charOffset: charOffset, characterCount: characterCount) {
+            return (bytes, .bytes)
+        }
+        return (min(1.0, Double(spine) / Double(total)), .chapters)
     }
 
     /// The place `progress` (0...1) falls on in a book whose chapters are all scanned: by bytes

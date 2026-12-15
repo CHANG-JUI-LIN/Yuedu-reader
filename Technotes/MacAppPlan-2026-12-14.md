@@ -98,7 +98,7 @@
 - Mac 版目前用 `#if os(iOS)` 關掉、之後要補的（都在書架相關檔裡，搜 `MacAppPlan` 就找得到）：作品索引、中繼資料補全、系列編號回填、同一作品合併（都要讀書源和遠端書庫）；遠端書庫的副本查詢；AI 角色記憶與對白分配、多角色朗讀的清理；漫畫、PDF、TXT（匯入、刪除時的快取、TXT 書籤遷移、重讀 TXT 標頭）；從書源下載或補回封面；從相簿挑封面（解碼和網路封面共用 `BookCoverLoader`）；固定頁面閱讀器的預設模式；閱讀位置推到 Firestore（Mac 只存在本機）。
 - Mac 結束程式時：`BackgroundTaskHold` 在 Mac 上只擋系統自己結束程式（sudden／automatic termination），使用者按「結束」不會等寫入佇列。Mac 殼要在 `applicationShouldTerminate` 回 `.terminateLater`，先呼叫 `BookStore.flushPendingMetadataSave()`（延遲兩秒的存檔這時還沒進寫入佇列），再等 `BookStore.queuedWritesLanded()`，之後才結束，否則最後一次的書架或進度寫入可能遺失。做 Mac 殼時一起做。
 - 2026-12-15：封面縮圖改用兩邊同名的 `PlatformImage(cgImage:)`（Mac 版本來就有，尺寸是像素數），`CoverImagePipeline` 裡的平台分支拿掉了。
-- 2026-12-15：新引擎排不了的章節在 Mac 上是一頁佔位頁。iOS 交給舊排版器的章節（新引擎判定不支援的寫法），Mac 沒有舊排版器可交，引擎改成直接出一頁「目前無法在 Mac 上顯示這一章」（`BrowserChapterFailureReason.noFallbackEngine`，五語文案），並把不支援的特性記進診斷。哪個平台怎麼處理由 `RefusedChapterHandling.platformDefault` 決定：iOS 照舊交給舊引擎，Mac 出佔位頁。捲動模式在 Mac 上還會向後備引擎要這些章節，開放捲動模式前要先補。
+- 2026-12-15：新引擎排不了的章節在 Mac 上是一頁佔位頁。iOS 交給舊排版器的章節（新引擎判定不支援的寫法），Mac 沒有舊排版器可交，引擎改成直接出一頁「目前無法在 Mac 上顯示這一章」（`BrowserChapterFailureReason.noFallbackEngine`，五語文案），並把不支援的特性記進診斷。哪個平台怎麼處理由 `RefusedChapterHandling.platformDefault` 決定：iOS 照舊交給舊引擎，Mac 出佔位頁。捲動模式在 Mac 上還會向後備引擎要這些章節，開放捲動模式前要先補。 Mac target 還沒帶 `.lproj`，這頁目前顯示鍵名；做 Mac 介面時把五語的 `Localizable.strings` 加進 Mac target，並在 Mac 上確認實際顯示的文字。
 - 2026-12-15：全書進度的算法抽成 `BookContentUnits.progress(spineIndex:charOffset:chapterCount:characterCount:)` 和 `place(forProgress:chapterCount:characterCount:)`：掃完全書用 `ReaderContentUnitMap`，只掃了一部分用位元組，什麼都還沒掃用章節序號。`CoreTextPageEngine` 的本機書分支改呼叫它（線上書照舊用章節序號），Mac 的後備引擎接著也呼叫同一份，同一個位置兩邊的百分比一樣。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
