@@ -2049,6 +2049,66 @@ extension BrowserLayoutPageEngine {
     }
 }
 
+/// What one page of the book shows, for a page view that draws it itself: the Mac's. iOS
+/// shows the same pages through `pageViewController(at:)`.
+enum BrowserPageContent {
+    /// A laid-out page, and the place it starts at.
+    case page(DisplayList, position: CoreTextReadingPosition)
+    /// A chapter that stands on one page saying why (`BrowserChapterFailurePage`).
+    case message(chapterTitle: String, text: String, position: CoreTextReadingPosition)
+    /// The chapter is not laid out this far yet; `onChapterReady` reports when it is.
+    case loading(chapterTitle: String, position: CoreTextReadingPosition?)
+}
+
+extension BrowserLayoutPageEngine {
+    /// Whether chapter `spineIndex` is laid out to its end, or stands on its failure page. Its
+    /// first page is published (`onChapterReady`) before the rest is laid out.
+    func chapterIsLaidOut(_ spineIndex: Int) -> Bool {
+        switch choices[spineIndex] ?? .browser {
+        case .browser:
+            chapterLayoutStates[spineIndex]?.diagnosticPage != nil
+                || (browserChapters[spineIndex] != nil && browserSessions[spineIndex] == nil)
+        case .legacyFallback, .legacyEngineFailure:
+            delegate.lastPageIndex(ofChapter: spineIndex) != nil
+        }
+    }
+
+    /// The content of global page `index`. A page not laid out yet starts its chapter's
+    /// layout, as `pageViewController(at:)` does on iOS.
+    func pageContent(at index: Int) -> BrowserPageContent {
+        let (spine, local) = localPosition(for: index)
+        currentPage = index
+        let title = resource.chapterTitle(at: spine)
+        switch choices[spine] ?? .browser {
+        case .browser:
+            if let diagnostic = chapterLayoutStates[spine]?.diagnosticPage {
+                return .message(chapterTitle: title, text: diagnostic.message,
+                                position: CoreTextReadingPosition(spineIndex: spine, charOffset: 0))
+            }
+            guard let layout = browserChapters[spine], layout.pages.indices.contains(local) else {
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.preloadChapter(at: spine)
+                    guard self.browserChapters[spine] != nil
+                            || self.chapterLayoutStates[spine]?.isTerminal == true else { return }
+                    self.onChapterReady?(spine)
+                }
+                return .loading(chapterTitle: title, position: local == 0 ? .chapterStart(spine) : nil)
+            }
+            let list = cachedArtifacts(globalPage: index, spine: spine, local: local, layout: layout).displayList
+            let added = layout.pageAddedStarts.indices.contains(local) ? layout.pageAddedStarts[local] : nil
+            return .page(list, position: CoreTextReadingPosition(
+                spineIndex: spine, charOffset: layout.pageSourceRanges[local].location, translationOffset: added))
+        case .legacyFallback, .legacyEngineFailure:
+            // Only a device with an engine behind lays a refused chapter out; elsewhere it is
+            // its own page (`RefusedChapterHandling.placeholderPage`) and never lands here.
+            AppLogger.render("[BrowserLayout] page content asked of a chapter the engine behind lays out",
+                             context: ["spine": spine, "page": index])
+            return .loading(chapterTitle: title, position: local == 0 ? .chapterStart(spine) : nil)
+        }
+    }
+}
+
 #if canImport(UIKit)
 extension BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProviding, PageBarsProviding {}
 #endif

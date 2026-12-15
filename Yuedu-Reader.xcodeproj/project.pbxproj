@@ -479,6 +479,7 @@
 			fileSystemSynchronizedGroups = (
 				4D0C00000000000000000009 /* Targets/YueduMac */,
 				A10000000000000000000002 /* Modules */,
+				460D365B2F51C5B8006E774C /* Resources */,
 			);
 			name = "Yuedu Mac";
 			packageProductDependencies = (

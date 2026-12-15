@@ -43,8 +43,13 @@ YUEDU_MAC_PORT_PAGE_ENGINE = "$(SRCROOT)/Modules/Core/AI/AIAnswerLanguage.swift"
 
 YUEDU_MAC_PORTED_MODULES = $(YUEDU_MAC_PORT_PLATFORM) $(YUEDU_MAC_PORT_LOCALIZATION) $(YUEDU_MAC_PORT_DIAGNOSTICS) $(YUEDU_MAC_PORT_CONCURRENCY) $(YUEDU_MAC_PORT_BOOK_MODELS) $(YUEDU_MAC_PORT_EPUB) $(YUEDU_MAC_PORT_MOBI) $(YUEDU_MAC_PORT_BOOK_RECORDS) $(YUEDU_MAC_PORT_LIBRARY) $(YUEDU_MAC_PORT_PAGE_ENGINE)
 
-EXCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_ALL_MODULES)
-INCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_PORTED_MODULES)
+// The app's strings come from Resources/: its five Localizable.strings and nothing else there
+// (the assets, entitlements and InfoPlist.strings are the iOS app's).
+YUEDU_MAC_ALL_RESOURCES = "$(SRCROOT)/Resources/*" "$(SRCROOT)/Resources/*/*" "$(SRCROOT)/Resources/*/*/*" "$(SRCROOT)/Resources/*/*/*/*" "$(SRCROOT)/Resources/*/*/*/*/*" "$(SRCROOT)/Resources/*/*/*/*/*/*"
+YUEDU_MAC_PORT_STRINGS = "$(SRCROOT)/Resources/*.lproj/Localizable.strings"
+
+EXCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_ALL_MODULES) $(YUEDU_MAC_ALL_RESOURCES)
+INCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_PORTED_MODULES) $(YUEDU_MAC_PORT_STRINGS)
 
 // App Sandbox from the start: StorageLocations resolves Documents, Application Support and
 // Caches through FileManager, which outside a sandbox are the user's own ~/Documents and the

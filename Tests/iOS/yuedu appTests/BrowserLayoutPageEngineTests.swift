@@ -534,6 +534,40 @@ struct BrowserLayoutPageEngineTests {
         #expect(await engine.preloadChapter(at: 0) == .buildFailed)
     }
 
+    /// The Mac draws pages itself from `pageContent(at:)`: a laid-out page with its start, a
+    /// chapter not laid out yet as loading (its layout started), a failed chapter as its message.
+    @Test func pageContentNamesPagesLoadingChaptersAndFailures() async throws {
+        let chapters = [plainChapter("First chapter text.", index: 0), plainChapter("Second chapter text.", index: 1),
+                        plainChapter("Third chapter text.", index: 2)]
+        let (engine, resource, _) = await makeEngine(chapters: chapters)
+        #expect(engine.chapterIsLaidOut(0))
+        #expect(!engine.chapterIsLaidOut(1))
+        guard case .page(_, let start) = engine.pageContent(at: 0) else {
+            Issue.record("expected the first chapter's page, got \(engine.pageContent(at: 0))")
+            return
+        }
+        #expect(start == CoreTextReadingPosition(spineIndex: 0, charOffset: 0))
+
+        let second = try #require(engine.lastPageIndex(ofChapter: 1))
+        guard case .loading(let title, let position) = engine.pageContent(at: second) else {
+            Issue.record("expected loading, got \(engine.pageContent(at: second))")
+            return
+        }
+        #expect(title == "Chapter 1")
+        #expect(position == .chapterStart(1))
+
+        resource.failChapterHTML.insert(2)
+        await engine.notifyChapterDataChanged(at: 2)
+        #expect(engine.chapterIsLaidOut(2))
+        let third = try #require(engine.lastPageIndex(ofChapter: 2))
+        guard case .message(let failedTitle, let text, _) = engine.pageContent(at: third) else {
+            Issue.record("expected the failure message, got \(engine.pageContent(at: third))")
+            return
+        }
+        #expect(failedTitle == "Chapter 2")
+        #expect(!text.isEmpty)
+    }
+
     /// A chapter the browser engine cannot show is its own failure page: one page,
     /// never handed to the legacy engine, which would only have hidden why.
     @Test func unreadableChapterShowsFailurePage() async throws {
