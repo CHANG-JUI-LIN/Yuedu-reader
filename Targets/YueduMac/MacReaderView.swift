@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// A book open in the window: one page at a time, turned with the arrow keys, Page Up and Down,
-/// the space bar or a click on either half of the page (`MacReaderPageView`).
+/// the space bar or a click on either half of the page (`MacReaderPageView`), and with the menu
+/// bar's 前往 menu (`MacReaderCommands`).
 struct MacReaderView: View {
-    let reader: MacReaderSession
+    @Bindable var reader: MacReaderSession
     let onClose: () -> Void
-    @State private var showsContents = false
 
     var body: some View {
         Group {
@@ -24,6 +24,7 @@ struct MacReaderView: View {
             }
         }
         .navigationTitle(reader.title)
+        .focusedSceneValue(\.macReader, reader)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button(action: onClose) {
@@ -32,11 +33,11 @@ struct MacReaderView: View {
                 .help(localized("返回書架"))
             }
             ToolbarItem {
-                Button { showsContents.toggle() } label: {
+                Button { reader.showsContents.toggle() } label: {
                     Label(localized("目錄"), systemImage: "list.bullet")
                 }
                 .help(localized("目錄"))
-                .popover(isPresented: $showsContents, arrowEdge: .bottom) {
+                .popover(isPresented: $reader.showsContents, arrowEdge: .bottom) {
                     contents
                 }
             }
@@ -54,7 +55,7 @@ struct MacReaderView: View {
     private var contents: some View {
         List(Array(reader.chapterTitles.enumerated()), id: \.offset) { index, title in
             Button {
-                showsContents = false
+                reader.showsContents = false
                 Task { await reader.openChapter(index) }
             } label: {
                 Text(title)
@@ -75,6 +76,34 @@ struct MacReaderView: View {
         case .left, .right: reader.turn(by: (turn == .right) != reader.readsRightToLeft ? 1 : -1)
         }
     }
+}
+
+extension FocusedValues {
+    /// The book open in the window in front, for the menu bar.
+    @Entry var macReader: MacReaderSession?
+}
+
+/// The menu bar's 前往 menu: the next and the previous page in reading order (the shortcuts
+/// Preview gives them), and the book's contents.
+struct MacReaderCommands: Commands {
+    @FocusedValue(\.macReader) private var reader
+
+    var body: some Commands {
+        CommandMenu(localized("Mac.GoMenu")) {
+            Button(localized("下一頁")) { reader?.turn(by: 1) }
+                .keyboardShortcut(.downArrow, modifiers: [.option, .command])
+                .disabled(noBook)
+            Button(localized("上一頁")) { reader?.turn(by: -1) }
+                .keyboardShortcut(.upArrow, modifiers: [.option, .command])
+                .disabled(noBook)
+            Divider()
+            Button(localized("目錄")) { reader?.showsContents.toggle() }
+                .disabled(noBook)
+        }
+    }
+
+    /// No window in front reads a book, or its book did not open.
+    private var noBook: Bool { reader == nil || reader?.failure != nil }
 }
 
 #Preview {

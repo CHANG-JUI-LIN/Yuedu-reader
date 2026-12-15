@@ -19,7 +19,10 @@ struct YueduMacApp: App {
             MacRootView()
                 .environmentObject(appDelegate.library)
         }
-        .commands { MacLibraryCommands() }
+        .commands {
+            MacLibraryCommands()
+            MacReaderCommands()
+        }
     }
 }
 

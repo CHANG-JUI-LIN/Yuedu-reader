@@ -34,6 +34,8 @@ final class MacReaderSession {
     private(set) var readsRightToLeft = false
     private(set) var position = CoreTextReadingPosition.chapterStart(0)
     private(set) var failure: String?
+    /// The contents popover is open: the toolbar's button and the 前往 menu both open it.
+    var showsContents = false
     /// The page's colour, resolved with its text colour for the same appearance: the engine bakes
     /// the text colour into each page, so the page cannot follow the appearance on its own.
     private(set) var pageBackground = NSColor.textBackgroundColor

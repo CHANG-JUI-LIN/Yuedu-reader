@@ -121,7 +121,12 @@
     - 書架檔啟動時讀不出來（`metadataWritesBlocked`）時仍可匯入，但書架寫不進去，下次啟動新書就不見；應在複製前擋下並說明。
     - 全書大小掃描完成前翻頁，書架 % 用的是按章數估的值；掃描完成後沒有回頭校正書架。
     - 預載下一章或重排期間切換深淺色，那一章的顯示清單可能記錯原始字色（引擎共用，iOS 同一條）。
-  - 還沒做：TXT（iOS 的 TXT 走舊引擎，Mac 沒有）、固定版面 EPUB 專用閱讀器（目前照流式排版開）、同步（書架和位置只在這台 Mac）、雙頁、捲動、字級與主題、VoiceOver 的翻頁動作、選單列的翻頁指令。
+  - 還沒做：TXT（iOS 的 TXT 走舊引擎，Mac 沒有）、固定版面 EPUB 專用閱讀器（目前照流式排版開）、同步（書架和位置只在這台 Mac）、雙頁、捲動、字級與主題。
+- 2026-12-16：選單列與 VoiceOver 翻頁（第 4 批，和第 3 批一起留在分支）。
+  - 選單列「前往」：下一頁（⌥⌘↓）、上一頁（⌥⌘↑，和「預覽程式」相同）、目錄；照閱讀順序，直排書也一樣。沒有開著書的視窗在前面時停用（`focusedSceneValue(\.macReader)`）。
+  - VoiceOver：頁面是文字元素，值是這一頁的文字，換頁時通知 VoiceOver 重讀（`.valueChanged`）；動作有「下一頁」「上一頁」。
+  - 實測（`-mac-check-commands YES`）：VoiceOver 讀到的是頁面內容、兩個動作都在，執行「下一頁」翻了一頁；選單項目和 ⌥⌘↓ 在，App 在背景時停用。**還沒實際點過**：App 在前面時選單會不會啟用、按了會不會翻頁（背景開的 App 沒有主視窗，測不到）；VoiceOver 實際唸出來的內容。
+  - Xcode 2026-12-16 自動更新到 27.3，系統的 CoreSimulator 還是舊版：`simctl` 每次都會先跑 `xcodebuild -runFirstLaunch`（要管理員密碼），`sim.sh` 和 iOS 測試在裝好之前都會卡住。Mac 建置不用模擬器，用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 直接建。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
 
