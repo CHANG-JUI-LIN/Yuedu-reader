@@ -3401,6 +3401,7 @@
 "選中的來源配置會歸到這個分組" = "Selected sources will be added to this group";
 "匯入語音源" = "Import Voice Engines";
 "已匯入 %d 個語音源" = "Imported %d voice engines";
+"檔案裡沒有可用的語音源" = "The file has no usable voice engines.";
 "匯入狀態：新增" = "New";
 "匯入狀態：更新" = "Updated";
 "匯入狀態：已有" = "Existing";

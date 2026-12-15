@@ -189,4 +189,23 @@ struct TTSSourceImportTests {
         #expect(ImportedTTSSource.importParse(editedJSON: #"{"name":"沒有網址"}"#) == nil)
         #expect(ImportedTTSSource.importParse(editedJSON: "not json") == nil)
     }
+
+    /// A Legado RSS source carries `sourceUrl` / `sourceName` and a book source
+    /// `bookSourceUrl`; neither is a 語音源, so 語音源設定's import must not take them.
+    @Test("RSS and book-source packs are not 語音源 packs", arguments: [
+        #"[{"sourceName":"示例訂閱","sourceUrl":"https://rss.example.com/feed.xml","ruleArticles":"//item"}]"#,
+        #"{"sourceName":"示例訂閱","sourceUrl":"https://rss.example.com/feed.xml"}"#,
+        #"[{"bookSourceName":"示例書源","bookSourceUrl":"https://book.example.com","searchUrl":"/s?q={{key}}"}]"#,
+    ])
+    func otherSourceKindsRejected(json: String) {
+        #expect(throws: TTSSourceJSONParserError.noSources) {
+            try TTSSourceJSONParser.parse(data: Data(json.utf8))
+        }
+        #expect(ImportedTTSSource.importParse(editedJSON: json) == nil)
+    }
+
+    @Test("the no-sources error reads in the app's language")
+    func noSourcesErrorIsLocalized() {
+        #expect(TTSSourceJSONParserError.noSources.errorDescription == localized("檔案裡沒有可用的語音源"))
+    }
 }

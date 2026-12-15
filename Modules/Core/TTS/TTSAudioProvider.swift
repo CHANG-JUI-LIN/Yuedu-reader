@@ -6,7 +6,7 @@ enum TTSSourceJSONParserError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noSources:
-            return "No usable TTS sources were found in the JSON file"
+            return localized("檔案裡沒有可用的語音源")
         }
     }
 }
@@ -23,7 +23,9 @@ enum TTSSourceJSONParser {
         let parsedAt = Int64(Date().timeIntervalSince1970 * 1000)
         var seen = Set<String>()
         let sources = items.compactMap { dictionary -> ImportedTTSSource? in
-            guard let url = firstString(in: dictionary, keys: ["url", "ttsUrl", "sourceUrl"]),
+            // Not `sourceUrl`: that is a Legado RSS source's address, and reading it here took an
+            // RSS pack picked in 語音源設定 as 語音源 (FB-325). HttpTTS spells it `url`.
+            guard let url = firstString(in: dictionary, keys: ["url", "ttsUrl"]),
                   !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return nil
             }
