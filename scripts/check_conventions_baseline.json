@@ -43,7 +43,7 @@
     "Modules/Core/ReaderCore/OnlineImageDiskCache.swift": 1,
     "Modules/Core/ReaderCore/OnlineImageRequestOptions.swift": 1,
     "Modules/Core/ReaderCore/ReaderHTMLUtilities+OnlineChapterMarkup.swift": 5,
-    "Modules/Core/ReaderCore/ReadingPositionStore.swift": 9,
+    "Modules/Core/ReaderCore/ReadingPositionStore.swift": 7,
     "Modules/Core/ReaderCore/TouchZoneConfig.swift": 1,
     "Modules/Core/Replace/ReplaceRuleStore.swift": 2,
     "Modules/Core/RuleEngine/JSRuleEngineRunner.swift": 5,

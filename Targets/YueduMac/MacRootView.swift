@@ -68,12 +68,19 @@ struct MacRootView: View {
     private func open(_ book: ReadingBook) {
         let positions = JSONFileReadingPositionStore()
         let key = book.id.uuidString
+        var start = CoreTextReadingPosition.chapterStart(0)
+        var record: MacReadingRecord? = MacReadingRecord(library: library, bookID: book.id, positions: positions)
+        do {
+            if let saved = try positions.loadChecked(for: key) { start = saved }
+        } catch {
+            // The saved place is there and cannot be read: the book opens at its start, and this
+            // reading saves nothing over the file (it may be readable again, or by a newer build).
+            AppLogger.error("Saved reading place could not be read; this reading does not replace it",
+                            error: error, context: ["book": key])
+            record = nil
+        }
         library.updateLastOpened(bookId: book.id)
-        reader = MacReaderSession(
-            fileURL: library.localEPUBURL(for: book), bookID: key,
-            from: positions.loadSync(for: key) ?? .chapterStart(0),
-            record: MacReadingRecord(library: library, bookID: book.id, positions: positions)
-        )
+        reader = MacReaderSession(fileURL: library.localEPUBURL(for: book), bookID: key, from: start, record: record)
     }
 
     private func closeBook() {

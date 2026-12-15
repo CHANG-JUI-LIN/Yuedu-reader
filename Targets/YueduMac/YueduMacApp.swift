@@ -37,7 +37,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     /// queue is not served there, so the task never started and the app never quit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MacReaderSession.closeOpenBooks()
-        library.flushPendingMetadataSave()
+        // One write for every book's new percentage, however many windows were open.
+        library.saveMetaImmediately()
         library.waitForQueuedWrites()
         return .terminateNow
     }

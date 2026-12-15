@@ -59,11 +59,14 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
 
     /// `save(_:for:arrival:)` on the calling thread, written when it returns: the Mac reader saves
     /// each page it turns to, and nothing it saved can still be waiting when the app quits.
-    func saveNow(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) {
+    /// False when the file could not be written; true when it was, or when this place needs no
+    /// write (`write`).
+    func saveNow(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) -> Bool {
         write(position, for: bookId, arrival: arrival)
     }
 
-    private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) {
+    @discardableResult
+    private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) -> Bool {
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
         let identities = TXTIndexIdentities.shared
@@ -72,13 +75,13 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             // The saved position is another device's, in another chapter index. The place this
             // reader opened at is not reading, and its first page settles like any page: only
             // a place read to, or the start when the reader chose it, replaces it (FB-296).
-            guard position.spineIndex != 0 || position.charOffset != 0 else { return }
+            guard position.spineIndex != 0 || position.charOffset != 0 else { return true }
             // Nor is that device's own place, which a session that restored it before the
             // index was known may still hold: saved again, it would go out as this index's.
             // A page turned to is reading, the same coordinates or not.
             if arrival == .resting, let data = try? Data(contentsOf: fileURL(for: bookId)),
                let stored = try? decoder.decode(CoreTextReadingPosition.self, from: data),
-               stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return }
+               stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return true }
         }
         let txtIndex = arrival == .chosen ? identities.stampForChosenChapter(of: bookId) : identities.stamp(for: bookId)
         let stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
@@ -92,12 +95,12 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             // re-split converted (`convertSavedPosition`) would go out as read now. Either is
             // written when a place read to replaces it.
             let reading = localReading(of: data, bookId: bookId)
-            if reading?.txtIndex == txtIndex, reading?.position == position { return }
-            if reading == nil, saved.txtIndex == nil, saved.position == position { return }
+            if reading?.txtIndex == txtIndex, reading?.position == position { return true }
+            if reading == nil, saved.txtIndex == nil, saved.position == position { return true }
             // A sync replaced the record while the reader stayed open, with a place another
             // device read through another index: what the open found apart no longer says so.
             // Where the reader rests is the older place, and not reading.
-            if let theirs = reading?.txtIndex ?? saved.txtIndex, theirs != txtIndex { return }
+            if let theirs = reading?.txtIndex ?? saved.txtIndex, theirs != txtIndex { return true }
         }
         do {
             try encoder.encode(stored).write(to: url, options: .atomic)
@@ -105,7 +108,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             // The record stands as it was, and so does what reads it: its conversion, and
             // the open's finding that it is another index's.
             AppLogger.cache("[ProgressTrace][PositionStore] save failed bookId=\(bookId): \(error)", level: .error)
-            return
+            return false
         }
         if replacesApart { identities.positionWasReplaced(bookId: bookId) }
         removeLocalReading(for: bookId)
@@ -121,6 +124,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         // (Technotes/MacAppPlan-2026-12-14.md).
         #endif
         AppLogger.cache("[ProgressTrace][PositionStore] save bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(position.charOffset)")
+        return true
     }
 
     func load(for bookId: String) async -> CoreTextReadingPosition? {
@@ -128,20 +132,32 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     }
 
     func loadSync(for bookId: String) -> CoreTextReadingPosition? {
+        do {
+            return try loadChecked(for: bookId)
+        } catch {
+            AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) failed: \(error)", level: .error)
+            return nil
+        }
+    }
+
+    /// The saved place, nil when there is none to restore (no file; a TXT place of another
+    /// chapter index; offsets into another text version). Throws when the file is there and
+    /// cannot be read or decoded: a reader that took that for "no place" would save over it.
+    func loadChecked(for bookId: String) throws -> CoreTextReadingPosition? {
         if TXTIndexIdentities.shared.positionIsApart(bookId: bookId) {
             AppLogger.cache("[TXTIndex] position of another chapter index not restored bookId=\(bookId)", level: .notice)
             return nil
         }
         let url = fileURL(for: bookId)
-        guard FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url) else {
+        guard FileManager.default.fileExists(atPath: url.path) else {
             AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) result=miss")
             return nil
         }
-        let position = localReading(of: data, bookId: bookId)?.position
-            ?? (try? decoder.decode(CoreTextReadingPosition.self, from: data))
-        AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) spine=\(position?.spineIndex.description ?? "nil") charOffset=\(position?.charOffset.description ?? "nil")")
-        if position != nil, ConvertedTextVersions.shared.version(for: bookId) != nil {
+        let data = try Data(contentsOf: url)
+        let position = try localReading(of: data, bookId: bookId)?.position
+            ?? decoder.decode(CoreTextReadingPosition.self, from: data)
+        AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(position.charOffset)")
+        if ConvertedTextVersions.shared.version(for: bookId) != nil {
             let stamp = (try? decoder.decode(StoredPosition.self, from: data))?.textVersion
             guard ConvertedTextVersions.shared.indexesReadText(stamp, bookId: bookId) else {
                 // Its offsets index another text. The reader's first save replaces it at this

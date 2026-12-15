@@ -57,6 +57,13 @@ final class MacReaderSession {
     @ObservationIgnored private let bookID: String
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private let record: MacReadingRecord?
+    /// The window closed the book: nothing still running for it shows or saves a place.
+    @ObservationIgnored private var isClosed = false
+    /// A place the position file could not take, tried again when the book closes; a later place
+    /// written replaces it.
+    @ObservationIgnored private var unsavedPlace: (position: CoreTextReadingPosition, arrival: ReadingPositionArrival)?
+    /// This reading wrote a place, so the shelf record has a new percentage to write.
+    @ObservationIgnored private var savedAPlace = false
     /// Every reader open in a window, for the app to close as it quits.
     @ObservationIgnored private static let openSessions = NSHashTable<MacReaderSession>.weakObjects()
 
@@ -69,17 +76,40 @@ final class MacReaderSession {
         Self.openSessions.add(self)
     }
 
-    /// Closes every open book, as the app quits.
+    /// Closes every open book, as the app quits. Their percentages are left for the app's one
+    /// shelf write.
     static func closeOpenBooks() {
-        for session in openSessions.allObjects { session.close() }
+        for session in openSessions.allObjects { session.close(writesShelf: false) }
     }
 
-    /// The window is closing the book, or the app is quitting: the shelf record takes where the
-    /// book was left, written now (a page turn inside a chapter moves the percentage too little
-    /// for the shelf to write it on its own).
-    func close() {
+    /// The window is closing the book, or the app is quitting. Work still running for the book
+    /// stops, so it cannot save over a place saved later (the same book opened again). A place
+    /// the position file refused is tried once more, and the shelf record's percentage is written
+    /// now (`writesShelf`): a page turn inside a chapter moves it too little for the shelf to
+    /// write it on its own.
+    func close(writesShelf: Bool = true) {
+        guard !isClosed else { return }
+        isClosed = true
+        pendingTurns = 0
+        landsOnChapterEnd = nil
+        opening?.cancel()
+        engine?.onChapterReady = nil
+        engine?.cancelPendingWork()
+        Self.openSessions.remove(self)
         guard let record else { return }
-        record.library.updatePosition(bookId: record.bookID, position: progress, forceSave: true)
+        if let unsaved = unsavedPlace {
+            if record.positions.saveNow(unsaved.position, for: record.bookID.uuidString, arrival: unsaved.arrival) {
+                unsavedPlace = nil
+                noteSaved(unsaved.position, in: record)
+            } else {
+                AppLogger.error("Mac reader's last place could not be saved", context: ["book": record.bookID.uuidString])
+            }
+        }
+        // The percentage the shelf record already took: another window on the same book may have
+        // given it a newer one than this reader shows.
+        guard writesShelf, savedAPlace,
+              let percentage = record.library.shelfRecord(id: record.bookID)?.currentPosition else { return }
+        record.library.updatePosition(bookId: record.bookID, position: percentage, forceSave: true)
     }
 
     /// Lays the book out at `size`: opens it the first time, lays it out again when the window
@@ -94,17 +124,18 @@ final class MacReaderSession {
             }
             await opening?.value
         }
-        guard let engine, size == requestedSize, size != engine.renderSize else { return }
+        guard !isClosed, let engine, size == requestedSize, size != engine.renderSize else { return }
         // The pages move: until the place is found again, a turn waits.
         placeIsPending = true
         let waitsFor = landsOnChapterEnd
         await engine.invalidateLayout(newSize: size, ensuringSpine: waitsFor ?? position.spineIndex)
-        guard size == requestedSize else { return }
+        guard !isClosed, size == requestedSize else { return }
         if let waitsFor {
             // A relayout that gave way to this one may have dropped the chapter the reader waits
             // for the end of.
             placeIsPending = false
             if !engine.chapterIsLaidOut(waitsFor) { await engine.preloadChapter(at: waitsFor) }
+            guard !isClosed else { return }
             chapterBecameReady(waitsFor)
         } else {
             show(position)
@@ -129,7 +160,8 @@ final class MacReaderSession {
                                                              cacheDirectory: Self.cacheDirectory(for: fileURL))
             let resource = EPUBBrowserLayoutResourceAdapter(session: session)
             let modes = await BookWritingModes.resolve(session: session, resource: resource)
-            let colors = Self.pageColors(for: appearance)
+            let laidOutFor = appearance
+            let colors = Self.pageColors(for: laidOutFor)
             var settings = Self.renderSettings(colors)
             settings.writingMode = modes.direction.principalMode
             let behind = MacBookProgressEngine(chapterCount: resource.chapterCount) { index in
@@ -154,15 +186,24 @@ final class MacReaderSession {
             let start = Self.checkStart ?? start
             #endif
             await engine.preloadChapter(at: start.spineIndex)
+            guard !isClosed else { return }
             // Only now does the session answer the engine: a chapter reported ready while the
             // book was opening would otherwise show its first page before the reader's own place.
             self.engine = engine
+            if appearance.name != laidOutFor.name {
+                // The appearance changed while the book opened: the page took its colour, the
+                // text has to follow.
+                let current = Self.pageColors(for: appearance)
+                engine.applyThemeChange(textColor: current.text, backgroundColor: current.background)
+            }
             show(start)
             #if DEBUG
             for _ in 0..<UserDefaults.standard.integer(forKey: "mac-turn-pages") { turn(by: 1) }
             for _ in 0..<UserDefaults.standard.integer(forKey: "mac-turn-back") { turn(by: -1) }
             #endif
         } catch {
+            // Closed while it opened: what stopped it is the close.
+            guard !isClosed else { return }
             AppLogger.error("Mac reader could not open the book", error: error, context: ["file": fileURL.lastPathComponent])
             failure = error.localizedDescription
         }
@@ -201,13 +242,13 @@ final class MacReaderSession {
         pendingTurns = 0
         show(.chapterStart(spineIndex), arrival: .chosen)
         await engine.preloadChapter(at: spineIndex)
-        if placeIsPending { show(position) }
+        if !isClosed, placeIsPending { show(position) }
     }
 
     /// A chapter laid out (its first page, or all of it) moves the pages after it: the page
     /// shown is found again from the place.
     private func chapterBecameReady(_ spine: Int?) {
-        guard let engine else { return }
+        guard !isClosed, let engine else { return }
         if let end = landsOnChapterEnd {
             guard let last = engine.lastPageIndex(ofChapter: end) else { return }
             guard engine.chapterIsLaidOut(end) else {
@@ -236,7 +277,7 @@ final class MacReaderSession {
 
     /// Turns the pages asked for, one at a time, as far as the pages are known.
     private func makePendingTurns() {
-        while pendingTurns != 0, !placeIsPending, landsOnChapterEnd == nil {
+        while !isClosed, pendingTurns != 0, !placeIsPending, landsOnChapterEnd == nil {
             let direction = pendingTurns > 0 ? 1 : -1
             switch step(direction) {
             case .turned: pendingTurns -= direction
@@ -321,13 +362,25 @@ final class MacReaderSession {
 
     /// Writes the place to the book's position file, now (a small file, once a page), and its
     /// percentage to the shelf record, which saves on its own schedule and when the app quits. The
-    /// shelf is not redrawn for it while the book is open (`close`).
+    /// shelf is not redrawn for it while the book is open (`close`). A place the file refuses is
+    /// kept for `close` to try again, and the shelf keeps the percentage of the last place written.
     private func save(_ arrival: ReadingPositionArrival) {
-        guard let record, let engine else { return }
-        record.positions.saveNow(position, for: record.bookID.uuidString, arrival: arrival)
+        guard !isClosed, let record else { return }
+        guard record.positions.saveNow(position, for: record.bookID.uuidString, arrival: arrival) else {
+            unsavedPlace = (position, arrival)
+            return
+        }
+        unsavedPlace = nil
+        noteSaved(position, in: record)
+    }
+
+    /// The shelf record takes the percentage of a place the position file took.
+    private func noteSaved(_ place: CoreTextReadingPosition, in record: MacReadingRecord) {
+        guard let engine else { return }
+        savedAPlace = true
         record.library.updatePosition(
             bookId: record.bookID,
-            position: engine.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset),
+            position: engine.totalProgress(forSpine: place.spineIndex, charOffset: place.charOffset),
             notifyLibraryViews: false
         )
     }
