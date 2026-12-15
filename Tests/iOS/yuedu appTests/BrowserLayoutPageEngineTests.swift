@@ -568,6 +568,37 @@ struct BrowserLayoutPageEngineTests {
         #expect(!text.isEmpty)
     }
 
+    /// A page drawn once is cached by its chapter and its page in the chapter, not by its page in
+    /// the book: a chapter before it laid out later moves it, and the number it had now belongs to
+    /// another page (a backward turn after a jump drew the old page again).
+    @Test func pageCacheFollowsAPageMovedByAnEarlierChapter() async throws {
+        let long = String(repeating: "A long chapter that fills several pages of the reader. ", count: 120)
+        let chapters = [plainChapter("Opening.", index: 0), plainChapter(long, index: 1),
+                        plainChapter("Third chapter text.", index: 2)]
+        let (engine, _, _) = await makeEngine(chapters: chapters)
+        await engine.preloadChapter(at: 2)
+        let thirdStart = try #require(engine.pageIndex(for: .chapterStart(2)))
+        guard case .page(let before, _) = engine.pageContent(at: thirdStart) else {
+            Issue.record("expected the third chapter's first page, got \(engine.pageContent(at: thirdStart))")
+            return
+        }
+        await engine.preloadChapter(at: 1)
+        let moved = try #require(engine.pageIndex(for: .chapterStart(2)))
+        #expect(moved > thirdStart)
+
+        guard case .page(let nowThere, let position) = engine.pageContent(at: thirdStart) else {
+            Issue.record("expected a page of the second chapter, got \(engine.pageContent(at: thirdStart))")
+            return
+        }
+        #expect(position.spineIndex == 1)
+        #expect(!nowThere.hasSameContents(as: before))
+        guard case .page(let again, _) = engine.pageContent(at: moved) else {
+            Issue.record("expected the third chapter's first page, got \(engine.pageContent(at: moved))")
+            return
+        }
+        #expect(again.hasSameContents(as: before))
+    }
+
     /// A chapter the browser engine cannot show is its own failure page: one page,
     /// never handed to the legacy engine, which would only have hidden why.
     @Test func unreadableChapterShowsFailurePage() async throws {

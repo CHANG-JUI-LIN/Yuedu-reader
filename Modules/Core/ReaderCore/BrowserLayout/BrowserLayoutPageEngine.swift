@@ -193,8 +193,14 @@ final class BrowserLayoutPageEngine {
         let displayList: DisplayList
         let interactionRegions: LinkInteractionRegionSet
     }
-    private var displayListCache: [Int: PageArtifacts] = [:]
-    private var displayListCacheBytes: [Int: Int64] = [:]
+    /// A page by its chapter and its page in the chapter. Not by its page in the book: a chapter
+    /// laid out later moves every page after it, and the number would then name another page.
+    private struct ChapterPage: Hashable {
+        let spine: Int
+        let local: Int
+    }
+    private var displayListCache: [ChapterPage: PageArtifacts] = [:]
+    private var displayListCacheBytes: [ChapterPage: Int64] = [:]
 
     /// Engine mode for THIS engine, fixed at construction.
     ///
@@ -1723,7 +1729,8 @@ final class BrowserLayoutPageEngine {
     // MARK: - DisplayList window cache
 
     private func cachedArtifacts(globalPage: Int, spine: Int, local: Int, layout: BrowserChapterLayout) -> PageArtifacts {
-        if let cached = displayListCache[globalPage] { return cached }
+        let key = ChapterPage(spine: spine, local: local)
+        if let cached = displayListCache[key] { return cached }
         let list = layout.displayList(forPage: local, themeTextColor: themeTextColor, oldThemeColor: layout.themeTextColor)
         // Regions are derived from the display list this page will actually
         // draw, so a hit region can never disagree with what the reader sees.
@@ -1733,9 +1740,9 @@ final class BrowserLayoutPageEngine {
                 from: list, spineIndex: spine, anchors: layout.linkAnchors
             )
         )
-        displayListCache[globalPage] = artifacts
+        displayListCache[key] = artifacts
         let bytes = Int64(list.items.count) * 96
-        displayListCacheBytes[globalPage] = bytes
+        displayListCacheBytes[key] = bytes
         if var stored = browserChapters[spine] {
             stored.displayListBytes += bytes
             browserChapters[spine] = stored
@@ -1767,7 +1774,9 @@ final class BrowserLayoutPageEngine {
 
     private func evictDisplayLists(around globalPage: Int) {
         let window = 2
-        for (page, bytes) in displayListCacheBytes where abs(page - globalPage) > window {
+        for (page, bytes) in displayListCacheBytes {
+            let base = spinePageOffsets.indices.contains(page.spine) ? spinePageOffsets[page.spine] : 0
+            guard abs(base + page.local - globalPage) > window else { continue }
             displayListCache.removeValue(forKey: page)
             displayListCacheBytes.removeValue(forKey: page)
             MemoryTracker.release(.displayList, bytes: bytes)
@@ -2071,6 +2080,18 @@ extension BrowserLayoutPageEngine {
         case .legacyFallback, .legacyEngineFailure:
             delegate.lastPageIndex(ofChapter: spineIndex) != nil
         }
+    }
+
+    /// What VoiceOver reads for global page `index`, as iOS reads its page
+    /// (`BrowserLayoutPageView.accessibilityPageText`): the source text with a line for each
+    /// paragraph that starts on the page and a list item's counter where the item starts.
+    func spokenText(forPage index: Int) -> String {
+        let (spine, local) = localPosition(for: index)
+        guard case .browser = choices[spine] ?? .browser, let layout = browserChapters[spine],
+              layout.pages.indices.contains(local) else { return plainText(forPage: index) }
+        let list = cachedArtifacts(globalPage: index, spine: spine, local: local, layout: layout).displayList
+        return list.spokenText(pageText: plainText(forPage: index), pageRange: layout.pageSourceRanges[local],
+                               paragraphRanges: layout.paragraphRanges)
     }
 
     /// The content of global page `index`. A page not laid out yet starts its chapter's

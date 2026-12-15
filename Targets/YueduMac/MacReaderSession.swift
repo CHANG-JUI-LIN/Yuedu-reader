@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Observation
 import YueduCoreText
 
@@ -29,9 +30,13 @@ final class MacReaderSession {
     @ObservationIgnored private var pageIndex = 0
     /// The size the window last settled at; a layout for an older size gives way to it.
     @ObservationIgnored private var requestedSize: CGSize = .zero
-    /// The chapter a backward turn entered before it was laid out: once it is, the reader is on
-    /// its last page, not its first. Cleared by the next turn or chapter pick.
+    /// The chapter a backward turn entered before all of it was laid out: once it is, the reader
+    /// is on its last page, not its first.
     @ObservationIgnored private var landsOnChapterEnd: Int?
+    /// The place is not laid out yet, so `pageIndex` is only an estimate (`show(_:)`).
+    @ObservationIgnored private var placeIsPending = false
+    /// Turns asked for while the page they start from was not known yet; made once it is.
+    @ObservationIgnored private var pendingTurn = 0
     @ObservationIgnored private let bookID: String
     @ObservationIgnored private let fileURL: URL
 
@@ -57,11 +62,13 @@ final class MacReaderSession {
         await engine.invalidateLayout(newSize: size, ensuringSpine: position.spineIndex)
         guard size == requestedSize else { return }
         show(position)
+        makePendingTurn()
     }
 
     private func open(at size: CGSize, from start: CoreTextReadingPosition) async {
         do {
-            let session = try await PublicationSession.open(sourceURL: fileURL)
+            let session = try await PublicationSession.open(sourceURL: fileURL,
+                                                             cacheDirectory: Self.cacheDirectory(for: fileURL))
             let resource = EPUBBrowserLayoutResourceAdapter(session: session)
             let modes = await BookWritingModes.resolve(session: session, resource: resource)
             var settings = Self.renderSettings()
@@ -118,21 +125,40 @@ final class MacReaderSession {
     #endif
 
     /// Turns `delta` pages toward the end of the book (negative: toward its start).
+    ///
+    /// A turn is made from a page known exactly. While the place waits for its layout, or a
+    /// backward turn waits for its chapter's end, the turn waits too; so does a forward turn out
+    /// of a chapter whose later pages are still being laid out (it would skip them).
     func turn(by delta: Int) {
         guard let engine, engine.totalPages > 0 else { return }
+        if placeIsPending || landsOnChapterEnd != nil {
+            pendingTurn += delta
+            return
+        }
         let target = min(max(pageIndex + delta, 0), engine.totalPages - 1)
         guard target != pageIndex else { return }
-        landsOnChapterEnd = nil
-        showPage(target)
-        if delta < 0, case .loading = content {
-            landsOnChapterEnd = engine.localPosition(for: target).spineIndex
+        let current = engine.localPosition(for: pageIndex).spineIndex
+        let targetSpine = engine.localPosition(for: target).spineIndex
+        if delta > 0, targetSpine != current, !engine.chapterIsLaidOut(current) {
+            pendingTurn += delta
+            return
         }
+        if delta < 0, targetSpine != current, !engine.chapterIsLaidOut(targetSpine) {
+            // Its first pages may be published already; its end is what the turn lands on.
+            landsOnChapterEnd = targetSpine
+            pageIndex = target
+            _ = engine.pageContent(at: target)  // starts the chapter's layout if nothing has
+            content = .loading(chapterTitle: chapterTitles[targetSpine], position: nil)
+            return
+        }
+        showPage(target)
     }
 
     /// Opens chapter `spineIndex` at its first page.
     func openChapter(_ spineIndex: Int) async {
         guard let engine, chapterTitles.indices.contains(spineIndex) else { return }
         landsOnChapterEnd = nil
+        pendingTurn = 0
         await engine.preloadChapter(at: spineIndex)
         show(.chapterStart(spineIndex))
     }
@@ -141,18 +167,28 @@ final class MacReaderSession {
     /// shown is found again from the place.
     private func chapterBecameReady(_ spine: Int?) {
         guard let engine else { return }
-        guard let end = landsOnChapterEnd else {
-            show(position)
-            return
-        }
-        guard let last = engine.lastPageIndex(ofChapter: end) else { return }
-        if engine.chapterIsLaidOut(end) {
+        if let end = landsOnChapterEnd {
+            guard let last = engine.lastPageIndex(ofChapter: end) else { return }
+            guard engine.chapterIsLaidOut(end) else {
+                // Its first pages alone are not its end: the loading page stays, at the index
+                // the chapter's end has now.
+                pageIndex = last
+                return
+            }
+            landsOnChapterEnd = nil
             showPage(last)
         } else {
-            // Its first pages alone are not its end: the loading page stays, at the index the
-            // chapter's end has now.
-            pageIndex = last
+            show(position)
         }
+        makePendingTurn()
+    }
+
+    /// The turns that waited for the page they start from, once it is known.
+    private func makePendingTurn() {
+        guard pendingTurn != 0, !placeIsPending, landsOnChapterEnd == nil else { return }
+        let delta = pendingTurn
+        pendingTurn = 0
+        turn(by: delta)
     }
 
     private func show(_ place: CoreTextReadingPosition) {
@@ -162,6 +198,7 @@ final class MacReaderSession {
             // first): the page shown stays until the one holding the place is reported ready,
             // rather than standing in with the chapter's start.
             pageIndex = min(max(engine.estimatedGlobalPage(for: place) ?? pageIndex, 0), engine.totalPages - 1)
+            placeIsPending = true
             if content == nil {
                 content = .loading(chapterTitle: chapterTitles[place.spineIndex], position: place)
             }
@@ -175,12 +212,13 @@ final class MacReaderSession {
     private func showPage(_ index: Int, keeping place: CoreTextReadingPosition? = nil) {
         guard let engine else { return }
         pageIndex = index
+        placeIsPending = false
         let shown = engine.pageContent(at: index)
         content = shown
         #if DEBUG
         snapshotForCheck(shown)
         #endif
-        pageText = engine.plainText(forPage: index)
+        pageText = engine.spokenText(forPage: index)
         let start: CoreTextReadingPosition? = switch shown {
         case .page(_, let position), .message(_, _, let position): position
         case .loading(_, let position): position
@@ -200,6 +238,19 @@ final class MacReaderSession {
         let (spine, local) = engine.localPosition(for: index)
         guard local == 0, spine > 0, engine.choice(for: spine - 1) == nil else { return }
         Task { await engine.preloadChapter(at: spine - 1) }
+    }
+
+    /// A cache folder for each version of a picked file. The default one is named after the file
+    /// alone: two books called book.epub, or a file replaced where it was, would share a chapter
+    /// list.
+    private static func cacheDirectory(for url: URL) throws -> URL {
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let identity = [url.standardizedFileURL.path, String(values.fileSize ?? 0),
+                        String(values.contentModificationDate?.timeIntervalSince1970 ?? 0)].joined(separator: "|")
+        let name = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        return try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("Mac reader", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
     }
 
     /// The page in the system's text colours, as the app's appearance shows them when the book
