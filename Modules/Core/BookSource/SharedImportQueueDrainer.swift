@@ -50,7 +50,7 @@ final class SharedImportQueueDrainer: ObservableObject {
                 importedRSSCount += result.count
             case .replaceRule:
                 importedReplaceRuleCount += result.count
-            case .customization:
+            case .customization, .ttsSource:
                 break // The presented import flow reports its own applied result.
             }
         }
@@ -101,6 +101,7 @@ final class SharedImportQueueDrainer: ObservableObject {
         case rss
         case replaceRule
         case customization
+        case ttsSource
     }
 
     struct ImportResult: Equatable {
@@ -184,6 +185,16 @@ final class SharedImportQueueDrainer: ObservableObject {
 
     func didPresentBookSourceReview(requestID: UUID) {
         bookSourceReviewRequests.removeAll { $0.id == requestID }
+    }
+
+    /// A shared 語音源 (Legado HttpTTS) pack, parsed and waiting for the same confirmation
+    /// list 語音源設定's own import opens (FB-325).
+    @Published private(set) var ttsSourceReviewRequests: [PendingTTSSourceReview] = []
+
+    var ttsSourceReviewRequest: PendingTTSSourceReview? { ttsSourceReviewRequests.first }
+
+    func didPresentTTSSourceReview(requestID: UUID) {
+        ttsSourceReviewRequests.removeAll { $0.id == requestID }
     }
 
     func didPresentReader(requestID: UUID) {
@@ -478,6 +489,8 @@ final class SharedImportQueueDrainer: ObservableObject {
             return .init(count: try importLegadoRSSData(data), category: .rss)
         case .replaceRules(let data):
             return .init(count: try importReplaceRuleData(data), category: .replaceRule)
+        case .ttsSources(let data):
+            return try importTTSSources(data)
         case .localBook(let staged):
             guard let staged else {
                 return try await importBookFile(url)
@@ -494,6 +507,7 @@ final class SharedImportQueueDrainer: ObservableObject {
         case rssOPML(Data)
         case rssLegadoJSON(Data)
         case replaceRules(Data)
+        case ttsSources(Data)
         /// The copy under the shared name, when the file on disk is named something else.
         case localBook(staged: URL?)
     }
@@ -525,6 +539,8 @@ final class SharedImportQueueDrainer: ObservableObject {
             return .rssLegadoJSON(try Data(contentsOf: url))
         case .replaceRules:
             return .replaceRules(try Data(contentsOf: url))
+        case .ttsSources:
+            return .ttsSources(try BookSourceStore.importData(contentsOf: url))
         case .localBook(let ext):
             let name = SharedImportPayloadClassifier.stagedFilename(
                 suggestedFilename: suggestedFilename ?? url.lastPathComponent,
@@ -557,6 +573,8 @@ final class SharedImportQueueDrainer: ObservableObject {
             return .init(count: try importLegadoRSSData(data), category: .rss)
         case .replaceRules:
             return .init(count: try importReplaceRuleData(data), category: .replaceRule)
+        case .ttsSources:
+            return try importTTSSources(data)
         case .localBook(let ext):
             let tempURL = try writeTemporaryPayload(
                 data,
@@ -582,6 +600,14 @@ final class SharedImportQueueDrainer: ObservableObject {
         )
         bookSourceReviewRequests.append(BookSourceReviewRequest(sources: sources))
         return 0
+    }
+
+    /// Parsed with the parser 語音源設定's import uses, then held for the review; nothing is
+    /// written, so like a book-source pack it counts 0 until the reader confirms.
+    private func importTTSSources(_ data: Data) throws -> ImportResult {
+        let sources = try TTSSourceJSONParser.parse(data: data)
+        ttsSourceReviewRequests.append(PendingTTSSourceReview(sources: sources))
+        return .init(count: 0, category: .ttsSource)
     }
 
     private func importBookFile(_ url: URL) async throws -> ImportResult {
@@ -669,6 +695,8 @@ enum SharedImportPayloadClassification: Equatable {
     case rssOPML
     case rssLegadoJSON
     case replaceRules
+    /// A Legado HttpTTS (語音源) pack.
+    case ttsSources
     case localBook(fileExtension: String)
 }
 
@@ -775,6 +803,11 @@ enum SharedImportPayloadClassifier {
             }
             if looksLikeReplaceRuleRoot(root) {
                 return .replaceRules
+            }
+            // Last of the source kinds: `TTSSourceJSONParser` also reads `sourceUrl` /
+            // `sourceName`, so an RSS pack would parse as 語音源 if this came first (FB-325).
+            if looksLikeHttpTTSRoot(root), try holdsTTSSources(data) {
+                return .ttsSources
             }
             return .localBook(fileExtension: "json")
         }
@@ -914,6 +947,33 @@ enum SharedImportPayloadClassifier {
             return looksLikeReplaceRuleRoot(nested)
         }
         return false
+    }
+
+    /// Legado `HttpTTS`: a `name` and a `url`, as one object or an array of them. A book
+    /// source has `bookSourceUrl` instead and an RSS source `sourceUrl`, both checked first.
+    private static func looksLikeHttpTTSRoot(_ root: Any) -> Bool {
+        if let dictionary = root as? [String: Any] {
+            return looksLikeHttpTTS(dictionary)
+        }
+        if let array = root as? [[String: Any]] {
+            return array.contains(where: looksLikeHttpTTS)
+        }
+        return false
+    }
+
+    private static func looksLikeHttpTTS(_ dictionary: [String: Any]) -> Bool {
+        dictionary["name"] is String && dictionary["url"] is String
+    }
+
+    /// Whether 語音源設定's own import would take the pack, so the shared route can never
+    /// accept a shape that import rejects.
+    private static func holdsTTSSources(_ data: Data) throws -> Bool {
+        do {
+            _ = try TTSSourceJSONParser.parse(data: data)
+            return true
+        } catch TTSSourceJSONParserError.noSources {
+            return false
+        }
     }
 
     private static func looksLikeReplaceRule(_ dictionary: [String: Any]) -> Bool {

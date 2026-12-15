@@ -61,6 +61,8 @@ final class BookSourceAddFlow: ObservableObject {
     @Published var importURLString = ""
     @Published var networkImportLoading = false
     @Published var message: Message?
+    /// A 語音源 pack picked or pasted here, shown in 語音源設定's confirmation list (FB-325).
+    @Published var ttsSourceReview: PendingTTSSourceReview?
 
     let store: BookSourceStore
     /// Owns the import confirmation list for every route.
@@ -68,9 +70,15 @@ final class BookSourceAddFlow: ObservableObject {
 
     private var chooserSequence = DismissalSequencedPresentation<BookSourceAddRoute>()
     private var fileImportSequence = DismissalSequencedPresentation<BookSourceFileImportRoute>()
-    /// Parsed sources waiting for the sheet in front of them to finish dismissing before the
+    /// What a JSON handed to this flow parsed to.
+    private enum ParsedPack {
+        case bookSources([BookSource])
+        case ttsSources([ImportedTTSSource])
+    }
+
+    /// A parsed pack waiting for the sheet in front of it to finish dismissing before its
     /// confirmation list can be presented.
-    private var queuedImportSources: [BookSource]?
+    private var queuedImportPack: ParsedPack?
 
     init(store: BookSourceStore = .shared) {
         self.store = store
@@ -173,7 +181,7 @@ final class BookSourceAddFlow: ObservableObject {
                 return
             }
             do {
-                queueImportReview(try store.parseForImport(data: data, fileExtension: url.pathExtension))
+                queueImportReview(try parse(data, fileExtension: url.pathExtension))
             } catch {
                 fail(error.localizedDescription)
             }
@@ -186,7 +194,7 @@ final class BookSourceAddFlow: ObservableObject {
         let trimmed = json.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         do {
-            queueImportReview(try store.parseForImport(json: trimmed))
+            queueImportReview(try parse(Data(trimmed.utf8), fileExtension: "json"))
         } catch {
             fail(error.localizedDescription)
         }
@@ -244,24 +252,54 @@ final class BookSourceAddFlow: ObservableObject {
 
     // MARK: Review
 
+    /// A 語音源 (Legado HttpTTS) pack goes to its own list, decided by the classifier that
+    /// sorts shared files, so both routes agree. Without this, `parseForImport` decoded it into
+    /// 來源配置 with every field empty, since each `BookSource` field decodes leniently.
+    private func parse(_ data: Data, fileExtension: String) throws -> ParsedPack {
+        let classification: SharedImportPayloadClassification?
+        do {
+            classification = try SharedImportPayloadClassifier.classify(
+                data: data,
+                fileExtension: fileExtension,
+                suggestedFilename: nil
+            )
+        } catch {
+            // Not text the classifier can sort; the 來源配置 parser below says why it fails.
+            classification = nil
+        }
+        if classification == .ttsSources {
+            return .ttsSources(try TTSSourceJSONParser.parse(data: data))
+        }
+        return .bookSources(try store.parseForImport(data: data, fileExtension: fileExtension))
+    }
+
     /// Nothing is written until the reader confirms: every route parses, then shows the
     /// confirmation list. When a sheet is still on screen the list waits for its real
     /// `onDismiss`: presenting on the frame the previous sheet dismisses is unreliable.
-    private func queueImportReview(_ sources: [BookSource]) {
+    private func queueImportReview(_ pack: ParsedPack) {
         importJSON = ""
         if showsImport || showsNetworkImport {
-            queuedImportSources = sources
+            queuedImportPack = pack
             showsImport = false
             showsNetworkImport = false
         } else {
-            importCoordinator.present(sources: sources)
+            present(pack)
         }
     }
 
     func presentQueuedImportReview() {
-        guard let sources = queuedImportSources else { return }
-        queuedImportSources = nil
-        importCoordinator.present(sources: sources)
+        guard let pack = queuedImportPack else { return }
+        queuedImportPack = nil
+        present(pack)
+    }
+
+    private func present(_ pack: ParsedPack) {
+        switch pack {
+        case .bookSources(let sources):
+            importCoordinator.present(sources: sources)
+        case .ttsSources(let sources):
+            ttsSourceReview = PendingTTSSourceReview(sources: sources)
+        }
     }
 
     func commitImportReview() {
@@ -329,6 +367,12 @@ private struct BookSourceAddFlowPresentations: ViewModifier {
                     coordinator: coordinator,
                     onConfirm: flow.commitImportReview,
                     onCancel: { coordinator.cancel() }
+                )
+            }
+            .ttsSourceImportReview($flow.ttsSourceReview) { count in
+                flow.message = BookSourceAddFlow.Message(
+                    isError: false,
+                    text: String(format: localized("已匯入 %d 個語音源"), count)
                 )
             }
             .fullScreenCover(isPresented: $flow.showsDisclaimer, onDismiss: flow.afterDisclaimerDismissal) {

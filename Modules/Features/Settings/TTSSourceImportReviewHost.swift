@@ -60,10 +60,37 @@ struct TTSSourceImportReviewHost: View {
     }
 }
 
-// MARK: - PendingTTSSourceReview
+// MARK: - Presentation
 
-/// `sheet(item:)` identity for a parsed pack awaiting review.
-struct PendingTTSSourceReview: Identifiable {
-    let id = UUID()
-    let sources: [ImportedTTSSource]
+extension View {
+    /// The 語音源 import confirmation list and its write, for every route that imports a
+    /// 語音源 pack: 語音源設定's own import, a shared or opened file, and 來源配置's import
+    /// when the JSON turns out to hold 語音源 (FB-325). One place writes the merged library.
+    func ttsSourceImportReview(
+        _ review: Binding<PendingTTSSourceReview?>,
+        onImported: @escaping (_ count: Int) -> Void
+    ) -> some View {
+        modifier(TTSSourceImportReviewPresentation(review: review, onImported: onImported))
+    }
+}
+
+private struct TTSSourceImportReviewPresentation: ViewModifier {
+    @Binding var review: PendingTTSSourceReview?
+    let onImported: (Int) -> Void
+    @Bindable private var gs = GlobalSettings.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $review) { pending in
+            TTSSourceImportReviewHost(
+                sources: pending.sources,
+                existing: gs.importedTTSSources,
+                onFinish: { merged, count in
+                    gs.importedTTSSources = merged
+                    review = nil
+                    onImported(count)
+                },
+                onCancel: { review = nil }
+            )
+        }
+    }
 }

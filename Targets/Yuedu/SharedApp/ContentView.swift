@@ -185,6 +185,26 @@ struct ContentView: View {
                 }
             )
         }
+        // A shared 語音源 pack (FB-325): after the outcome alert and any 來源配置 pack from the
+        // same drain, through the list 語音源設定's own import opens.
+        .ttsSourceImportReview(
+            Binding(
+                get: {
+                    importDrainer.lastOutcome == nil && importDrainer.bookSourceReviewRequest == nil
+                        ? importDrainer.ttsSourceReviewRequest : nil
+                },
+                set: { request in
+                    guard request == nil,
+                          let id = importDrainer.ttsSourceReviewRequest?.id else { return }
+                    importDrainer.didPresentTTSSourceReview(requestID: id)
+                }
+            )
+        ) { count in
+            importDrainer.lastOutcome = SharedImportQueueDrainer.Outcome(
+                importedCount: count,
+                failureCount: 0
+            )
+        }
         .overlay(alignment: .bottom) {
             if importDrainer.activeImportCount > 0 {
                 ProgressView(localized("匯入中，請稍候…"))

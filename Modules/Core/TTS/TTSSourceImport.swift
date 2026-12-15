@@ -52,6 +52,14 @@ extension ImportedTTSSource: ImportableSource {
     }
 }
 
+// MARK: - PendingTTSSourceReview
+
+/// A parsed 語音源 pack awaiting the import confirmation list; its `sheet(item:)` identity.
+struct PendingTTSSourceReview: Identifiable {
+    let id = UUID()
+    let sources: [ImportedTTSSource]
+}
+
 // MARK: - TTSSourceImportMerge
 
 /// The merge behind importing narration engines, kept out of the settings view so the view
