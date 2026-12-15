@@ -67,6 +67,28 @@ struct ReadingPlaceWriterTests {
         #expect(try store.loadChecked(for: book) == newerPlace)
     }
 
+    /// Both windows' places are refused, A's first, then B's further on; the disk frees up. The
+    /// later place stays, whichever window closes first.
+    @Test(arguments: [true, false])
+    func ofTwoRefusedPlacesTheLaterOneStays(olderClosesFirst: Bool) throws {
+        let ledger = ReadingPlaceWriter.Ledger()
+        let older = ReadingPlaceWriter(store: store, bookID: book, ledger: ledger)
+        let newer = ReadingPlaceWriter(store: store, bookID: book, ledger: ledger)
+        let olderPlace = CoreTextReadingPosition(spineIndex: 2, charOffset: 411)
+        let newerPlace = CoreTextReadingPosition(spineIndex: 5, charOffset: 990)
+        #expect(!older.write(olderPlace, arrival: .read))
+        #expect(!newer.write(newerPlace, arrival: .read))
+        try letWritesThrough()
+        if olderClosesFirst {
+            #expect(older.finish() == olderPlace)
+            #expect(newer.finish() == newerPlace)
+        } else {
+            #expect(newer.finish() == newerPlace)
+            #expect(older.finish() == nil)
+        }
+        #expect(try store.loadChecked(for: book) == newerPlace)
+    }
+
     /// A place another book's window wrote says nothing about this book's.
     @Test func anotherBooksPlaceDoesNotDropThisBooksRefusedPlace() throws {
         let ledger = ReadingPlaceWriter.Ledger()
