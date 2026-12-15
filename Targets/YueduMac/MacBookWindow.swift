@@ -73,15 +73,15 @@ struct MacBookWindow: View {
         }
     }
 
-    /// A reader for a shelf book, from the place it was left. A saved place that cannot be read
-    /// opens the book at its start and is not replaced by this reading.
+    /// A reader for a shelf book, from the place it was left: a place its position file refused
+    /// earlier in this run, else the file's. A saved place that cannot be read opens the book at
+    /// its start and is not replaced by this reading.
     private static func reader(for book: ReadingBook, in library: BookStore) -> MacReaderSession {
         let positions = JSONFileReadingPositionStore()
         let key = book.id.uuidString
         var start = CoreTextReadingPosition.chapterStart(0)
-        var record: MacReadingRecord? = MacReadingRecord(
-            library: library, bookID: book.id, places: ReadingPlaceWriter(store: positions, bookID: key)
-        )
+        let places = ReadingPlaceWriter(store: positions, bookID: key)
+        var record: MacReadingRecord? = MacReadingRecord(library: library, bookID: book.id, places: places)
         do {
             if let saved = try positions.loadChecked(for: key) { start = saved }
         } catch {
@@ -91,6 +91,8 @@ struct MacBookWindow: View {
                             error: error, context: ["book": key])
             record = nil
         }
+        // Read past the file's place before the disk filled: still kept, to be written.
+        if let kept = places.keptPlace { start = kept }
         library.updateLastOpened(bookId: book.id)
         AppLogger.info("[MacReader] book window opened", context: ["book": key])
         return MacReaderSession(fileURL: library.localEPUBURL(for: book), bookID: key, from: start, record: record)

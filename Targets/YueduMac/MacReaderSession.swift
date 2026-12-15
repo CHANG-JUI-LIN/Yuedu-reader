@@ -85,10 +85,12 @@ final class MacReaderSession {
         for session in openSessions.allObjects { session.close(writesShelf: false) }
     }
 
-    /// Closes the book's reader, if a window reads it (one at most: `MacBookWindow`), before the
-    /// book is deleted.
+    /// The book is about to be deleted: its reader closes, if a window reads it (one at most:
+    /// `MacBookWindow`), and a place its position file refused is dropped, not written. Written,
+    /// it would leave a position file for a book that is gone.
     static func closeBook(_ bookID: String) {
-        for session in openSessions.allObjects where session.bookID == bookID { session.close() }
+        ReadingPlaceWriter.Ledger.shared.forget(bookID)
+        for session in openSessions.allObjects where session.bookID == bookID { session.close(writesShelf: false) }
     }
 
     /// The window is closing the book, or the app is quitting. Work still running for the book
@@ -106,7 +108,7 @@ final class MacReaderSession {
         laidOutBy?.cancelPendingWork(cause: .readerTeardown)
         Self.openSessions.remove(self)
         guard let record else { return }
-        if let place = record.places.finish() { noteSaved(place, in: record) }
+        if let written = record.places.finish() { noteSaved(written.progress, in: record) }
         // The percentage the shelf record already took: another window on the same book may have
         // given it a newer one than this reader shows.
         guard writesShelf, savedAPlace,
@@ -375,21 +377,19 @@ final class MacReaderSession {
     /// Writes the place to the book's position file, now (a small file, once a page), and its
     /// percentage to the shelf record, which saves on its own schedule and when the app quits. The
     /// library window, open beside the book's, shows the new percentage. A place the file refuses is
-    /// kept for `close` to try again (`ReadingPlaceWriter`), and the shelf keeps the percentage of
-    /// the last place written.
+    /// kept, with its percentage, to be written later (`ReadingPlaceWriter`): when the book closes,
+    /// opens again or the app quits. The shelf keeps the percentage of the last place written.
     private func save(_ arrival: ReadingPositionArrival) {
-        guard !isClosed, let record, record.places.write(position, arrival: arrival) else { return }
-        noteSaved(position, in: record)
+        guard !isClosed, let record, let engine else { return }
+        let progress = engine.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset)
+        guard record.places.write(position, arrival: arrival, progress: progress) else { return }
+        noteSaved(progress, in: record)
     }
 
     /// The shelf record takes the percentage of a place the position file took.
-    private func noteSaved(_ place: CoreTextReadingPosition, in record: MacReadingRecord) {
-        guard let engine else { return }
+    private func noteSaved(_ progress: Double, in record: MacReadingRecord) {
         savedAPlace = true
-        record.library.updatePosition(
-            bookId: record.bookID,
-            position: engine.totalProgress(forSpine: place.spineIndex, charOffset: place.charOffset)
-        )
+        record.library.updatePosition(bookId: record.bookID, position: progress)
     }
 
     /// The chapters either side of the page, laid out before a turn reaches them: the next one

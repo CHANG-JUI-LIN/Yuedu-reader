@@ -49,9 +49,20 @@ struct ReadingPositionLoadCheckTests {
     }
 
     @Test func aSaveThatCannotBeWrittenSaysSo() throws {
-        let missing = folder.appendingPathComponent("removed", isDirectory: true)
-        let refusing = JSONFileReadingPositionStore(baseURL: missing)
-        #expect(!refusing.saveNow(CoreTextReadingPosition(spineIndex: 1, charOffset: 0), for: UUID().uuidString,
-                                  arrival: .read))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        #expect(!store.saveNow(CoreTextReadingPosition(spineIndex: 1, charOffset: 0), for: UUID().uuidString,
+                               arrival: .read))
+    }
+
+    /// The store's folder could not be made when it was opened (a full disk) or was removed since:
+    /// a place saved once it can be written lands, in the folder made again.
+    @Test func aSaveIntoAFolderThatIsGoneMakesItAgain() throws {
+        let gone = folder.appendingPathComponent("removed", isDirectory: true)
+        let store = JSONFileReadingPositionStore(baseURL: gone)
+        let book = UUID().uuidString
+        let place = CoreTextReadingPosition(spineIndex: 1, charOffset: 0)
+        #expect(store.saveNow(place, for: book, arrival: .read))
+        #expect(try store.loadChecked(for: book) == place)
     }
 }

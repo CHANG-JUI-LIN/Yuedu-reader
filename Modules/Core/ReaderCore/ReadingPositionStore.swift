@@ -103,6 +103,9 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             if let theirs = reading?.txtIndex ?? saved.txtIndex, theirs != txtIndex { return true }
         }
         do {
+            // The folder may be missing: it could not be made when this store opened (a full
+            // disk), or was removed since. Made here, the place lands once space is back.
+            try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true)
             try encoder.encode(stored).write(to: url, options: .atomic)
         } catch {
             // The record stands as it was, and so does what reads it: its conversion, and
