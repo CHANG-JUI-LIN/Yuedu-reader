@@ -3067,17 +3067,6 @@ enum BookshelfRowSwipe {
     }
 }
 
-/// 置頂 or 取消置頂, as the book stands: the swipe, the ••• menu and VoiceOver say the same.
-enum BookshelfPinLabel {
-    static func title(isPinned: Bool) -> String {
-        localized(isPinned ? "書架：取消置頂" : "書架：置頂")
-    }
-
-    static func systemImage(isPinned: Bool) -> String {
-        isPinned ? "pin.slash" : "pin"
-    }
-}
-
 /// The ••• of a book's menu and of a group's.
 private struct BookshelfOverflowLabel: View {
     let iconSize: CGFloat

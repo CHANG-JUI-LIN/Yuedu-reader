@@ -19,20 +19,24 @@ struct MacShelfView: View {
     let importing: Bool
     let onImport: () -> Void
     let onOpen: (ReadingBook) -> Void
-    /// Deletes a book the reader confirmed.
-    let onDelete: (ReadingBook) -> Void
+    /// Deletes the books the reader confirmed.
+    let onDelete: ([ReadingBook]) -> Void
 
     /// 最近閱讀 until the reader picks another; not iOS's 手動, since the Mac cannot reorder its
     /// shelf by hand yet.
     @AppStorage(BookSortOrder.storageKey) private var sortOrder = BookSortOrder.recentlyRead.rawValue
-    @State private var bookToDelete: ReadingBook?
-    @State private var selection: UUID?
-    /// The grid takes the keyboard when the shelf shows, so Return opens the selected book.
+    @State private var selection = BookshelfSelection()
+    @State private var booksToDelete: [ReadingBook] = []
+    /// The books 新增分組… puts in the group it names.
+    @State private var booksToGroup: [UUID] = []
+    @State private var newGroupName = ""
+    /// The grid takes the keyboard when the shelf shows, so Return opens the selected books.
     @FocusState private var gridFocused: Bool
 
     var body: some View {
         let shelf = library.books
-        let books = scope.books(from: shelf, order: BookSortOrder(rawValue: sortOrder) ?? .recentlyRead)
+        let books = scope.books(from: shelf, order: MacShelfSortPicker.order(sortOrder))
+        let order = books.map(\.id)
         Group {
             if shelf.isEmpty {
                 ContentUnavailableView {
@@ -46,32 +50,50 @@ struct MacShelfView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 168), spacing: 24)],
                               spacing: 28) {
                         ForEach(books) { book in
-                            MacShelfBookCell(book: book, isSelected: selection == book.id)
-                                .onTapGesture(count: 2) { onOpen(book) }
-                                .onTapGesture { selection = book.id }
-                                .contextMenu {
-                                    Button(localized("開始閱讀")) { onOpen(book) }
-                                    Divider()
-                                    Button(localized("刪除書籍"), role: .destructive) { bookToDelete = book }
-                                }
-                                .accessibilityAction { onOpen(book) }
+                            let targets = selection.targets(of: book.id, in: order)
+                            MacShelfBookCell(book: book, isSelected: selection.ids.contains(book.id)) {
+                                bookMenu(for: targets, in: books)
+                            }
+                            .onTapGesture(count: 2) { onOpen(book) }
+                            .onTapGesture { selection.click(book.id, Self.click(), in: order) }
+                            .contextMenu { bookMenu(for: targets, in: books) }
+                            // Dragged onto a group in the sidebar: the books it would act on.
+                            .draggable(MacShelfDrag.payload(targets))
+                            .accessibilityAction { onOpen(book) }
                         }
                     }
                     .padding(28)
+                }
+                // A click between the books picks none.
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { selection.clear() }
                 }
                 .focusable()
                 .focusEffectDisabled()
                 .focused($gridFocused)
                 .onAppear { gridFocused = true }
                 .onKeyPress(.return) {
-                    guard let selection, let book = books.first(where: { $0.id == selection }) else { return .ignored }
-                    onOpen(book)
+                    let picked = books.filter { selection.ids.contains($0.id) }
+                    guard !picked.isEmpty else { return .ignored }
+                    picked.forEach(onOpen)
                     return .handled
                 }
+                .onCommand(#selector(NSResponder.selectAll(_:))) { selection.selectAll(order) }
+                .onExitCommand { selection.clear() }
+                .onDeleteCommand(perform: selection.ids.isEmpty ? nil : {
+                    booksToDelete = books.filter { selection.ids.contains($0.id) }
+                })
             }
         }
+        // A deleted book, or one another sidebar row leaves out, is not acted on.
+        .onChange(of: order) { _, order in selection.keep(order) }
         .navigationTitle(scope.title)
         .focusedSceneValue(\.macShelfOrder, $sortOrder)
+        .focusedSceneValue(\.macShelfNewGroup, selection.ids.isEmpty ? nil : {
+            askForNewGroup(order.filter(selection.ids.contains))
+        })
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if importing {
@@ -94,24 +116,98 @@ struct MacShelfView: View {
         }
         .alert(
             localized("確認刪除"),
-            isPresented: Binding(get: { bookToDelete != nil }, set: { if !$0 { bookToDelete = nil } })
+            isPresented: Binding(get: { !booksToDelete.isEmpty }, set: { if !$0 { booksToDelete = [] } })
         ) {
             Button(localized("刪除"), role: .destructive) {
-                if let book = bookToDelete { onDelete(book) }
+                onDelete(booksToDelete)
             }
             Button(localized("取消"), role: .cancel) {}
         } message: {
-            if let book = bookToDelete {
+            if booksToDelete.count == 1, let book = booksToDelete.first {
                 Text(String(format: localized("確定要從書架刪除《%@》嗎？"), book.title))
+            } else {
+                Text(String(format: localized("確定要刪除 %d 本書嗎？"), booksToDelete.count))
             }
+        }
+        .alert(
+            localized("新建分組"),
+            isPresented: Binding(get: { !booksToGroup.isEmpty }, set: { if !$0 { booksToGroup = [] } })
+        ) {
+            TextField(localized("分組名稱"), text: $newGroupName)
+            Button(localized("新建")) {
+                // An existing group's name puts the books in that group, as on iOS.
+                let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                library.setGroups(Dictionary(uniqueKeysWithValues: booksToGroup.map { ($0, name) }))
+            }
+            .disabled(newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button(localized("取消"), role: .cancel) {}
         }
     }
 
+    /// The menu of a book's ••• and of its right-click, for `targets` (the selection, or the one
+    /// book): the same items as the iOS shelf's book menu that work on the Mac.
+    @ViewBuilder
+    private func bookMenu(for targets: [UUID], in books: [ReadingBook]) -> some View {
+        let picked = books.filter { targets.contains($0.id) }
+        let pins = picked.contains { !$0.isPinned }
+        Button(localized("開始閱讀")) { picked.forEach(onOpen) }
+        Button(BookshelfPinLabel.title(isPinned: !pins)) {
+            picked.forEach { library.setPinned(pins, bookId: $0.id) }
+        }
+        Menu(localized("加入分組")) {
+            ForEach(library.allGroups, id: \.self) { group in
+                Button(group) { library.setGroups(Dictionary(uniqueKeysWithValues: targets.map { ($0, group) })) }
+                    .disabled(picked.allSatisfy { $0.group == group })
+            }
+            if !library.allGroups.isEmpty { Divider() }
+            Button(localized("Mac.NewGroup")) { askForNewGroup(targets) }
+        }
+        if picked.contains(where: { !$0.group.isEmpty }) {
+            Button(localized("移出分組")) {
+                library.setGroups(Dictionary(uniqueKeysWithValues: targets.map { ($0, "") }))
+            }
+        }
+        Divider()
+        Button(localized("刪除書籍"), role: .destructive) { booksToDelete = picked }
+    }
+
+    private func askForNewGroup(_ books: [UUID]) {
+        newGroupName = ""
+        booksToGroup = books
+    }
+
+    /// The click the keyboard's modifiers make of a click on a book.
+    private static func click() -> BookshelfSelection.Click {
+        let flags = NSEvent.modifierFlags
+        return flags.contains(.command) ? .toggle : flags.contains(.shift) ? .range : .only
+    }
+}
+
+/// What a book dragged off the shelf carries: the identifiers of the books it moves, one per line.
+/// A group in the sidebar takes the drop (`MacShelfSidebar`).
+enum MacShelfDrag {
+    static func payload(_ books: [UUID]) -> String {
+        books.map(\.uuidString).joined(separator: "\n")
+    }
+
+    /// The books in dropped text; text that names none (dragged in from elsewhere) gives none.
+    static func books(in items: [String]) -> [UUID] {
+        items.flatMap { $0.split(whereSeparator: \.isNewline) }.compactMap { UUID(uuidString: String($0)) }
+    }
 }
 
 /// 排序 ▸ in the shelf's ••• menu and the menu bar's 顯示方式: the orders iOS offers but 手動.
 struct MacShelfSortPicker: View {
     @Binding var selection: String
+
+    /// The order the shelf shows for a stored value: one the picker offers, else 最近閱讀, so the
+    /// shelf never sorts in an order neither menu marks.
+    static func order(_ stored: String) -> BookSortOrder {
+        switch BookSortOrder(rawValue: stored) {
+        case .some(let order) where order != .manual: order
+        default: .recentlyRead
+        }
+    }
 
     var body: some View {
         Picker(localized("排序"), selection: $selection) {
@@ -126,13 +222,17 @@ struct MacShelfSortPicker: View {
 extension FocusedValues {
     /// The shelf's order while the library window is in front, for the menu bar.
     @Entry var macShelfOrder: Binding<String>?
+    /// 新增分組… for the shelf's selection; nil while no book is selected.
+    @Entry var macShelfNewGroup: (() -> Void)?
 }
 
 /// One book on the shelf: its cover (or its title on a plain card), title, author and how far
 /// it has been read.
-private struct MacShelfBookCell: View {
+private struct MacShelfBookCell<BookMenu: View>: View {
     let book: ReadingBook
     let isSelected: Bool
+    /// The ••• under the cover: the same menu as the book's right-click.
+    @ViewBuilder let menu: () -> BookMenu
 
     @State private var cover: PlatformImage?
 
@@ -170,6 +270,14 @@ private struct MacShelfBookCell: View {
                 Spacer(minLength: 4)
                 Text(progressText)
                     .monospacedDigit()
+                // VoiceOver reaches the same items through the book's right-click menu.
+                Menu(content: menu) {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(localized("更多"))
             }
             .font(.caption)
             .foregroundStyle(.secondary)

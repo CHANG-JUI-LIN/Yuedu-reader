@@ -5,7 +5,8 @@
 //  The app's one library window: the sidebar (`MacShelfSidebar`) and the bookshelf of its row
 //  (`MacShelfView`). A book opens in its own window
 //  (`MacBookWindow`). 匯入書籍… (the shelf's button, or the menu bar's ⌘O from any window) copies
-//  EPUB files into the library with the iOS import (`BookStore.importEpub`).
+//  EPUB files into the library with the iOS import (`BookStore.importEpub`); so do EPUB files
+//  dragged in from Finder.
 //  Technotes/MacLayout-2026-12-16.md §4.1, Technotes/MacAppPlan-2026-12-14.md.
 //
 
@@ -35,6 +36,8 @@ struct MacLibraryWindow: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var importFailures: [String] = []
     @State private var scope = BookshelfScope.everything
+    /// Files are being dragged over the shelf.
+    @State private var dropTargeted = false
 
     var body: some View {
         @Bindable var bookImport = bookImport
@@ -44,6 +47,19 @@ struct MacLibraryWindow: View {
         } detail: {
             MacShelfView(scope: listed, importing: bookImport.importing, onImport: bookImport.pickBooks,
                          onOpen: open, onDelete: delete)
+                .dropDestination(for: URL.self) { urls, _ in
+                    guard !bookImport.importing, !urls.isEmpty else { return false }
+                    Task { await importBooks(urls) }
+                    return true
+                } isTargeted: { dropTargeted = $0 }
+                .overlay {
+                    if dropTargeted {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(Color.accentColor, lineWidth: 3)
+                            .padding(4)
+                            .allowsHitTesting(false)
+                    }
+                }
         }
         .frame(minWidth: 760, minHeight: 480)
         // The row's last book went: the sidebar no longer lists it.
@@ -77,39 +93,48 @@ struct MacLibraryWindow: View {
         openWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book.id))
     }
 
-    /// Closes the book's window first, so its reader stops and saves its place before the book's
-    /// file and record go.
-    private func delete(_ book: ReadingBook) {
-        MacReaderSession.closeBook(book.id.uuidString)
-        dismissWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book.id))
-        library.delete(bookId: book.id)
+    /// Closes each book's window first, so its reader stops and saves its place before the
+    /// book's file and record go.
+    private func delete(_ books: [ReadingBook]) {
+        for book in books {
+            MacReaderSession.closeBook(book.id.uuidString)
+            dismissWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book.id))
+            library.delete(bookId: book.id)
+        }
     }
 
-    /// Copies each picked file into the library, one at a time; the files that could not be read
-    /// are named together afterwards.
-    private func importBooks(_ urls: [URL]) async {
+    /// Copies each picked or dropped file into the library, one at a time; the files that could not
+    /// be read are named together afterwards. Returns the books it shelved.
+    @discardableResult
+    private func importBooks(_ urls: [URL]) async -> [ReadingBook] {
         bookImport.importing = true
         defer { bookImport.importing = false }
         var failures: [String] = []
+        var imported: [ReadingBook] = []
+        // A new book is in no group: a shelf showing a group, or another kind, would not show it.
+        defer { if imported.contains(where: { !scope.includes($0) }) { scope = .everything } }
         for url in urls {
             let name = url.lastPathComponent
-            // The picker grants the files it returns; one it cannot open is named, not skipped.
-            guard url.startAccessingSecurityScopedResource() else {
-                AppLogger.error("Picked book is not readable", context: ["file": name])
-                failures.append(name)
+            // The picker only offers EPUB files; a drop can bring anything, a folder included.
+            guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .epub) == true else {
+                failures.append("\(name)：\(localized("此格式暫不支援匯入"))")
                 continue
             }
-            defer { url.stopAccessingSecurityScopedResource() }
+            // The picker's files come with access to start; a drop's come readable with the drag.
+            // A file neither lets the app read fails to import below, and is named.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 // A file that is not a readable EPUB is refused here, not shelved as a book that
                 // cannot open.
-                try await library.importEpub(url: url, requireValidPublication: true)
+                imported.append(try await library.importEpub(url: url, requireValidPublication: true))
             } catch {
                 AppLogger.error("Mac book import failed", error: error, context: ["file": name])
                 failures.append("\(name)：\(error.localizedDescription)")
             }
         }
         importFailures = failures
+        return imported
     }
 
     #if DEBUG
@@ -117,7 +142,7 @@ struct MacLibraryWindow: View {
     /// the app's container):
     /// - `-mac-shelf-scope <kind>` selects a 書籍類型 in the sidebar (`BookshelfCategory`'s raw
     ///   value: all, online, local, comic, audio, video), `-mac-shelf-scope group:<name>` a 分組;
-    /// - `-mac-import-book <path>` imports the file, then opens the shelf's newest book;
+    /// - `-mac-import-book <path>` imports the file as a picked or dropped one is, then opens it;
     /// - `-mac-open-shelf-book YES` opens the shelf's most recently read book where it was left;
     ///   with `-mac-open-shelf-book-again YES` it asks for that book's window a second time;
     /// - `-mac-open-book <path>` opens a file outside the library (no saved place);
@@ -147,12 +172,9 @@ struct MacLibraryWindow: View {
         }
         if let path = defaults.string(forKey: "mac-import-book") {
             Task {
-                do {
-                    let book = try await library.importEpub(url: URL(fileURLWithPath: path), requireValidPublication: true)
-                    open(book)
-                } catch {
-                    AppLogger.error("Mac check import failed", error: error)
-                }
+                let books = await importBooks([URL(fileURLWithPath: path)])
+                AppLogger.info("[MacCheck] imported \(books.map(\.title)) failures=\(importFailures)")
+                books.first.map(open)
             }
         } else if defaults.bool(forKey: "mac-open-shelf-book"),
                   let book = library.records.filter(\.isInBookshelf)
@@ -202,12 +224,13 @@ struct MacLibraryWindow: View {
 }
 
 /// The menu bar's library commands, for every window: 匯入書籍… opens the library window and its
-/// file picker. 顯示方式 sorts the shelf while the library window is in front, and shows or hides
+/// file picker; 新增分組… puts the shelf's selection in a new group. 顯示方式 sorts the shelf while the library window is in front, and shows or hides
 /// its sidebar.
 struct MacLibraryCommands: Commands {
     let bookImport: MacBookImport
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.macShelfOrder) private var shelfOrder
+    @FocusedValue(\.macShelfNewGroup) private var newGroup
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -217,6 +240,10 @@ struct MacLibraryCommands: Commands {
             }
             .keyboardShortcut("o")
             .disabled(bookImport.importing)
+            // For the shelf's selection, as Apple Books' 新增選集 is.
+            Button(localized("Mac.NewGroup")) { newGroup?() }
+                .keyboardShortcut("n")
+                .disabled(newGroup == nil)
         }
         // Only while the shelf is in front, as Apple Books' 顯示方式 shows what the front window has.
         CommandGroup(before: .sidebar) {
