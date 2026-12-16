@@ -170,6 +170,25 @@ class TextStream(unittest.TestCase):
         self.assertGreater(len(matched), len(BODY) * 2)
 
 
+    def test_moved_text_pairs_after_the_text_in_order(self):
+        caption = [ord(c) for c in "Table 2. Two short rows."]
+        cells = [ord(c) for c in "onetwothreefour"]
+        before, after = [ord(c) for c in "A caption below."], [ord(c) for c in "After the table."]
+        reference = before + caption + cells + after
+        engine = before + cells + caption + after
+        matched = fidelity.align(reference, engine)
+        self.assertTrue(all(m >= 0 for m in matched))
+        self.assertEqual([engine[m] for m in matched], reference)
+        # What is in order stays paired in order.
+        self.assertEqual(matched[:len(before)], list(range(len(before))))
+
+    def test_text_shorter_than_a_gram_is_not_paired_out_of_order(self):
+        a = [ord(c) for c in BODY + "尾聲" + BODY]
+        b = [ord(c) for c in "尾聲" + BODY * 2]
+        matched = fidelity.align(a, b)
+        self.assertTrue(all(m == -1 for m in matched[len(BODY):len(BODY) + 2]))
+
+
 class Scoring(unittest.TestCase):
     def test_a_rendering_matches_itself(self):
         capture = render(chapter())
