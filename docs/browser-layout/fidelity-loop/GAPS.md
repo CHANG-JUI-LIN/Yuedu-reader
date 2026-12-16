@@ -29,6 +29,9 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 代表章節：mahabharata:1118、mahabharata:447
 - 假設的根因：`span.lin { margin-left: 5em }`、`span.num { margin-left: 2em; margin-right: 1em }`。WebKit 把行內盒的水平 margin 算進行內排版，詩行因此縮排並多折一行（對照組 341 行，我們 192 行）；我們沒有把它算進去。章節的結構是 `<body>` 底下直接放 `<span>…</span><br/>`。padding、border 是同一條規則，一起確認
 - 完成的樣子：mahabharata ≥ 80，行數和對照組一致
+- **2026-12-16：YueduCoreText 0.34.0 修好。** 行內盒的左右 margin 在行上佔位、不畫東西；padding、border 在縮成內容寬（浮動、inline-block、首字下沉）和 flex 最小寬裡照佔的寬算（原本量成 U+FFFC 的字形）；盒子邊緣在字中間、或在不換行的文字裡，不開斷行點。Mahabharata 78.8 → 99.0（dev 80.6 → 99.2，holdout 75.8 → 98.7），其他 35 本分數不變（只有 game-designer:58 降 0.1：有 margin 的行內盒現在佔位，46 段字右移 1.9–3.8 點；對照 WebKit，有一段更接近（43 → 45.5，WebKit 48）、有一段更遠（63.1 → 65.0，WebKit 64），其他的本來就差約 28 點，原因沒查）。測試書 61.4 → 81.9：margin 的位置和 WebKit 一樣（第一行 x 42、續行 93），剩下的是斷行——見下一條
+- 還沒做：負的 margin 當 0；沒有內容的行內盒，它的 margin 不佔位；寬度 0 的文字片段可能和旁邊比它高的圖分在兩頁
+- 量法的問題（要問使用者，沒改）：ORACLE.md 的 WebKit 樣式把根元素設成 `font-family: "PingFang SC"`，但引擎從 2026-10-06（套件 `818552c`）起，沒有作者字型的西文用系統字型（SF）。所以沒指定字型的英文，WebKit 用 PingFang 的西文、我們用 SF，寬度不同。測試書的 "The river kept its counsel" 在 WebKit 是 200.14 點、可用寬 197，所以折行；SF 放得下。Mahabharata 的 CSS 也沒有字型，但它的行很短，不受影響
 
 ### S003 — 根元素 `html` 的背景沒有鋪到整個畫面（kusamakura 65.3）
 - 測試書：[`s003-root-background`](../../../scripts/fidelity/fixtures/gaps/S003-root-background/)（`gaps-2026-10-25`：85.1，`html` 的背景整頁都沒畫，畫面分 71.7；另外扣的 font-size 是 `<h2>`，屬於 S011）
@@ -157,6 +160,12 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 看到的事：book-4c6b296c 的清單表格 `<td valign="top">✓</td>`，打勾那一格照預設垂直置中，比旁邊兩行字的格子往下 11.4 點；WebKit 放在頂端。0.33.0 以前就有，捲動版面也一樣
 - 原因（讀程式確認）：HTML 的呈現屬性只有一部分會轉成樣式（`HTMLPresentationalHintExtractor`：`width`、`height`、`align`、`font` 的屬性、`hr`、清單 `type`），`valign` 不在裡面。HTML 規格的〈Rendering〉把 `td`／`th`／`tr`／`tbody` 等的 `valign` 對應到 `vertical-align`
 - 狀態：未修
+
+### S024 — 行尾、行首貼著行內盒邊緣的空白
+- 測試書：[`S024-inline-edge-spaces`](../../../scripts/fidelity/fixtures/gaps/S024-inline-edge-spaces/)（`edge-before`：97.5）
+- 看到的事：S002 的第一版修正讓 harry-potter 的章名圖跑到下一頁：`<br/> <span class="img0"> <img/> </span><br/>`，`.img0` 有 margin。圖前面的空白自己排成一行，留在前一頁，圖去了下一頁。WebKit 把貼著盒子邊緣、在行首或行尾的空白一起拿掉（CSS Text 3 §4.1.2）
+- **2026-12-16：YueduCoreText 0.34.0 修好。** 開頭的盒子後面的空白、行尾盒子結束前的空白都拿掉，盒子的 margin、padding、border 跟著文字走；置中、靠右的行照拿掉後的寬度對齊。測試書 97.5 → 98.2；普查裡 harry-potter 橫拿 12 章各少一頁，0.33.0 畫到頁外的 35 段字回到頁內
+- 還沒做（codex 審查的建議，記下不擋）：flex 最小寬在 CJK、圖片或 inline-block 旁邊的 margin 照斷行點算（`FlexLayout.swift` 570–574）
 
 還沒細查的：flex／grid 與 `position`（orv 10 章、game-designer:10）；整頁背景圖的大小與位置（guimi:64、redchamber:305）；行內小圖相對容器左移沒有生效（game-designer:58）；版面相關的 `@media`（寬度查詢）求值。
 

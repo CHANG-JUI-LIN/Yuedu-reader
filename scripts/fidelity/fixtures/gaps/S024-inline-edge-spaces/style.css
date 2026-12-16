@@ -1,0 +1,12 @@
+body { margin: 8px; font-size: 17px; line-height: 1.5; }
+p { margin: 0 0 12px 0; }
+.narrow { width: 96px; }
+.pl { padding-left: 20px; background: #cde; }
+.pr { padding-right: 20px; background: #cde; }
+.ml { margin-left: 20px; }
+.mr { margin-right: 20px; }
+.c { text-align: center; }
+.r { text-align: right; }
+.img0 { margin: 10px; }
+.title { text-align: center; font-size: 140%; }
+.title img { height: 120px; }

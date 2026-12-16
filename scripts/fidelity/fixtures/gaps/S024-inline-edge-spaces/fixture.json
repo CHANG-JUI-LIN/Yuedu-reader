@@ -1,0 +1,6 @@
+{
+ "title": "S024 Spaces beside an inline box's edge at a line's ends",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "S002 census: collapsible spaces at a line's start are removed and those at its end hang (CSS Text 3 §4.1.2), and an inline box's edge (margin, padding, border) is no content. The engine stopped trimming a line's leading spaces at a box's start edge, so a space inside a box that opens a line stayed (a chapter title `<br/> <span class=\"img0\"> <img/> </span>` with a 10px margin kept the space before its picture). Lines here: a padded box opening a wrapped line with a space inside it; centred and right-aligned boxes ending with a space before their padding or margin, beside the same boxes without the space; and the title shape with a picture."
+}

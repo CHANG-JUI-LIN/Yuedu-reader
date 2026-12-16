@@ -108,6 +108,68 @@ struct TextConversionTests {
         #expect(rendered.string.contains("學習國語"))
     }
 
+    @Test("chapters on the browser engine (EPUB) lay out their converted text")
+    @MainActor
+    func browserEngineConvertsText() async throws {
+        var settings = ReaderRenderSettings(
+            theme: "paper", textColor: .black, backgroundColor: .white,
+            fontSize: 20, lineHeightMultiple: 1.4, lineSpacing: 0,
+            paragraphSpacing: 0, letterSpacing: 0, marginH: 0, marginV: 0,
+            footerHeight: 0, contentInsets: .zero
+        )
+        settings.textConversion = .toTraditional
+        let resource = MockBrowserLayoutResource(chapters: [.init(
+            title: "Test", href: "chapter0.xhtml", html: "<p>学习<b>国</b>语</p>", css: ["body,p { margin: 0; padding: 0; }"]
+        )])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let delegate = CoreTextPageEngine(
+            attributedBuilder: MockAttributedStringBuilder(texts: ["学习国语"]),
+            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: folder)
+        )
+        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        await engine.start(renderSize: CGSize(width: 240, height: 500), bookId: "browser-text-conversion")
+        #expect(engine.choice(for: 0)?.isBrowser == true)
+        let text = try #require(engine.chapterText(forSpine: 0))
+        #expect(text.contains("學習國語"))
+        #expect(!text.contains("学"))
+    }
+
+    /// A 繁簡 change on an open book is a layout change (`ReaderRenderRefresh`): the reader
+    /// hands the engine the new settings and relays out. The chapter's evaluation was made
+    /// without a conversion and must not be reused for one.
+    @Test("changing 繁簡 on an open book lays the browser engine's chapter out again converted")
+    @MainActor
+    func browserEngineConvertsTextAfterASettingsChange() async throws {
+        var settings = ReaderRenderSettings(
+            theme: "paper", textColor: .black, backgroundColor: .white,
+            fontSize: 20, lineHeightMultiple: 1.4, lineSpacing: 0,
+            paragraphSpacing: 0, letterSpacing: 0, marginH: 0, marginV: 0,
+            footerHeight: 0, contentInsets: .zero
+        )
+        let resource = MockBrowserLayoutResource(chapters: [.init(
+            title: "Test", href: "chapter0.xhtml", html: "<p>学习<b>国</b>语</p>", css: ["body,p { margin: 0; padding: 0; }"]
+        )])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let delegate = CoreTextPageEngine(
+            attributedBuilder: MockAttributedStringBuilder(texts: ["学习国语"]),
+            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: folder)
+        )
+        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let size = CGSize(width: 240, height: 500)
+        await engine.start(renderSize: size, bookId: "browser-text-conversion-change")
+        #expect(try #require(engine.chapterText(forSpine: 0)).contains("学习国语"))
+
+        settings.textConversion = .toTraditional
+        engine.updateRenderSettings(settings)
+        await engine.invalidateLayout(newSize: size, ensuringSpine: 0)
+        #expect(engine.choice(for: 0)?.isBrowser == true)
+        let text = try #require(engine.chapterText(forSpine: 0))
+        #expect(text.contains("學習國語"))
+        #expect(!text.contains("学"))
+    }
+
     @Test("conversion cost for a long chapter and a large table of contents")
     func conversionCost() {
         let sentence = "他打开窗户，看见远处的山峦在雾里若隐若现。"

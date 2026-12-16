@@ -37,7 +37,7 @@ struct BrowserLayoutConfigInputs: Sendable {
         let selectedFont = settings.fontPostScriptName
         let publicationResolver = publicationFontResolver
         let bodyWeight = settings.fontWeight
-        return BrowserLayoutConfig(
+        var configuration = BrowserLayoutConfig(
             renderWidth: contentWidth,
             renderHeight: contentHeight,
             rootFontSize: fontScalePolicy.rootFontSize(userSetting: settings.fontSize),
@@ -68,6 +68,15 @@ struct BrowserLayoutConfigInputs: Sendable {
             bottomJustify: settings.bottomJustify,
             centersSinglePage: centresSinglePage
         )
+        // 繁簡轉換: the chapter is laid out, searched and read aloud converted. The conversion
+        // keeps every character's UTF-16 width, so stored positions hold.
+        let conversion = settings.textConversion
+        if conversion != .original {
+            configuration.textConversion = BrowserTextConversion(identifier: conversion.rawValue) {
+                conversion.apply(to: $0)
+            }
+        }
+        return configuration
     }
 }
 
