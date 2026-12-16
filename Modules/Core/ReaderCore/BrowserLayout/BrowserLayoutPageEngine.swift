@@ -548,6 +548,9 @@ final class BrowserLayoutPageEngine {
                 browserConfigInputs(html: html, bodyInlineStyle: bodyInlineStyle, writingMode: writingMode)
             }
             guard isCurrentWork(generation) else { return }
+            await loadBackgroundImages(evaluation.backgroundImageSources, forChapter: spineIndex,
+                                       renderWidth: contentWidth, into: store)
+            guard isCurrentWork(generation) else { return }
             if settings.regexHighlightConfiguration.isEnabled {
                 await ReaderStyleAssetStore.shared.prewarmRegexHighlightAssets(
                     configuration: settings.regexHighlightConfiguration,
@@ -565,12 +568,6 @@ final class BrowserLayoutPageEngine {
             let owner = try Self.makePageLayoutOwner(evaluation, store: store, generation: generation,
                                                      spine: spineIndex)
 
-            // Build the style/box tree first, then fetch the root
-            // background-image the COMPUTED tree actually resolved. Paint-only,
-            // so it is not needed to lay anything out — and taking the source
-            // from the style tree (instead of re-scanning the stylesheets) is
-            // what makes the fetched key and the painted key the same string.
-            //
             // No step is timed out: each runs off the main thread while the chapter's
             // 載入中 page shows, and stops once this task is cancelled. A limit in
             // seconds sent exactly the largest chapters, on exactly the slowest devices,
@@ -579,15 +576,6 @@ final class BrowserLayoutPageEngine {
             let facts = try await owner.prepare()
             SourcePerfTrace.record("browser.prepare", "spine=\(spineIndex)", since: prepareStart, thresholdMs: 0)
             guard isCurrentWork(generation) else { return }
-            if let backgroundSource = facts.backgroundImageSource, store.image(for: backgroundSource) == nil {
-                store.set(
-                    await resource.loadImage(
-                        forChapter: spineIndex, source: backgroundSource, renderWidth: contentWidth
-                    ),
-                    for: backgroundSource
-                )
-                guard isCurrentWork(generation) else { return }
-            }
             // 多看 popup footnotes: publish to the SAME store the legacy engine
             // uses, so a tap on a 注 marker opens the note in place instead of
             // paging to the chapter tail.
@@ -1674,6 +1662,18 @@ final class BrowserLayoutPageEngine {
 
     // MARK: - Internal helpers
 
+    /// Every `background-image` the chapter names — its page's and its elements' — into
+    /// `store` before anything is laid out: a page or scroll document draws the bitmaps
+    /// its image loader holds when it is made. A source that does not load was logged by
+    /// `loadImage`; its box keeps its color.
+    private func loadBackgroundImages(_ sources: [String], forChapter spine: Int, renderWidth: CGFloat,
+                                      into store: BrowserLayoutImageStore) async {
+        for source in sources where store.image(for: source) == nil {
+            store.set(await resource.loadImage(forChapter: spine, source: source, renderWidth: renderWidth),
+                      for: source)
+        }
+    }
+
     private var contentWidth: CGFloat {
         max(1, renderSize.width - settings.contentInsets.left - settings.contentInsets.right)
     }
@@ -1949,6 +1949,8 @@ extension BrowserLayoutPageEngine {
             inputs.contentInsets = .zero
             return inputs
         }
+        await loadBackgroundImages(evaluation.backgroundImageSources, forChapter: spine,
+                                   renderWidth: contentSize.width, into: store)
         if settings.regexHighlightConfiguration.isEnabled {
             await ReaderStyleAssetStore.shared.prewarmRegexHighlightAssets(
                 configuration: settings.regexHighlightConfiguration, appearance: settings.readerStyleAppearance)
@@ -1960,10 +1962,6 @@ extension BrowserLayoutPageEngine {
             let createStart = SourcePerfTrace.now
             let owner = try await Self.makeViewportLayoutOwner(evaluation, store: store)
             SourcePerfTrace.record("browser.viewport.content", "spine=\(spine)", since: createStart, thresholdMs: 0)
-            if let source = owner.facts.backgroundImageSource, store.image(for: source) == nil {
-                store.set(await resource.loadImage(forChapter: spine, source: source,
-                    renderWidth: contentSize.width), for: source)
-            }
             // The host shows the page background the moment the chapter appears; a
             // `PlatformImage(data:)` would decode during that commit, on the main thread.
             // A prepared copy when the system can make one (nil is documented for
@@ -1993,10 +1991,6 @@ extension BrowserLayoutPageEngine {
         let prepareStart = SourcePerfTrace.now
         let prepared = try await Self.prepareContinuousLayout(evaluation, store: store, spine: spine)
         SourcePerfTrace.record("browser.scroll.prepare", "spine=\(spine)", since: prepareStart)
-        if let source = prepared.backgroundImageSource, store.image(for: source) == nil {
-            store.set(await resource.loadImage(forChapter: spine, source: source,
-                                              renderWidth: contentSize.width), for: source)
-        }
         try Task.checkCancellation()
         FootnoteStore.index(notes: prepared.footnotes, spineIndex: spine)
         // Read before the layout moves to the display-list stage; nothing reads it after.

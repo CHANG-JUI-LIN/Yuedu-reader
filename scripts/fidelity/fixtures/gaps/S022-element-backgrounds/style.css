@@ -1,0 +1,12 @@
+body { margin: 0; padding: 0; }
+h2 { font-size: 1em; margin: 1em 0 0.4em; }
+p { margin: 0 0 0.6em; }
+.corner { background: #f4f7f1 url(corner.png) no-repeat bottom right; background-size: 30% auto; padding: 0.5em; }
+.pattern { background: url(tile.png) repeat; border: 2px solid #468; padding: 1em; margin: 0 10% 0.6em 0; }
+hr.transition { background: url(dots.png) no-repeat center; height: 1em; border: none; margin: 0.5em 0; }
+.cover { background: url(photo.png) no-repeat center; background-size: cover; height: 8em; margin-bottom: 0.6em; }
+.stripx { background-image: url(tile.png); background-repeat: repeat-x; background-position: 0 100%; padding-bottom: 20px; margin-bottom: 0.6em; }
+.lenpos { background-image: url(corner.png); background-repeat: no-repeat; background-position: 1em 0.5em; padding: 6em 1em 1em; margin-bottom: 0.6em; }
+.mark { background: url(tile.png); padding: 0 0.2em; }
+.contain { background: #eee url(photo.png) no-repeat center; background-size: contain; height: 6em; margin-bottom: 0.6em; }
+.under { background: url(tile.png) repeat-x; border: 6px dashed #a33; padding: 0.5em; margin-bottom: 0.6em; }

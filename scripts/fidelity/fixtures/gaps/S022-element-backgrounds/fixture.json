@@ -1,0 +1,6 @@
+{
+ "title": "S022 元素自己的背景圖",
+ "language": "zh-Hant",
+ "vertical": false,
+ "reproduces": "PLAN 1-8: the engine painted background-image only on the page (html/body); an element's own background image was dropped. Chapter 1: blocks — a paragraph with a colour and a no-repeat image at bottom right sized 30% auto, a bordered and padded box tiled with a pattern, an hr whose only paint is a centred image, a fixed-height box with a cover image, a repeat-x strip at the bottom, an image placed by lengths. Chapter 2: an inline element tiled with a pattern, a contained image, and a box whose image sits under its border."
+}
