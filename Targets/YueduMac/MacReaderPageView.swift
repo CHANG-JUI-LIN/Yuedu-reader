@@ -165,7 +165,7 @@ final class MacReaderPageView: NSView {
 
     #if DEBUG
     /// `-mac-check-commands YES`: once the first page shows, logs what VoiceOver reads and its
-    /// actions, turns with the action 下一頁, then logs the 前往 menu's 下一頁 and turns with it too
+    /// actions, turns with the action 下一頁, then logs the 控制項目 menu's 下一頁 and turns with it too
     /// when it is enabled (only with the app in front). Each turn shows in the page snapshots.
     private static var checksCommands = UserDefaults.standard.bool(forKey: "mac-check-commands")
 
@@ -176,15 +176,15 @@ final class MacReaderPageView: NSView {
         _ = accessibilityCustomActions()?.first { $0.name == localized("下一頁") }?.handler?()
         // The menu reads the book of the window in front: an app opened in the background has none,
         // and its items stay disabled until the app comes to the front.
-        let goMenu = NSApp.mainMenu?.items.first { $0.title == localized("Mac.GoMenu") }?.submenu
-        guard let goMenu, let index = goMenu.items.firstIndex(where: { $0.title == localized("下一頁") }) else {
-            AppLogger.error("[MacCheck] no 下一頁 in the 前往 menu")
+        let controlsMenu = NSApp.mainMenu?.items.first { $0.title == localized("Mac.ControlsMenu") }?.submenu
+        guard let controlsMenu, let index = controlsMenu.items.firstIndex(where: { $0.title == localized("下一頁") }) else {
+            AppLogger.error("[MacCheck] no 下一頁 in the 控制項目 menu")
             return
         }
-        goMenu.update()
-        let item = goMenu.items[index]
+        controlsMenu.update()
+        let item = controlsMenu.items[index]
         AppLogger.info("[MacCheck] app active=\(NSApp.isActive) menu 下一頁 enabled=\(item.isEnabled) key=\(item.keyEquivalent.unicodeScalars.map(\.value)) modifiers=\(item.keyEquivalentModifierMask.rawValue)")
-        if item.isEnabled { goMenu.performActionForItem(at: index) }
+        if item.isEnabled { controlsMenu.performActionForItem(at: index) }
     }
 
     /// Draws the page into a PNG at `url` (`-mac-snapshot-page`), as it draws on screen.

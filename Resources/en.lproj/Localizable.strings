@@ -1645,7 +1645,7 @@
 "章節載入失敗" = "Couldn't Load Chapter";
 "Reader.ChapterNotOnMac" = "This chapter can't be displayed on Mac yet.";
 "Mac.ImportBooks" = "Import Books…";
-"Mac.GoMenu" = "Go";
+"Mac.ControlsMenu" = "Controls";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";
 "失敗章節" = "Failed Chapters";

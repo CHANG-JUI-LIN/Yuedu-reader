@@ -2,9 +2,10 @@
 //  MacShelfView.swift
 //  Yuedu Mac
 //
-//  The bookshelf: the books imported on this Mac, newest read first. A book opens with a double
-//  click or Return, in its own window. Importing, opening and deleting are the library window's
-//  (`MacLibraryWindow`). Technotes/MacAppPlan-2026-12-14.md.
+//  The bookshelf: the books imported on this Mac of the sidebar's 書籍類型 or 分組, in the order
+//  the ••• menu (or 顯示方式 ▸ 排序) sorts them by. A book opens with a double click or Return, in
+//  its own window. Importing, opening and deleting are the library window's (`MacLibraryWindow`).
+//  Technotes/MacLayout-2026-12-16.md §4.3, Technotes/MacAppPlan-2026-12-14.md.
 //
 
 import AppKit
@@ -12,6 +13,8 @@ import SwiftUI
 
 struct MacShelfView: View {
     @EnvironmentObject private var library: BookStore
+    /// The sidebar's row.
+    let scope: BookshelfScope
     /// Books are being copied into the library.
     let importing: Bool
     let onImport: () -> Void
@@ -19,21 +22,19 @@ struct MacShelfView: View {
     /// Deletes a book the reader confirmed.
     let onDelete: (ReadingBook) -> Void
 
+    /// 最近閱讀 until the reader picks another; not iOS's 手動, since the Mac cannot reorder its
+    /// shelf by hand yet.
+    @AppStorage(BookSortOrder.storageKey) private var sortOrder = BookSortOrder.recentlyRead.rawValue
     @State private var bookToDelete: ReadingBook?
     @State private var selection: UUID?
     /// The grid takes the keyboard when the shelf shows, so Return opens the selected book.
     @FocusState private var gridFocused: Bool
 
-    private var books: [ReadingBook] {
-        library.records
-            .filter(\.isInBookshelf)
-            .sorted { ($0.lastOpenedDate ?? $0.addedDate) > ($1.lastOpenedDate ?? $1.addedDate) }
-    }
-
     var body: some View {
-        let books = books
+        let shelf = library.books
+        let books = scope.books(from: shelf, order: BookSortOrder(rawValue: sortOrder) ?? .recentlyRead)
         Group {
-            if books.isEmpty {
+            if shelf.isEmpty {
                 ContentUnavailableView {
                     Label(localized("書架還是空的"), systemImage: "books.vertical")
                 } actions: {
@@ -69,7 +70,8 @@ struct MacShelfView: View {
                 }
             }
         }
-        .navigationTitle(localized("書架"))
+        .navigationTitle(scope.title)
+        .focusedSceneValue(\.macShelfOrder, $sortOrder)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if importing {
@@ -80,6 +82,14 @@ struct MacShelfView: View {
                     }
                     .help(localized("Mac.ImportBooks"))
                 }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    MacShelfSortPicker(selection: $sortOrder)
+                } label: {
+                    Label(localized("更多選項"), systemImage: "ellipsis")
+                }
+                .help(localized("更多選項"))
             }
         }
         .alert(
@@ -97,6 +107,25 @@ struct MacShelfView: View {
         }
     }
 
+}
+
+/// 排序 ▸ in the shelf's ••• menu and the menu bar's 顯示方式: the orders iOS offers but 手動.
+struct MacShelfSortPicker: View {
+    @Binding var selection: String
+
+    var body: some View {
+        Picker(localized("排序"), selection: $selection) {
+            Text(localized("最近閱讀")).tag(BookSortOrder.recentlyRead.rawValue)
+            Text(localized("書名")).tag(BookSortOrder.title.rawValue)
+            Text(localized("作者")).tag(BookSortOrder.author.rawValue)
+        }
+        .pickerStyle(.menu)
+    }
+}
+
+extension FocusedValues {
+    /// The shelf's order while the library window is in front, for the menu bar.
+    @Entry var macShelfOrder: Binding<String>?
 }
 
 /// One book on the shelf: its cover (or its title on a plain card), title, author and how far
@@ -181,7 +210,7 @@ private struct MacShelfBookCell: View {
 }
 
 #Preview {
-    MacShelfView(importing: false, onImport: {}, onOpen: { _ in }, onDelete: { _ in })
+    MacShelfView(scope: .everything, importing: false, onImport: {}, onOpen: { _ in }, onDelete: { _ in })
         .environmentObject(BookStore(metadataFileURL: FileManager.default.temporaryDirectory
             .appendingPathComponent("mac-shelf-preview.json")))
         .frame(width: 720, height: 480)

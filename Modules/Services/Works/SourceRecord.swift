@@ -138,6 +138,15 @@ enum ContentKind: String, Codable, Hashable, Sendable {
 }
 
 extension ContentKind {
+    init(_ pipeline: BookPipelineKind) {
+        switch pipeline {
+        case .manga: self = .comic
+        case .audio: self = .audio
+        case .video: self = .video
+        case .epub, .txt, .html, .fixedPage: self = .text
+        }
+    }
+
     /// The other way the same work is taken in: a book is listened to, an audiobook read. A
     /// comic and a video have none.
     var otherForm: ContentKind? {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A book open in its window (`MacBookWindow`): one page at a time, turned with the arrow keys, Page Up and Down,
 /// the space bar or a click on either half of the page (`MacReaderPageView`), and with the menu
-/// bar's 前往 menu (`MacReaderCommands`).
+/// bar's 控制項目 and 顯示方式 menus (`MacReaderCommands`).
 struct MacReaderView: View {
     @Bindable var reader: MacReaderSession
 
@@ -76,21 +76,24 @@ extension FocusedValues {
     @Entry var macReader: MacReaderSession?
 }
 
-/// The menu bar's 前往 menu: the next and the previous page in reading order (the shortcuts
-/// Preview gives them), and the book's contents.
+/// The menu bar's reader items, under Apple Books' menu names (Technotes/MacLayout-2026-12-16.md
+/// §4.5): 控制項目 turns to the next and the previous page in reading order (the shortcuts Preview
+/// gives them); 顯示方式 opens the book's contents.
 struct MacReaderCommands: Commands {
     @FocusedValue(\.macReader) private var reader
 
     var body: some Commands {
-        CommandMenu(localized("Mac.GoMenu")) {
+        CommandMenu(localized("Mac.ControlsMenu")) {
             Button(localized("下一頁")) { reader?.turn(by: 1) }
                 .keyboardShortcut(.downArrow, modifiers: [.option, .command])
                 .disabled(noBook)
             Button(localized("上一頁")) { reader?.turn(by: -1) }
                 .keyboardShortcut(.upArrow, modifiers: [.option, .command])
                 .disabled(noBook)
-            Divider()
+        }
+        CommandGroup(before: .sidebar) {
             Button(localized("目錄")) { reader?.showsContents.toggle() }
+                .keyboardShortcut("t")
                 .disabled(noBook)
         }
     }

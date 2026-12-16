@@ -2,7 +2,8 @@
 //  MacLibraryWindow.swift
 //  Yuedu Mac
 //
-//  The app's one library window: the bookshelf. A book opens in its own window
+//  The app's one library window: the sidebar (`MacShelfSidebar`) and the bookshelf of its row
+//  (`MacShelfView`). A book opens in its own window
 //  (`MacBookWindow`). 匯入書籍… (the shelf's button, or the menu bar's ⌘O from any window) copies
 //  EPUB files into the library with the iOS import (`BookStore.importEpub`).
 //  Technotes/MacLayout-2026-12-16.md §4.1, Technotes/MacAppPlan-2026-12-14.md.
@@ -33,31 +34,42 @@ struct MacLibraryWindow: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var importFailures: [String] = []
+    @State private var scope = BookshelfScope.everything
 
     var body: some View {
         @Bindable var bookImport = bookImport
-        MacShelfView(importing: bookImport.importing, onImport: bookImport.pickBooks, onOpen: open, onDelete: delete)
-            .frame(minWidth: 640, minHeight: 480)
-            .fileImporter(isPresented: $bookImport.picksBooks, allowedContentTypes: [.epub], allowsMultipleSelection: true) { result in
-                switch result {
-                case .success(let urls):
-                    Task { await importBooks(urls) }
-                case .failure(let error):
-                    AppLogger.error("Mac book picker failed", error: error)
-                    importFailures = [error.localizedDescription]
-                }
+        let listed = scope.stillListed(in: library.books)
+        NavigationSplitView {
+            MacShelfSidebar(selection: $scope)
+        } detail: {
+            MacShelfView(scope: listed, importing: bookImport.importing, onImport: bookImport.pickBooks,
+                         onOpen: open, onDelete: delete)
+        }
+        .frame(minWidth: 760, minHeight: 480)
+        // The row's last book went: the sidebar no longer lists it.
+        .onChange(of: listed != scope, initial: true) { _, unlisted in
+            if unlisted { scope = listed }
+        }
+        .fileImporter(isPresented: $bookImport.picksBooks, allowedContentTypes: [.epub], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                Task { await importBooks(urls) }
+            case .failure(let error):
+                AppLogger.error("Mac book picker failed", error: error)
+                importFailures = [error.localizedDescription]
             }
-            .alert(
-                localized("匯入失敗："),
-                isPresented: Binding(get: { !importFailures.isEmpty }, set: { if !$0 { importFailures = [] } })
-            ) {
-                Button(localized("好")) {}
-            } message: {
-                Text(importFailures.joined(separator: "\n"))
-            }
-            #if DEBUG
-            .task { openBookFromLaunchArguments() }
-            #endif
+        }
+        .alert(
+            localized("匯入失敗："),
+            isPresented: Binding(get: { !importFailures.isEmpty }, set: { if !$0 { importFailures = [] } })
+        ) {
+            Button(localized("好")) {}
+        } message: {
+            Text(importFailures.joined(separator: "\n"))
+        }
+        #if DEBUG
+        .task { openBookFromLaunchArguments() }
+        #endif
     }
 
     /// Opens the book's window, or brings it forward if the book is already open.
@@ -103,16 +115,26 @@ struct MacLibraryWindow: View {
     #if DEBUG
     /// Launch arguments that check the library and the reader without the picker (paths inside
     /// the app's container):
+    /// - `-mac-shelf-scope <kind>` selects a 書籍類型 in the sidebar (`BookshelfCategory`'s raw
+    ///   value: all, online, local, comic, audio, video), `-mac-shelf-scope group:<name>` a 分組;
     /// - `-mac-import-book <path>` imports the file, then opens the shelf's newest book;
     /// - `-mac-open-shelf-book YES` opens the shelf's most recently read book where it was left;
     ///   with `-mac-open-shelf-book-again YES` it asks for that book's window a second time;
     /// - `-mac-open-book <path>` opens a file outside the library (no saved place);
     /// - `-mac-quit-after <seconds>` quits as the menu's Quit does, so the shelf is written first;
     ///   with `-mac-snapshot-window <path>` the library window is drawn into a PNG at `<path>`
-    ///   just before.
+    ///   just before, and its sidebar rows, its toolbar (which the PNG leaves out) and the menu
+    ///   bar's menus are logged as `[MacCheck]` lines.
     /// Add `-ApplePersistenceIgnoreState YES` so the windows of an earlier run are not restored.
     private func openBookFromLaunchArguments() {
         let defaults = UserDefaults.standard
+        if let value = defaults.string(forKey: "mac-shelf-scope") {
+            if value.hasPrefix("group:") {
+                scope = .group(String(value.dropFirst("group:".count)))
+            } else if let category = BookshelfCategory(rawValue: value) {
+                scope = .category(category)
+            }
+        }
         if defaults.double(forKey: "mac-quit-after") > 0 {
             Timer.scheduledTimer(withTimeInterval: defaults.double(forKey: "mac-quit-after"), repeats: false) { _ in
                 Task { @MainActor in
@@ -142,10 +164,11 @@ struct MacLibraryWindow: View {
         }
     }
 
-    /// Draws the library window's content into a PNG.
+    /// Draws the library window's content into a PNG, and logs its sidebar, toolbar and the menu bar.
     private static func snapshotLibraryWindow(to url: URL) {
-        guard let view = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(MacWindowID.library) == true })?.contentView
-                ?? NSApp.windows.first(where: \.isVisible)?.contentView,
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(MacWindowID.library) == true })
+                ?? NSApp.windows.first(where: \.isVisible),
+              let view = window.contentView,
               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         do {
@@ -153,15 +176,38 @@ struct MacLibraryWindow: View {
         } catch {
             AppLogger.error("Window snapshot could not be written", error: error)
         }
+        AppLogger.info("[MacCheck] window title=\(window.title)")
+        // The sidebar draws its rows in layers neither snapshot shows: its rows and the selected one.
+        if let outline = Self.firstSubview(of: NSOutlineView.self, in: view) {
+            AppLogger.info("[MacCheck] sidebar rows=\(outline.numberOfRows) selected=\(Array(outline.selectedRowIndexes))")
+        }
+        if let toolbar = window.toolbar {
+            AppLogger.info("[MacCheck] toolbar " + toolbar.items.map(\.label).filter { !$0.isEmpty }.joined(separator: ", "))
+        }
+        for item in NSApp.mainMenu?.items ?? [] {
+            item.submenu?.update()
+            let entries = (item.submenu?.items ?? []).filter { !$0.isSeparatorItem && !$0.isHidden }.map { entry in
+                let sub = entry.submenu.map { " ▸ [" + $0.items.map { ($0.state == .on ? "✓" : "") + $0.title }.joined(separator: ", ") + "]" } ?? ""
+                return "\(entry.title)\(entry.isEnabled ? "" : " (off)")\(entry.keyEquivalent.isEmpty ? "" : " key=\(entry.keyEquivalent)")\(sub)"
+            }
+            AppLogger.info("[MacCheck] menu \(item.title): \(entries.joined(separator: " | "))")
+        }
+    }
+
+    private static func firstSubview<View: NSView>(of type: View.Type, in view: NSView) -> View? {
+        if let match = view as? View { return match }
+        return view.subviews.lazy.compactMap { firstSubview(of: type, in: $0) }.first
     }
     #endif
 }
 
 /// The menu bar's library commands, for every window: 匯入書籍… opens the library window and its
-/// file picker.
+/// file picker. 顯示方式 sorts the shelf while the library window is in front, and shows or hides
+/// its sidebar.
 struct MacLibraryCommands: Commands {
     let bookImport: MacBookImport
     @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.macShelfOrder) private var shelfOrder
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -172,6 +218,13 @@ struct MacLibraryCommands: Commands {
             .keyboardShortcut("o")
             .disabled(bookImport.importing)
         }
+        // Only while the shelf is in front, as Apple Books' 顯示方式 shows what the front window has.
+        CommandGroup(before: .sidebar) {
+            if let shelfOrder {
+                MacShelfSortPicker(selection: shelfOrder)
+            }
+        }
+        SidebarCommands()
     }
 }
 

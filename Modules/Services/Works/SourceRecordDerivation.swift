@@ -256,15 +256,6 @@ extension SourceRecord {
 }
 
 extension ContentKind {
-    init(_ pipeline: BookPipelineKind) {
-        switch pipeline {
-        case .manga: self = .comic
-        case .audio: self = .audio
-        case .video: self = .video
-        case .epub, .txt, .html, .fixedPage: self = .text
-        }
-    }
-
     init(_ kind: OnlineBookContentKind) {
         switch kind {
         case .text: self = .text
