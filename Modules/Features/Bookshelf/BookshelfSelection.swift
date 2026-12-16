@@ -53,9 +53,14 @@ struct BookshelfSelection: Equatable, Sendable {
         if let anchor, !ids.contains(anchor) { self.anchor = nil }
     }
 
-    /// The books a right-click or a book's ••• acts on, in the shelf's order: the whole
-    /// selection when the book is in it, otherwise that book alone.
-    func targets(of id: UUID, in order: [UUID]) -> [UUID] {
-        ids.contains(id) ? order.filter(ids.contains) : [id]
+    /// The selected books of `books`, in their order.
+    func picked(from books: [ReadingBook]) -> [ReadingBook] {
+        books.filter { ids.contains($0.id) }
+    }
+
+    /// The books a right-click or a book's ••• acts on: the whole selection (`picked`, worked
+    /// out once for every book's menu) when the book is in it, otherwise that book alone.
+    func targets(of book: ReadingBook, picked: [ReadingBook]) -> [ReadingBook] {
+        ids.contains(book.id) ? picked : [book]
     }
 }

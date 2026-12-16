@@ -75,10 +75,15 @@ struct BookshelfSelectionTests {
 
     @Test("a right-click acts on the whole selection when its book is in it, in shelf order")
     func menuTargets() {
+        let books = order.enumerated().map { index, id in
+            ReadingBook(id: id, title: "Book \(index)", contentFilename: "\(index).epub")
+        }
         var selection = BookshelfSelection()
         selection.click(order[3], .only, in: order)
         selection.click(order[1], .toggle, in: order)
-        #expect(selection.targets(of: order[3], in: order) == [order[1], order[3]])
-        #expect(selection.targets(of: order[4], in: order) == [order[4]])
+        let picked = selection.picked(from: books)
+        #expect(picked.map(\.id) == [order[1], order[3]])
+        #expect(selection.targets(of: books[3], picked: picked).map(\.id) == [order[1], order[3]])
+        #expect(selection.targets(of: books[4], picked: picked).map(\.id) == [order[4]])
     }
 }

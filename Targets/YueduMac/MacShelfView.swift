@@ -37,6 +37,7 @@ struct MacShelfView: View {
         let shelf = library.books
         let books = scope.books(from: shelf, order: MacShelfSortPicker.order(sortOrder))
         let order = books.map(\.id)
+        let picked = selection.picked(from: books)
         Group {
             if shelf.isEmpty {
                 ContentUnavailableView {
@@ -50,16 +51,23 @@ struct MacShelfView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 168), spacing: 24)],
                               spacing: 28) {
                         ForEach(books) { book in
-                            let targets = selection.targets(of: book.id, in: order)
-                            MacShelfBookCell(book: book, isSelected: selection.ids.contains(book.id)) {
-                                bookMenu(for: targets, in: books)
+                            let isSelected = selection.ids.contains(book.id)
+                            let targets = selection.targets(of: book, picked: picked)
+                            MacShelfBookCell(book: book, isSelected: isSelected) {
+                                bookMenu(for: targets)
                             }
-                            .onTapGesture(count: 2) { onOpen(book) }
-                            .onTapGesture { selection.click(book.id, Self.click(), in: order) }
-                            .contextMenu { bookMenu(for: targets, in: books) }
+                            // One tap gesture, not a single and a double one: a single one beside a
+                            // double waits out the double-click time, and the keys held by then
+                            // need not be the ones the click was made with.
+                            .onTapGesture { clicked(book, in: order) }
+                            .contextMenu { bookMenu(for: targets) }
                             // Dragged onto a group in the sidebar: the books it would act on.
-                            .draggable(MacShelfDrag.payload(targets))
+                            .draggable(MacShelfDrag.payload(targets.map(\.id)))
                             .accessibilityAction { onOpen(book) }
+                            // ⌘-click's selection, for VoiceOver.
+                            .accessibilityAction(named: localized(isSelected ? "取消選取" : "選取")) {
+                                selection.click(book.id, .toggle, in: order)
+                            }
                         }
                     }
                     .padding(28)
@@ -75,25 +83,20 @@ struct MacShelfView: View {
                 .focused($gridFocused)
                 .onAppear { gridFocused = true }
                 .onKeyPress(.return) {
-                    let picked = books.filter { selection.ids.contains($0.id) }
                     guard !picked.isEmpty else { return .ignored }
                     picked.forEach(onOpen)
                     return .handled
                 }
                 .onCommand(#selector(NSResponder.selectAll(_:))) { selection.selectAll(order) }
                 .onExitCommand { selection.clear() }
-                .onDeleteCommand(perform: selection.ids.isEmpty ? nil : {
-                    booksToDelete = books.filter { selection.ids.contains($0.id) }
-                })
+                .onDeleteCommand(perform: picked.isEmpty ? nil : { booksToDelete = picked })
             }
         }
         // A deleted book, or one another sidebar row leaves out, is not acted on.
         .onChange(of: order) { _, order in selection.keep(order) }
         .navigationTitle(scope.title)
         .focusedSceneValue(\.macShelfOrder, $sortOrder)
-        .focusedSceneValue(\.macShelfNewGroup, selection.ids.isEmpty ? nil : {
-            askForNewGroup(order.filter(selection.ids.contains))
-        })
+        .focusedSceneValue(\.macShelfNewGroup, picked.isEmpty ? nil : { askForNewGroup(picked.map(\.id)) })
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if importing {
@@ -147,8 +150,8 @@ struct MacShelfView: View {
     /// The menu of a book's ••• and of its right-click, for `targets` (the selection, or the one
     /// book): the same items as the iOS shelf's book menu that work on the Mac.
     @ViewBuilder
-    private func bookMenu(for targets: [UUID], in books: [ReadingBook]) -> some View {
-        let picked = books.filter { targets.contains($0.id) }
+    private func bookMenu(for picked: [ReadingBook]) -> some View {
+        let targets = picked.map(\.id)
         let pins = picked.contains { !$0.isPinned }
         Button(localized("開始閱讀")) { picked.forEach(onOpen) }
         Button(BookshelfPinLabel.title(isPinned: !pins)) {
@@ -176,10 +179,17 @@ struct MacShelfView: View {
         booksToGroup = books
     }
 
-    /// The click the keyboard's modifiers make of a click on a book.
-    private static func click() -> BookshelfSelection.Click {
-        let flags = NSEvent.modifierFlags
-        return flags.contains(.command) ? .toggle : flags.contains(.shift) ? .range : .only
+    /// A click on a book: the second click of a double click opens it; otherwise the keys held
+    /// with the click pick it alone, add or remove it (⌘), or pick the books up to it (⇧).
+    private func clicked(_ book: ReadingBook, in order: [UUID]) {
+        // The click being handled: the gesture ends on its mouse-up.
+        let event = NSApp.currentEvent
+        if event?.clickCount == 2 {
+            onOpen(book)
+            return
+        }
+        let flags = event?.modifierFlags ?? NSEvent.modifierFlags
+        selection.click(book.id, flags.contains(.command) ? .toggle : flags.contains(.shift) ? .range : .only, in: order)
     }
 }
 

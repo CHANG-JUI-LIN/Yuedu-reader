@@ -125,6 +125,11 @@ struct MacLibraryWindow: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
+                // A folder named like an EPUB would be copied whole before it is found not to be one.
+                guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    failures.append("\(name)：\(localized("此格式暫不支援匯入"))")
+                    continue
+                }
                 // A file that is not a readable EPUB is refused here, not shelved as a book that
                 // cannot open.
                 imported.append(try await library.importEpub(url: url, requireValidPublication: true))
