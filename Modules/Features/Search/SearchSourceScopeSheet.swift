@@ -62,6 +62,8 @@ struct SearchSourceScopeSheet: View {
             .navigationTitle(localized("搜索範圍"))
             .toolbarTitleDisplayMode(.inline)
             .searchable(text: $sourceQuery, prompt: localized("搜索來源配置"))
+            // The picks are confirmed with ✓, often right after searching for a source.
+            .keepsToolbarWhileSearching()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
