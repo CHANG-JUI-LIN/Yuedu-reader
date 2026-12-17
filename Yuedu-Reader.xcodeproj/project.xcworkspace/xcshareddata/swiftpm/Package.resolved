@@ -186,8 +186,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/CHANG-JUI-LIN/YueduCoreText",
       "state" : {
-        "revision" : "ee067e8bcd54445cd113ec4187e034846dc04762",
-        "version" : "0.37.0"
+        "revision" : "2594c8abbc111a96229501fd1ea37e6e447c5fa4",
+        "version" : "0.38.0"
       }
     },
     {

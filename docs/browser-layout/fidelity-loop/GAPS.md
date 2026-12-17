@@ -80,6 +80,11 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 依據：image-position、inline-start、indent 與畫面分；israelsailing:1（44.8）
 - 假設的根因：`<div dir="rtl">`。行應該從右邊開始、行內圖靠右；我們當成由左至右。這本書其他章節同樣寫了 `dir="rtl"`，但段落另外有 `text-align: right`，所以分數是 94–100；這一頁只靠 `dir`
 - 完成的樣子：israelsailing:1 ≥ 85
+- 修法（套件 0.38.0）：`direction` 與 HTML `dir` 屬性（`rtl`、`ltr`；`auto` 沿用繼承的方向）讓橫排區塊的行由右至左：文字照段落方向排（以英文或數字開頭的行也從右邊讀起），行內各段從右邊接下去；`start`、兩端對齊段落的最後一行和沒寫 `text-align` 的行靠右，`text-indent` 在右邊，行尾空白不佔位。元素的方向在套用它自己的宣告之前就決定，所以邏輯方向的邊（UA 的清單縮排與 `dd` 邊距、作者的 `margin-inline-*`／`padding-inline-*`／`border-inline-*`、行內盒的起訖邊）都跟著方向走；清單編號在右側、由右讀起（`1.` 的句點朝向內文）；比容器窄的區塊靠右；絕對定位的盒子保留自己的位置。直排章節不理會 `direction` 與 `dir`
+- 量測才抓到的：段落是 RTL 時，英文字旁邊的行內盒左側邊距會讓那段字量成 0 寬（引擎綁邊距用的 U+2060 在英文那個 run 裡，CoreText 的游標取到另一側）。只在 RTL 段落改成取 run 的邊緣；第一版不分段落方向，語料 11 章（sherlock 等，收掉的空白旁邊）因此往遠離 WebKit 的方向動了最多 0.17，已收回
+- 結果：測試書第 1 章 67.5 → 92.2、第 2 章 80.8 → 96.4（run `gaps-0380b` 對 `gaps-0370d`）；israelsailing 第 1 章（版權頁）38.2 → 99.5，同書其他 10 章（原本靠 `text-align: right` 已有 93–99）各升 0.2–1.2；語料其他 556 章分數不變、567 章全走新引擎，平均 95.480 → 95.598（run `release-0380b` 對 `release-0370d`）。分頁普查 41,523 個版面：israelsailing 33 個幾何變動（頁數不變），另外只有 guimi 第 502 章第 0 頁（S029 的強制換行）
+- 沒修、記下來的：混合方向的片語不跨段重排（每段的字由 Core Text 排序；israelsailing 版權頁的「-CC 2.5」WebKit 排成「CC– 2.5」）；表格的欄序不跟著方向反過來；行內盒自己寫了 `dir` 不開新的雙向嵌入，起訖邊跟段落方向；`dir="auto"` 沿用繼承的方向
+- 狀態：**已修好**（套件 0.38.0，2026-12-18 發佈，App 釘這版）
 
 ### S009 — float 容器裡的圖片，百分比寬度算成一半
 - 測試書：[`s009-float-percentage-image`](../../../scripts/fidelity/fixtures/gaps/S009-float-percentage-image/)（`gaps-2026-10-25`：65.5，根因的前半確認：圖寬 74.4pt，WebKit 148.8pt，剛好一半。另外看到：圖說 `<p class="caption">` 被排到圖的右邊，WebKit 在圖下方，還沒查）
@@ -207,9 +212,10 @@ tags: [yuedu, browser-layout, fidelity-loop]
 ### S029 — 有語言的文件裡，圖片前面的 `<br/>` 擠成一行
 - 看到的事（`release-0350`，0.35.0）：israelsailing 第 1 章（版權頁）開頭 `<br /><br /><img/>`，WebKit 是兩行空行、圖在第 3 行（y = 59）；引擎兩個換行和後面的空格排在同一行，圖在 y = 33.5，後面每一行都上移 25.5（版權頁 38.2 的扣分裡，行距、區塊間距和圖片位置有一部分是這個）
 - 原因：CoreText 的 `CTTypesetterSuggestLineBreak` 在「有語言屬性的文字後面接一段沒有語言屬性的文字」時，建議的行會一路排到語言區段的結尾，跳過中間的強制換行。圖片的 U+FFFC 不帶語言，所以只要文件有 `lang`（大多數 EPUB 都有），換行後面接圖片就會中。換成 `en` 也一樣；先沒有語言、後有語言時正常
-- 修法（分支 `retire/direction`，27467fe）：斷行器拿到 CoreText 的建議後，截在第一個強制換行之後（CR LF 算一個）。CSS Text 3 §5.1：強制換行一定結束一行
+- 修法（套件 0.38.0）：斷行器拿到 CoreText 的建議後，截在第一個強制換行之後（CR LF 算一個）。CSS Text 3 §5.1：強制換行一定結束一行。這是全域的修正、不限 RTL：引擎會替中日韓文字標語言，所以沒寫 `lang` 的中文書也會中（guimi 第 502 章的章名 `第181章<br/> <b>…`，換行後的空白原本排在第一行）
 - 樣本：S029（英文書，`lang="en"`）
-- 狀態：修正中（和方向支援一起發）
+- 結果：測試書 86.2 → 95.1（run `gaps-0380b`）
+- 狀態：**已修好**（套件 0.38.0）
 
 還沒細查的：flex／grid 與 `position`（orv 10 章、game-designer:10）；整頁背景圖的大小與位置（guimi:64、redchamber:305）；行內小圖相對容器左移沒有生效（game-designer:58）；版面相關的 `@media`（寬度查詢）求值。
 
