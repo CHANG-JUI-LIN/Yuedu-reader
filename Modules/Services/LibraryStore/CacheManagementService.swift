@@ -209,6 +209,9 @@ final class CacheManagementService: @unchecked Sendable {
     /// Told when the downloaded-cover directory is emptied, so no screen keeps
     /// drawing a deleted cover and no load already reading one can put it back.
     private let coverPipeline: CoverImagePipeline
+    /// The comic pages read online, kept by the image pipeline outside `roots.mangaImages`:
+    /// counted and cleared with 漫畫圖片快取 (feedback #331).
+    private let comicPageImages: any ComicPageImageCaching
 
     init(
         coverOwner: any SavedCoverOwner,
@@ -217,7 +220,8 @@ final class CacheManagementService: @unchecked Sendable {
         roots: CacheStorageRoots = .live,
         diagnosticLog: DiagnosticLog? = .shared,
         remoteLibraryCache: RemoteLibraryCache? = nil,
-        coverPipeline: CoverImagePipeline = .shared
+        coverPipeline: CoverImagePipeline = .shared,
+        comicPageImages: any ComicPageImageCaching = NukeComicPageImageCache()
     ) {
         self.coverOwner = coverOwner
         self.retentionOwner = retentionOwner
@@ -225,6 +229,7 @@ final class CacheManagementService: @unchecked Sendable {
         self.roots = roots
         self.diagnosticLog = diagnosticLog
         self.coverPipeline = coverPipeline
+        self.comicPageImages = comicPageImages
         self.remoteLibraryCache = remoteLibraryCache
             ?? (roots.remoteBooks == StorageLocations.remoteLibraryCache ? .shared : RemoteLibraryCache(root: roots.remoteBooks))
     }
@@ -235,7 +240,7 @@ final class CacheManagementService: @unchecked Sendable {
             chapters: byteCount(in: roots.chapters) + byteCount(in: roots.tableOfContents)
                 + byteCount(in: roots.bookInfo),
             ttsAudio: byteCount(in: roots.ttsAudio),
-            mangaImages: byteCount(in: roots.mangaImages),
+            mangaImages: byteCount(in: roots.mangaImages) + comicPageImages.diskUsage(),
             covers: clearableCoverBytes(keeping: keptCovers) + byteCount(in: roots.networkCovers),
             diagnostics: byteCount(in: roots.diagnostics),
             remoteBooks: byteCount(in: roots.remoteBooks),
@@ -263,6 +268,13 @@ final class CacheManagementService: @unchecked Sendable {
             if category == .exploreHome {
                 try clearDirectory(roots.exploreHome)
                 try clearDirectory(roots.homeFeeds)
+                return
+            }
+            if category == .mangaImages {
+                // The downloaded chapters, then what reading online left in the image
+                // pipeline: both are 漫畫圖片快取 to the user.
+                try clearDirectory(roots.mangaImages)
+                comicPageImages.removeAll()
                 return
             }
             if category == .chapters {
@@ -418,6 +430,9 @@ extension CacheManagementService {
     }
 
     /// Everything automatic cleanup may delete, each with its size and last use.
+    ///
+    /// The image pipeline's comic pages (`comicPageImages`) are not among them: that HTTP
+    /// cache evicts by itself at its own disk limit, and only 清除 empties it.
     func automaticCleanupCandidates(retention: CacheRetention?) -> [CacheEvictionCandidate] {
         var candidates: [CacheEvictionCandidate] = []
         if let retention {

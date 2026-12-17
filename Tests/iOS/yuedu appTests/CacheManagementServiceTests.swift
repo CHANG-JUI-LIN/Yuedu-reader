@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import UIKit
 @testable import yuedu_app
@@ -69,6 +70,38 @@ struct CacheManagementServiceTests {
         for category in CacheCategory.allCases {
             #expect(FileManager.default.fileExists(atPath: fixture.roots[category].path))
         }
+    }
+
+    @Test("漫畫圖片快取 counts and clears the pages kept by the image pipeline too (FB-331)")
+    @MainActor
+    func mangaImagesIncludePipelineCache() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+        let downloaded = fixture.roots.mangaImages.appendingPathComponent("page.jpg")
+        try Data(repeating: 1, count: 7).write(to: downloaded)
+        let pages = ComicPageImageCacheStub(diskBytes: 4_096)
+        let caches = service(fixture, comicPages: pages)
+
+        #expect(await caches.snapshot().mangaImages == 7 + 4_096)
+        try await caches.clear(.mangaImages)
+
+        #expect(!FileManager.default.fileExists(atPath: downloaded.path))
+        #expect(pages.removeAllCount == 1)
+        #expect(await caches.snapshot().mangaImages == 0)
+    }
+
+    @Test("清除所有快取 empties the image pipeline's comic pages (FB-331)")
+    @MainActor
+    func clearAllEmptiesPipelineCache() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.container) }
+        let pages = ComicPageImageCacheStub(diskBytes: 2_048)
+        let caches = service(fixture, comicPages: pages)
+
+        try await caches.clearAll()
+
+        #expect(pages.removeAllCount == 1)
+        #expect(await caches.snapshot().total == 0)
     }
 
     @Test("探索首頁快取 counts and clears both the book-source pages and the feed rows")
@@ -350,8 +383,17 @@ struct CacheManagementServiceTests {
     }
 
     @MainActor
-    private func service(_ fixture: (container: URL, roots: CacheStorageRoots)) -> CacheManagementService {
-        CacheManagementService(coverOwner: SavedCoverOwnerStub(), retentionOwner: CacheRetentionStub(), roots: fixture.roots, diagnosticLog: nil)
+    private func service(
+        _ fixture: (container: URL, roots: CacheStorageRoots),
+        comicPages: any ComicPageImageCaching = ComicPageImageCacheStub()
+    ) -> CacheManagementService {
+        CacheManagementService(
+            coverOwner: SavedCoverOwnerStub(),
+            retentionOwner: CacheRetentionStub(),
+            roots: fixture.roots,
+            diagnosticLog: nil,
+            comicPageImages: comicPages
+        )
     }
 
     /// An image `BookCoverLoader` decodes without the network.
@@ -422,4 +464,22 @@ final class CacheRetentionStub: CacheRetentionOwner {
     }
 
     func cacheRetention() -> CacheRetention? { retention }
+}
+
+/// Stands in for the image pipeline's comic pages (`NukeComicPageImageCache`), so a test
+/// never empties the test host's real cache.
+final class ComicPageImageCacheStub: ComicPageImageCaching {
+    private let state: OSAllocatedUnfairLock<(bytes: Int64, removals: Int)>
+
+    init(diskBytes: Int64 = 0) {
+        state = OSAllocatedUnfairLock(initialState: (diskBytes, 0))
+    }
+
+    var removeAllCount: Int { state.withLock { $0.removals } }
+
+    func diskUsage() -> Int64 { state.withLock { $0.bytes } }
+
+    func removeAll() {
+        state.withLock { $0 = (0, $0.removals + 1) }
+    }
 }
