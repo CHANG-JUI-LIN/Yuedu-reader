@@ -1,0 +1,6 @@
+{
+ "title": "S029 Forced breaks before a picture",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "GAPS S029: in a document with a language, <br/> elements followed by an inline picture. CoreText suggests a line that runs past the forced breaks when the language-tagged text is followed by the picture's U+FFFC, which carries no language, so the breaks share one line; WebKit gives each <br/> its own line and puts the picture below them."
+}

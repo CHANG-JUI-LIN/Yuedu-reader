@@ -1,0 +1,6 @@
+{
+ "title": "S026 直排的表格",
+ "language": "ja",
+ "vertical": true,
+ "reproduces": "PLAN 1-9a: a table in a vertical-rl chapter sends it to Legacy (TableSupport admits horizontal tables only). In vertical-rl a table's rows are columns from right to left and a row's cells run top to bottom. Tables here: a header row and two rows with a colspan; separated borders with spacing; collapsed borders with a background on the header cells."
+}

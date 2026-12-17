@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Row spans</title>
+<link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+<p>A cell spanning three rows that is taller than they are.</p>
+<table>
+<tr><td rowspan="3" class="tall">spans three rows and is tall</td><td>first</td></tr>
+<tr><td class="mid">second, taller</td></tr>
+<tr><td>third</td></tr>
+<tr><td>after</td><td>the span</td></tr>
+</table>
+<p>A rowspan running past its group's last row.</p>
+<table>
+<tbody>
+<tr><td rowspan="5">five asked, two given</td><td>r1</td></tr>
+<tr><td>r2</td></tr>
+</tbody>
+<tbody>
+<tr><td>next group</td><td>n1</td></tr>
+</tbody>
+</table>
+<p>A paragraph after the tables.</p>
+</body>
+</html>

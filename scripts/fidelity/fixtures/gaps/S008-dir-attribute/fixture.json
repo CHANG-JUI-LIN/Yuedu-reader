@@ -2,5 +2,5 @@
  "title": "S008 The dir attribute",
  "language": "he",
  "vertical": false,
- "reproduces": "GAPS S008: <div dir=\"rtl\"> with no text-align. The attribute makes the block right-to-left, so lines start at the right edge and the short paragraphs and the inline image sit on the right; the hypothesis is that the engine lays the block out left-to-right."
+ "reproduces": "GAPS S008: <div dir=\"rtl\"> with no text-align. The attribute makes the block right-to-left, so lines start at the right edge and the short paragraphs and the inline image sit on the right; the hypothesis is that the engine lays the block out left-to-right. Chapter 2 lines up the cases a direction change touches: mixed bold and italic runs, a line that starts with Latin letters or digits, a link mid-line, text-align start, end and left, text-indent, a half-width block, a list, a table, an ltr paragraph inside the rtl block, and direction from CSS."
 }

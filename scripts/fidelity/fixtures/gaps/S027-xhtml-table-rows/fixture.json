@@ -1,0 +1,6 @@
+{
+ "title": "S027 Table rows written without tbody",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "Tables in XHTML. WebKit parses an EPUB chapter as XML, which gives a row written straight in a table no tbody, and its html.css centres that row's cells (`table > tr { vertical-align: middle }`); the engine parses XHTML (an XML prolog or the XHTML namespace) without adding tbody either. Chapter 1: rows written straight in the table: cells of one line, two lines and a 60px height side by side, a selector bolding a row's first cell as the table's child, and one striping tbody's even rows that matches nothing. Chapter 2: the same tables with tbody written, so the striping selector `tbody tr:nth-child(even) td` matches: the engine drops any rule with a pseudo-class other than :first-child and :first-of-type."
+}

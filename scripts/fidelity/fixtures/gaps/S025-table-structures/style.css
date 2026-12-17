@@ -1,0 +1,21 @@
+body { font-family: Georgia, serif; }
+table { border-collapse: separate; border-spacing: 2px; margin: 0.8em 0; }
+td, th { border: 1px solid #444; padding: 2px 4px; }
+col.wide { width: 45%; background-color: #e6f0ff; }
+col.pair { width: 60px; background-color: #fff2cc; }
+table.full { width: 100%; }
+caption.below { caption-side: bottom; font-style: italic; }
+caption.long { text-align: left; }
+td.inner-host { padding: 6px; }
+table.inner { border-spacing: 0; margin: 0; }
+table.inner td { border-color: #a00; }
+.it { display: inline-table; border: 1px solid #060; vertical-align: baseline; }
+.it .r { display: table-row; }
+.it .c { display: table-cell; padding: 0 3px; border: 1px solid #060; }
+td.tall { height: 120px; vertical-align: top; }
+td.mid { height: 30px; }
+table.collapsed { border-collapse: collapse; }
+table.collapsed th, table.collapsed td { border: 1px solid #444; }
+table.collapsed td.thick { border: 3px solid #a00; }
+table.striped tr.even { background-color: #eeeeee; }
+table.striped tr.odd { background-color: #ddeeff; }

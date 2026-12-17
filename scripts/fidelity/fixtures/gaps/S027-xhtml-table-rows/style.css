@@ -1,0 +1,6 @@
+body { font-family: Georgia, serif; }
+table { border-collapse: separate; border-spacing: 2px; margin: 0.8em 0; }
+td { border: 1px solid #444; padding: 2px 4px; }
+td.h { height: 60px; }
+tbody tr:nth-child(even) td { background-color: #e6f0ff; }
+table > tr > td:first-child { font-weight: bold; }

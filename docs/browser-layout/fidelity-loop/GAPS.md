@@ -1,6 +1,6 @@
 ---
 title: 渲染相似度的已知差距
-updated: 2026-12-16
+updated: 2026-12-17
 tags: [yuedu, browser-layout, fidelity-loop]
 ---
 
@@ -65,6 +65,7 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 做法：先寫設計（支援的子集：固定與自動欄寬、`colspan`／`rowspan`、邊框模型；不支援時照舊回退），再分步做。orv 的章節同時還有 flex／grid，表格做完它們仍會回退
 - 注意：舊引擎畫成圖的表格，量法看不到裡面的字（見下面「雜訊」），所以這些章節現在的分數偏低。走新引擎之後才量得到真正的差距
 - 完成的樣子：georgia 走新引擎而且 ≥ 80
+- **2026-12-17：YueduCoreText 0.35.0 起測試書走新引擎**，36.6 → 85.9（run `tables-final` 對 `tables-before3`）。剩下的差距在欄寬，不是字型：`table-layout: fixed` 沒做（WebKit 三欄各 116，引擎 71／67／212）；欄寬不夠分時，WebKit 先給每欄最小寬，剩下的照各欄最大寬的比例分（WebKit 100／148，引擎 117／131）
 
 ## 已過關的書裡看得見的缺陷
 
@@ -141,7 +142,8 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 根因（已確認）：表格子集只收分離邊框模型，其餘在准入就拒絕
 - **2026-11-21：YueduCoreText 0.22.0 修好。** 合併邊框照 CSS 2.1 §17.6.2：每條格線選一個贏家，置中畫在格線上、每條只畫一次，儲存格各佔一半寬度。匿名表格盒（§17.2.1）、包著一般內容的 inline-table 當行內區塊、`colgroup`／`col` 略過。六本書有表格的 35 章全部改走新引擎、沒有章節下降（run `tables-after` 對 `tables-before`）：洪武大帝 48.8 → 85.6、全能遊戲設計師 60.4 → 94.3、Thinking, Fast and Slow 64.7 → 88.3、哈利波特 66.3 → 89.6、三國演義注評版 67.0 → 89.7、Atomic Habits 65.1 → 87.2。「改之前」偏低有一部分是量法看不到舊引擎畫成圖的表格（見「雜訊」）
 - 一併修的既有問題：寫了 `width` 的欄位（年表的 `width: 25%`）在表格寬度不夠時被和其他欄位一起等比例壓縮，日期欄剩一個字寬；儲存格自己的百分比寬度在欄位裡又被套一次
-- 還沒做：`rowspan`、巢狀表格、`<caption>` 仍回退（語料沒遇到）；`<col>` 的寬度不採用；虛線邊框跨多格時每格各自起算虛線；走新引擎後仍偏低的章節：哈利波特 251（61.8）、洪武大帝 43（67.3）、41（70.8），原因還沒查
+- 還沒做：虛線邊框跨多格時每格各自起算虛線；走新引擎後仍偏低的章節：哈利波特 251（61.8）、洪武大帝 41（70.8），原因還沒查（洪武大帝 43 在 0.35.0 從 67.2 到 88.4，run `tables-final-full`）。`rowspan`、`<caption>`、`<col>` 的寬度與底色 0.35.0 已做，巢狀表格和有列的 inline-table 在 0.36.0（見 S025）
+- **0.35.0 測試書第 1 章**（合併邊框）85.9 → 94.1，第 2 章 97.6 不變（run `tables-final` 對 `tables-before3`）
 
 ### S019 — 只包著文字的 flex 容器
 - 測試書：沒有單獨的一本
@@ -166,6 +168,43 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 看到的事：S002 的第一版修正讓 harry-potter 的章名圖跑到下一頁：`<br/> <span class="img0"> <img/> </span><br/>`，`.img0` 有 margin。圖前面的空白自己排成一行，留在前一頁，圖去了下一頁。WebKit 把貼著盒子邊緣、在行首或行尾的空白一起拿掉（CSS Text 3 §4.1.2）
 - **2026-12-16：YueduCoreText 0.34.0 修好。** 開頭的盒子後面的空白、行尾盒子結束前的空白都拿掉，盒子的 margin、padding、border 跟著文字走；置中、靠右的行照拿掉後的寬度對齊。測試書 97.5 → 98.2；普查裡 harry-potter 橫拿 12 章各少一頁，0.33.0 畫到頁外的 35 段字回到頁內
 - 還沒做（codex 審查的建議，記下不擋）：flex 最小寬在 CJK、圖片或 inline-block 旁邊的 margin 照斷行點算（`FlexLayout.swift` 570–574）
+
+### S025 — 表格的標題、欄元素、跨列、巢狀表格、有列的 inline-table
+- 測試書：[`S025-table-structures`](../../../scripts/fidelity/fixtures/gaps/S025-table-structures/)（`tables-before3`，0.34.0）。一章一種寫法，因為准入是整章判斷：第 1 章欄元素（百分比、長度、`span=2`）71.3；第 2 章表格下方的標題、比表格寬的標題 24.7（舊引擎）；第 3 章跨三列而且比三列高的格子、跨出列群組的 rowspan 35.1（舊引擎）；第 4 章格子裡的表格 26.8（舊引擎）；第 5 章文字行裡有兩列的 inline-table 48.9（舊引擎）；第 6 章合併邊框裡的跨列、條紋列旁的跨列格子、只有一個跨列格子的列 36.1（舊引擎）
+- 依據：准入表上的拒收原因（PLAN 1-9a）。語料 567 章沒有用到：掃過語料，沒有書有 `<caption>`、寫在表身前面的 `<tfoot>` 或 `caption-side: bottom`
+- **2026-12-17：YueduCoreText 0.35.0 修好標題、欄元素、跨列。** 第 1 章 100.0、第 2 章 99.9、第 3 章 99.9、第 6 章 94.5（run `tables-final`，前後都用 scorer 4、同一份參考頁）。照 WebKit：多出的高度全給跨列範圍的最後一列（webkit.org/b/52185）；跨列到列群組結尾為止，`rowspan=0` 當 1；表格至少和標題裡最長的字一樣寬；列與列群組的底色由每一格畫在自己下面。表格的字照畫的順序寫（上方標題、表頭、表身、表尾、下方標題），頁的起點才會照順序
+- 量法：同日量測工具改成 scorer 4，字的順序和對照組不同也配得到（見 [`reports/scorer4-baseline-2026-12-17.md`](reports/scorer4-baseline-2026-12-17.md)）。scorer 3 把畫在列後面的下方標題算成缺字，第 2 章同一份擷取 83.5 → 99.9
+- 還沒做：巢狀表格與有列的 inline-table（0.36.0 分支 `retire/nested` 已寫好，還沒量、沒發佈）；直排的表格見 S026
+- 已知限制（codex 審查的建議與自己發現的，記下不擋）：欄寬的 `table-layout: fixed` 與 WebKit 的自動分配（見 S006）；列的背景圖照每一格各自定位（WebKit 照整列）；合併邊框裡跨列格子的左右邊框整條只取一個贏家（WebKit 逐段決定）；合併邊框在裝置像素上的對齊；格子互相重疊的錯誤表格，被蓋住的格子也算進鄰居；跨列格子靠下對齊、字落在後一頁時，那段字的閱讀位置查回前一頁；建樹時的容器寬度沒有扣掉父層的內距（0.35.0 帶標題的百分比表格在有內距的父層裡寬度算錯；0.36.0 分支改成在排版時照實際容器決定）
+- 0.36.0 分支第二輪 codex 審查的建議（記下不擋）：跨列格子對齊基線往下移時，最後一列補高度用的是移動前的高度（第一輪也提過；照 WebKit 的程式順序，它也是先定列高、再加基線位移，沒有用測試書比過）；flex 容器裡帶標題的百分比寬表格，百分比被套用兩次（flex 已定 200、表格再取一半）；捲動模式裡對齊基線的格子整格排完，排出來的行留在第一份快照裡、丟棄繪製資源時也不放；inline-table 第一列對齊基線的格子裡沒有文字行時，表格的基線改用所有格子內容的最低點（應該用那一列算好的共同基線）；比一頁高、格子左右並排的 inline-table 跨頁時右邊格子的字跑到頁面外（見分頁模式「比一頁高、內容左右並排的行內區塊」）
+
+### S026 — 直排的表格
+- 測試書：[`S026-vertical-table`](../../../scripts/fidelity/fixtures/gaps/S026-vertical-table/)（`tables-before3`：37.4，舊引擎）。表頭列加兩列含 colspan、分離邊框加間距、合併邊框加表頭底色
+- 原因：表格子集只收橫排（`TableSupport`）。直排時表格的列是由右到左的欄，一列的格子由上往下
+- 狀態：未做（PLAN 1-9d）
+
+### S027 — XHTML 表格的列、`:nth-child` 選擇器
+- 測試書：[`S027-xhtml-table-rows`](../../../scripts/fidelity/fixtures/gaps/S027-xhtml-table-rows/)（`s027-before`，0.35.0）：第 1 章沒寫 tbody 的表格 99.7；第 2 章同樣的表格寫了 tbody 92.5（畫面分 85.1）
+- 看到的事：WebKit 用 XML 解析 EPUB 章節，直接寫在 table 裡的列沒有 tbody（`table > tr` 的規則套得上、`tbody tr` 套不上），格子仍然置中：WebKit 的 html.css 為這種表格另有一條 `table > tr { vertical-align: middle }`。引擎遇到 XML 開頭或 XHTML 命名空間的章節也不補 tbody，第 1 章兩邊一樣
+- 第 2 章的扣分是選擇器：`tbody tr:nth-child(even) td` 的條紋 WebKit 有、引擎沒有。`CSSParser.parseComponent` 遇到 `:first-child`、`:first-of-type` 以外的偽類就丟掉整條規則（同 S007）
+- 0.36.0 分支（`retire/nested`）讓 `tr`、`td`、`th` 繼承 `vertical-align` 時，這條 `table > tr` 一起照做，第 1 章不會退步（套件測試 `cellsOfARowStraightInAnXHTMLTableAreCentred`）
+- 狀態：`:nth-child` 等偽類未做
+
+### S028 — 封面頁：圖片的百分比高度與 `object-fit`
+- 看到的事（`tables-final-full`，0.35.0）：企鵝藍燈書屋（PRH）樣式的封面頁 4 章分數偏低，扣分都在圖片大小：book-ce879db4 第 0 章 58.9（畫面分 32.7）、book-8b70d206 第 0 章 64.1、book-d3cb8cb5 第 0 章 72.3、book-f0f1d275 第 0 章 77.1。語料裡同樣寫法共 6 本書 14 章（封面頁與書名頁）
+- 寫法：`<div class="height_100"><img class="fill_height"/></div>`，`.height_100 { height: 98vh; max-height: 100% }`、`img { max-width: 100%; max-height: 100%; object-fit: contain }`、`img.fill_height { height: 100% }`
+- WebKit（book-ce879db4，366×800）：圖的 `height: 100%` 照 div 的 98vh 算成 784，寬度由比例得 504，`max-width` 壓到 350；高度是指定的，所以不跟著縮（CSS 2.1 §10.4 的比例表只用在寬高都是 auto 時），框是 350×784，`object-fit: contain` 讓圖在框裡保持比例、垂直置中（畫在 y ≈ 128）。引擎：350×545，畫在 y = 8
+- 原因：`BlockLayout.resolveReplacedSize` 在一般排版裡沒有外層的確定高度，百分比高度一律當 auto；`max-width` 壓寬度時高度一起按比例縮；`object-fit` 完全沒有解析，只做前兩件會把圖畫成拉長變形
+- 修法（分支 `retire/replaced`）：外層的 `height` 是長度（不是百分比、不是 auto）時，圖片的百分比高度與 `max-height` 照它的內容高度算；`max-width`／`max-height` 壓住一邊時，另一邊有指定就不跟著縮（CSS 2.1 §10.4）；`object-fit` 五個值把圖畫在框的正中、裁在框裡（沒做 `object-position`）；分頁時比一頁高的非 `fill` 框只壓超出的那一邊。引擎自己的「圖寬不超過版心」在非 `fill` 時保留指定高度，`fill` 照舊等比縮，免得把圖壓扁
+- 看到的另一件事：量測的引擎 `contentHeight` 只算畫出來的東西（`BrowserScrollDocument.make` 取顯示清單最底端），沒畫東西的 div 撐不到；WebKit 用 `scrollHeight`。量法不計這個欄位，捲動模式章末的空白盒子也因此不佔捲動長度
+- 狀態：修正中（PLAN 1-10）
+
+### S029 — 有語言的文件裡，圖片前面的 `<br/>` 擠成一行
+- 看到的事（`release-0350`，0.35.0）：israelsailing 第 1 章（版權頁）開頭 `<br /><br /><img/>`，WebKit 是兩行空行、圖在第 3 行（y = 59）；引擎兩個換行和後面的空格排在同一行，圖在 y = 33.5，後面每一行都上移 25.5（版權頁 38.2 的扣分裡，行距、區塊間距和圖片位置有一部分是這個）
+- 原因：CoreText 的 `CTTypesetterSuggestLineBreak` 在「有語言屬性的文字後面接一段沒有語言屬性的文字」時，建議的行會一路排到語言區段的結尾，跳過中間的強制換行。圖片的 U+FFFC 不帶語言，所以只要文件有 `lang`（大多數 EPUB 都有），換行後面接圖片就會中。換成 `en` 也一樣；先沒有語言、後有語言時正常
+- 修法（分支 `retire/direction`，27467fe）：斷行器拿到 CoreText 的建議後，截在第一個強制換行之後（CR LF 算一個）。CSS Text 3 §5.1：強制換行一定結束一行
+- 樣本：S029（英文書，`lang="en"`）
+- 狀態：修正中（和方向支援一起發）
 
 還沒細查的：flex／grid 與 `position`（orv 10 章、game-designer:10）；整頁背景圖的大小與位置（guimi:64、redchamber:305）；行內小圖相對容器左移沒有生效（game-designer:58）；版面相關的 `@media`（寬度查詢）求值。
 
@@ -198,6 +237,12 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 原因：浮動放不進目前這頁，整個移到下一頁；圖片的位置算出來是那一頁頁首減掉一點浮點誤差（700 點一頁時是 2099.99999），被算成前一頁，前一頁沒有空間，圖縮成一個點，省下的高度把旁邊的字往上拉
 - **修法：** 每一步落在哪一頁統一用 `landingPage(at:)`，離頁首 0.001 點以內算那一頁。普查裡這 6 個版面都不再有頁面外的字；book-d53a7692 第 258 章直拿因為圖回來了多一頁
 - 狀態：已修（套件 0.33.0）
+
+### 比一頁高、內容左右並排的行內區塊：旁邊那欄的字跑到頁面上緣之外
+- 看到的事（2026-12-17，暫時測試，頁高 400）：文字行裡一個 inline-block，裡面用 flex 並排兩欄，左欄 40 行、右欄一個字，右欄的字畫在第 3 頁 y = −655；0.36.0 分支裡有兩格的 inline-table 一樣。上下排的兩個區塊、一般的表格（`display: table`）都沒事
+- 原因：行內區塊的內容當成那一行的一部分走訪，裡面每一行共用外面那一行的行序號（`PageWalker` 的 `sharedLineSerial`），並排的內容照行序號排序時全部被當成同一行，左欄排到後面幾頁，右欄的字跟著算到最後一頁的位置
+- 修法方向（codex 審查的建議）：整個放得進一頁時維持現在的做法；跨頁時讓裡面的行各用自己的行序號。0.36.0 分支的普查和 0.35.0 比，語料裡沒有版面因此改變
+- 狀態：未修（0.35.0 以前的 inline-block 就有；0.36.0 讓有列的 inline-table 也走到這裡）
 
 ### 字排到頁面上緣之外
 - 看到的事：直拿、橫拿都有：哈利波特 7 章（各卷的書名頁，y = 5，也就是上方留白裡 15 點的位置），book-772d4bf7 第 2 章（直拿 −84、橫拿 −291）

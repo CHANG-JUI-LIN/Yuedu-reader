@@ -1,0 +1,6 @@
+{
+ "title": "S028 Picture percentage heights and object-fit",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "Cover and title pages in the style of a large publisher's EPUBs. WebKit resolves a picture's `height: 100%` against a parent whose height is a length (`98vh`), takes the width from the ratio, clamps it to `max-width: 100%` and keeps the specified height, so the box is taller than the picture's ratio; `object-fit: contain` then paints the picture whole, centred in that box. The engine treats the percentage height as auto, scales the height with the clamped width and has no object-fit. Chapter 1: the cover as written. Chapter 2: the title page as written, with page-break spans around the picture. Chapter 3: a 200 by 100 box for each object-fit value, with a wide and a tall picture. Chapter 4: a specified height with a max-width clamp and no object-fit (WebKit stretches the picture), a block picture with a percentage height in a parent of fixed height, a percentage height in a parent of auto height (auto in both), width and height attributes with a max-width clamp (the reference's `img { height: auto }` keeps the proportions), and a height from CSS on a picture wider than the page (the reference's `img { max-width: 100% }` clamps the width and keeps the height)."
+}

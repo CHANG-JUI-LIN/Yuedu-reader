@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Row spans, collapsed and striped</title>
+<link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+<p>Collapsed borders around cells spanning rows and columns.</p>
+<table class="collapsed">
+<tr><th rowspan="2" colspan="2">two by two</th><th>c3</th></tr>
+<tr><td class="thick">r2c3</td></tr>
+<tr><td>r3c1</td><td rowspan="2">r3c2 down</td><td>r3c3</td></tr>
+<tr><td>r4c1</td><td>r4c3</td></tr>
+</table>
+<p>Striped rows beside a cell spanning them.</p>
+<table class="striped">
+<tr class="odd"><td rowspan="3">one cell beside three rows</td><td>first</td></tr>
+<tr class="even"><td>second</td></tr>
+<tr class="odd"><td>third</td></tr>
+</table>
+<p>A row whose only cell spans the next row.</p>
+<table>
+<tr><td rowspan="2">alone in its row</td></tr>
+<tr><td>beside it below</td></tr>
+</table>
+<p>A paragraph after the tables.</p>
+</body>
+</html>

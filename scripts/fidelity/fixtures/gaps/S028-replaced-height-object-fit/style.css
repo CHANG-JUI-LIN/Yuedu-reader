@@ -1,0 +1,16 @@
+img { max-height: 100%; max-width: 100%; margin: 0; padding: 0; object-fit: contain; }
+img.fill_height { height: 100%; }
+div.height_100 { text-align: center; height: 100%; height: 98vh; max-height: 100%; max-width: 100%; clear: both; }
+p { margin: 0.4em 0; }
+img.box { width: 200px; height: 100px; max-width: none; max-height: none; }
+img.fill { object-fit: fill; }
+img.contain { object-fit: contain; }
+img.cover { object-fit: cover; }
+img.none { object-fit: none; }
+img.scale-down { object-fit: scale-down; }
+img.stretch { height: 120px; max-width: 100px; object-fit: fill; }
+div.fixed { height: 150px; background: #eee; }
+img.block-half { display: block; height: 50%; }
+img.half { height: 50%; }
+img.attr { max-width: 100%; object-fit: fill; }
+img.wider { height: 300px; object-fit: fill; }

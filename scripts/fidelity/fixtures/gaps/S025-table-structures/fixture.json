@@ -1,0 +1,6 @@
+{
+ "title": "S025 Table structures the engine turned away",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "PLAN 1-9a: the scanner sends a chapter to Legacy for a caption, a rowspan over 1, a table inside a table and an inline-table with rows and cells of its own, and lays a table out without its <col> widths and backgrounds. One structure per chapter, since admission is per chapter. Chapter 1: columns sized and painted by <colgroup>/<col> (a percentage, a length and span=2). Chapter 2: a caption below its table and a caption wider than its table. Chapter 3: a cell spanning three rows that is taller than they are, beside rows of different heights, and a rowspan running past its group's last row. Chapter 4: a table in a cell. Chapter 5: an inline-table with two rows in a line of text. Chapter 6: rowspans in a collapsed table (a cell spanning two rows and two columns, a thick border beside a span), striped rows beside a cell spanning them, and a row whose only cell spans the next row."
+}
