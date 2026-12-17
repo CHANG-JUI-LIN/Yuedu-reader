@@ -109,7 +109,7 @@ YUEDU_DEST="id=C3499039-670D-4829-90E5-37DBC1BBD50F" bash scripts/fidelity/measu
 | 1-9c | `iframe`、`object`、`embed`、`canvas`、有 `controls` 的 `audio`：照舊引擎的做法（`HTMLStyledASTRenderableNodeConverter`）：影音用播放器，`iframe` 直接指向影片時也是；可嵌入的網頁用網頁嵌入；非圖片的 `object` 顯示占位；其他顯示元素裡的後備內容 | 未開始 |
 | 1-9d | 直排的限制：`max-width`、百分比／`vh`／`vw`／`calc()` 長度、`text-combine-upright` 其他寫法、直排章節裡的橫排元素、多項目 flex | 未開始 |
 | 1-9e | 其他 CSS：`position: fixed`／`sticky`、`grid`、`flex-direction: *-reverse`、其他屬性裡的 `calc()`／`min()`／`max()`／`clamp()`、浮動裡的浮動、子集外的 `text-indent`、`list-style-position: inside`、不支援的 ruby | 未開始 |
-| 1-10 | 量到的章節裡還低於 60 分的兩章（目標 1 剩下的條件；2026-12-17 run `tables-final-full`：0 章回退、每本書都過 80）：israelsailing 第 1 章 38.2（版權頁，GAPS S008：`dir` 屬性沒有決定區塊方向；GAPS S029：開頭兩個 `<br/>` 擠成一行，分支 `retire/direction` 27467fe 已修）、book-ce879db4 第 0 章 58.9（封面頁，GAPS S028：圖片的百分比高度與 `object-fit`；同樣寫法的封面另有 3 章在 64–77） | **進行中**：object-fit 在分支 `retire/replaced`（f7bc664），方向在 `retire/direction` |
+| 1-10 | 量到的章節裡還低於 60 分的兩章（目標 1 剩下的條件；2026-12-17 run `tables-final-full`：0 章回退、每本書都過 80）：israelsailing 第 1 章 38.2（版權頁，GAPS S008：`dir` 屬性沒有決定區塊方向；GAPS S029：開頭兩個 `<br/>` 擠成一行，分支 `retire/direction` 27467fe 已修）、book-ce879db4 第 0 章 58.9（封面頁，GAPS S028：圖片的百分比高度與 `object-fit`；同樣寫法的封面另有 3 章在 64–77） | **進行中**。封面頁完成：套件 0.37.0（2026-12-18 發佈，App 釘這版）讓圖片的百分比高度照外層的 `98vh` 算、加上 `object-fit`，並修好捲動模式沒有解析 `vh`／`vw` 的問題；book-ce879db4 第 0 章 58.9 → 99.7，同樣寫法的另外 4 章封面也到 99.9–100.0，其他 562 章不變（run `release-0370d` 對 `release-0360`，GAPS S028）。剩 israelsailing 第 1 章（方向，分支 `retire/direction`，0.38.0） |
 
 **全書普查（2026-11-21，不抽樣）：** 35 本、12,984 章逐章跑准入判斷（引擎是 0.21.0 的內容，但還沒含 1-3 與別名修正）。回退 679 章；扣掉 `<script>` 的 590 章和別名的 4 章，剩約 85 章：
 
