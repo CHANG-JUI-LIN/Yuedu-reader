@@ -206,11 +206,13 @@ struct BrowserLayoutPageEngineTests {
         #expect(engine.chapterText(forSpine: 0)?.contains("quick brown fox") == true)
     }
 
+    /// The fallback chapters hold a formula: admission still gives MathML to the legacy
+    /// engine (a table with a caption was the example until YueduCoreText 0.35.0 took it).
     @Test func everyPageStartRoundTripsAndTapWalkerAdvances() async throws {
         let (engine, _, _) = await makeEngine(chapters: [
             plainChapter(String(repeating: "每一頁的起點必須屬於該頁，點擊翻頁不能返回原頁。", count: 120)),
             .init(title: "Table fallback", href: "chapter1.xhtml",
-                  html: "<html><body><table><caption>legacy</caption><tr><td>Fallback content</td></tr></table></body></html>", css: []),
+                  html: "<html><body><p>Fallback content</p><math><mi>x</mi></math></body></html>", css: []),
             plainChapter(String(repeating: "Browser prose after the fallback chapter. ", count: 60), index: 2)
         ])
         _ = await engine.preloadChapter(at: 1)
@@ -263,7 +265,7 @@ struct BrowserLayoutPageEngineTests {
         let (engine, _, delegate) = await makeEngine(chapters: [
             plainChapter(String(repeating: "Browser has more pages than its legacy test builder. ", count: 120)),
             .init(title: "Fallback", href: "chapter1.xhtml",
-                  html: "<html><body><table><caption>legacy</caption><tr><td>Link destination</td></tr></table></body></html>", css: [])
+                  html: "<html><body><p>Link destination</p><math><mi>x</mi></math></body></html>", css: [])
         ])
         _ = await engine.preloadChapter(at: 1)
         let position = CoreTextReadingPosition.chapterStart(1)

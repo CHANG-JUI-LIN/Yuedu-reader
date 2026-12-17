@@ -1,5 +1,5 @@
 {
-  "originHash" : "7e7a70441fb3d6d26ccc0e5c75bbfd2cc05973c747f96863272fbc354da9b41b",
+  "originHash" : "7a02e49a277ccfbe5b0417c18e3285644e85992a32442bb3f2d532d9d808d4ef",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -186,8 +186,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/CHANG-JUI-LIN/YueduCoreText",
       "state" : {
-        "revision" : "9ff5ea5ac3065b6ef8f2eb4572f6c823a5897f0e",
-        "version" : "0.34.0"
+        "revision" : "e98cbc71a453efaa4957f72fa71ce54f1da381bc",
+        "version" : "0.36.0"
       }
     },
     {
