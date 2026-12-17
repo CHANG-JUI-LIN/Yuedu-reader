@@ -225,6 +225,11 @@ class BookStore: @MainActor ObservableObject {
     private var metadataWritesBlocked = false
     private var lastPersistedPositionSnapshots: [UUID: PersistedPositionSnapshot] = [:]
     private var lastPersistedPositionSaveUptimeByBook: [UUID: TimeInterval] = [:]
+    /// Books whose position moved in memory below the write thresholds and is not on disk
+    /// yet: a page turned inside one chapter. Leaving the foreground writes them
+    /// (`flushPendingMetadataSave`), so the app killed from the switcher reopens on that page
+    /// (FB-183) without a whole-shelf write for every page read.
+    private var positionsAwaitingWrite: Set<UUID> = []
 
     private static let minimumProgressDeltaForMetadataWrite = 0.0025
     private static let minimumAudioTimeDeltaForMetadataWrite: TimeInterval = 30
@@ -1415,6 +1420,10 @@ class BookStore: @MainActor ObservableObject {
     /// Every book this device holds a record of, on the shelf or only read.
     var recordIDs: Set<UUID> { Set(records.map(\.id)) }
 
+    /// A debounced save is waiting to run. For tests: what a call scheduled, without waiting
+    /// out the debounce.
+    var hasPendingMetadataSave: Bool { saveWorkItem != nil }
+
     func cancelPendingMetadataSave() {
         saveWorkItem?.cancel()
         saveGeneration += 1
@@ -1443,7 +1452,7 @@ class BookStore: @MainActor ObservableObject {
     /// the pending write, and a book added to the shelf just before was gone.
     /// Never waits: the write runs on `persistQueue` under a background task.
     func flushPendingMetadataSave() {
-        guard saveWorkItem != nil else {
+        guard saveWorkItem != nil || !positionsAwaitingWrite.isEmpty else {
             // A background write already in flight finishes before the app is suspended.
             holdAppUntilQueuedWritesLand()
             return
@@ -1543,6 +1552,9 @@ class BookStore: @MainActor ObservableObject {
         force: Bool
     ) {
         guard shouldPersistPositionUpdate(bookId: bookId, updatedBook: updatedBook, force: force) else {
+            if PersistedPositionSnapshot(book: updatedBook) != lastPersistedPositionSnapshots[bookId] {
+                positionsAwaitingWrite.insert(bookId)
+            }
             return
         }
         if force {
@@ -1567,13 +1579,12 @@ class BookStore: @MainActor ObservableObject {
         if abs(snapshot.currentPosition - persisted.currentPosition) >= Self.minimumProgressDeltaForMetadataWrite {
             return true
         }
-        // A page turned inside one chapter moves only `mangaPage`: an online comic's
-        // progress is counted by chapter, so `currentPosition` stays put. Left to the
-        // 60-second ceiling, the pages read in the first minute after opening (which
-        // writes the shelf) were never written, and an app killed then reopened the
-        // comic where it was opened (FB-183). `saveMeta`'s debounce still bounds the writes.
-        if snapshot.mangaChapterIndex != persisted.mangaChapterIndex
-            || snapshot.mangaPage != persisted.mangaPage {
+        // A page turned inside one chapter moves only `mangaPage` (an online comic's progress
+        // is counted by chapter) and is left to the 60-second ceiling: writing the whole shelf
+        // for every page read cost a 1.5 MB shelf about a gigabyte a day (MetricKit disk
+        // writes in `writeMetadata`). It waits in `positionsAwaitingWrite`, which leaving the
+        // foreground writes, so the app killed from the switcher still reopens on it (FB-183).
+        if snapshot.mangaChapterIndex != persisted.mangaChapterIndex {
             return true
         }
         if snapshot.audioChapterIndex != persisted.audioChapterIndex {
@@ -1646,6 +1657,8 @@ class BookStore: @MainActor ObservableObject {
     }
 
     private func persistMetadataIfChanged(inBackground: Bool) {
+        // The write takes every record as it is now, positions included.
+        positionsAwaitingWrite.removeAll()
         persist(
             MetadataWriteInput(
                 payload: .records(shelf: books, reading: records.filter { !$0.isInBookshelf }),

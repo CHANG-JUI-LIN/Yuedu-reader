@@ -66,6 +66,44 @@ struct FixedPagePositionSaveTests {
         #expect(relaunched.books.first { $0.id == book.id }?.mangaPage == 5)
     }
 
+    /// MetricKit disk-write exceptions in `BookStore.writeMetadata` (crashlytics_00f6a2e7): a
+    /// comic rewrote the whole shelf file for every page read, every 3–5 s while reading
+    /// (`diskwrite shelf` n=1001 in one process); a 1.5 MB shelf passes a gigabyte in ~700
+    /// pages. Pages inside one chapter now wait for the scene leaving the foreground, the
+    /// 60-second ceiling or a chapter change.
+    @Test("pages turned inside one chapter schedule no shelf write until the scene leaves the foreground")
+    func pageTurnsInsideAChapterDoNotRewriteTheShelf() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FixedPagePositionSaveTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("books_meta.json")
+        let store = BookStore(metadataFileURL: file)
+        var book = ReadingBook(title: "Manga", author: "", contentFilename: "")
+        book.isOnline = true
+        book.onlineChapters = (0..<3).map {
+            OnlineChapterRef(index: $0, title: "Chapter \($0 + 1)", url: "https://example.invalid/chapter/\($0)")
+        }
+        store.replaceBooksFromSync([book])
+        store.updateLastOpened(bookId: book.id)
+        store.flushPendingMetadataSave()
+        await BookStore.queuedWritesLanded()
+        let writesBefore = DiskWriteTally.total("shelf").count
+
+        for page in 1...20 {
+            store.updateMangaPosition(bookId: book.id, chapter: 0, page: page, totalChapters: 3, notifyLibraryViews: false)
+        }
+        #expect(!store.hasPendingMetadataSave, "a page turned inside a chapter scheduled a whole-shelf write")
+
+        store.flushPendingMetadataSave()
+        await BookStore.queuedWritesLanded()
+        #expect(DiskWriteTally.total("shelf").count - writesBefore == 1, "twenty pages are one write on leaving the foreground")
+        #expect(BookStore(metadataFileURL: file).books.first { $0.id == book.id }?.mangaPage == 20)
+
+        store.updateMangaPosition(bookId: book.id, chapter: 1, page: 0, totalChapters: 3, notifyLibraryViews: false)
+        #expect(store.hasPendingMetadataSave, "a new chapter is written without waiting for the scene")
+    }
+
     /// The reader waits 0.8 s on a page before saving it; an app sent to the background inside
     /// that wait saves the page there and then, as the text reader does on resign-active.
     @Test("resigning active saves the page on screen without waiting for the dwell (FB-183)")
