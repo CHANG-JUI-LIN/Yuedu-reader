@@ -190,6 +190,21 @@ protocol SavedCoverOwner: AnyObject {
     func downloadedCoversRemoved()
 }
 
+/// The comic pages a book read online leaves behind outside `StorageLocations.mangaCache`.
+///
+/// On iOS `FixedPageImageLoader` loads image pages through Nuke's shared pipeline
+/// (`NukeComicPageImageCache`). Its data loader
+/// keeps every page it downloads in an HTTP cache (`URLCache`, 150 MB by default), and the
+/// decoded pages stay in the pipeline's memory cache. Neither lives under a directory
+/// 快取管理 walks, so they are counted and cleared with 漫畫圖片快取 through this
+/// (feedback #331: after 清除所有快取 the pages read online still opened offline).
+protocol ComicPageImageCaching: Sendable {
+    /// Bytes the HTTP cache holds on disk.
+    func diskUsage() -> Int64
+    /// Empties the HTTP cache and the decoded pages kept in memory.
+    func removeAll()
+}
+
 /// Owns the cache-management use cases exposed by Settings.
 ///
 /// Only app-maintained, re-downloadable artifacts are included here. Imported
@@ -210,9 +225,11 @@ final class CacheManagementService: @unchecked Sendable {
     /// drawing a deleted cover and no load already reading one can put it back.
     private let coverPipeline: CoverImagePipeline
     /// The comic pages read online, kept by the image pipeline outside `roots.mangaImages`:
-    /// counted and cleared with 漫畫圖片快取 (feedback #331).
-    private let comicPageImages: any ComicPageImageCaching
+    /// counted and cleared with 漫畫圖片快取 (feedback #331). Nil on the Mac, which does not
+    /// read comics online and does not link the image pipeline.
+    private let comicPageImages: (any ComicPageImageCaching)?
 
+    /// - Parameter comicPageImages: nil takes the shared image pipeline's (iOS).
     init(
         coverOwner: any SavedCoverOwner,
         retentionOwner: any CacheRetentionOwner,
@@ -221,15 +238,19 @@ final class CacheManagementService: @unchecked Sendable {
         diagnosticLog: DiagnosticLog? = .shared,
         remoteLibraryCache: RemoteLibraryCache? = nil,
         coverPipeline: CoverImagePipeline = .shared,
-        comicPageImages: any ComicPageImageCaching = NukeComicPageImageCache()
+        comicPageImages: (any ComicPageImageCaching)? = nil
     ) {
+        #if os(iOS)
+        self.comicPageImages = comicPageImages ?? NukeComicPageImageCache()
+        #else
+        self.comicPageImages = comicPageImages
+        #endif
         self.coverOwner = coverOwner
         self.retentionOwner = retentionOwner
         self.fileManager = fileManager
         self.roots = roots
         self.diagnosticLog = diagnosticLog
         self.coverPipeline = coverPipeline
-        self.comicPageImages = comicPageImages
         self.remoteLibraryCache = remoteLibraryCache
             ?? (roots.remoteBooks == StorageLocations.remoteLibraryCache ? .shared : RemoteLibraryCache(root: roots.remoteBooks))
     }
@@ -240,7 +261,7 @@ final class CacheManagementService: @unchecked Sendable {
             chapters: byteCount(in: roots.chapters) + byteCount(in: roots.tableOfContents)
                 + byteCount(in: roots.bookInfo),
             ttsAudio: byteCount(in: roots.ttsAudio),
-            mangaImages: byteCount(in: roots.mangaImages) + comicPageImages.diskUsage(),
+            mangaImages: byteCount(in: roots.mangaImages) + (comicPageImages?.diskUsage() ?? 0),
             covers: clearableCoverBytes(keeping: keptCovers) + byteCount(in: roots.networkCovers),
             diagnostics: byteCount(in: roots.diagnostics),
             remoteBooks: byteCount(in: roots.remoteBooks),
@@ -274,7 +295,7 @@ final class CacheManagementService: @unchecked Sendable {
                 // The downloaded chapters, then what reading online left in the image
                 // pipeline: both are 漫畫圖片快取 to the user.
                 try clearDirectory(roots.mangaImages)
-                comicPageImages.removeAll()
+                comicPageImages?.removeAll()
                 return
             }
             if category == .chapters {
