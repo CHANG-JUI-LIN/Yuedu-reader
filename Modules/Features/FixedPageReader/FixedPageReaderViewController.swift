@@ -242,7 +242,10 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         super.viewWillDisappear(animated)
         restoreLegacyReaderToolbar()
         saveTask?.cancel()
-        savePosition(page: currentChapterPage, notifyLibraryViews: true)
+        // Written now: a page turned inside a chapter waits for the 60-second ceiling
+        // (`BookStore.shouldPersistPositionUpdate`), and a backup made right after closing
+        // reads the shelf file.
+        savePosition(page: currentChapterPage, forceSave: true, notifyLibraryViews: true)
     }
 
     /// The one place this reader writes its position. Nothing is saved before a chapter has

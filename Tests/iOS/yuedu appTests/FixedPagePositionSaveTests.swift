@@ -123,6 +123,24 @@ struct FixedPagePositionSaveTests {
         #expect(relaunched.books.first { $0.id == harness.bookID }?.mangaPage == 5)
     }
 
+    /// A page turned inside a chapter waits to be written; closing the reader writes it, so a
+    /// backup made right after (which reads the shelf file once queued writes land) has it.
+    @Test("closing the reader writes the page on screen without leaving the foreground")
+    func closingTheReaderWritesTheCurrentPage() async throws {
+        let harness = try await Harness()
+        defer { harness.tearDown() }
+        let strip = try #require(harness.reader.reader as? FixedPageWebtoonViewController)
+
+        strip.goToPage(5, animated: false)
+        try #require(strip.currentPageIndex() == 5)
+        harness.reader.beginAppearanceTransition(false, animated: false)
+        harness.reader.endAppearanceTransition()
+
+        await BookStore.queuedWritesLanded()
+        let relaunched = BookStore(metadataFileURL: harness.directory.appendingPathComponent("books_meta.json"))
+        #expect(relaunched.books.first { $0.id == harness.bookID }?.mangaPage == 5)
+    }
+
     /// FB-179: after a reinstall the shelf comes back from iCloud without any book's table of
     /// contents (each device keeps its own). The reader opened blank, and closing it saved
     /// chapter 0 page 0 over the synced position, which the next sync uploaded.
