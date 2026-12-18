@@ -15,6 +15,16 @@ final class TTSLoginScript: @unchecked Sendable {
     /// field of the same name.
     static func sourceValueKey(_ key: String) -> String { "__tts_kv." + key }
 
+    /// `info` as `source.putLoginInfo` stores it, with the source's `source.put` values from
+    /// `previous` kept: they are not login info, and Legado keeps them elsewhere.
+    static func keepingSourceValues(_ info: [String: String], from previous: [String: String]?) -> [String: String] {
+        var stored = info
+        for (key, value) in previous ?? [:] where key.hasPrefix(sourceValueKey("")) && stored[key] == nil {
+            stored[key] = value
+        }
+        return stored
+    }
+
     private let source: ImportedTTSSource
     /// A script stored new login info (`source.putLoginInfo`) — the form shows it at once.
     /// Called on the script's thread.
@@ -101,7 +111,8 @@ final class TTSLoginScript: @unchecked Sendable {
         e.sourceBridge.putLoginInfoHandler = { info in
             if let d = info.data(using: .utf8),
                let dict = try? JSONSerialization.jsonObject(with: d) as? [String: String] {
-                LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: dict)
+                let previous = LoginManager.shared.getLoginInfo(sourceUrl: sourceId)
+                LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: TTSLoginScript.keepingSourceValues(dict, from: previous))
                 onLoginInfo(dict)
             }
         }

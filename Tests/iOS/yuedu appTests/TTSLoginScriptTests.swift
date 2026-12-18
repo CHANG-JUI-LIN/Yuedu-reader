@@ -63,6 +63,10 @@ struct TTSLoginScriptTests {
             source.setVariable('{}');
             source.put('token', 'temporary');
         }
+        function relogin() {
+            source.putLoginInfo('{}');
+            source.putLoginInfo(JSON.stringify({ seen: source.get('token') }));
+        }
         """)
         LoginManager.shared.storeLoginInfo(sourceUrl: source.id, info: ["token": "user-entered"])
         defer { LoginManager.shared.clearLogin(sourceUrl: source.id) }
@@ -73,6 +77,10 @@ struct TTSLoginScriptTests {
         let info = LoginManager.shared.getLoginInfo(sourceUrl: source.id)
         #expect(info?["token"] == "user-entered")
         #expect(info?[TTSLoginScript.sourceValueKey("token")] == "temporary")
+
+        await script.run(action: "relogin()", values: [:])
+        let after = LoginManager.shared.getLoginInfo(sourceUrl: source.id)
+        #expect(after?["seen"] == "temporary", "putLoginInfo replaces the login info, not the put values")
     }
 
     @Test("dynamic labels resolve in the engine that loaded loginUrl")

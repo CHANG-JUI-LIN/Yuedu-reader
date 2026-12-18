@@ -143,28 +143,57 @@ struct SourceKeyValueStoreTests {
                 "the script sees the key gone and stores it again")
     }
 
+    @Test("what an earlier build put into the variable is moved to the key/value store once, as get read it")
+    func movesEarlierPutsOutOfTheVariable() throws {
+        let shared = "com.yuedu.test.split-\(UUID().uuidString)"
+        let url = "https://split.test"
+        let suite = BookSourceRuntimeStateStore(sharedSuiteName: shared).suiteName(for: url)
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let seeded = try #require(UserDefaults(suiteName: suite))
+        seeded.set(#"{"token":"abc","sort":"连载","更多设置":{"小说":"番茄"}}"#, forKey: "sourceVariableJSON")
+        seeded.set(["sort": "全部", "page": "2"], forKey: "sourceKeyValues")
+
+        let opened = BookSourceRuntimeStateStore(sharedSuiteName: shared)
+        #expect(opened.sourceValue(for: url, key: "token") == "abc")
+        #expect(opened.sourceValue(for: url, key: "sort") == "连载", "the variable's value, which get read first")
+        #expect(opened.sourceValue(for: url, key: "page") == "2")
+        #expect(opened.sourceValue(for: url, key: "更多设置") == nil, "only strings: a put stored a string")
+
+        opened.setSourceValue("完结", for: url, key: "sort")
+        #expect(BookSourceRuntimeStateStore(sharedSuiteName: shared).sourceValue(for: url, key: "sort") == "完结", "once only")
+    }
+
+    @Test("a variable this build wrote is never moved into the key/value store")
+    func leavesThisBuildsVariable() throws {
+        let shared = "com.yuedu.test.split-\(UUID().uuidString)"
+        let url = "https://split-new.test"
+        let first = BookSourceRuntimeStateStore(sharedSuiteName: shared)
+        defer { UserDefaults.standard.removePersistentDomain(forName: first.suiteName(for: url)) }
+        first.setSourceVariableJSON(Self.settings, for: url)
+
+        #expect(BookSourceRuntimeStateStore(sharedSuiteName: shared).sourceValue(for: url, key: "发现页来源") == nil)
+    }
+
     @MainActor
-    @Test("a filter choice an earlier build kept only in the variable reaches source.get, once")
-    func carriesEarlierFilterChoices() throws {
+    @Test("the discover reset clears from the key/value store only the keys the page chose")
+    func resetClearsOnlyChosenKeys() async throws {
         let source = source("<js>JSON.stringify([])</js>")
-        let keysKey = "discover.filterKeys." + source.bookSourceUrl
-        let carriedKey = "discover.filterChoicesCarried." + source.bookSourceUrl
-        UserDefaults.standard.set(["sort"], forKey: keysKey)
-        store.setSourceVariableJSON(#"{"sort":"连载","更多设置":{"小说":"番茄"}}"#, for: source.bookSourceUrl)
-        store.setSourceValue("全部", for: source.bookSourceUrl, key: "sort")
+        let url = source.bookSourceUrl
         defer {
-            UserDefaults.standard.removeObject(forKey: keysKey)
-            UserDefaults.standard.removeObject(forKey: carriedKey)
-            UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: source.bookSourceUrl))
+            UserDefaults.standard.removeObject(forKey: "discover.filterKeys." + url)
+            UserDefaults.standard.removeObject(forKey: "discover.chosenKeys." + url)
+            UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: url))
         }
-
+        UserDefaults.standard.set(["sort", "線路"], forKey: "discover.filterKeys." + url)
+        store.setSourceValue("二", for: url, key: "線路")
         let model = DiscoverViewModel(source: source)
-        model.reload()
-        #expect(store.sourceValue(for: source.bookSourceUrl, key: "sort") == "连载", "over csh()'s default")
+        model.filters = [DiscoverFilter(title: "分类", paramKey: "sort", options: ["全部", "连载"], selected: "全部")]
+        await model.selectFilter(try #require(model.filters.first), value: "连载")?.value
+        #expect(store.sourceValue(for: url, key: "sort") == "连载")
 
-        store.setSourceValue("完结", for: source.bookSourceUrl, key: "sort")
-        model.reload()
-        #expect(store.sourceValue(for: source.bookSourceUrl, key: "sort") == "完结", "once only")
+        #expect(model.resetFilterValuesForTesting())
+        #expect(store.sourceValue(for: url, key: "sort") == nil)
+        #expect(store.sourceValue(for: url, key: "線路") == "二", "seen as a filter, never chosen: the source's own")
     }
 
     @Test("a login-sheet put tells live discover pages; the same value again does not")
@@ -188,6 +217,7 @@ struct SourceKeyValueStoreTests {
         store.setUserSourceValue("a.example", for: url, key: "domain")
         store.setUserSourceValue("a.example", for: url, key: "domain")
         #expect(posted.current == 1)
+        #expect(store.userValueRevision(for: url) == 1, "a cached discover list built before it is not reused")
         #expect(store.sourceValue(for: url, key: "domain") == "a.example")
     }
 }

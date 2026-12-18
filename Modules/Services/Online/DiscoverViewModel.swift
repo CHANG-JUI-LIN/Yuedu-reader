@@ -185,7 +185,7 @@ final class DiscoverViewModel: ObservableObject {
     /// deliberately outside the source variable JSON so nothing the source's JS reads
     /// changes. Keyed by bookSourceUrl to match the runtime variable store.
     private let filterKeysPrefix = "discover.filterKeys."
-    private let filterChoicesCarriedPrefix = "discover.filterChoicesCarried."
+    private let chosenKeysPrefix = "discover.chosenKeys."
     nonisolated static let defaultDiscoverPlatform = "全部"
     private var loadItemsTask: Task<Void, Never>?
     /// Guards the one-shot "reset poisoned discover variable + reload" recovery so a source
@@ -481,6 +481,7 @@ final class DiscoverViewModel: ObservableObject {
         for (key, choice) in choices {
             runtimeStore.setSourceValue(choice, for: source.bookSourceUrl, key: key)
         }
+        rememberChosenKeys(Array(choices.keys), for: source)
         if let index = filters.firstIndex(where: { $0.id == filter.id }) {
             filters[index].selected = value
         }
@@ -505,7 +506,6 @@ final class DiscoverViewModel: ObservableObject {
             return
         }
         repairHardcodedDiscoverSourceIfNeeded(for: source)
-        carryFilterChoicesToSourceValues(for: source)
         loadItemsTask?.cancel()
         cancelSectionTasks()
         rawItems = []
@@ -684,9 +684,13 @@ final class DiscoverViewModel: ObservableObject {
         // cached while there was no token. Canonical JSON stays the fingerprint for
         // object variables so key order can't cause spurious misses.
         let variableDict = currentVariableDict(for: source)
-        let fingerprint = variableDict.isEmpty
+        let variableFingerprint = variableDict.isEmpty
             ? runtimeStore.sourceVariableJSON(for: source.bookSourceUrl)
             : Self.canonicalJSON(variableDict)
+        // What the login sheet stored with `source.put` counts as well: a discover rule may
+        // read it with `source.get`, and no live page may have heard it change.
+        let revision = runtimeStore.userValueRevision(for: source.bookSourceUrl)
+        let fingerprint = revision == 0 ? variableFingerprint : "\(variableFingerprint ?? "")#user\(revision)"
         return DiscoverKindsCache.key(
             sourceUrl: source.bookSourceUrl,
             exploreUrl: source.exploreUrl,
@@ -1146,6 +1150,15 @@ final class DiscoverViewModel: ObservableObject {
         UserDefaults.standard.stringArray(forKey: filterKeysStorageKey(for: source)) ?? []
     }
 
+    private func rememberChosenKeys(_ keys: [String], for source: BookSource) {
+        let storageKey = chosenKeysPrefix + source.bookSourceUrl
+        var known = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
+        let added = keys.filter { !known.contains($0) }
+        guard !added.isEmpty else { return }
+        known.append(contentsOf: added)
+        UserDefaults.standard.set(known, forKey: storageKey)
+    }
+
     private func rememberFilterKeys(_ keys: [String], for source: BookSource) {
         let incoming = keys.filter { !$0.isEmpty }
         guard !incoming.isEmpty else { return }
@@ -1156,35 +1169,25 @@ final class DiscoverViewModel: ObservableObject {
         UserDefaults.standard.set(known, forKey: filterKeysStorageKey(for: source))
     }
 
-    /// Builds before 583691ad kept the discover page's filter choices only in the variable,
-    /// where `source.get` found them (it read a JSON-object variable's keys). Copies each into
-    /// the key/value store `source.get` reads now, once per source, over whatever a script's
-    /// `csh()` stored there since: the menu shows the old choice (infoMap), and choosing it
-    /// again is no change, so nothing else would bring it back.
-    ///
-    /// Delete once no install can carry choices from a build before 583691ad (3.0.4 and earlier).
-    private func carryFilterChoicesToSourceValues(for source: BookSource) {
-        let flag = filterChoicesCarriedPrefix + source.bookSourceUrl
-        guard !UserDefaults.standard.bool(forKey: flag) else { return }
-        UserDefaults.standard.set(true, forKey: flag)
-        let keys = knownFilterKeys(for: source)
-        guard !keys.isEmpty else { return }
-        let dict = currentVariableDict(for: source)
-        for key in keys {
-            guard let choice = dict[key] as? String else { continue }
-            runtimeStore.setSourceValue(choice, for: source.bookSourceUrl, key: key)
-        }
-    }
-
     /// Drop the filter values the discover page owns for this source (the poisoned-`csh()`
     /// recovery in `reload()`). Returns whether anything changed, so the caller only
     /// re-fetches when a retry can actually produce a different result.
+    #if DEBUG
+    /// The poisoned-filter reset `reload` runs, for the selected source.
+    func resetFilterValuesForTesting() -> Bool {
+        guard let source = selectedSource else { return false }
+        return resetDiscoverFilterValues(for: source)
+    }
+    #endif
+
     private func resetDiscoverFilterValues(for source: BookSource) -> Bool {
         let keys = knownFilterKeys(for: source)
         guard !keys.isEmpty else { return false }
-        // `selectFilter` stores each choice in the variable and for `source.get`; a source's
-        // `csh()` keeps its defaults with `source.put` under the same keys. Clear both.
-        var changed = runtimeStore.removeSourceValues(keys, for: source.bookSourceUrl)
+        // `selectFilter` stores each choice in the variable and for `source.get`. Clear the
+        // latter only for keys it chose: a filter key the page merely saw can be a value the
+        // source's own login script keeps with `source.put`.
+        let chosen = Set(UserDefaults.standard.stringArray(forKey: chosenKeysPrefix + source.bookSourceUrl) ?? [])
+        var changed = runtimeStore.removeSourceValues(keys.filter(chosen.contains), for: source.bookSourceUrl)
         var dict = currentVariableDict(for: source)
         var variableChanged = false
         for key in keys where dict[key] != nil {

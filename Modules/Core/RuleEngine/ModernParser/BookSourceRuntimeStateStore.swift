@@ -37,6 +37,10 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
 
     private static let variableKey = "sourceVariableJSON"
     private static let keyValuesKey = "sourceKeyValues"
+    /// Set once the variable's strings were copied into the key/value store, or once this
+    /// build wrote a variable (`splitKeyValuesFromVariable`).
+    private static let keyValuesSplitKey = "keyValuesSplitFromVariable"
+    private static let userValueRevisionKey = "userValueRevision"
 
     /// The one suite every source shared until 2026-10-29, emptied into the per-source suites
     /// on first use; each source's suite is this name followed by its digest.
@@ -74,6 +78,10 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
             }
             guard defaults.string(forKey: Self.variableKey) != json else { return }
             defaults.set(json, forKey: Self.variableKey)
+            // This build never puts into the variable: nothing in it is for `source.get`.
+            if !defaults.bool(forKey: Self.keyValuesSplitKey) {
+                defaults.set(true, forKey: Self.keyValuesSplitKey)
+            }
         }
     }
 
@@ -129,11 +137,21 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
         let previous = sourceValue(for: sourceUrl, key: entryKey)
         setSourceValue(value, for: sourceUrl, key: entryKey)
         guard previous != value else { return }
+        queue.sync {
+            let defaults = defaults(for: sourceUrl)
+            defaults.set(defaults.integer(forKey: Self.userValueRevisionKey) + 1, forKey: Self.userValueRevisionKey)
+        }
         NotificationCenter.default.post(
             name: .bookSourceUserVariableDidChange,
             object: nil,
             userInfo: ["sourceURL": sourceUrl]
         )
+    }
+
+    /// Counts the values `setUserSourceValue` changed: part of what a cached discover category
+    /// list was built from, since its rules may read them with `source.get`.
+    func userValueRevision(for sourceUrl: String) -> Int {
+        queue.sync { defaults(for: sourceUrl).integer(forKey: Self.userValueRevisionKey) }
     }
 
     /// Removes `entryKeys` from the source's key/value store. Returns whether any was there.
@@ -163,6 +181,7 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
             preconditionFailure("UserDefaults refused suite \(suiteName)")
         }
         dropRunawayVariable(in: defaults, suiteName: suiteName)
+        splitKeyValuesFromVariable(in: defaults, suiteName: suiteName)
         suites[suiteName] = defaults
         return defaults
     }
@@ -193,6 +212,36 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
         AppLogger.parse("⟐ dropped runaway source variable", context: [
             "suite": suiteName,
             "utf16": "\((json as NSString).length)"
+        ])
+    }
+
+    /// Builds before 583691ad stored `source.put` inside a JSON-object variable, and
+    /// `source.get` read the variable's keys before the key/value store. Copies each string the
+    /// variable holds into the key/value store, once, when the suite is first opened, before any
+    /// script of this build reads or writes it: `get` then answers for each key as it did, a
+    /// login token or a discover filter choice included (a put always stored a string).
+    ///
+    /// Delete with `dropRunawayVariable`, once no install can carry a variable written by a
+    /// build before this fix (3.0.4 and earlier).
+    private func splitKeyValuesFromVariable(in defaults: UserDefaults, suiteName: String) {
+        guard !defaults.bool(forKey: Self.keyValuesSplitKey),
+              let json = defaults.string(forKey: Self.variableKey) else { return }
+        defaults.set(true, forKey: Self.keyValuesSplitKey)
+        let object: [String: Any]
+        do {
+            guard let parsed = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return }
+            object = parsed
+        } catch {
+            // An opaque token or a broken payload: earlier builds put nothing into it.
+            return
+        }
+        let strings = object.compactMapValues { $0 as? String }
+        guard !strings.isEmpty else { return }
+        var values = defaults.dictionary(forKey: Self.keyValuesKey) as? [String: String] ?? [:]
+        values.merge(strings) { _, fromVariable in fromVariable }
+        defaults.set(values, forKey: Self.keyValuesKey)
+        AppLogger.parse("⟐ source.put values moved out of the variable", context: [
+            "suite": suiteName, "keys": "\(strings.count)"
         ])
     }
 

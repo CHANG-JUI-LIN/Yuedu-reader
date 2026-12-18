@@ -663,7 +663,8 @@ final class CustomHTTPProvider: TTSAudioProvider {
         engine.sourceBridge.putLoginInfoHandler = { info in
             if let d = info.data(using: .utf8),
                let dict = try? JSONSerialization.jsonObject(with: d) as? [String: String] {
-                LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: dict)
+                let previous = LoginManager.shared.getLoginInfo(sourceUrl: sourceId)
+                LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: TTSLoginScript.keepingSourceValues(dict, from: previous))
             }
         }
         engine.sourceBridge.removeLoginInfoHandler = {
