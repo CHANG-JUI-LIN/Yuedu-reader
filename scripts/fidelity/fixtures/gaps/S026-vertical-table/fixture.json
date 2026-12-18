@@ -2,5 +2,5 @@
  "title": "S026 直排的表格",
  "language": "ja",
  "vertical": true,
- "reproduces": "PLAN 1-9a: a table in a vertical-rl chapter sends it to Legacy (TableSupport admits horizontal tables only). In vertical-rl a table's rows are columns from right to left and a row's cells run top to bottom. Tables here: a header row and two rows with a colspan; separated borders with spacing; collapsed borders with a background on the header cells."
+ "reproduces": "PLAN 1-9a/1-9d: a table in a vertical-rl chapter sends it to Legacy (TableSupport admits horizontal tables only). In vertical-rl a table's rows are columns from right to left and a row's cells run top to bottom. Chapter 1: a header row and two rows with a colspan; separated borders with spacing; collapsed borders with a background on the header cells. Chapter 2: a rowspan and a colspan under a caption; a caption at the bottom with thead, tfoot and tbody written out of order; cells aligned by vertical-align (across the page) and text-align (down it); collapsed borders of two colours, tied in width and style. Chapter 3: a table longer than a page, with cells that wrap."
 }

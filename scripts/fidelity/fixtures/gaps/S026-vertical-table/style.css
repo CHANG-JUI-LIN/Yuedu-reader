@@ -9,3 +9,15 @@ table { margin: 0 1em; border-spacing: 3px; }
 td, th { border: 1px solid #333; padding: 2px; }
 table.c { border-collapse: collapse; }
 table.c th { background-color: #e8e8e8; }
+table.s { border-spacing: 0; margin: 1em 0; }
+table.s td, table.s th { padding: 2px; }
+caption { background-color: #ddd; }
+caption.b { caption-side: bottom; }
+td.w { width: 4em; }
+td.m { vertical-align: middle; }
+td.e { vertical-align: bottom; }
+td.t { vertical-align: top; }
+td.r { text-align: right; height: 6em; }
+table.k { border-collapse: collapse; }
+table.k td { border: 3px solid #c00; padding: 2px; }
+table.k td.u { border-color: #00c; }

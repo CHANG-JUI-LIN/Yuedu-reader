@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="ja" xml:lang="ja">
+<head><meta charset="UTF-8"/><title>表の構造</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<p>行をまたぐ欄と見出しのある表。</p>
+<table class="s">
+<caption>上の見出し</caption>
+<tr><td rowspan="2">縦に結合</td><td>一</td><td>二</td></tr>
+<tr><td>三</td><td>四</td></tr>
+<tr><td>五</td><td colspan="2">六と七</td></tr>
+</table>
+<p>見出しを下に置いた表。</p>
+<table class="s">
+<caption class="b">下の見出し</caption>
+<thead><tr><th>頭</th><th>項目</th></tr></thead>
+<tfoot><tr><td>脚</td><td>合計</td></tr></tfoot>
+<tbody><tr><td>本体</td><td>内容</td></tr></tbody>
+</table>
+<p>欄の中の揃え。</p>
+<table class="s">
+<tr><td class="w">長い長い内容の欄</td><td class="m">中</td><td class="e">下</td><td class="t">上</td><td class="r">右</td></tr>
+</table>
+<p>色の違う罫線を重ねた表。</p>
+<table class="k">
+<tr><td>一</td><td class="u">二</td></tr>
+<tr><td class="u">三</td><td>四</td></tr>
+</table>
+<p>最後の段落。</p>
+</body>
+</html>
