@@ -215,11 +215,13 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
         ])
     }
 
-    /// Builds before 583691ad stored `source.put` inside a JSON-object variable, and
-    /// `source.get` read the variable's keys before the key/value store. Copies each string the
-    /// variable holds into the key/value store, once, when the suite is first opened, before any
-    /// script of this build reads or writes it: `get` then answers for each key as it did, a
-    /// login token or a discover filter choice included (a put always stored a string).
+    /// Builds before 583691ad stored `source.put` inside a JSON-object variable. Copies each
+    /// string the variable holds into the key/value store, once, when the suite is first opened,
+    /// before any script of this build reads or writes it, so a login token or a discover filter
+    /// choice put there is still found (a put always stored a string). A key the store already
+    /// holds keeps its value: `java.put` with no book in scope wrote it there, and in Legado
+    /// that is `source.put` (`AnalyzeRule.put` falls back to `source?.put`), one store with
+    /// one value per key, while the variable's copy may be a setting `setVariable` wrote.
     ///
     /// Delete with `dropRunawayVariable`, once no install can carry a variable written by a
     /// build before this fix (3.0.4 and earlier).
@@ -238,7 +240,7 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
         let strings = object.compactMapValues { $0 as? String }
         guard !strings.isEmpty else { return }
         var values = defaults.dictionary(forKey: Self.keyValuesKey) as? [String: String] ?? [:]
-        values.merge(strings) { _, fromVariable in fromVariable }
+        values.merge(strings) { stored, _ in stored }
         defaults.set(values, forKey: Self.keyValuesKey)
         AppLogger.parse("⟐ source.put values moved out of the variable", context: [
             "suite": suiteName, "keys": "\(strings.count)"
@@ -263,7 +265,9 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
             if !didPurge, parts[2] == Self.keyValuesKey, let entries = value as? [String: String] {
                 value = purgeLegacyAndroidIds(entries)
             }
-            defaults(suiteName: "\(sharedSuiteName).\(parts[1])").set(value, forKey: String(parts[2]))
+            // Written straight to the suite, not through `defaults(suiteName:)`: opening it there
+            // would run `splitKeyValuesFromVariable` before its variable arrives, and cache it.
+            UserDefaults(suiteName: "\(sharedSuiteName).\(parts[1])")?.set(value, forKey: String(parts[2]))
             moved += 1
         }
         UserDefaults.standard.removePersistentDomain(forName: sharedSuiteName)

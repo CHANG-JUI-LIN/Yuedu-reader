@@ -83,6 +83,27 @@ struct TTSLoginScriptTests {
         #expect(after?["seen"] == "temporary", "putLoginInfo replaces the login info, not the put values")
     }
 
+    @Test("what an earlier build put is moved to the source values once; login fields stay")
+    func movesEarlierSourceValues() {
+        let id = "tts-move-\(UUID().uuidString)"
+        defer { LoginManager.shared.clearLogin(sourceUrl: id) }
+        LoginManager.shared.storeLoginInfo(sourceUrl: id, info: [
+            "__tts_variable": #"{"token":"from-variable","设置":{"a":"b"}}"#,
+            "apiKey": "k",
+        ])
+
+        TTSLoginScript.moveEarlierSourceValues(sourceId: id)
+        var info = LoginManager.shared.getLoginInfo(sourceUrl: id) ?? [:]
+        #expect(info[TTSLoginScript.sourceValueKey("token")] == "from-variable")
+        #expect(info[TTSLoginScript.sourceValueKey("apiKey")] == "k", "get used to fall back to the bare keys")
+        #expect(info["apiKey"] == "k")
+
+        info[TTSLoginScript.sourceValueKey("token")] = "newer"
+        LoginManager.shared.storeLoginInfo(sourceUrl: id, info: info)
+        TTSLoginScript.moveEarlierSourceValues(sourceId: id)
+        #expect(LoginManager.shared.getLoginInfo(sourceUrl: id)?[TTSLoginScript.sourceValueKey("token")] == "newer", "once only")
+    }
+
     @Test("dynamic labels resolve in the engine that loaded loginUrl")
     func labelsUseLoginUrlFunctions() async throws {
         let source = Self.source(loginUrl: "function status() { return '已登入'; }")

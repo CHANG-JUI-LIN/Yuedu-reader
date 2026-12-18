@@ -15,6 +15,36 @@ final class TTSLoginScript: @unchecked Sendable {
     /// field of the same name.
     static func sourceValueKey(_ key: String) -> String { "__tts_kv." + key }
 
+    /// Set (as a source value, so `putLoginInfo` keeps it) once `moveEarlierSourceValues` ran.
+    static let earlierValuesMovedKey = sourceValueKey("__moved")
+
+    /// Builds before 583691ad kept a TTS source's `source.put` inside `__tts_variable` when that
+    /// was a JSON object, else under the bare key, and `source.get` read the variable, then the
+    /// bare keys. Copies each into its `sourceValueKey`, once, so `get` answers as it did; the
+    /// login fields stay where they are. Both TTS engines call it before their scripts run.
+    ///
+    /// Delete with `BookSourceRuntimeStateStore.splitKeyValuesFromVariable`, once no install can
+    /// carry values from 3.0.4 or earlier.
+    static func moveEarlierSourceValues(sourceId: String) {
+        guard var info = LoginManager.shared.getLoginInfo(sourceUrl: sourceId),
+              info[earlierValuesMovedKey] == nil else { return }
+        var earlier = info.filter { !$0.key.hasPrefix("__tts_") }
+        if let variable = info["__tts_variable"], !variable.isEmpty {
+            do {
+                if let object = try JSONSerialization.jsonObject(with: Data(variable.utf8)) as? [String: Any] {
+                    earlier.merge(object.compactMapValues { $0 as? String }) { _, fromVariable in fromVariable }
+                }
+            } catch {
+                // An opaque token: earlier builds put nothing into it.
+            }
+        }
+        for (key, value) in earlier where info[sourceValueKey(key)] == nil {
+            info[sourceValueKey(key)] = value
+        }
+        info[earlierValuesMovedKey] = "1"
+        LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
+    }
+
     /// `info` as `source.putLoginInfo` stores it, with the source's `source.put` values from
     /// `previous` kept: they are not login info, and Legado keeps them elsewhere.
     static func keepingSourceValues(_ info: [String: String], from previous: [String: String]?) -> [String: String] {
@@ -139,12 +169,14 @@ final class TTSLoginScript: @unchecked Sendable {
             info["__tts_variable"] = val ?? ""
             LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
         }
+        Self.moveEarlierSourceValues(sourceId: sourceId)
         e.sourceBridge.getKeyValueHandler = { key in
             LoginManager.shared.getLoginInfo(sourceUrl: sourceId)?[Self.sourceValueKey(key)]
         }
         e.sourceBridge.putKeyValueHandler = { key, value in
             var info = LoginManager.shared.getLoginInfo(sourceUrl: sourceId) ?? [:]
             info[Self.sourceValueKey(key)] = value
+            info[Self.earlierValuesMovedKey] = "1"
             LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
         }
         e.sourceBridge.getHeaderMapHandler = {

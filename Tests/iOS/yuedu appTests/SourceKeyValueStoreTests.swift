@@ -155,12 +155,31 @@ struct SourceKeyValueStoreTests {
 
         let opened = BookSourceRuntimeStateStore(sharedSuiteName: shared)
         #expect(opened.sourceValue(for: url, key: "token") == "abc")
-        #expect(opened.sourceValue(for: url, key: "sort") == "连载", "the variable's value, which get read first")
+        #expect(opened.sourceValue(for: url, key: "sort") == "全部",
+                "what java.put stored stays: in Legado it is source.put, one value per key")
         #expect(opened.sourceValue(for: url, key: "page") == "2")
         #expect(opened.sourceValue(for: url, key: "更多设置") == nil, "only strings: a put stored a string")
 
-        opened.setSourceValue("完结", for: url, key: "sort")
-        #expect(BookSourceRuntimeStateStore(sharedSuiteName: shared).sourceValue(for: url, key: "sort") == "完结", "once only")
+        opened.removeSourceValues(["token"], for: url)
+        #expect(BookSourceRuntimeStateStore(sharedSuiteName: shared).sourceValue(for: url, key: "token") == nil, "once only")
+    }
+
+    @Test("a variable still in the shared suite of older builds is moved out on the same launch")
+    func movesPutsOutOfTheSharedSuite() throws {
+        let shared = "com.yuedu.test.shared-\(UUID().uuidString)"
+        let url = "https://split-shared.test"
+        let suite = BookSourceRuntimeStateStore(sharedSuiteName: shared).suiteName(for: url)
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            UserDefaults.standard.removePersistentDomain(forName: shared)
+        }
+        let digest = String(suite.dropFirst(shared.count + 1))
+        let sharedDefaults = try #require(UserDefaults(suiteName: shared))
+        sharedDefaults.set(#"{"token":"abc"}"#, forKey: "bookSourceRuntime.\(digest).sourceVariableJSON")
+
+        let store = BookSourceRuntimeStateStore(sharedSuiteName: shared)
+        #expect(store.sourceVariableJSON(for: url) == #"{"token":"abc"}"#)
+        #expect(store.sourceValue(for: url, key: "token") == "abc")
     }
 
     @Test("a variable this build wrote is never moved into the key/value store")
@@ -175,25 +194,48 @@ struct SourceKeyValueStoreTests {
     }
 
     @MainActor
-    @Test("the discover reset clears from the key/value store only the keys the page chose")
-    func resetClearsOnlyChosenKeys() async throws {
+    @Test("the discover reset clears from the key/value store only values the page still owns")
+    func resetClearsOnlyOwnedValues() async throws {
         let source = source("<js>JSON.stringify([])</js>")
         let url = source.bookSourceUrl
         defer {
             UserDefaults.standard.removeObject(forKey: "discover.filterKeys." + url)
-            UserDefaults.standard.removeObject(forKey: "discover.chosenKeys." + url)
+            UserDefaults.standard.removeObject(forKey: "discover.chosenValues." + url)
             UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: url))
         }
-        UserDefaults.standard.set(["sort", "線路"], forKey: "discover.filterKeys." + url)
+        UserDefaults.standard.set(["sort", "線路", "排序", "频道"], forKey: "discover.filterKeys." + url)
+        // An earlier build's choice: the variable's value, which the store took over.
+        store.setSourceVariableJSON(#"{"频道":"女"}"#, for: url)
+        store.setSourceValue("女", for: url, key: "频道")
         store.setSourceValue("二", for: url, key: "線路")
         let model = DiscoverViewModel(source: source)
-        model.filters = [DiscoverFilter(title: "分类", paramKey: "sort", options: ["全部", "连载"], selected: "全部")]
-        await model.selectFilter(try #require(model.filters.first), value: "连载")?.value
-        #expect(store.sourceValue(for: url, key: "sort") == "连载")
+        model.filters = [
+            DiscoverFilter(title: "分类", paramKey: "sort", options: ["全部", "连载"], selected: "全部"),
+            DiscoverFilter(title: "排序", paramKey: "排序", options: ["热门", "最新"], selected: "热门"),
+        ]
+        await model.selectFilter(model.filters[0], value: "连载")?.value
+        await model.selectFilter(model.filters[1], value: "最新")?.value
+        store.setSourceValue("评分", for: url, key: "排序")
 
         #expect(model.resetFilterValuesForTesting())
-        #expect(store.sourceValue(for: url, key: "sort") == nil)
+        #expect(store.sourceValue(for: url, key: "sort") == nil, "the page's own choice")
+        #expect(store.sourceValue(for: url, key: "频道") == nil, "an earlier build's choice")
         #expect(store.sourceValue(for: url, key: "線路") == "二", "seen as a filter, never chosen: the source's own")
+        #expect(store.sourceValue(for: url, key: "排序") == "评分", "written since the choice: the source's own")
+    }
+
+    @MainActor
+    @Test("repairing an earlier build's 番茄 also repairs the copy source.get reads")
+    func repairReachesTheStore() {
+        let source = source("<js>JSON.stringify([])</js>")
+        let url = source.bookSourceUrl
+        defer { UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: url)) }
+        store.setSourceVariableJSON(#"{"发现页类型":"漫画","发现页来源":"番茄","更多设置":{"搜索模式":"漫画","漫画":"全面漫画"}}"#, for: url)
+        store.setSourceValue("番茄", for: url, key: "发现页来源")
+
+        DiscoverViewModel(source: source).reload()
+
+        #expect(store.sourceValue(for: url, key: "发现页来源") == "全面漫画")
     }
 
     @Test("a login-sheet put tells live discover pages; the same value again does not")
