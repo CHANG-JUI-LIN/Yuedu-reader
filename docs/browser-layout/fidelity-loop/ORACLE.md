@@ -27,7 +27,11 @@ tags: [yuedu, browser-layout, fidelity-loop]
 ### 給對照組的樣式只有閱讀器自己的預設
 
 ```css
-html{font-size:17px;line-height:1.5;text-align:justify;font-family:"PingFang SC";
+@font-face{font-family:FidelityCJK;font-weight:400;src:local("PingFangSC-Regular");
+           unicode-range:U+2E80-2FFF,U+3000-30FF,U+3100-312F,U+3190-33FF,U+3400-4DBF,U+4E00-9FFF,
+                         U+F900-FAFF,U+FE10-FE1F,U+FE30-FE4F,U+FF00-FFEF,U+20000-3FFFF}
+/* 同樣的 @font-face 還有 100、200、300、500、600 五種字重（Ultralight、Thin、Light、Medium、Semibold） */
+html{font-size:17px;line-height:1.5;text-align:justify;font-family:FidelityCJK,-apple-system;
      -webkit-text-size-adjust:100%;text-size-adjust:100%}
 img{max-width:100%;height:auto}svg,video{max-width:100%}
 ```
@@ -37,7 +41,7 @@ img{max-width:100%;height:auto}svg,video{max-width:100%}
 | 規則 | 引擎裡的出處 |
 |---|---|
 | 字級、行高倍數、預設兩端對齊 | `ComputedStyleTreeBuilder.buildTree` 把閱讀設定當成根節點繼承值；`makeBrowserConfig` 的 `defaultTextAlignment: .justified` |
-| 預設字型 PingFang SC | `InlineLayout.resolvedFont`：讀者與書都沒指定字型時從 `PingFangSC-Regular` 開始 |
+| 預設字型：中日韓字元 PingFang SC，其他系統字型 | 讀者與書都沒指定字型時，`InlineLayout.resolvedFont` 用系統字型，`CJKTypography.applyFonts` 把漢字、假名和中日韓標點換成 PingFang SC。`unicode-range` 看不到前後文，所以引號、破折號、刪節號這類共用標點在對照組一律是系統字型，引擎在中文旁邊用 PingFang（量法第 5 版起；第 4 版以前整頁都是 PingFang SC，英文字的寬度和引擎不同） |
 | 圖片不超出容器、等比縮 | `BlockLayout.resolveReplacedSize` 的容器寬度上限（所有閱讀系統都這樣做） |
 | 關掉 iOS 文字自動放大 | 引擎沒有這個行為 |
 

@@ -1,12 +1,12 @@
 {
  "schema": 1,
  "files": {
-  "scripts/fidelity/fidelity.py": "c26c655dbf78da7d419a7abec74c344ec3c4540651faeb16ef30ee16aa31280b",
+  "scripts/fidelity/fidelity.py": "84e8b3ae07f3258c5fc7626eb6603a27d4128934f706a3913e80dd1502d3c09a",
   "scripts/fidelity/measure.sh": "abb32e21c0812a4cae4da96613e982472789b83be215cbdf7a55f3896da2c3d0",
   "scripts/fidelity/corpus.json": "8d92ca52ce18bd968cf438a56b812bce5e03c3b9b322a6573c9bf606a224e03c",
   "scripts/fidelity/test_fidelity.py": "bc2dbba743703338939604275d3a9396a1a342ec76892f2797a35f36f165edda",
-  "Tests/iOS/yuedu appTests/RenderFidelityOracleTests.swift": "edaf21ff03fdfe909494865f84e63b8d6471330888dbe5ae00d674dd656addb8",
-  "docs/browser-layout/fidelity-loop/ORACLE.md": "c545b7915305b6db305b7b8a526fa702f0653df8fa72d2daf98c40606f3417c9",
+  "Tests/iOS/yuedu appTests/RenderFidelityOracleTests.swift": "d3e6ab9d2b08f51e121d4ed45cbba9d5289fd8f5856c9447f61a4455b0f8656f",
+  "docs/browser-layout/fidelity-loop/ORACLE.md": "44c1cc551ec1ec0e7266d6692d15c36bc16dde4f50ea445b58521b5bf4a43ed1",
   "docs/browser-layout/fidelity-loop/GOAL.md": "524ff549d32e0b01c16254433e17572c51638d6903125777f16c3c5db5928856"
  }
 }

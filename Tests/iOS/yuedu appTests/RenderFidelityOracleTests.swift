@@ -221,13 +221,28 @@ private enum FidelityProfile {
     }
 
     /// The reader's own defaults, and nothing else:
-    /// - `InlineLayout.resolvedFont` starts from PingFangSC-Regular when neither the
-    ///   reader nor the publication names a family; `makeBrowserConfig` justifies by default.
+    /// - When neither the reader nor the publication names a family, the engine draws
+    ///   Latin text in the system font (`InlineLayout.resolvedFont`) and Han, kana and CJK
+    ///   punctuation in PingFang SC (`CJKTypography.applyFonts`). `FidelityCJK` names
+    ///   PingFang SC for those characters alone and leaves the rest to `-apple-system`.
+    ///   Quotation marks, dashes and ellipses, which the engine draws in PingFang next to
+    ///   CJK text, stay with the system font here: `unicode-range` cannot see the text
+    ///   around a character.
+    /// - `makeBrowserConfig` justifies by default.
     /// - `BlockLayout.resolveReplacedSize` never lets an image exceed its container
     ///   and keeps its proportions, as every reading system does.
-    static let referenceCSS = "html{font-size:\(Int(fontSize))px;line-height:\(Double(lineHeight));text-align:justify;"
-        + "font-family:\"PingFang SC\";-webkit-text-size-adjust:100%;text-size-adjust:100%}"
+    static let referenceCSS = cjkFaces
+        + "html{font-size:\(Int(fontSize))px;line-height:\(Double(lineHeight));text-align:justify;"
+        + "font-family:FidelityCJK,-apple-system;-webkit-text-size-adjust:100%;text-size-adjust:100%}"
         + "img{max-width:100%;height:auto}svg,video{max-width:100%}"
+
+    /// Han, kana, Hangul and their punctuation and full-width forms.
+    static let cjkRange = "U+2E80-2FFF,U+3000-30FF,U+3100-312F,U+3190-33FF,U+3400-4DBF,U+4E00-9FFF,"
+        + "U+F900-FAFF,U+FE10-FE1F,U+FE30-FE4F,U+FF00-FFEF,U+20000-3FFFF"
+    /// PingFang SC's faces by weight, for `cjkRange` alone.
+    static let cjkFaces = [(100, "Ultralight"), (200, "Thin"), (300, "Light"), (400, "Regular"), (500, "Medium"), (600, "Semibold")]
+        .map { "@font-face{font-family:FidelityCJK;font-weight:\($0.0);src:local(\"PingFangSC-\($0.1)\");unicode-range:\(cjkRange)}" }
+        .joined()
 
     @MainActor static var description: [String: Any] {
         ["screenWidth": Double(screen.width), "screenHeight": Double(screen.height), "margin": Double(margin),
