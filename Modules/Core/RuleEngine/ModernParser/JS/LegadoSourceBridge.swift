@@ -470,35 +470,30 @@ import JavaScriptCore
 
     // MARK: Key-Value Store
 
+    /// Legado's `source.put`: its own key/value store, never the variable. Every fork
+    /// (legado-E, MD3, Sigma, upstream `BaseSource.put`) writes CacheManager key
+    /// `v_<source>_<key>`, apart from `sourceVariable_<source>` that `getVariable()` reads.
+    ///
+    /// Storing it inside a JSON-object variable instead made a source that keeps a copy of its
+    /// settings (`source.put(k, JSON.stringify(JSON.parse(source.getVariable())))`) nest the
+    /// whole variable, escaped once more, on every run: 3.0.4 (177) reached 489,397,975 bytes
+    /// and crashed serializing it (Crashlytics df09b1e7…; `SourceKeyValueStoreTests`).
     @discardableResult func put(_ key: String, _ value: String) -> String {
-        let currentJson = readVariableJSON()
         let normalized = Self.normalizeStored(value)
-
-        // Older Yuedu sources used getVariable() as a JSON object and expected
-        // source.put/get to address that object. Preserve that compatibility only when
-        // the variable really is a JSON object. Legado also allows getVariable() to be
-        // an opaque token; in that case source.put must use a separate key-value store.
-        if let data = currentJson.data(using: .utf8),
-           var mutableDict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            mutableDict[key] = normalized
-            if let newData = try? JSONSerialization.data(withJSONObject: mutableDict),
-               let newJson = String(data: newData, encoding: .utf8) {
-                writeVariableJSON(newJson)
-            }
-        } else {
-            putKeyValueHandler?(key, normalized)
-        }
-
+        // An overlay key stands for the stored value it hides; like `writeVariableJSON`,
+        // a write under the overlay leaves that value as it was.
+        guard variableOverlay?[key] == nil else { return value }
+        putKeyValueHandler?(key, normalized)
         variableStore[key] = normalized
         return value
     }
 
+    /// Legado's `source.get`: what `put` stored, or "". Under an overlay, its keys read the
+    /// overlay's values: they are the Explore section's own filter choices, which the discover
+    /// page stores for `get` as well as in the variable (`DiscoverViewModel.selectFilter`).
     func get(_ key: String) -> String {
-        let currentJson = readVariableJSON()
-        if let data = currentJson.data(using: .utf8),
-           let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-           let value = dict[key] {
-            return Self.normalizeStored(Self.stringify(value))
+        if let value = variableOverlay?[key] {
+            return Self.normalizeStored(value)
         }
         if let value = getKeyValueHandler?(key) {
             return Self.normalizeStored(value)
@@ -535,20 +530,6 @@ import JavaScriptCore
             return object
         }
         return wrapped
-    }
-
-    private static func stringify(_ value: Any) -> String {
-        if let string = value as? String { return string }
-        if value is NSNull { return "" }
-        if let arr = value as? [Any] {
-            return arr.map { stringify($0) }.joined(separator: "\n")
-        }
-        if JSONSerialization.isValidJSONObject(value),
-           let data = try? JSONSerialization.data(withJSONObject: value),
-           let json = String(data: data, encoding: .utf8) {
-            return json
-        }
-        return "\(value)"
     }
 }
 

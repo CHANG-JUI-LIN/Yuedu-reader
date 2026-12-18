@@ -121,6 +121,10 @@ struct AggregateSearchSmokeTests {
             dict[DiscoverViewModel.discoverPlatformMemoryKey] as? [String: Any]
         )
         #expect(memory["听书"] as? String == "喜马拉雅")
+        // A source whose select action keeps the choice with `source.put` reads it with
+        // `source.get`, which reads its own store: the choice is there too.
+        #expect(runtimeStore.sourceValue(for: source.bookSourceUrl, key: "发现页类型") == "听书")
+        #expect(runtimeStore.sourceValue(for: source.bookSourceUrl, key: "发现页来源") == "喜马拉雅")
     }
 
     /// End-to-end proof on 光遇: the 默认搜索网站 stored in 更多设置[类型] is what its

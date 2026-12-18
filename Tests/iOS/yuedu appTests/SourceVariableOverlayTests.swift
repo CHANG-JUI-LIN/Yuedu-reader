@@ -41,7 +41,8 @@ struct SourceVariableOverlayTests {
         #expect(store.sourceVariableJSON(for: source.bookSourceUrl) == stored, "byte for byte")
 
         let plain = try await host.getExploreItems(page: 1)
-        #expect(plain.map(\.title) == ["男/男"], "the next evaluation reads the stored values")
+        #expect(plain.map(\.title) == ["男/"],
+                "the next evaluation reads the stored values; get reads only what put stored, as in Legado")
     }
 
     @Test("a script that writes the variable back keeps its own keys; the overlay's are not stored")
@@ -59,7 +60,8 @@ struct SourceVariableOverlayTests {
         let items = try await SourceScriptHost(bridgeFor: source).getExploreItems(page: 1, variableOverlay: ["頻道": "女", "排序": "新書"])
         #expect(items.map(\.title) == ["女新書"])
         let after = object(store.sourceVariableJSON(for: source.bookSourceUrl))
-        #expect(after == ["頻道": "男", "云端配置": "b", "線路": "two"], "排序 stays absent, 頻道 stays 男")
+        #expect(after == ["頻道": "男", "云端配置": "b"], "排序 stays absent, 頻道 stays 男")
+        #expect(store.sourceValue(for: source.bookSourceUrl, key: "線路") == "two", "put keeps its own store, as in Legado")
     }
 
     @Test("a variable that is not a JSON object is read as stored")

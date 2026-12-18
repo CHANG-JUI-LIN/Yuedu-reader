@@ -121,6 +121,20 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
         }
     }
 
+    /// Removes `entryKeys` from the source's key/value store. Returns whether any was there.
+    @discardableResult
+    func removeSourceValues(_ entryKeys: [String], for sourceUrl: String) -> Bool {
+        queue.sync {
+            let defaults = defaults(for: sourceUrl)
+            var values = defaults.dictionary(forKey: Self.keyValuesKey) as? [String: String] ?? [:]
+            let present = entryKeys.filter { values[$0] != nil }
+            guard !present.isEmpty else { return false }
+            for key in present { values.removeValue(forKey: key) }
+            defaults.set(values, forKey: Self.keyValuesKey)
+            return true
+        }
+    }
+
     /// Opens (once) the suite holding `sourceUrl`'s state. Call on `queue`.
     private func defaults(for sourceUrl: String) -> UserDefaults {
         defaults(suiteName: suiteName(for: sourceUrl))
@@ -133,8 +147,32 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
             // NSGlobalDomain, which a `com.yuedu.…` name never is.
             preconditionFailure("UserDefaults refused suite \(suiteName)")
         }
+        dropRunawayVariable(in: defaults, suiteName: suiteName)
         suites[suiteName] = defaults
         return defaults
+    }
+
+    /// A variable longer than this is one `source.put` nested into itself, not settings.
+    static let runawayVariableLength = 4 * 1024 * 1024
+
+    /// Drops a variable that earlier builds let grow by storing `source.put` inside it
+    /// (`LegadoSourceBridge.put`): it doubled on each run, and 3.0.4 (177) crashed serializing
+    /// 489,397,975 bytes in `put`, in the discover page's reload and in CFPrefs writing the
+    /// suite (Crashlytics df09b1e7…, 7464b121…, d63af65a…, TestFlight ANxC3ZhyRHeBNZHZdlVkKCU).
+    /// `put` no longer writes the variable, but every write to this suite still rewrites the
+    /// whole plist, so the stored value has to go before anything else touches the suite.
+    /// The source's settings in it are lost; its scripts set them again as on a first run.
+    ///
+    /// Runs once per suite per launch, when the suite is opened. Delete once no install can
+    /// still carry a variable written by a build before this fix (3.0.4 and earlier).
+    private func dropRunawayVariable(in defaults: UserDefaults, suiteName: String) {
+        guard let json = defaults.string(forKey: Self.variableKey),
+              (json as NSString).length > Self.runawayVariableLength else { return }
+        defaults.removeObject(forKey: Self.variableKey)
+        AppLogger.parse("⟐ dropped runaway source variable", context: [
+            "suite": suiteName,
+            "utf16": "\((json as NSString).length)"
+        ])
     }
 
     /// Moves what earlier builds kept in the one shared suite —
