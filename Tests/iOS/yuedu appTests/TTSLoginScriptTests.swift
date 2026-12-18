@@ -54,6 +54,27 @@ struct TTSLoginScriptTests {
         #expect(LoginManager.shared.getLoginInfo(sourceUrl: source.id)?["key"] == "abc123")
     }
 
+    /// Legado keeps `source.put` apart from the login info (`BaseSource.put`); a TTS source
+    /// keeps both in its login dictionary, so a put must not land on a login field's name.
+    @Test("source.put does not overwrite a login field of the same name")
+    func putKeepsLoginFields() async throws {
+        let source = Self.source(loginUrl: """
+        function cache() {
+            source.setVariable('{}');
+            source.put('token', 'temporary');
+        }
+        """)
+        LoginManager.shared.storeLoginInfo(sourceUrl: source.id, info: ["token": "user-entered"])
+        defer { LoginManager.shared.clearLogin(sourceUrl: source.id) }
+        let script = TTSLoginScript(source: source) { _ in }
+
+        await script.run(action: "cache()", values: [:])
+
+        let info = LoginManager.shared.getLoginInfo(sourceUrl: source.id)
+        #expect(info?["token"] == "user-entered")
+        #expect(info?[TTSLoginScript.sourceValueKey("token")] == "temporary")
+    }
+
     @Test("dynamic labels resolve in the engine that loaded loginUrl")
     func labelsUseLoginUrlFunctions() async throws {
         let source = Self.source(loginUrl: "function status() { return '已登入'; }")

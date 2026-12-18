@@ -9,6 +9,12 @@ import Foundation
 /// the very thread the page needed, so the form froze for the engine's 30 s timeout, the engine
 /// was reset under the page, and whatever the reader did there was lost.
 final class TTSLoginScript: @unchecked Sendable {
+    /// Where a TTS source's `source.put(key, …)` is kept in its login dictionary, the one
+    /// store a TTS source has. Legado keeps `source.put` apart from the login info
+    /// (`BaseSource.put`: CacheManager `v_<source>_<key>`), so a put never overwrites a login
+    /// field of the same name.
+    static func sourceValueKey(_ key: String) -> String { "__tts_kv." + key }
+
     private let source: ImportedTTSSource
     /// A script stored new login info (`source.putLoginInfo`) — the form shows it at once.
     /// Called on the script's thread.
@@ -123,11 +129,11 @@ final class TTSLoginScript: @unchecked Sendable {
             LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
         }
         e.sourceBridge.getKeyValueHandler = { key in
-            LoginManager.shared.getLoginInfo(sourceUrl: sourceId)?[key]
+            LoginManager.shared.getLoginInfo(sourceUrl: sourceId)?[Self.sourceValueKey(key)]
         }
         e.sourceBridge.putKeyValueHandler = { key, value in
             var info = LoginManager.shared.getLoginInfo(sourceUrl: sourceId) ?? [:]
-            info[key] = value
+            info[Self.sourceValueKey(key)] = value
             LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
         }
         e.sourceBridge.getHeaderMapHandler = {

@@ -3,7 +3,8 @@ import Foundation
 
 extension Notification.Name {
     /// Posted only after a user action changes a source variable: an editor save,
-    /// or a login-sheet script (登录 / loginUi buttons) calling `source.setVariable`.
+    /// or a login-sheet script (登录 / loginUi buttons) calling `source.setVariable` or
+    /// `source.put`.
     ///
     /// Rule JS also calls `source.setVariable(...)` while discover/content is
     /// running. Broadcasting those internal writes would cancel and restart the
@@ -121,6 +122,20 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
         }
     }
 
+    /// Stores a value a script wrote because the user pressed something in the login sheet,
+    /// and tells live consumers, as `setUserSourceVariableJSON` does: the source's discover
+    /// rules may read it with `source.get`.
+    func setUserSourceValue(_ value: String, for sourceUrl: String, key entryKey: String) {
+        let previous = sourceValue(for: sourceUrl, key: entryKey)
+        setSourceValue(value, for: sourceUrl, key: entryKey)
+        guard previous != value else { return }
+        NotificationCenter.default.post(
+            name: .bookSourceUserVariableDidChange,
+            object: nil,
+            userInfo: ["sourceURL": sourceUrl]
+        )
+    }
+
     /// Removes `entryKeys` from the source's key/value store. Returns whether any was there.
     @discardableResult
     func removeSourceValues(_ entryKeys: [String], for sourceUrl: String) -> Bool {
@@ -152,8 +167,12 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
         return defaults
     }
 
-    /// A variable longer than this is one `source.put` nested into itself, not settings.
+    /// A variable this long that also holds `runawayEscapeRun` is one `source.put` nested
+    /// into itself, not settings.
     static let runawayVariableLength = 4 * 1024 * 1024
+    /// Each nesting escapes the backslashes of the one inside it, so a run of 2ⁿ−1 backslashes
+    /// marks n levels; settings never hold 64 in a row.
+    static let runawayEscapeRun = String(repeating: "\\", count: 64)
 
     /// Drops a variable that earlier builds let grow by storing `source.put` inside it
     /// (`LegadoSourceBridge.put`): it doubled on each run, and 3.0.4 (177) crashed serializing
@@ -161,13 +180,15 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
     /// suite (Crashlytics df09b1e7…, 7464b121…, d63af65a…, TestFlight ANxC3ZhyRHeBNZHZdlVkKCU).
     /// `put` no longer writes the variable, but every write to this suite still rewrites the
     /// whole plist, so the stored value has to go before anything else touches the suite.
-    /// The source's settings in it are lost; its scripts set them again as on a first run.
+    /// Only a variable both that long and nested that deep goes. The source's settings in it are
+    /// lost; its scripts set them again as on a first run.
     ///
     /// Runs once per suite per launch, when the suite is opened. Delete once no install can
     /// still carry a variable written by a build before this fix (3.0.4 and earlier).
     private func dropRunawayVariable(in defaults: UserDefaults, suiteName: String) {
         guard let json = defaults.string(forKey: Self.variableKey),
-              (json as NSString).length > Self.runawayVariableLength else { return }
+              (json as NSString).length > Self.runawayVariableLength,
+              json.contains(Self.runawayEscapeRun) else { return }
         defaults.removeObject(forKey: Self.variableKey)
         AppLogger.parse("⟐ dropped runaway source variable", context: [
             "suite": suiteName,

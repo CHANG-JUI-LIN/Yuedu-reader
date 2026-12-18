@@ -495,8 +495,9 @@ import JavaScriptCore
         if let value = variableOverlay?[key] {
             return Self.normalizeStored(value)
         }
-        if let value = getKeyValueHandler?(key) {
-            return Self.normalizeStored(value)
+        // A wired store is the only source: what a reset removed from it must read as gone.
+        if let getKeyValueHandler {
+            return Self.normalizeStored(getKeyValueHandler(key) ?? "")
         }
         return Self.normalizeStored(variableStore[key] ?? "")
     }

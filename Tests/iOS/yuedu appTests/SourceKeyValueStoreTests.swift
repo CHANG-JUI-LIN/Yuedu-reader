@@ -91,9 +91,11 @@ struct SourceKeyValueStoreTests {
         await model.selectFilter(try #require(model.filters.first), value: "连载")?.value
         #expect(try await host.getExploreItems(page: 1).map(\.title) == ["连载>连载"], "the choice, not csh()'s default")
 
+        // The discover page's own reload may run the script too once doSet is there, so only
+        // what Get reads after Set is fixed.
         store.setSourceValue("1", for: source.bookSourceUrl, key: "doSet")
-        #expect(try await host.getExploreItems(page: 1).map(\.title) == ["连载>完结"],
-                "the script's own Set after the choice wins")
+        let afterSet = try await host.getExploreItems(page: 1).map(\.title)
+        #expect(afterSet.count == 1 && (afterSet[0] ?? "").hasSuffix(">完结"), "the script's own Set after the choice wins: \(afterSet)")
         #expect(store.sourceValue(for: source.bookSourceUrl, key: "sort") == "完结")
     }
 
@@ -117,5 +119,75 @@ struct SourceKeyValueStoreTests {
         small.setSourceVariableJSON(Self.settings, for: url)
         #expect(BookSourceRuntimeStateStore(sharedSuiteName: shared).sourceVariableJSON(for: url) == Self.settings,
                 "a variable of settings is kept")
+
+        let large = String(repeating: "a", count: BookSourceRuntimeStateStore.runawayVariableLength + 1)
+        seeded.set(large, forKey: "sourceVariableJSON")
+        #expect(BookSourceRuntimeStateStore(sharedSuiteName: shared).sourceVariableJSON(for: url) == large,
+                "a long variable that is not nested is kept")
+    }
+
+    @Test("a value a reset removed from the store reads as gone in the same session")
+    func getReadsTheWiredStoreOnly() async throws {
+        let source = source("""
+        <js>if (source.get('step') === '') source.put('step', 'one');
+        JSON.stringify([{title: source.get('step'), url: 'https://x.test/'}]);</js>
+        """)
+        defer { UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: source.bookSourceUrl)) }
+        let host = SourceScriptHost(bridgeFor: source)
+        _ = try await host.getExploreItems(page: 1)
+        store.setSourceValue("two", for: source.bookSourceUrl, key: "step")
+        #expect(try await host.getExploreItems(page: 1).map(\.title) == ["two"])
+
+        store.removeSourceValues(["step"], for: source.bookSourceUrl)
+        #expect(try await host.getExploreItems(page: 1).map(\.title) == ["one"],
+                "the script sees the key gone and stores it again")
+    }
+
+    @MainActor
+    @Test("a filter choice an earlier build kept only in the variable reaches source.get, once")
+    func carriesEarlierFilterChoices() throws {
+        let source = source("<js>JSON.stringify([])</js>")
+        let keysKey = "discover.filterKeys." + source.bookSourceUrl
+        let carriedKey = "discover.filterChoicesCarried." + source.bookSourceUrl
+        UserDefaults.standard.set(["sort"], forKey: keysKey)
+        store.setSourceVariableJSON(#"{"sort":"连载","更多设置":{"小说":"番茄"}}"#, for: source.bookSourceUrl)
+        store.setSourceValue("全部", for: source.bookSourceUrl, key: "sort")
+        defer {
+            UserDefaults.standard.removeObject(forKey: keysKey)
+            UserDefaults.standard.removeObject(forKey: carriedKey)
+            UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: source.bookSourceUrl))
+        }
+
+        let model = DiscoverViewModel(source: source)
+        model.reload()
+        #expect(store.sourceValue(for: source.bookSourceUrl, key: "sort") == "连载", "over csh()'s default")
+
+        store.setSourceValue("完结", for: source.bookSourceUrl, key: "sort")
+        model.reload()
+        #expect(store.sourceValue(for: source.bookSourceUrl, key: "sort") == "完结", "once only")
+    }
+
+    @Test("a login-sheet put tells live discover pages; the same value again does not")
+    func userPutNotifies() {
+        let url = "https://kv-notify-\(UUID().uuidString).test"
+        defer { UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: url)) }
+        final class Count: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func add() { lock.lock(); value += 1; lock.unlock() }
+            var current: Int { lock.lock(); defer { lock.unlock() }; return value }
+        }
+        let posted = Count()
+        let observer = NotificationCenter.default.addObserver(
+            forName: .bookSourceUserVariableDidChange, object: nil, queue: nil
+        ) { note in
+            if note.userInfo?["sourceURL"] as? String == url { posted.add() }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        store.setUserSourceValue("a.example", for: url, key: "domain")
+        store.setUserSourceValue("a.example", for: url, key: "domain")
+        #expect(posted.current == 1)
+        #expect(store.sourceValue(for: url, key: "domain") == "a.example")
     }
 }

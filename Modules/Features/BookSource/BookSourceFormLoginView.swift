@@ -821,8 +821,9 @@ struct BookSourceFormLoginView: View {
         engine.sourceBridge.getKeyValueHandler = { key in
             runtimeStore.sourceValue(for: sourceUrl, key: key)
         }
+        // A user change too, for the same reason: a discover rule may read it with `source.get`.
         engine.sourceBridge.putKeyValueHandler = { key, value in
-            runtimeStore.setSourceValue(value, for: sourceUrl, key: key)
+            runtimeStore.setUserSourceValue(value, for: sourceUrl, key: key)
         }
         engine.sourceBridge.getLoginInfoHandler = {
             LoginManager.shared.getLoginInfo(sourceUrl: sourceUrl).flatMap { info in

@@ -706,11 +706,11 @@ final class CustomHTTPProvider: TTSAudioProvider {
         }
 
         engine.sourceBridge.getKeyValueHandler = { key in
-            LoginManager.shared.getLoginInfo(sourceUrl: sourceId)?[key]
+            LoginManager.shared.getLoginInfo(sourceUrl: sourceId)?[TTSLoginScript.sourceValueKey(key)]
         }
         engine.sourceBridge.putKeyValueHandler = { key, value in
             var info = LoginManager.shared.getLoginInfo(sourceUrl: sourceId) ?? [:]
-            info[key] = value
+            info[TTSLoginScript.sourceValueKey(key)] = value
             LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
         }
 

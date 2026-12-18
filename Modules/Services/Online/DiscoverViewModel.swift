@@ -185,6 +185,7 @@ final class DiscoverViewModel: ObservableObject {
     /// deliberately outside the source variable JSON so nothing the source's JS reads
     /// changes. Keyed by bookSourceUrl to match the runtime variable store.
     private let filterKeysPrefix = "discover.filterKeys."
+    private let filterChoicesCarriedPrefix = "discover.filterChoicesCarried."
     nonisolated static let defaultDiscoverPlatform = "全部"
     private var loadItemsTask: Task<Void, Never>?
     /// Guards the one-shot "reset poisoned discover variable + reload" recovery so a source
@@ -504,6 +505,7 @@ final class DiscoverViewModel: ObservableObject {
             return
         }
         repairHardcodedDiscoverSourceIfNeeded(for: source)
+        carryFilterChoicesToSourceValues(for: source)
         loadItemsTask?.cancel()
         cancelSectionTasks()
         rawItems = []
@@ -1152,6 +1154,26 @@ final class DiscoverViewModel: ObservableObject {
         guard !added.isEmpty else { return }
         known.append(contentsOf: added)
         UserDefaults.standard.set(known, forKey: filterKeysStorageKey(for: source))
+    }
+
+    /// Builds before 583691ad kept the discover page's filter choices only in the variable,
+    /// where `source.get` found them (it read a JSON-object variable's keys). Copies each into
+    /// the key/value store `source.get` reads now, once per source, over whatever a script's
+    /// `csh()` stored there since: the menu shows the old choice (infoMap), and choosing it
+    /// again is no change, so nothing else would bring it back.
+    ///
+    /// Delete once no install can carry choices from a build before 583691ad (3.0.4 and earlier).
+    private func carryFilterChoicesToSourceValues(for source: BookSource) {
+        let flag = filterChoicesCarriedPrefix + source.bookSourceUrl
+        guard !UserDefaults.standard.bool(forKey: flag) else { return }
+        UserDefaults.standard.set(true, forKey: flag)
+        let keys = knownFilterKeys(for: source)
+        guard !keys.isEmpty else { return }
+        let dict = currentVariableDict(for: source)
+        for key in keys {
+            guard let choice = dict[key] as? String else { continue }
+            runtimeStore.setSourceValue(choice, for: source.bookSourceUrl, key: key)
+        }
     }
 
     /// Drop the filter values the discover page owns for this source (the poisoned-`csh()`
