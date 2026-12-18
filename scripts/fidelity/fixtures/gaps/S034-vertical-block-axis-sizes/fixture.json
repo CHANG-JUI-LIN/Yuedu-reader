@@ -1,0 +1,6 @@
+{
+ "title": "S034 直排的區塊軸尺寸",
+ "language": "ja",
+ "vertical": true,
+ "reproduces": "PLAN 1-9d release B: sizes across the page (the block axis in vertical-rl) that sent the chapter to Legacy, and viewport units on the wrong axis. Chapter 1: blocks with a width and a minimum width in vw, a margin in vw, a max-width in vw and in px with the text running on past it, a value the cascade drops after a valid one, a percentage and a sum of a percentage across the page (auto: the containing block's width is indefinite), a height in vh. Chapter 2: pictures with max-width: 100% and width: 50% directly in a block 200px wide (resolved against it) and in a paragraph (none and auto), and widths in vw, in vh and as a sum of a percentage."
+}

@@ -1,0 +1,6 @@
+{
+ "title": "S035 區塊的上下限與視口單位",
+ "language": "zh-Hant",
+ "vertical": false,
+ "reproduces": "PLAN 1-9d release B, horizontal: a width and a side margin in vw left unresolved, max-height on a block ignored (the text runs on past it in WebKit, under the next block), max-width: none not lifting an earlier max-width, and an unreadable max-height or min-height wiping out the earlier one, where WebKit keeps it. Chapter 1."
+}

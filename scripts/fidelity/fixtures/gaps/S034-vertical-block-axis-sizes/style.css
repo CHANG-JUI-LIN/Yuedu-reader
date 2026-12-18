@@ -1,0 +1,20 @@
+html {
+  writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+  -epub-writing-mode: vertical-rl;
+}
+body { margin: 0; }
+p { margin: 0; line-height: 1.75; }
+div { margin: 0; }
+.a { background-color: #e8e0d0; }
+.b { background-color: #d0e0e8; }
+.w50vw { width: 50vw; }
+.minw { min-width: 30vw; }
+.ml { margin-left: 5vw; }
+.mwvw { max-width: 10vw; }
+.mwpx { max-width: 40px; }
+.mwpx { max-width: bogus; }
+.w50 { width: 50%; }
+.wcalc { width: calc(50% - 10px); }
+.h50vh { height: 50vh; }
+.frame { width: 200px; background-color: #eeeeee; }

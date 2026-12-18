@@ -1,0 +1,15 @@
+body { margin: 0; }
+p { margin: 0; line-height: 1.75; }
+div { margin: 0; }
+.a { background-color: #e8e0d0; }
+.b { background-color: #d0e0e8; }
+.w50vw { width: 50vw; }
+.mlvw { margin-left: 10vw; }
+.mh { max-height: 3em; }
+.mhvh { max-height: 10vh; }
+.mwn { max-width: 100px; }
+.mwn { max-width: none; }
+.mhbad { max-height: 40px; }
+.mhbad { max-height: bogus; }
+.minbad { min-height: 100px; }
+.minbad { min-height: bogus; }
