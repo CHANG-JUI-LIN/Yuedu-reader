@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Objects and embeds</title>
+</head>
+<body>
+<p>An object of a type no reader plays, with fallback text:</p>
+<object type="application/x-shockwave-flash" data="game.swf" width="300" height="120"><p>The game needs a player this reader does not have.</p></object>
+<p>An object that is a picture:</p>
+<object type="image/png" data="picture.png" width="240" height="160"><p>Fallback for the picture.</p></object>
+<p>An embed that is a picture:</p>
+<embed type="image/png" src="picture.png" width="240" height="160"/>
+<p>An embed of a type no reader plays:</p>
+<embed type="application/pdf" src="manual.pdf" width="300" height="120"/>
+<p>The end.</p>
+</body>
+</html>

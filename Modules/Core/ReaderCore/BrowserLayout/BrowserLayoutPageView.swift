@@ -836,7 +836,7 @@ final class BrowserLayoutPageViewController: UIViewController,
     let coreTextReadingPosition: CoreTextReadingPosition?
     let pageView: BrowserLayoutPageView
     private let mediaAttachments: [Int: EPUBMediaAttachment]
-    private lazy var inlineVideos = BrowserInlineVideoCoordinator(owner: self)
+    private lazy var liveViews = InlineLiveViewHost(owner: self)
     private var mediaAccessibilityActions: [UIAccessibilityCustomAction] = []
 
     init(
@@ -973,16 +973,19 @@ final class BrowserLayoutPageViewController: UIViewController,
         view.backgroundColor = pageView.backgroundColorFill
         pageView.onImageTap = { [weak self] item in
             guard let self else { return }
-            if inlineVideos.start(nodeID: item.nodeID) { return }
-            presentImagePreview(item)
+            if let media = mediaAttachments[item.nodeID] {
+                activate(media, frame: item.rect.rawValue)
+            } else {
+                presentImagePreview(item)
+            }
         }
         pageView.refreshAccessibility()
-        syncInlineVideos()
+        syncMediaCards()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        syncInlineVideos()
+        syncMediaCards()
         // A turn moves VoiceOver to the page that just became visible; otherwise focus
         // stays on the previous (offscreen) page and reads nothing. Whether this
         // appearance is one is `ReaderPageVoiceOverFocus`'s call, not this page's.
@@ -990,27 +993,44 @@ final class BrowserLayoutPageViewController: UIViewController,
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        syncInlineVideos()
+        syncMediaCards()
     }
 
-    private func syncInlineVideos() {
-        let placements = pageView.displayList.items.compactMap { item -> BrowserInlineVideoPlacement? in
-            guard case .image(let image) = item, !image.isBackgroundPaint,
-                  let media = mediaAttachments[image.nodeID], media.kind == .video else { return nil }
-            return BrowserInlineVideoPlacement(nodeID: image.nodeID, media: media, rect: image.rect.rawValue)
+    /// A tapped card: a video plays and a frame's page loads in place, an audio opens the
+    /// player sheet — as on a CoreText page.
+    private func activate(_ media: EPUBMediaAttachment, frame: CGRect) {
+        if let content = InlineLiveContent(media: media) {
+            liveViews.start(content, frame: frame)
+        } else {
+            present(EPUBMediaPlayerView.sheet(for: media), animated: true)
         }
-        inlineVideos.sync(placements)
-        if pageView.accessibilityPageText.isEmpty, let first = placements.first {
-            let title = first.media.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            pageView.accessibilityLabel = title.isEmpty ? localized("播放") : title
+    }
+
+    private static func actionName(_ media: EPUBMediaAttachment) -> String {
+        InlineLiveContent(media: media)?.accessibilityActionName ?? EPUBMediaPlayerView.playActionName(media)
+    }
+
+    /// The page's cards, each with its VoiceOver action; live views of content already
+    /// started come back over their cards, and leave with them.
+    private func syncMediaCards() {
+        let cards = pageView.displayList.items.compactMap { item -> (media: EPUBMediaAttachment, frame: CGRect)? in
+            guard case .image(let image) = item, !image.isBackgroundPaint,
+                  let media = mediaAttachments[image.nodeID] else { return nil }
+            return (media, image.rect.rawValue)
+        }
+        liveViews.reconcile(cards.compactMap { card in
+            InlineLiveContent(media: card.media).map { (content: $0, frame: card.frame) }
+        })
+        if pageView.accessibilityPageText.isEmpty, let first = cards.first {
+            pageView.accessibilityLabel = Self.actionName(first.media)
         }
         let readerActions = (pageView.accessibilityCustomActions ?? []).filter { action in
             !mediaAccessibilityActions.contains { $0 === action }
         }
-        mediaAccessibilityActions = placements.map { placement in
-            let title = placement.media.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return UIAccessibilityCustomAction(name: title.isEmpty ? localized("播放") : String(format: localized("播放 %@"), title)) { [weak self] _ in
-                self?.inlineVideos.start(nodeID: placement.nodeID) ?? false
+        mediaAccessibilityActions = cards.map { card in
+            UIAccessibilityCustomAction(name: Self.actionName(card.media)) { [weak self] _ in
+                self?.activate(card.media, frame: card.frame)
+                return self != nil
             }
         }
         pageView.accessibilityCustomActions = readerActions + mediaAccessibilityActions

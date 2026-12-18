@@ -102,9 +102,10 @@ struct BrowserMediaPronunciationParityTests {
         ])
         let controller = try #require(engine.pageViewController(at: 0) as? BrowserLayoutPageViewController)
         controller.loadViewIfNeeded()
-        #expect(controller.pageView.accessibilityCustomActions?.contains { $0.name == localized("播放") } == true)
+        // Named as on a CoreText page (`InlineLiveContent.accessibilityActionName`).
+        #expect(controller.pageView.accessibilityCustomActions?.contains { $0.name == localized("播放影片") } == true)
         controller.viewDidLayoutSubviews()
-        #expect(controller.pageView.accessibilityCustomActions?.filter { $0.name == localized("播放") }.count == 1)
+        #expect(controller.pageView.accessibilityCustomActions?.filter { $0.name == localized("播放影片") }.count == 1)
     }
 
     @Test func authoredRubyReadingWinsOverLexicon() {
@@ -152,63 +153,55 @@ struct BrowserMediaPronunciationParityTests {
         #expect(TTSPronunciationSpeechText(text: chunks[0].text, hints: [hint]).text == "かんじ")
     }
 
-    @Test func videoOnlyPageHasAnAccessiblePlaybackLabel() {
-        let image = DisplayImageItem(source: "placeholder", image: nil, sourceRange: NSRange(location: 0, length: 0), nodeID: 1, linkTarget: nil, writingMode: .horizontal, rect: PageLocalRect(rawValue: CGRect(x: 0, y: 0, width: 200, height: 120)), alt: nil)
-        let controller = BrowserLayoutPageViewController(globalPageIndex: 0, readingPosition: nil, displayList: DisplayList(items: [.image(image)]), mediaAttachments: [1: EPUBMediaAttachment(kind: .video, sourceHref: "movie.mp4")], backgroundColor: .white, onLinkActivate: nil)
+    private static func page(_ media: EPUBMediaAttachment, rect: CGRect = CGRect(x: 10, y: 20, width: 200, height: 120))
+        -> (BrowserLayoutPageViewController, DisplayImageItem) {
+        let image = DisplayImageItem(source: "placeholder", image: nil, sourceRange: NSRange(location: 0, length: 0), nodeID: 1, linkTarget: nil, writingMode: .horizontal, rect: PageLocalRect(rawValue: rect), alt: nil)
+        let controller = BrowserLayoutPageViewController(globalPageIndex: 0, readingPosition: nil, displayList: DisplayList(items: [.image(image)]), mediaAttachments: [1: media], backgroundColor: .white, onLinkActivate: nil)
         controller.loadViewIfNeeded()
-        #expect(controller.pageView.accessibilityLabel == localized("播放"))
-        #expect(controller.pageView.accessibilityCustomActions?.contains { $0.name == localized("播放") } == true)
+        return (controller, image)
     }
 
-    @Test func pendingVideoProviderDoesNotRetainThePageCoordinator() async {
-        let owner = UIViewController()
-        owner.loadViewIfNeeded()
-        let (started, startContinuation) = AsyncStream<Void>.makeStream()
-        var startIterator = started.makeAsyncIterator()
-        let (release, releaseContinuation) = AsyncStream<Void>.makeStream()
-        var coordinator: BrowserInlineVideoCoordinator? = BrowserInlineVideoCoordinator(owner: owner, playerProvider: { _ in
-            startContinuation.yield(())
-            var releaseIterator = release.makeAsyncIterator()
-            _ = await releaseIterator.next()
-            return AVPlayer()
-        }, isActive: { _ in false })
-        weak let releasedCoordinator = coordinator
-        coordinator?.sync([BrowserInlineVideoPlacement(nodeID: 1, media: EPUBMediaAttachment(kind: .video, sourceHref: "pending.mp4"), rect: CGRect(x: 0, y: 0, width: 200, height: 120))])
-        #expect(coordinator?.start(nodeID: 1) == true)
-        _ = await startIterator.next()
-        coordinator = nil
-        #expect(releasedCoordinator == nil)
-        releaseContinuation.yield(())
-        releaseContinuation.finish()
+    /// A page of only a card reads the card's action, named as on a CoreText page.
+    @Test func mediaOnlyPageReadsItsCardsAction() {
+        let video = Self.page(EPUBMediaAttachment(kind: .video, sourceHref: "movie.mp4")).0
+        #expect(video.pageView.accessibilityLabel == localized("播放影片"))
+        #expect(video.pageView.accessibilityCustomActions?.contains { $0.name == localized("播放影片") } == true)
+        let audio = Self.page(EPUBMediaAttachment(kind: .audio, sourceHref: "song.m4a", title: "Evening song")).0
+        #expect(audio.pageView.accessibilityCustomActions?.contains { $0.name == String(format: localized("播放 %@"), "Evening song") } == true)
+        let frame = Self.page(EPUBMediaAttachment(kind: .webPage, sourceHref: "https://player.example/42", title: "Player")).0
+        #expect(frame.pageView.accessibilityCustomActions?.contains { $0.name == String(format: localized("載入內嵌網頁：%@"), "Player") } == true)
     }
 
-    @Test func inlineVideoDetachesViewAndReusesPlayerOnReturn() async {
+    /// A tapped video card plays in place over the card; a frame's page loads there.
+    @Test func tappedCardsGoLiveOverTheirCards() throws {
+        defer { ReaderWebEmbedManager.shared.stopAll() }
+        let rect = CGRect(x: 10, y: 20, width: 200, height: 120)
+        let (video, videoCard) = Self.page(EPUBMediaAttachment(kind: .video, sourceHref: "file:///unused.mp4"), rect: rect)
+        video.pageView.onImageTap?(videoCard)
+        let player = try #require(video.children.first as? AVPlayerViewController)
+        #expect(player.view.frame == rect)
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true }
+        let (page, frameCard) = Self.page(EPUBMediaAttachment(kind: .webPage, sourceHref: "https://player.example/42"), rect: rect)
+        window.rootViewController = page
+        window.makeKeyAndVisible()
+        page.pageView.onImageTap?(frameCard)
+        let live = try #require(page.children.first)
+        #expect(live.view.frame == rect)
+        #expect(ReaderWebEmbedManager.shared.isActive(ReaderWebEmbed(src: "https://player.example/42", title: nil, referer: nil)))
+    }
+
+    /// A video still binding its player does not keep the page's host alive.
+    @Test func pendingVideoDoesNotRetainTheHost() {
         let owner = UIViewController()
         owner.loadViewIfNeeded()
-        let player = AVPlayer()
-        var active = false
-        let (bindings, bindingContinuation) = AsyncStream<Void>.makeStream()
-        var bindingIterator = bindings.makeAsyncIterator()
-        let coordinator = BrowserInlineVideoCoordinator(owner: owner, playerProvider: { _ in
-            active = true
-            bindingContinuation.yield(())
-            return player
-        }, isActive: { _ in active })
-        let media = EPUBMediaAttachment(kind: .video, sourceHref: "file:///unused.mp4")
-        let placement = BrowserInlineVideoPlacement(nodeID: 4, media: media, rect: CGRect(x: 10, y: 20, width: 200, height: 120))
-        coordinator.sync([placement])
-        #expect(owner.children.isEmpty)
-        #expect(coordinator.start(nodeID: 4))
-        _ = await bindingIterator.next()
-        #expect(coordinator.embeddedNodeIDs == [4])
-        #expect((owner.children.first as? AVPlayerViewController)?.player === player)
-        coordinator.sync([])
-        #expect(owner.children.isEmpty)
-        #expect(active)
-        coordinator.sync([placement])
-        #expect(coordinator.embeddedNodeIDs == [4])
-        coordinator.detachAll()
-        #expect(owner.children.isEmpty)
+        var host: InlineLiveViewHost? = InlineLiveViewHost(owner: owner)
+        weak let released = host
+        host?.start(.video(EPUBMediaAttachment(kind: .video, sourceHref: "file:///pending.mp4")), frame: CGRect(x: 0, y: 0, width: 200, height: 120))
+        host = nil
+        #expect(released == nil)
     }
 }
 

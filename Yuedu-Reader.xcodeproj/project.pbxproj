@@ -1375,7 +1375,7 @@
 			repositoryURL = "https://github.com/CHANG-JUI-LIN/YueduCoreText";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.39.0;
+				minimumVersion = 0.40.0;
 			};
 		};
 		463C854A2FA4F38E008F9AD7 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {

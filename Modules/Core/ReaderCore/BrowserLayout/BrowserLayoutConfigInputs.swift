@@ -70,6 +70,9 @@ struct BrowserLayoutConfigInputs: Sendable {
         )
         #if os(iOS)
         configuration.supportedExternalEmbeds = BrowserExternalEmbedPreparer.supportedKinds
+        // A video plays in place, an audio opens the player sheet, a frame's page loads in
+        // place (`InlineLiveContent`, `EPUBMediaPlayerView.sheet`).
+        configuration.supportedMediaKinds = [.video, .audio, .webPage]
         #endif
         // 繁簡轉換: the chapter is laid out, searched and read aloud converted. The conversion
         // keeps every character's UTF-16 width, so stored positions hold.

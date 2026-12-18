@@ -43,6 +43,16 @@ enum InlineLiveContent {
         }
     }
 
+    /// The live content a browser-engine card stands for: a video, or a frame's page. An
+    /// audio card has none: it opens the player sheet (`EPUBMediaPlayerView.sheet`).
+    init?(media: EPUBMediaAttachment) {
+        switch media.kind {
+        case .video: self = .video(media)
+        case .webPage: self = .web(ReaderWebEmbed(src: media.sourceHref, title: media.title, referer: nil))
+        case .audio: return nil
+        }
+    }
+
     /// The VoiceOver action that starts it — the page itself is one drawn element.
     var accessibilityActionName: String {
         switch self {

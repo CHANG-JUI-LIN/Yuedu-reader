@@ -2779,15 +2779,7 @@ final class CoreTextPageViewController: UIViewController, ReaderBookmarkRibbonHo
     }
 
     private func presentEPUBMedia(_ media: EPUBMediaAttachment) {
-        let controller = UIHostingController(rootView: EPUBMediaPlayerView(media: media))
-        // Play in a contained sheet rather than forcing fullscreen. AVKit's own expand control
-        // (top-left arrows) still lets the user enlarge to fullscreen on demand.
-        controller.modalPresentationStyle = .pageSheet
-        if let sheet = controller.sheetPresentationController {
-            sheet.detents = media.kind == .video ? [.medium(), .large()] : [.medium()]
-            sheet.prefersGrabberVisible = true
-        }
-        present(controller, animated: true)
+        present(EPUBMediaPlayerView.sheet(for: media), animated: true)
     }
 
     private func presentImagePreview(for attachment: CoreTextPaginator.RenderedAttachment) {

@@ -1583,18 +1583,12 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     }
 
     private func presentEPUBMedia(_ media: EPUBMediaAttachment) {
-        let controller = UIHostingController(rootView: EPUBMediaPlayerView(media: media))
-        controller.modalPresentationStyle = .pageSheet
-        if let sheet = controller.sheetPresentationController {
-            sheet.detents = media.kind == .video ? [.medium(), .large()] : [.medium()]
-            sheet.prefersGrabberVisible = true
-        }
-        present(controller, animated: true)
+        present(EPUBMediaPlayerView.sheet(for: media), animated: true)
     }
 
     func handleMediaTap(_ media: EPUBMediaAttachment) {
-        if media.kind == .video {
-            startInline(.video(media))
+        if let content = InlineLiveContent(media: media) {
+            startInline(content)
         } else {
             presentEPUBMedia(media)
         }
@@ -1613,18 +1607,18 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     }
 
     private func visibleLiveAttachments() -> [(content: InlineLiveContent, frame: CGRect)] {
-        let browserVideos = collectionView.visibleCells.compactMap { $0 as? BrowserScrollTileCell }
+        let browserCards = collectionView.visibleCells.compactMap { $0 as? BrowserScrollTileCell }
             .flatMap { cell -> [(content: InlineLiveContent, frame: CGRect)] in
                 guard let tile = cell.currentTile else { return [] }
                 return cell.interactiveView.displayList.items.compactMap { item -> (content: InlineLiveContent, frame: CGRect)? in
-                    guard case .image(let image) = item,
-                          let media = tile.chapter.mediaAttachments[image.nodeID], media.kind == .video else { return nil }
+                    guard case .image(let image) = item, let media = tile.chapter.mediaAttachments[image.nodeID],
+                          let content = InlineLiveContent(media: media) else { return nil }
                     let frame = cell.interactiveView.convert(image.rect.rawValue, to: view)
                     guard frame.intersects(view.bounds.insetBy(dx: -32, dy: -32)) else { return nil }
-                    return (content: InlineLiveContent.video(media), frame: frame)
+                    return (content: content, frame: frame)
                 }
             }
-        return browserVideos + collectionView.visibleCells.compactMap { $0 as? CoreTextChunkCollectionCell }
+        return browserCards + collectionView.visibleCells.compactMap { $0 as? CoreTextChunkCollectionCell }
             .flatMap { cell -> [(content: InlineLiveContent, frame: CGRect)] in
                 guard let chunk = cell.currentChunk else { return [] }
                 let attachments = chunk.attachments + chunk.blockRenderables.compactMap(\.imageAttachment)

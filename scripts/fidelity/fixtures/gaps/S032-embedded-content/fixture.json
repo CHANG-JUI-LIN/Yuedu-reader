@@ -1,0 +1,6 @@
+{
+ "title": "S032 Embedded content",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "PLAN 1-9c: audio with controls, frames, objects, embeds and canvas, which the engine turns away (scripted-interactive). One chapter for each, since admission is decided per chapter. Chapter 1: a song with controls and one without (hidden). Chapter 2: a frame whose src is a video file. Chapter 3: a frame holding a web page, and a one-pixel tracking frame; the page's host never resolves, so the reference shows the empty frame and never a live page. Chapter 4: an object of a type nothing plays, with fallback text; an object and an embed that are pictures; an embed of a type nothing plays. Chapter 5: a canvas with fallback text, read with scripts off as in the reader. The media files are left out on purpose: the fixture format packs no audio or video, and the reader draws its player placeholders without them."
+}

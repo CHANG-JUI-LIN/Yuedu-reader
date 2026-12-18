@@ -6,6 +6,24 @@ import UIKit
 struct EPUBMediaPlayerView: View {
     let media: EPUBMediaAttachment
 
+    /// The player in a contained sheet rather than full screen; AVKit's own expand control
+    /// still enlarges a video on demand.
+    static func sheet(for media: EPUBMediaAttachment) -> UIViewController {
+        let controller = UIHostingController(rootView: EPUBMediaPlayerView(media: media))
+        controller.modalPresentationStyle = .pageSheet
+        if let sheet = controller.sheetPresentationController {
+            sheet.detents = media.kind == .video ? [.medium(), .large()] : [.medium()]
+            sheet.prefersGrabberVisible = true
+        }
+        return controller
+    }
+
+    /// The VoiceOver action that plays an audio card.
+    static func playActionName(_ media: EPUBMediaAttachment) -> String {
+        let title = media.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return title.isEmpty ? localized("播放") : String(format: localized("播放 %@"), title)
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
     @State private var isPlaying = false
