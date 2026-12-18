@@ -194,7 +194,8 @@ private enum FidelityProfile {
     static let lineHeight: CGFloat = 1.5
     static let cell = 4
     static let bitmapScale: CGFloat = 2
-    static let extractorVersion = 2
+    /// 3: each tile waits for the pictures in view to be decoded (`scrollSource`).
+    static let extractorVersion = 3
 
     /// The language the process lays text out in (`-testLanguage`), whatever the
     /// simulator is set to.
@@ -222,9 +223,12 @@ private enum FidelityProfile {
 
     /// The reader's own defaults, and nothing else:
     /// - When neither the reader nor the publication names a family, the engine draws
-    ///   Latin text in the system font (`InlineLayout.resolvedFont`) and Han, kana and CJK
-    ///   punctuation in PingFang SC (`CJKTypography.applyFonts`). `FidelityCJK` names
-    ///   PingFang SC for those characters alone and leaves the rest to `-apple-system`.
+    ///   Latin text in the system font (`InlineLayout.resolvedFont`) and CJK text in a
+    ///   face chosen by the text's language (`CJKTypography.applyFonts`,
+    ///   `GenericFontFamily`): PingFang SC, TC or HK for Chinese, Hiragino for Japanese,
+    ///   Apple SD Gothic Neo for Korean. `FidelityCJK` names PingFang SC for Han, kana
+    ///   and CJK punctuation alone, whatever the language, and leaves the rest, Hangul
+    ///   included, to `-apple-system`.
     ///   Quotation marks, dashes and ellipses, which the engine draws in PingFang next to
     ///   CJK text, stay with the system font here: `unicode-range` cannot see the text
     ///   around a character.
@@ -236,7 +240,7 @@ private enum FidelityProfile {
         + "font-family:FidelityCJK,-apple-system;-webkit-text-size-adjust:100%;text-size-adjust:100%}"
         + "img{max-width:100%;height:auto}svg,video{max-width:100%}"
 
-    /// Han, kana, Hangul and their punctuation and full-width forms.
+    /// Han, kana, bopomofo, CJK punctuation and symbols, and full-width forms; the Hangul blocks are left out.
     static let cjkRange = "U+2E80-2FFF,U+3000-30FF,U+3100-312F,U+3190-33FF,U+3400-4DBF,U+4E00-9FFF,"
         + "U+F900-FAFF,U+FE10-FE1F,U+FE30-FE4F,U+FF00-FFEF,U+20000-3FFFF"
     /// PingFang SC's faces by weight, for `cjkRange` alone.
@@ -1297,16 +1301,31 @@ private final class FidelityWebReference: NSObject, WKNavigationDelegate {
     return late.length ? 'ready:' + late.join(',') : 'ready';
     """#
 
-    /// Two animation frames after the scroll are two rendering updates of the new
-    /// position. A view that is not being displayed gets no frames, so the wait is bounded.
+    /// The pictures in view are decoded first: WebKit decodes a large picture off the
+    /// main thread when it first comes into view and paints nothing in its place until
+    /// then, so a snapshot taken on the next frames can show an empty box. Two animation
+    /// frames after that are two rendering updates of the new position. A view that is
+    /// not being displayed gets no frames, so both waits are bounded; a tile that
+    /// missed either answers something other than `frame`.
     static let scrollSource = #"""
     window.scrollTo(x, y);
-    return await new Promise(function (resolve) {
+    var viewWidth = window.innerWidth, viewHeight = window.innerHeight;
+    var decoding = Array.prototype.filter.call(document.images, function (image) {
+      if (!image.complete || !image.naturalWidth) return false;
+      var box = image.getBoundingClientRect();
+      return box.bottom > 0 && box.top < viewHeight && box.right > 0 && box.left < viewWidth;
+    }).map(function (image) { return image.decode().then(function () {}, function () {}); });
+    var decoded = await Promise.race([
+      Promise.all(decoding).then(function () { return 'decoded'; }),
+      new Promise(function (resolve) { setTimeout(function () { resolve('decode'); }, 5000); })
+    ]);
+    var drawn = await new Promise(function (resolve) {
       var done = false;
       function finish(signal) { if (!done) { done = true; resolve(signal); } }
       requestAnimationFrame(function () { requestAnimationFrame(function () { finish('frame'); }); });
       setTimeout(function () { finish('timeout'); }, 2000);
     });
+    return decoded === 'decoded' ? drawn : decoded;
     """#
 
     static let extractorSource = #"""

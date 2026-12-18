@@ -22,6 +22,8 @@ tags: [yuedu, browser-layout, fidelity-loop]
 
 用捲動而不是翻頁，是因為換頁位置是閱讀器自己的事，WebView 沒有對應物；整章排成一條連續的頁面後，兩邊才是同一件事。
 
+對照組逐格截圖：每捲到一格，先等畫面裡每張圖解碼完（最多 5 秒），再等兩次畫面更新（最多 2 秒）。WebKit 第一次看到一張大圖時在背景解碼，解好之前那個位置什麼都不畫，不等就會截到空框（擷取第 3 版起；之前 ai-glossary 第 3、9 章的插圖有時截成空白，分數隨每次擷取跳動）。任一個等待逾時，那一格記一次 `frameTimeouts`，報告會標出來。
+
 語言環境要固定，是因為兩邊的字型替代順序和標點寬度都跟著系統語言走。同一章在英文介面和中文介面的模擬器上，不固定語言時換行位置會不同（全職高手有一章差 0.7 分）；固定之後，兩台模擬器量同樣的 6 章，每一章分數完全相同。對照組的快取鍵含語言，擷取時也會核對測試行程和 WebView 用的是同一種語言，不一致就讓量測失敗，不會默默量下去。
 
 ### 給對照組的樣式只有閱讀器自己的預設
@@ -41,7 +43,7 @@ img{max-width:100%;height:auto}svg,video{max-width:100%}
 | 規則 | 引擎裡的出處 |
 |---|---|
 | 字級、行高倍數、預設兩端對齊 | `ComputedStyleTreeBuilder.buildTree` 把閱讀設定當成根節點繼承值；`makeBrowserConfig` 的 `defaultTextAlignment: .justified` |
-| 預設字型：中日韓字元 PingFang SC，其他系統字型 | 讀者與書都沒指定字型時，`InlineLayout.resolvedFont` 用系統字型，`CJKTypography.applyFonts` 把漢字、假名和中日韓標點換成 PingFang SC。`unicode-range` 看不到前後文，所以引號、破折號、刪節號這類共用標點在對照組一律是系統字型，引擎在中文旁邊用 PingFang（量法第 5 版起；第 4 版以前整頁都是 PingFang SC，英文字的寬度和引擎不同） |
+| 預設字型：中日韓字元 PingFang SC，其他系統字型 | 讀者與書都沒指定字型時，`InlineLayout.resolvedFont` 用系統字型，`CJKTypography.applyFonts` 把中日韓文字換成依語言選的字型（`GenericFontFamily`：中文 PingFang SC／TC／HK、日文 Hiragino、韓文 Apple SD Gothic Neo）。對照組不分語言，漢字、假名和中日韓標點一律 PingFang SC，韓文字母不在範圍內、交給系統字型。`unicode-range` 看不到前後文，所以引號、破折號、刪節號這類共用標點在對照組一律是系統字型，引擎在中文旁邊用 PingFang（量法第 5 版起；第 4 版以前整頁都是 PingFang SC，英文字的寬度和引擎不同） |
 | 圖片不超出容器、等比縮 | `BlockLayout.resolveReplacedSize` 的容器寬度上限（所有閱讀系統都這樣做） |
 | 關掉 iOS 文字自動放大 | 引擎沒有這個行為 |
 
