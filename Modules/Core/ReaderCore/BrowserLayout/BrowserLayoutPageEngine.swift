@@ -74,7 +74,13 @@ final class BrowserLayoutPageEngine {
     var writingModes: BookWritingModes? {
         didSet { delegate.writingModes = writingModes }
     }
-    private var regexHighlightNeedsRelayout = false
+    /// The pages' colours are baked at layout and a theme change does not lay out again
+    /// (`applyThemeChange`); what it cannot recolour — regex-highlight decorations and a
+    /// formula or svg drawn in the theme's text colour — asks for a layout instead.
+    private var appearanceNeedsRelayout = false
+    /// Chapters laid out with a picture drawn in the theme's text colour
+    /// (`BrowserExternalRenderRequest.usesThemeTextColor`).
+    private var themedEmbedSpines: Set<Int> = []
     private var themeTextColor: PlatformColor
     private var themeBackgroundColor: PlatformColor
     private var cachedReaderBackgroundImageURL: URL?
@@ -551,6 +557,14 @@ final class BrowserLayoutPageEngine {
             await loadBackgroundImages(evaluation.backgroundImageSources, forChapter: spineIndex,
                                        renderWidth: contentWidth, into: store)
             guard isCurrentWork(generation) else { return }
+            #if os(iOS)
+            await BrowserExternalEmbedPreparer.prepare(evaluation.externalRenderRequests, renderWidth: contentWidth,
+                                                       displayScale: settings.displayScale, into: store)
+            guard isCurrentWork(generation) else { return }
+            if evaluation.externalRenderRequests.contains(where: \.usesThemeTextColor) {
+                themedEmbedSpines.insert(spineIndex)
+            }
+            #endif
             if settings.regexHighlightConfiguration.isEnabled {
                 await ReaderStyleAssetStore.shared.prewarmRegexHighlightAssets(
                     configuration: settings.regexHighlightConfiguration,
@@ -857,7 +871,8 @@ final class BrowserLayoutPageEngine {
         // Every caller relays the whole book out, and some reach here without a refresh
         // transaction (setFontSize, setPageMargins): name each in the Crashlytics log.
         CrashContext.breadcrumb("browser invalidateLayout size=\(newSize) ensuring=\(ensuringSpine.map(String.init) ?? "nil")")
-        regexHighlightNeedsRelayout = false
+        appearanceNeedsRelayout = false
+        themedEmbedSpines.removeAll()
         let restore = readingPosition(forPage: currentPage)
         layoutGeneration += 1
         discardScrollPreparation()
@@ -1219,6 +1234,7 @@ final class BrowserLayoutPageEngine {
 
     func applyThemeChange(textColor: PlatformColor, backgroundColor: PlatformColor) {
         if textColor != themeTextColor || backgroundColor != themeBackgroundColor { discardScrollPreparation() }
+        if textColor != themeTextColor, !themedEmbedSpines.isEmpty { appearanceNeedsRelayout = true }
         delegate.applyThemeChange(textColor: textColor, backgroundColor: backgroundColor)
         themeTextColor = textColor
         themeBackgroundColor = backgroundColor
@@ -1253,17 +1269,18 @@ final class BrowserLayoutPageEngine {
             || self.settings.readerStyleAppearance != settings.readerStyleAppearance
             || self.settings.readerStyleAssetRevision != settings.readerStyleAssetRevision
             || self.settings.textColor != settings.textColor {
-            regexHighlightNeedsRelayout = true
+            appearanceNeedsRelayout = true
         }
         self.settings = settings
         delegate.updateRenderSettings(settings)
     }
 
     /// Appearance refresh is awaited by the same reader refresh transaction as
-    /// pagination. Rule decorations and dark variants are baked into CTLines;
-    /// evicting display lists alone cannot replace those immutable attributes.
-    func refreshRegexHighlightAppearanceIfNeeded() async {
-        guard regexHighlightNeedsRelayout else { return }
+    /// pagination. Rule decorations and dark variants are baked into CTLines, and a
+    /// formula's colour into its picture; evicting display lists alone cannot replace
+    /// those immutable attributes.
+    func refreshAppearanceRelayoutIfNeeded() async {
+        guard appearanceNeedsRelayout else { return }
         await invalidateLayout(newSize: renderSize)
     }
 
@@ -1951,6 +1968,12 @@ extension BrowserLayoutPageEngine {
         }
         await loadBackgroundImages(evaluation.backgroundImageSources, forChapter: spine,
                                    renderWidth: contentSize.width, into: store)
+        #if os(iOS)
+        // A theme change discards scroll preparation, so its pictures are drawn again here
+        // in the new colour.
+        await BrowserExternalEmbedPreparer.prepare(evaluation.externalRenderRequests, renderWidth: contentSize.width,
+                                                   displayScale: settings.displayScale, into: store)
+        #endif
         if settings.regexHighlightConfiguration.isEnabled {
             await ReaderStyleAssetStore.shared.prewarmRegexHighlightAssets(
                 configuration: settings.regexHighlightConfiguration, appearance: settings.readerStyleAppearance)
@@ -2085,7 +2108,7 @@ extension BrowserLayoutPageEngine {
               layout.pages.indices.contains(local) else { return plainText(forPage: index) }
         let list = cachedArtifacts(globalPage: index, spine: spine, local: local, layout: layout).displayList
         return list.spokenText(pageText: plainText(forPage: index), pageRange: layout.pageSourceRanges[local],
-                               paragraphRanges: layout.paragraphRanges)
+                               paragraphRanges: layout.paragraphRanges, alternatives: list.pictureAlternatives)
     }
 
     /// The content of global page `index`. A page not laid out yet starts its chapter's

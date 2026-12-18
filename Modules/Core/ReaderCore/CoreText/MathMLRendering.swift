@@ -210,7 +210,7 @@ private enum MathMLTableLatexConverter {
     }
 }
 
-private final class MathMLToLatexJSBridge: Sendable {
+final class MathMLToLatexJSBridge: Sendable {
     static let shared = MathMLToLatexJSBridge()
 
     private struct State {
@@ -225,19 +225,32 @@ private final class MathMLToLatexJSBridge: Sendable {
     private let state = Locked(State())
 
     func convert(_ mathML: String) -> String? {
-        queue.sync {
-            state.withLock { state in
-                guard let context = Self.preparedContext(&state) else { return nil }
-                context.exception = nil
-                let namespace = context.objectForKeyedSubscript("MathMLToLaTeX")
-                let converter = namespace?.objectForKeyedSubscript("MathMLToLaTeX")
-                let value = converter?.invokeMethod("convert", withArguments: [mathML])
-                guard context.exception == nil,
-                      let latex = value?.toString(),
-                      !latex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                else { return nil }
-                return latex
+        queue.sync { convertOnQueue(mathML) }
+    }
+
+    /// `convert` without blocking the caller: the browser engine's chapter preparation
+    /// awaits it on the main actor.
+    func convertOffMain(_ mathML: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: self.convertOnQueue(mathML)) }
+        }
+    }
+
+    private func convertOnQueue(_ mathML: String) -> String? {
+        state.withLock { state in
+            guard let context = Self.preparedContext(&state) else { return nil }
+            context.exception = nil
+            let namespace = context.objectForKeyedSubscript("MathMLToLaTeX")
+            let converter = namespace?.objectForKeyedSubscript("MathMLToLaTeX")
+            let value = converter?.invokeMethod("convert", withArguments: [mathML])
+            if let exception = context.exception {
+                AppLogger.render("[MathML] mathml-to-latex threw \(exception) for \(mathML.prefix(120))")
+                return nil
             }
+            guard let latex = value?.toString(),
+                  !latex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return nil }
+            return latex
         }
     }
 

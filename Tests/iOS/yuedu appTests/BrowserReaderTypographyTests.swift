@@ -189,13 +189,13 @@ struct BrowserReaderTypographyTests {
         settings.regexHighlightConfiguration.customRules[0].lightStyle.decoration.backgroundColorHex = 0xFF0000
         engine.updateRenderSettings(settings)
         engine.applyThemeChange(textColor: .black, backgroundColor: .white)
-        await engine.refreshRegexHighlightAppearanceIfNeeded()
+        await engine.refreshAppearanceRelayoutIfNeeded()
         let changed = try #require(engine.renderSnapshot(forPage: 0))
         #expect(try countGreenPixels(changed) == 0)
         #expect(changed.pngData() != original.pngData())
         settings.regexHighlightConfiguration.isEnabled = false
         engine.updateRenderSettings(settings)
-        await engine.refreshRegexHighlightAppearanceIfNeeded()
+        await engine.refreshAppearanceRelayoutIfNeeded()
         let disabled = try #require(engine.renderSnapshot(forPage: 0))
         #expect(disabled.pngData() != changed.pngData())
         #expect(engine.chapterText(forSpine: 0) == source)

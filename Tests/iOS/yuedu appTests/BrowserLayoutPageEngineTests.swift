@@ -206,13 +206,14 @@ struct BrowserLayoutPageEngineTests {
         #expect(engine.chapterText(forSpine: 0)?.contains("quick brown fox") == true)
     }
 
-    /// The fallback chapters hold a formula: admission still gives MathML to the legacy
-    /// engine (a table with a caption was the example until YueduCoreText 0.35.0 took it).
+    /// The fallback chapters hold a canvas: admission still gives it to the legacy engine
+    /// (a table with a caption was the example until YueduCoreText 0.35.0 took it, a
+    /// formula until the reader drew formulas for 0.39.0).
     @Test func everyPageStartRoundTripsAndTapWalkerAdvances() async throws {
         let (engine, _, _) = await makeEngine(chapters: [
             plainChapter(String(repeating: "每一頁的起點必須屬於該頁，點擊翻頁不能返回原頁。", count: 120)),
             .init(title: "Table fallback", href: "chapter1.xhtml",
-                  html: "<html><body><p>Fallback content</p><math><mi>x</mi></math></body></html>", css: []),
+                  html: "<html><body><p>Fallback content</p><canvas width=\"10\" height=\"10\"></canvas></body></html>", css: []),
             plainChapter(String(repeating: "Browser prose after the fallback chapter. ", count: 60), index: 2)
         ])
         _ = await engine.preloadChapter(at: 1)
@@ -265,7 +266,7 @@ struct BrowserLayoutPageEngineTests {
         let (engine, _, delegate) = await makeEngine(chapters: [
             plainChapter(String(repeating: "Browser has more pages than its legacy test builder. ", count: 120)),
             .init(title: "Fallback", href: "chapter1.xhtml",
-                  html: "<html><body><p>Link destination</p><math><mi>x</mi></math></body></html>", css: [])
+                  html: "<html><body><p>Link destination</p><canvas width=\"10\" height=\"10\"></canvas></body></html>", css: [])
         ])
         _ = await engine.preloadChapter(at: 1)
         let position = CoreTextReadingPosition.chapterStart(1)
@@ -742,13 +743,14 @@ struct BrowserLayoutPageEngineTests {
     /// engine, never re-ensured). Position queries must not start a second
     /// session, and the reader must be able to turn past the diagnostic.
     @Test func browserForcedImageOnlyChapterPublishesDiagnosticPage() async throws {
-        // A chapter that lays out ZERO pages (SVG-only body). The legacy
-        // delegate would render the title placeholder; forced mode must NOT
-        // delegate — it publishes the browser engine's diagnostic page.
+        // A chapter that lays out ZERO pages: a cover whose only picture did not load (a
+        // vector svg until the reader drew those for 0.39.0). The legacy delegate would
+        // render the title placeholder; forced mode must NOT delegate — it publishes the
+        // browser engine's diagnostic page.
         let emptyCover = MockBrowserLayoutResource.Chapter(
             title: "cover",
             href: "c0.xhtml",
-            html: "<html><body><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><rect width=\"100\" height=\"100\"/></svg></body></html>",
+            html: "<html><body><img src=\"missing-cover.png\" alt=\"\"/></body></html>",
             css: []
         )
         let nextChapter = MockBrowserLayoutResource.Chapter(
@@ -780,7 +782,8 @@ struct BrowserLayoutPageEngineTests {
         }
         #expect(page.reason == .imageOnlyDocument)
         #expect(page.spineIndex == 0)
-        #expect(page.unsupportedFeatures.contains(.unsupportedSVG))
+        // Nothing in it was turned away: it has nothing to draw.
+        #expect(page.unsupportedFeatures.isEmpty)
         // The diagnostic counts as exactly ONE page so the reader can turn past.
         #expect(engine.totalPages >= 1)
 

@@ -515,11 +515,13 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
 
     /// What VoiceOver reads for the page currently drawn (`DisplayList.spokenText`): its
     /// source text with a line for each paragraph that starts on it and an ordered list's
-    /// counter where its item starts. A picture's U+FFFC has nothing to say. Listening and
-    /// offsets keep reading the source text.
+    /// counter where its item starts. A picture says nothing, except a formula or svg the
+    /// reader drew, which says its alternative text. Listening and offsets keep reading the
+    /// source text.
     var accessibilityPageText: String {
         displayList.spokenText(pageText: pageSourceText, pageRange: pageSourceRange,
-                               paragraphRanges: textInteraction?.paragraphRanges ?? [])
+                               paragraphRanges: textInteraction?.paragraphRanges ?? [],
+                               alternatives: displayList.pictureAlternatives)
     }
 
     func refreshAccessibility() {

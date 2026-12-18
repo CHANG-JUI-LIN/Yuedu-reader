@@ -1,0 +1,6 @@
+{
+ "title": "S031 Vector pictures",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "PLAN 1-9b: vector SVG, which the engine turned away until the reader could draw it. A picture of several colours with a width and height, one sized by its viewBox alone, a small one in a line of text, shapes filled with currentColor in a coloured paragraph, and one with text. The legacy engine draws each through WebKit, as the reader now does."
+}

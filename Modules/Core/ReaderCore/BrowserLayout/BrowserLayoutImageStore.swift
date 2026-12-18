@@ -1,4 +1,5 @@
 import Foundation
+import YueduCoreText
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -28,5 +29,23 @@ final class BrowserLayoutImageStore: @unchecked Sendable {
     func set(_ image: PlatformImage?, for source: String) {
         guard let image else { return }
         lock.withLock { images[source] = image }
+    }
+}
+
+extension DisplayList {
+    /// What VoiceOver reads for each picture the reader drew for the engine
+    /// (`BrowserExternalEmbedPreparer` puts a formula's or an svg's alternative text on its
+    /// image), by source: `spokenText(…alternatives:)` reads it in place of the picture's U+FFFC.
+    var pictureAlternatives: [String: String] {
+        var alternatives: [String: String] = [:]
+        for case .image(let item) in items where item.source.hasPrefix(BrowserExternalRenderRequest.sourcePrefix) {
+            #if canImport(UIKit)
+            let label = item.image?.accessibilityLabel
+            #else
+            let label = item.image?.accessibilityDescription
+            #endif
+            if let label, !label.isEmpty { alternatives[item.source] = label }
+        }
+        return alternatives
     }
 }

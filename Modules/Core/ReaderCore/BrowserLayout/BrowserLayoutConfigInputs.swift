@@ -68,6 +68,9 @@ struct BrowserLayoutConfigInputs: Sendable {
             bottomJustify: settings.bottomJustify,
             centersSinglePage: centresSinglePage
         )
+        #if os(iOS)
+        configuration.supportedExternalEmbeds = BrowserExternalEmbedPreparer.supportedKinds
+        #endif
         // 繁簡轉換: the chapter is laid out, searched and read aloud converted. The conversion
         // keeps every character's UTF-16 width, so stored positions hold.
         let conversion = settings.textConversion

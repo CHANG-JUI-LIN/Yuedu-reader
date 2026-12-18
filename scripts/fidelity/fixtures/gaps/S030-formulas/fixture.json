@@ -1,0 +1,6 @@
+{
+ "title": "S030 Formulas",
+ "language": "en",
+ "vertical": false,
+ "reproduces": "PLAN 1-9b: MathML, which the engine turned away until the reader could draw it. Inline formulas on a line of text (a fraction, a superscript, a root), a block formula, a table of aligned equations, a formula with alternative text, one in a coloured paragraph and one with a namespace prefix. The legacy engine draws each through iosMath; WebKit lays MathML out itself."
+}

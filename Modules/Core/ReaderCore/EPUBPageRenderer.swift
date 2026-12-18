@@ -232,7 +232,7 @@ final class EPUBPageRenderer: ObservableObject {
                     backgroundColor: request.settings.backgroundColor
                 )
                 if let browser = engine as? BrowserLayoutPageEngine {
-                    await browser.refreshRegexHighlightAppearanceIfNeeded()
+                    await browser.refreshAppearanceRelayoutIfNeeded()
                 }
                 coverage = RefreshRevisionCoverage(
                     layout: nil,
