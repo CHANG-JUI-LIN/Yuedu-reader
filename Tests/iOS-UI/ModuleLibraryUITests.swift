@@ -304,5 +304,12 @@ final class ModuleLibraryUITests: XCTestCase {
         let knob = module.switches.firstMatch
         (knob.exists ? knob : module).coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertEqual(module.value as? String, "0", app.debugDescription)
+
+        // FB-336: back to 網路設定 and in again shows what was saved, not what the page first showed.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(sources.waitForExistence(timeout: 5), app.debugDescription)
+        sources.tap()
+        XCTAssertTrue(module.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(module.value as? String, "0", "re-entering shows the saved check")
     }
 }

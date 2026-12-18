@@ -3,32 +3,40 @@ import SwiftUI
 /// 設定 → 網路設定 → 資料來源 (Phase 6h): the places 自動補齊書籍資料 asks, as Emby's
 /// 中繼資料下載器 (maintainer, 2026-10-15) — each checked or not, dragged into priority order.
 /// Every change is saved at once, and the filler starts again with it (`MetadataFillCoordinator`).
+/// The list reads and writes the store itself, never a copy: a copy taken when the parent
+/// built its link went stale once saved, and the next push showed it (FB-336).
 struct MetadataFillSourcesView: View {
     @ObservedObject private var orderStore: MetadataFillOrderStore
     @ObservedObject private var modules: RuleModuleLibrary
-    @State private var order: MetadataFillOrder
 
     init(orderStore: MetadataFillOrderStore? = nil, modules: RuleModuleLibrary? = nil) {
-        let orderStore = orderStore ?? .shared
-        let modules = modules ?? .shared
-        self.orderStore = orderStore
-        self.modules = modules
-        _order = State(initialValue: orderStore.order(modules: modules.fillingModules.map(\.id)))
+        self.orderStore = orderStore ?? .shared
+        self.modules = modules ?? .shared
     }
 
     private var moduleIDs: [String] { modules.fillingModules.map(\.id) }
 
+    private var order: MetadataFillOrder { orderStore.order(modules: moduleIDs) }
+
+    private var orderBinding: Binding<MetadataFillOrder> {
+        Binding(get: { order }, set: { save($0) })
+    }
+
     var body: some View {
         List {
             Section {
-                ForEach($order.entries) { $entry in
+                ForEach(orderBinding.entries) { $entry in
                     Toggle(name(of: entry.place), isOn: $entry.isEnabled)
                         .accessibilityIdentifier("metadataFill.place.\(entry.place.storageKey)")
                         // Reordering without dragging (VoiceOver, Switch Control).
                         .accessibilityAction(named: localized("上移")) { move(entry.place, by: -1) }
                         .accessibilityAction(named: localized("下移")) { move(entry.place, by: 1) }
                 }
-                .onMove { from, to in order.entries.move(fromOffsets: from, toOffset: to) }
+                .onMove { from, to in
+                    var order = order
+                    order.entries.move(fromOffsets: from, toOffset: to)
+                    save(order)
+                }
             } footer: {
                 Text(localized("排在前面的先補，只補還空著的欄位；取消勾選不會刪掉已經補上的資料。"))
                     .dsSectionFooter()
@@ -42,11 +50,11 @@ struct MetadataFillSourcesView: View {
         .navigationTitle(localized("資料來源"))
         .toolbarTitleDisplayMode(.inline)
         .task { await modules.loadIfNeeded() }
-        .onChange(of: moduleIDs) { _, ids in order = orderStore.order(modules: ids) }
-        .onChange(of: order) { _, order in
-            guard order != orderStore.order(modules: moduleIDs) else { return }
-            orderStore.save(order)
-        }
+    }
+
+    private func save(_ order: MetadataFillOrder) {
+        guard order != self.order else { return }
+        orderStore.save(order)
     }
 
     private func name(of place: MetadataFillPlace) -> String {
@@ -60,7 +68,9 @@ struct MetadataFillSourcesView: View {
         guard let index = order.entries.firstIndex(where: { $0.place == place }) else { return }
         let target = index + offset
         guard order.entries.indices.contains(target) else { return }
+        var order = order
         order.entries.swapAt(index, target)
+        save(order)
     }
 }
 
