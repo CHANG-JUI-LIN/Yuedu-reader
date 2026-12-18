@@ -1,0 +1,6 @@
+{
+ "title": "S037 ルビと外字",
+ "language": "ja",
+ "vertical": false,
+ "reproduces": "PLAN 1-9d batch four: ruby holding pictures, which admission turns away in either writing mode (HorizontalRubySupport counts img as structure). A gaiji picture, 1em square, as a ruby's whole base; a base of text and a gaiji; the second base of a group ruby a gaiji; a gaiji inside the rt; an rtc after an rt, whose text WebKit 27.2 lays on the line as base text; and, for comparison, a gaiji on a line outside any ruby."
+}

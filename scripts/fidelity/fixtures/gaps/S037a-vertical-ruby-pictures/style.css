@@ -1,0 +1,8 @@
+html {
+  writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+  -epub-writing-mode: vertical-rl;
+}
+p { margin: 0; line-height: 1.75; }
+img.gaiji { width: 1em; height: 1em; }
+.tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }

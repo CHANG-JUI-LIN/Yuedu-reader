@@ -306,6 +306,27 @@ tags: [yuedu, browser-layout, fidelity-loop]
   - 表格的區塊方向尺寸比列大時，WebKit 把列撐滿，引擎不撐
 - 狀態：未做
 
+### S037 — ruby 裡的外字圖片、rtc（橫排；直排 S037a）
+- 測試書：[`S037-ruby-pictures`](../../../scripts/fidelity/fixtures/gaps/S037-ruby-pictures/)（橫排）、[`S037a-vertical-ruby-pictures`](../../../scripts/fidelity/fixtures/gaps/S037a-vertical-ruby-pictures/)（直排，加上親文字與讀音裡的縱中橫）。外字當整個親文字、文字加外字、團體 ruby 的第二個親文字是外字、讀音裡的外字、`rtc`、ruby 外的外字
+- 原因：ruby 只收文字。親文字或讀音裡有 `img`、有 `rtc`、直排 ruby 裡有縱中橫，整章回退
+- 改前（run `s6-0430-s037`，scorer 6，套件 0.43.0 的內容）：S037 75.9、S037a 74.2，舊引擎
+- 看到的事（WebKit iOS 27.2）：親文字的外字照行內圖片排在親文字的行上；讀音裡的外字照讀音的字級（`1em` 是讀音的 8.5px）；`rtc` 不排成第二層讀音，它的字照本文大小排在 ruby 後面（WebKit 把 `rtc` 當普通行內元素）；親文字和讀音裡的縱中橫各自合成一格
+- 修法（PLAN 1-9d 第四批，套件 0.44.0）：親文字與讀音都收外字圖片（親文字的圖片佔一個原文字元，載不到時 ruby 的範圍照樣含它；讀音裡的圖片沒有原文字元，含圖片或圖片沒載到的讀音不當朗讀提示）；親文字與讀音裡的縱中橫各畫成一格，親文字的格子帶一個著重號；最後一個 `rt` 之後的內容（含 `rtc`）當本文排在 ruby 後面，那裡的全形空白、不換行空白是原文字元。`rt` 前面的 `rtc`、讀音後還有字的內層 ruby、合成整個 ruby 元素的縱中橫、只有空白的親文字或讀音仍拒收；宿主代畫的 MathML／SVG 圖片不收進 ruby
+- 改後（run `s6-ruby-d`，scorer 6）：S037 96.4、S037a 97.5，走新引擎
+- 還差的（既有、不是這批造成的）：
+  - ruby 行比 WebKit 矮：每個 ruby 行 WebKit 長高 8.12，引擎 4.12（親文字的外字行 6.12）；看起來是親文字字型的上緣差約 2、讀音盒子的高度差約 2。S001o 的 ruby 行也矮 4–10。原因待查
+  - 讀音比親文字短時，WebKit 把讀音分散在親文字上（`ruby-align` 初始值 `space-around`），引擎置中
+- 狀態：**已改走新引擎**（套件 0.44.0）
+
+### S038 — 直排的 flex 與定位
+- 測試書：[`S038-vertical-flex-and-positions`](../../../scripts/fidelity/fixtures/gaps/S038-vertical-flex-and-positions/)：第 1 章是 S019 轉成直排；第 2 章定位面板裡用右上、右下、右上加高度、左上釘住的框
+- 原因：`FlexSupport` 和 `PositionSupport` 只收橫排；定位也只收用 `top` 釘住的框
+- 改前（run `s6-0430-s037`）：60.6（44.5／76.8），舊引擎
+- 修法（PLAN 1-9d 第四批，套件 0.44.0）：直排的 flex 用和橫排相同的項目規則，在轉置的軸上排（橫列沿欄往下、直欄由右到左）；直排定位照轉置的軸判斷（`right`／`left` 橫跨頁面、`top`／`bottom` 沿欄）；用 `bottom`（直排是 `left`）釘住的框在包含塊高度定案後再放，限它是塊裡最後一個顯示的框；`top` 加 `bottom` 沒有高度的框撐在兩邊之間，裡面用 `bottom` 釘住的框照撐開的高度放；只釘一邊的框縮到內容，可用寬度扣掉它釘的那一側。橫排也一起得到：直欄裡 `flex-basis` 當項目高度、上述的 `bottom` 規則與縮寬；准入改拒收定高（直排是定寬）的換行直欄、`top`／`bottom` 任一邊的百分比（含 `calc()` 裡的）
+- 改後（run `s6-ruby-d`）：83.6（第 1 章 44.5 → 71.2、第 2 章 76.8 → 95.9），走新引擎
+- 還差的：第 1 章拉伸的圖片 WebKit 是 1164×776、超出頁寬，引擎照一頁的範圍縮（`pictureBlockLimit`，刻意不讓圖片切成兩半），這是刻意的差；flex 項目排完後被拉伸時，裡面用 `bottom` 釘住的框不跟著重放（審查記下、沒修）
+- 狀態：**已改走新引擎**（套件 0.44.0）
+
 還沒細查的：flex／grid 與 `position`（orv 10 章、game-designer:10）；整頁背景圖的大小與位置（guimi:64、redchamber:305）；行內小圖相對容器左移沒有生效（game-designer:58）；版面相關的 `@media`（寬度查詢）求值。
 
 ## 分頁模式

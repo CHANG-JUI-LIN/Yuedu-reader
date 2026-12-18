@@ -1,0 +1,45 @@
+html { writing-mode: vertical-rl; -webkit-writing-mode: vertical-rl; -epub-writing-mode: vertical-rl; }
+body { margin: 0; padding: 0; }
+h2 { font-size: 1em; margin: 0 1em 0 0.3em; }
+p { margin: 0; }
+.f { display: flex; margin-left: 0.6em; }
+.f > * { background: #dde; }
+.between { justify-content: space-between; }
+.around { justify-content: space-around; }
+.evenly { justify-content: space-evenly; }
+.center { justify-content: center; }
+.end { justify-content: flex-end; }
+.gap { gap: 1em; }
+.grow > * { flex: 1; }
+.grow1 > .g { flex-grow: 1; }
+.sized > .a { height: 5em; }
+.sized > .b { flex-basis: 30%; }
+.sized > .c { height: 40%; box-sizing: border-box; padding: 0.5em 0; }
+.noshrink > .label { flex-shrink: 0; }
+.wrap { flex-wrap: wrap; gap: 0.4em 0.8em; }
+.wrap > * { height: 7em; }
+.tags { flex-wrap: wrap; gap: 0.3em; }
+.tags > span { padding: 0.5em 0.1em; border: 1px solid #99a; border-radius: 0.3em; }
+.acenter { align-items: center; }
+.aend { align-items: flex-end; }
+.astart { align-items: flex-start; }
+.self-end { align-self: flex-end; }
+.push { margin-top: auto; }
+.col { flex-direction: column; }
+.col > p { margin: 0 0.5em; }
+.ccenter { flex-direction: column; align-items: center; }
+.tall { flex-direction: column; width: 10em; justify-content: center; align-items: center; border: 1px solid #99a; }
+.tallbetween { flex-direction: column; width: 8em; justify-content: space-between; border: 1px solid #99a; }
+.rowtall { width: 5em; align-items: center; justify-content: center; border: 1px solid #99a; }
+.nested > .side { flex: 0 0 4em; }
+.nested > .main { flex: 1; display: flex; flex-direction: column; align-items: flex-end; }
+.iflex { display: inline-flex; gap: 0.5em; background: #eed; }
+.card { padding: 0.5em; border: 1px solid #99a; gap: 0.8em; }
+.card > .text { flex: 1; }
+.panel { position: relative; margin-left: 1em; padding: 2em 1em; border: 1px solid #99a; }
+.panel > p { background: #eef; }
+.pin { position: absolute; background: #dde; padding: 0.2em; }
+.tr { top: 0.5em; right: 0.5em; }
+.br { bottom: 0.5em; right: 0.5em; }
+.trw { top: 3em; right: 3em; height: 6em; }
+.tl { top: 0.5em; left: 0.5em; }

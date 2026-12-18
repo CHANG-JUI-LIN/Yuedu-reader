@@ -82,16 +82,13 @@ struct AozoraEngineParityTests {
         #expect(xhtml.filter(Self.holdsNestedRuby).count == 1, "the fixture's chapter with readings on both sides")
         #expect(xhtml.filter(Self.holdsRubyOverFigure).count == 1, "the fixture's chapter with a ruby over a figure")
         try await Self.expectPlannedText(in: session, chapters: chapters, spines: Array(chapters.indices),
-                                         figures: { Self.figureCount(in: xhtml[$0]) },
-                                         legacyRuby: { Self.holdsRubyOverFigure(xhtml[$0]) }, mode: mode, label: "fixture")
+                                         figures: { Self.figureCount(in: xhtml[$0]) }, mode: mode, label: "fixture")
     }
 
-    /// Legacy, and BrowserAuto's paged and scroll layouts wherever it lays the chapter
-    /// out, read each listed chapter as its planned text. `figures` gives a chapter's
-    /// `<img>` count, and `legacyRuby` whether its ruby sends it to legacy.
+    /// Legacy, and BrowserAuto's paged and scroll layouts, read each listed chapter as
+    /// its planned text. `figures` gives a chapter's `<img>` count.
     static func expectPlannedText(in session: PublicationSession, chapters: [AozoraChapter], spines: [Int],
-                                  figures: (Int) -> Int, legacyRuby: (Int) -> Bool,
-                                  mode: ReaderWritingMode, label: String) async throws {
+                                  figures: (Int) -> Int, mode: ReaderWritingMode, label: String) async throws {
         let size = CGSize(width: 320, height: 480)
         let settings = EPUBTestFixtures.renderSettings(writingMode: mode)
         let builder = EPUBAttributedStringBuilder(session: session, renderSize: size)
@@ -113,10 +110,8 @@ struct AozoraEngineParityTests {
             let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
             _ = await engine.preloadChapter(at: spine)
             // The engine choice: BrowserAuto in both writing modes, figures and all (since
-            // YueduCoreText 0.16), except for a chapter with a ruby it does not lay out.
-            let expectsBrowser = !legacyRuby(spine)
-            #expect(engine.choice(for: spine)?.isBrowser == expectsBrowser, "\(place)")
-            guard expectsBrowser else { continue }
+            // YueduCoreText 0.16), a figure in a ruby's base too (since 0.44).
+            #expect(engine.choice(for: spine)?.isBrowser == true, "\(place)")
             guard let paged = engine.testLayout(for: spine) else {
                 Issue.record("no BrowserAuto paged layout for \(place)")
                 continue
@@ -195,8 +190,8 @@ struct AozoraEngineParityTests {
         xhtml.components(separatedBy: "<img ").count - 1
     }
 
-    /// Whether a chapter holds a ruby over a figure, which BrowserAuto does not lay out
-    /// (`HorizontalRubySupport`: a ruby's base is text), so the chapter goes to legacy.
+    /// Whether a chapter holds a ruby over a figure: a gaiji as a ruby's base, which
+    /// BrowserAuto lays out since YueduCoreText 0.44.
     nonisolated static func holdsRubyOverFigure(_ xhtml: String) -> Bool { rubyContents(xhtml).figure }
 
     /// Whether a chapter holds a ruby inside a ruby: a word with readings on both sides.

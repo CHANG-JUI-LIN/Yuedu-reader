@@ -1,0 +1,6 @@
+{
+ "title": "S038 直排的 flex 與定位",
+ "language": "zh-Hant",
+ "vertical": true,
+ "reproduces": "PLAN 1-9d: a flex container of several items, and an absolutely positioned box, in a vertical-rl chapter send it to Legacy (FlexSupport and PositionSupport admit horizontal text only). Chapter 1 is S019 turned: a row runs down the column and a column runs right to left, each physical size and margin written on the side it takes in vertical text. Chapter 2: boxes pinned inside a positioned panel by top and right, by bottom and right, by top, right and a width, and one by top and left."
+}

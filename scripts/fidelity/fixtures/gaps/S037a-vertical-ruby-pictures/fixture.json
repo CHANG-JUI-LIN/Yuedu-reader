@@ -1,0 +1,6 @@
+{
+ "title": "S037a ルビと外字（縦書き）",
+ "language": "ja",
+ "vertical": true,
+ "reproduces": "S037 in vertical-rl, and authored 縦中横 in a ruby, which vertical admission turns away (VerticalTextSupport): a combined run as a ruby's base, and one inside the rt. See S037."
+}

@@ -396,8 +396,7 @@ struct AozoraCorpusTests {
             for spine in spines { xhtml[spine] = AozoraXHTMLWriter.document(for: chapters[spine], in: document, images: [:]) }
             try await AozoraEngineParityTests.expectPlannedText(
                 in: session, chapters: chapters, spines: spines,
-                figures: { AozoraEngineParityTests.figureCount(in: xhtml[$0] ?? "") },
-                legacyRuby: { AozoraEngineParityTests.holdsRubyOverFigure(xhtml[$0] ?? "") }, mode: mode, label: work.path)
+                figures: { AozoraEngineParityTests.figureCount(in: xhtml[$0] ?? "") }, mode: mode, label: work.path)
             checked += spines.count
             print("""
                 ⟐ parity \(mode): \(work.path), chosen for \(Self.coverageCriteria[criterion]) \
