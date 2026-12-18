@@ -1,6 +1,6 @@
 ---
 title: 渲染相似度的已知差距
-updated: 2026-12-17
+updated: 2026-12-18
 tags: [yuedu, browser-layout, fidelity-loop]
 ---
 
@@ -31,7 +31,7 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 完成的樣子：mahabharata ≥ 80，行數和對照組一致
 - **2026-12-16：YueduCoreText 0.34.0 修好。** 行內盒的左右 margin 在行上佔位、不畫東西；padding、border 在縮成內容寬（浮動、inline-block、首字下沉）和 flex 最小寬裡照佔的寬算（原本量成 U+FFFC 的字形）；盒子邊緣在字中間、或在不換行的文字裡，不開斷行點。Mahabharata 78.8 → 99.0（dev 80.6 → 99.2，holdout 75.8 → 98.7），其他 35 本分數不變（只有 game-designer:58 降 0.1：有 margin 的行內盒現在佔位，46 段字右移 1.9–3.8 點；對照 WebKit，有一段更接近（43 → 45.5，WebKit 48）、有一段更遠（63.1 → 65.0，WebKit 64），其他的本來就差約 28 點，原因沒查）。測試書 61.4 → 81.9：margin 的位置和 WebKit 一樣（第一行 x 42、續行 93），剩下的是斷行——見下一條
 - 還沒做：負的 margin 當 0；沒有內容的行內盒，它的 margin 不佔位；寬度 0 的文字片段可能和旁邊比它高的圖分在兩頁
-- 量法的問題（要問使用者，沒改）：ORACLE.md 的 WebKit 樣式把根元素設成 `font-family: "PingFang SC"`，但引擎從 2026-10-06（套件 `818552c`）起，沒有作者字型的西文用系統字型（SF）。所以沒指定字型的英文，WebKit 用 PingFang 的西文、我們用 SF，寬度不同。測試書的 "The river kept its counsel" 在 WebKit 是 200.14 點、可用寬 197，所以折行；SF 放得下。Mahabharata 的 CSS 也沒有字型，但它的行很短，不受影響
+- 量法的問題（2026-12-18 已解決，見下一條）：ORACLE.md 的 WebKit 樣式把根元素設成 `font-family: "PingFang SC"`，但引擎從 2026-10-06（套件 `818552c`）起，沒有作者字型的西文用系統字型（SF）。所以沒指定字型的英文，WebKit 用 PingFang 的西文、我們用 SF，寬度不同。測試書的 "The river kept its counsel" 在 WebKit 是 200.14 點、可用寬 197，所以折行；SF 放得下。Mahabharata 的 CSS 也沒有字型，但它的行很短，不受影響
 
 ### S003 — 根元素 `html` 的背景沒有鋪到整個畫面（kusamakura 65.3）
 - 測試書：[`s003-root-background`](../../../scripts/fidelity/fixtures/gaps/S003-root-background/)（`gaps-2026-10-25`：85.1，`html` 的背景整頁都沒畫，畫面分 71.7；另外扣的 font-size 是 `<h2>`，屬於 S011）
@@ -173,6 +173,7 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 看到的事：S002 的第一版修正讓 harry-potter 的章名圖跑到下一頁：`<br/> <span class="img0"> <img/> </span><br/>`，`.img0` 有 margin。圖前面的空白自己排成一行，留在前一頁，圖去了下一頁。WebKit 把貼著盒子邊緣、在行首或行尾的空白一起拿掉（CSS Text 3 §4.1.2）
 - **2026-12-16：YueduCoreText 0.34.0 修好。** 開頭的盒子後面的空白、行尾盒子結束前的空白都拿掉，盒子的 margin、padding、border 跟著文字走；置中、靠右的行照拿掉後的寬度對齊。測試書 97.5 → 98.2；普查裡 harry-potter 橫拿 12 章各少一頁，0.33.0 畫到頁外的 35 段字回到頁內
 - 還沒做（codex 審查的建議，記下不擋）：flex 最小寬在 CJK、圖片或 inline-block 旁邊的 margin 照斷行點算（`FlexLayout.swift` 570–574）
+- **2026-12-18：量法第 5 版**（使用者選定：參考頁的中日韓字元用蘋方、其他用系統字型，見 [`reports/scorer5-baseline-2026-12-18.md`](reports/scorer5-baseline-2026-12-18.md)）。同一份 0.38.0 程式碼，測試書 81.9 → 98.7（run `s5-gaps`）：WebKit 的西文也用 SF，"The river kept its counsel" 不再折行。剩下的扣分在行首位置與行內盒的邊緣
 
 ### S025 — 表格的標題、欄元素、跨列、巢狀表格、有列的 inline-table
 - 測試書：[`S025-table-structures`](../../../scripts/fidelity/fixtures/gaps/S025-table-structures/)（`tables-before3`，0.34.0）。一章一種寫法，因為准入是整章判斷：第 1 章欄元素（百分比、長度、`span=2`）71.3；第 2 章表格下方的標題、比表格寬的標題 24.7（舊引擎）；第 3 章跨三列而且比三列高的格子、跨出列群組的 rowspan 35.1（舊引擎）；第 4 章格子裡的表格 26.8（舊引擎）；第 5 章文字行裡有兩列的 inline-table 48.9（舊引擎）；第 6 章合併邊框裡的跨列、條紋列旁的跨列格子、只有一個跨列格子的列 36.1（舊引擎）
@@ -216,6 +217,54 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 樣本：S029（英文書，`lang="en"`）
 - 結果：測試書 86.2 → 95.1（run `gaps-0380b`）
 - 狀態：**已修好**（套件 0.38.0）
+
+
+### S030 — MathML 公式
+- 測試書：[`S030-formulas`](../../../scripts/fidelity/fixtures/gaps/S030-formulas/)：行內公式（分數、上標、根號）、區塊公式、`mtable` 對齊的兩條式子、有替代文字的公式、紅字段落裡的公式、帶命名空間前綴的 `m:math`
+- 改前（run `s5-embeds-before`，scorer 5，套件 0.39.0 不宣告支援）：53.7，舊引擎（准入拒收 mathml）
+- 修法（PLAN 1-9b，套件 0.39.0、App `6e11c915`）：引擎把公式當成一張外部圖片排版，佔 1 個 U+FFFC；App 宣告支援後，把 MathML 轉成 LaTeX、用 iosMath 照段落的字級與文字顏色畫成圖，VoiceOver 讀 `alttext` 或公式的文字。換主題時重畫顏色。畫失敗的公式畫成它的文字，log 記 `[MathEmbed]`
+- 改後（run `s5-gaps`）：66.6，走新引擎；9 個公式都畫成圖（log 沒有 `[MathEmbed]`）
+- 還差的（看參考頁對照）：
+  - `display="block"` 的公式 WebKit 置中，引擎靠左（套件：區塊公式的圖要在行內置中）
+  - `mtable` 的兩條式子 WebKit 照欄對齊等號，iosMath 畫成各自靠左
+  - 字型：iosMath 用 Latin Modern，WebKit 用 STIX Two Math，字形較細、較小；這是畫面分（47.6）的主要扣分
+- 已知限制（0.39.0 第二輪 codex 審查，記下不擋）：行內盒裡的區塊圖片（`<p>甲<span><math display="block"/></span>乙</p>`、或 span 裡 `display: block` 的 `img`）仍排在行上。`collectInline` 先把每個 `img` 送進 `appendImageRun`，才檢查要不要拆開行內盒；`img` 在 0.39.0 之前就是這樣
+- Mac：Mac 版不宣告支援（iosMath 只有 UIKit），有公式的章節顯示「目前無法在 Mac 上顯示這一章」（`Reader.ChapterNotOnMac`），不是設計文件原本寫的失敗占位圖
+- 狀態：**已改走新引擎**（套件 0.39.0）；上面三項未做
+
+### S031 — 有向量內容的 SVG
+- 測試書：[`S031-vector-svg`](../../../scripts/fidelity/fixtures/gaps/S031-vector-svg/)：有寬高的多色圖、只有 `viewBox` 的橫幅、行內的小圖、用 `currentColor` 的藍字段落、有 `<text>` 的圖
+- 改前（run `s5-embeds-before`）：61.4，舊引擎（准入拒收 unsupported-svg）
+- 修法（PLAN 1-9b，同 S030）：只有向量內容的 `<svg>` 當成外部圖片；App 在根元素的 `style` 前面插入段落的文字顏色（`currentColor` 才會照段落），用 WebKit 畫成圖。畫失敗時 log 記 `[SVGEmbed]`。只包一張點陣圖的 `<svg>`（封面）和空的 `<svg>` 照舊由引擎自己處理
+- 改後（run `s5-gaps`）：91.1，走新引擎；5 張都畫成圖（log 沒有 `[SVGEmbed]`）
+- 還差的：
+  - 只有 `viewBox`、沒有 `width` 的 `<svg>`，WebKit 寬度是容器的 100%，引擎用 `viewBox` 的寬（300）當原始寬度（套件）
+  - `<text>` 沒寫字型時 WebKit 繼承段落的字型，App 單獨畫 SVG，用 WebKit 的預設襯線字（App：插入顏色時一起插入段落的 `font-family`）
+- 狀態：**已改走新引擎**（套件 0.39.0）；上面兩項未做
+
+### S032 — 嵌入內容：`audio`、`iframe`、`object`、`embed`、`canvas`
+- 測試書：[`S032-embedded-content`](../../../scripts/fidelity/fixtures/gaps/S032-embedded-content/)：第 1 章有 `controls` 的 `audio`；第 2 章直接指向影片檔的 `iframe`；第 3 章指向網頁的 `iframe` 與 1×1 的追蹤框；第 4 章圖片類型的 `object`／`embed`、PDF 的 `embed`、後備內容；第 5 章 `canvas`
+- 改前（run `s6-0390-gaps2`，scorer 6，套件 0.39.0）：46.2（各章 19.1–65.4），舊引擎（准入拒收 iframe／object／embed／canvas／audio）
+- 修法（PLAN 1-9c，套件 0.40.0）：照 WKWebView iOS 27.2 關掉內容腳本時的排法：`audio controls` 是 250×31 的控制列（灰底圓角、播放鍵、00:00、軌道與圓鈕，照截圖量的位置與顏色畫）；`iframe` 是 2px inset 邊框的框，內容 300×150 或照 `width`／`height`／CSS；圖片類型的 `object`／`embed` 是那張圖；其他 `object` 顯示後備內容，沒有就是空框；`canvas` 是空框。App 宣告 `supportedMediaKinds = [.video, .audio, .webPage]`：有來源的 `audio`、指向影片的 `iframe` 畫成播放卡，指向網頁的 `iframe` 畫成網頁卡，點了才載入（`InlineLiveViewHost`）。太暗的 inset／outset 邊框照 WebKit 亮一次、亮兩次（黑色是 84／168），這條是全域的
+- 改後（run `s6-0400-gaps`，scorer 6）：99.9（各章 99.8–100.0）；發佈後 run `release-0400`：語料 567 章和候選版每章分數相同，走新引擎
+- 量法（擷取第 4 版、評分第 6 版，維護者 2026-12-18 同意）：參考頁的 `object` 檔名讀 `data`、顯示後備內容的 `object` 照文字量；引擎畫的卡片沒有檔名、照順序配；`iframe` 框裡和碰到框裡的格子不比顏色（參考頁載不到框裡的網頁，引擎畫卡片）
+- 還差的：
+  - `object type="application/pdf"`（有 `data`）：WebKit 畫 300×120 的框、不顯示後備內容；引擎顯示後備內容
+  - `iframe` 指向書裡的相對路徑 xhtml：引擎畫空框，WebKit 會載入那一頁（測試書沒有這種寫法）
+- 狀態：**已改走新引擎**（套件 0.40.0）；上面兩項未做
+
+### 中文裡的英文與相鄰標點：引擎比 WebKit 寬或窄一點（orv:9）
+- 看到的事：參考頁的西文改用系統字型（評分第 5 版）、中文旁的引號改用蘋方（擷取第 4、5 版）之後，orv:9 的參考頁和引擎在兩處斷行不同，後面整章錯開一行，背景框對不上（run `x5-zh`：排版分 99.9、畫面分 91.1；評分第 4 版時 97.5）。引擎在 0.38.0 和 0.39.0 排出的位置完全相同，分數下降是參考頁換字型造成的，不是退步
+- 原因一：CoreText 在蘋方的漢字中間夾一段系統字型的英文時，自動多加 1/8 em（17px 時「五百Coin购买」多 2.13），文字沒標語言或標中文都加，標英文才不加；WebKit 不加。「我之前给了鬼怪五百Coin购买“艾拉树林的」引擎 317.86、WebKit 放進 316 的行裡（前半句引擎 223.73、WebKit 221.8）
+- 原因二：`CJKTypography.applySpacing` 照 CLREQ 把括號類標點和相鄰標點的 2 em 縮成 1.5 em（「。”」少 0.63）；WebKit 不擠。「吃完。”我反复强调着，“不然一定会后悔的。”」WebKit 350.4、可用寬 350，折成兩行；引擎 348.5、放得下
+- 引擎的字型選擇和 WebKit 一樣（暫時探針：`applyFonts` 之後「“对，还有剩。”」120.26，WebKit 120.3）
+- 要決定的事：兩個都是排版習慣（中英之間留空、標點擠壓）和 WebKit 不同，不是錯字或錯位。照 WebKit 就要關掉 CoreText 的自動間距、拿掉 CLREQ 擠壓；0.39.0 以前就是這樣，不是 1-9c 造成的
+- 狀態：未做
+
+### 上標裡的註腳圖示沒有撐高那一行（orv:15）
+- 看到的事：orv:15 第 55 段「……受到“概然性<sup><a class="duokan-footnote"><img src="note.webp"/></a></sup>”的制約了吗？」，WebKit 把有上標圖示的那一行撐高，行距 27.8（其他行 22.1）；引擎照一般行距排，之後每行比參考頁高 3.3–4.1。擷取第 4 版的斷行和引擎一致後，這個不到一行的差照文字對齊補不掉，背景框上下緣各錯一列格子（`scorer6-baseline-2026-12-18.md`）
+- 原因：`vertical-align: super` 抬高的行內圖片應該照 CSS 2.1 §10.8 加高行框，引擎沒有算進去（待查是上標的抬高量還是圖片的高度沒算）
+- 狀態：未做
 
 還沒細查的：flex／grid 與 `position`（orv 10 章、game-designer:10）；整頁背景圖的大小與位置（guimi:64、redchamber:305）；行內小圖相對容器左移沒有生效（game-designer:58）；版面相關的 `@media`（寬度查詢）求值。
 

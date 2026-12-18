@@ -38,7 +38,7 @@ PLAN 1-9b（MathML、有向量內容的 SVG）與 1-9c（`iframe`、`object`、`
 5. 失敗：記 `AppLogger`（章節、節點、階段、截短的內容），畫 `[替代文字]` 或 `[公式]` 的占位圖，原文仍佔 1 個字元。整章不會因此變成錯誤頁。不另做第二條渲染路徑：iosMath 失敗時不改用 WebView，先看實際失敗率再決定。
 6. 每一步都檢查 `Task.isCancelled` 和 `isCurrentWork(generation)`。
 7. 深色模式：分頁模式切主題時不重排，只換文字色；點陣化的公式和 SVG 不會跟著換，會變成深底黑字。章節排版時記下有沒有用主題文字色的外部圖；切主題時只重排這些章。
-8. Mac：iosMath 只支援 UIKit。Mac 版先用失敗占位圖，並在 log 記下原因。
+8. Mac：iosMath 只支援 UIKit。原本打算 Mac 版用失敗占位圖；實作時 Mac 版不宣告支援（`supportedExternalEmbeds` 只在 iOS 設定），所以有公式或向量 SVG 的章節在 Mac 上照准入規則顯示「目前無法在 Mac 上顯示這一章」（`Reader.ChapterNotOnMac`）。Mac 版要畫這兩種圖是另一步（PLAN 1-9b 的後續）。
 
 ## 和 Gemini 方案的比較
 
@@ -89,4 +89,12 @@ PLAN 1-9b（MathML、有向量內容的 SVG）與 1-9c（`iframe`、`object`、`
   - 取消；
   - 分頁與捲動一致；
   - 分頁模式切深色後公式換色。
-- 量測：語料（36 本）和使用者的 EPUB 資料夾都沒有公式、向量 SVG、`iframe`／`object`／`embed`／`canvas` 或有 `controls` 的 `audio`（2026-12-18 掃過；語料裡的 `<svg>` 都只包一張封面圖，0.24.0 起就走新引擎），所以語料分數不會動，證據只能來自測試書：行內與區塊公式、多色與 `currentColor` 的 SVG、`audio controls`、四種 `iframe`／`object`。先在舊引擎量「改前」分數，門檻是不低於舊引擎。這一步排在 Q2（參考頁改系統字型並重定基準）之後，測試書才不用量兩次。
+- 量測：語料（36 本）和使用者的 EPUB 資料夾都沒有公式、向量 SVG、`iframe`／`object`／`embed`／`canvas` 或有 `controls` 的 `audio`（2026-12-18 掃過；語料裡的 `<svg>` 只有鬼吹燈（book-c0e3d541）的 10 個空 `<svg>`：沒有可畫的內容也沒有圖，引擎照舊自己處理，不送給 App 畫），所以語料分數不會動，證據只能來自測試書：行內與區塊公式、多色與 `currentColor` 的 SVG、`audio controls`、四種 `iframe`／`object`。先在舊引擎量「改前」分數，門檻是不低於舊引擎。這一步排在 Q2（參考頁改系統字型並重定基準）之後，測試書才不用量兩次。
+
+## 結果（1-9b，2026-12-18）
+
+- 套件 0.39.0（發佈）：公式與向量 SVG 當成外部圖片排版；`supportedExternalEmbeds` 預設空時，App 測試語料 13,841 章在三種頁面尺寸（41,523 個版面）和 0.38.0 每頁相同。
+- App `6e11c915`：iOS 宣告支援兩種；公式 MathML → LaTeX → iosMath，SVG 插入文字顏色後用 WebKit 畫；分頁與捲動共用同一份圖；換主題時只重排用到主題文字色的章。
+- 測試書（scorer 5）：S030 公式 53.7（舊引擎）→ 66.6（新引擎），S031 向量 SVG 61.4（舊引擎）→ 91.1（新引擎），log 沒有 `[MathEmbed]`／`[SVGEmbed]`（run `s5-embeds-before` → `s5-gaps`）。還差的見 GAPS S030、S031。
+- 沒做的驗證：在 App 裡切淺色／深色看公式換色（模擬器面板的使用權沒有人回應），只有單元測試 `themeChangeRedrawsAFormula` 比對淺色與深色的像素。
+
