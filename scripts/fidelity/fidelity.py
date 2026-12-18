@@ -14,6 +14,7 @@ import functools
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -32,7 +33,7 @@ DEFAULT_OUT = Path.home() / "Library" / "Caches" / "YueduFidelity"
 
 # Scoring constants. Changing any of them changes what a score means: bump
 # SCORER_VERSION and re-record the baseline (ORACLE.md, "Changing the oracle").
-SCORER_VERSION = 5
+SCORER_VERSION = 6
 PASS_SCORE = 80.0
 ALERT_SCORE = 60.0
 ITEM_WEIGHTS = {"lines": 0.30, "horizontal": 0.25, "vertical": 0.25, "typography": 0.20}
@@ -502,7 +503,9 @@ class Side:
             self.first_character.append(low)
         self.boxes = [self.box(f) for f in self.fragments]
         self.line_of, self.lines = self.build_lines()
-        self.images = [dict(image, box=self.box(image)) for image in dump.get("images", [])
+        # A frame's `inner` is its content box (scorer 6): what it holds is not compared.
+        self.images = [dict(image, box=self.box(image), inner=self.box(image["inner"]) if image.get("inner") else None)
+                       for image in dump.get("images", [])
                        if not image.get("page") and image.get("w", 0) > 0 and image.get("h", 0) > 0]
         self.grid = None
         cells = dump.get("cells")
@@ -966,6 +969,20 @@ def score_paint(reference, engine, anchors):
         mark(image["box"], 1)
     names = {0: "other", 1: "image", 2: "background", 3: "border"}
 
+    # What a frame holds is not compared: the reference cannot load the page or file
+    # in it, and the engine draws a card that starts it. Nor is a cell that reaches into
+    # it, which a 2pt border shares with the card. The frame's place and size are
+    # compared as an image's are (scorer 6).
+    unmeasured = bytearray(a.blocks * a.inlines)
+    for image in reference.images:
+        inner = image.get("inner")
+        if not inner:
+            continue
+        for block in range(max(0, int(inner[2] // a.size)), min(a.blocks, math.ceil(inner[3] / a.size))):
+            row = block * a.inlines
+            for inline in range(max(0, int(inner[0] // a.size)), min(a.inlines, math.ceil(inner[1] / a.size))):
+                unmeasured[row + inline] = 1
+
     extent = max([box[3] for box in reference.boxes] + [image["box"][3] for image in reference.images]
                  + [reference.box(painted)[3] for painted in reference.dump.get("boxes", []) if not painted.get("page")]
                  + [a.size])
@@ -980,7 +997,7 @@ def score_paint(reference, engine, anchors):
         in_b = 0 <= other_block < b.blocks
         for inline in range(a.inlines):
             at = a.offset(block, inline)
-            if at < 0:
+            if at < 0 or unmeasured[row_a + inline]:
                 continue
             to = b.offset(other_block, inline) if in_b else -1
             text_a = a.text[row_a + inline]

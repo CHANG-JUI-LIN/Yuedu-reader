@@ -32,7 +32,9 @@ tags: [yuedu, browser-layout, fidelity-loop]
 @font-face{font-family:FidelityCJK;font-weight:400;src:local("PingFangSC-Regular");
            unicode-range:U+2E80-2FFF,U+3000-30FF,U+3100-312F,U+3190-33FF,U+3400-4DBF,U+4E00-9FFF,
                          U+F900-FAFF,U+FE10-FE1F,U+FE30-FE4F,U+FF00-FFEF,U+20000-3FFFF}
-/* 同樣的 @font-face 還有 100、200、300、500、600 五種字重（Ultralight、Thin、Light、Medium、Semibold） */
+@font-face{font-family:FidelityCJKMarks;font-weight:400;src:local("PingFangSC-Regular");
+           unicode-range:U+00B7,U+2014-2015,U+2018-2019,U+201C-201D,U+2025-2027,U+2E3A-2E3B}
+/* 兩組 @font-face 都還有 100、200、300、500、600 五種字重（Ultralight、Thin、Light、Medium、Semibold） */
 html{font-size:17px;line-height:1.5;text-align:justify;font-family:FidelityCJK,-apple-system;
      -webkit-text-size-adjust:100%;text-size-adjust:100%}
 img{max-width:100%;height:auto}svg,video{max-width:100%}
@@ -43,7 +45,7 @@ img{max-width:100%;height:auto}svg,video{max-width:100%}
 | 規則 | 引擎裡的出處 |
 |---|---|
 | 字級、行高倍數、預設兩端對齊 | `ComputedStyleTreeBuilder.buildTree` 把閱讀設定當成根節點繼承值；`makeBrowserConfig` 的 `defaultTextAlignment: .justified` |
-| 預設字型：中日韓字元 PingFang SC，其他系統字型 | 讀者與書都沒指定字型時，`InlineLayout.resolvedFont` 用系統字型，`CJKTypography.applyFonts` 把中日韓文字換成依語言選的字型（`GenericFontFamily`：中文 PingFang SC／TC／HK、日文 Hiragino、韓文 Apple SD Gothic Neo）。對照組不分語言，漢字、假名和中日韓標點一律 PingFang SC，韓文字母不在範圍內、交給系統字型。`unicode-range` 看不到前後文，所以引號、破折號、刪節號這類共用標點在對照組一律是系統字型，引擎在中文旁邊用 PingFang（量法第 5 版起；第 4 版以前整頁都是 PingFang SC，英文字的寬度和引擎不同） |
+| 預設字型：中日韓字元 PingFang SC，其他系統字型 | 讀者與書都沒指定字型時，`InlineLayout.resolvedFont` 用系統字型，`CJKTypography.applyFonts` 把中日韓文字換成依語言選的字型（`GenericFontFamily`：中文 PingFang SC／TC／HK、日文 Hiragino、韓文 Apple SD Gothic Neo）。對照組不分語言，漢字、假名和中日韓標點一律 PingFang SC，韓文字母不在範圍內、交給系統字型（評分第 5 版起；第 4 版以前整頁都是 PingFang SC，英文字的寬度和引擎不同）。引號、破折號、刪節號、間隔號這類中英文共用的標點，照引擎的規則（`ScriptKind.joinsCJK`：同一段裡最近的字母或中日韓字是中日韓字，或兩邊都沒有）在中文旁邊用 PingFang SC：`unicode-range` 看不到前後文，所以載入完成後擷取腳本把這些標點各包一層 `<fidelity-mark>`（行內、沒有樣式；不用 `<span>`，因為書裡 `.chapter1 span` 這類規則會套上去），字型寫 `FidelityCJKMarks` 再接上原本的字型；字型清單裡有書自己帶的字型（`@font-face`）時不包，和引擎保留書裡的中文字型一樣。書指定系統內建的中文字型（例如 Heiti SC）而沒有自己帶時，引擎用那個字型的標點，參考頁仍是蘋方；語料裡只有 ai-glossary 指定內建的 PingFang SC，兩邊相同（擷取第 4、5 版起；之前一律是系統字型，畫得比引擎和 WebKit 窄） |
 | 圖片不超出容器、等比縮 | `BlockLayout.resolveReplacedSize` 的容器寬度上限（所有閱讀系統都這樣做） |
 | 關掉 iOS 文字自動放大 | 引擎沒有這個行為 |
 
@@ -74,7 +76,7 @@ img{max-width:100%;height:auto}svg,video{max-width:100%}
 
 位置類的比較都有容許值（1.5–2pt 內滿分），再線性遞減到 0：欄起點差到行寬的 12% 歸零，欄寬差到 20% 歸零，縮排差到 1em 歸零，行距差到 30% 歸零。
 
-**一張圖**：大小 0.50、左右位置 0.25、和上一項的距離 0.25；我們這邊沒有這張圖就是 0 分。兩邊的圖用檔名依序配對；我們這邊說不出檔名的圖（例如整頁封面）照順序配。
+**一張圖**：大小 0.50、左右位置 0.25、和上一項的距離 0.25；我們這邊沒有這張圖就是 0 分。兩邊的圖用檔名依序配對；我們這邊說不出檔名的圖（例如整頁封面）照順序配。對照組的圖包括 `audio`、`iframe`、`object`、`embed`、`canvas` 這些替換元素；`object` 的檔名是它的 `data`，顯示後備內容的 `object`（WebKit 放不出來的類型、載不到的圖）照它的後備內容量，不算圖。引擎自己畫給元素的圖（播放卡、框、畫布、公式）沒有檔名，照順序配（擷取第 4 版起）。
 
 另外兩條：
 
@@ -88,6 +90,8 @@ img{max-width:100%;height:auto}svg,video{max-width:100%}
 1. 以配對到的段落與圖片的上下緣為錨點，把我們的畫面沿捲動方向分段拉伸，讓同一段落落在同一排格子上。
 2. 逐格比顏色。有文字的格子比「紙的顏色」（最多像素共用的那個顏色）；如果那格幾乎被字蓋滿，就不算。沒有文字的格子比平均色。
 3. 兩邊都是頁面底色的格子不計；其餘的格子，色差 8 以內算相同，到 64 算完全不同。
+
+`iframe` 框裡的格子、和碰到框裡的格子都不比（評分第 6 版起）：對照組載不到框裡的網頁或檔案，畫成空白；引擎畫一張點了才載入的卡片。預設 2pt 的邊框和框裡共用一排格子，所以也不比；框的位置和大小照圖的配對比。
 
 畫面分＝有內容的格子的平均相似度。這些格子佔全章不到 3% 時（純文字章節），畫面分的權重按比例降低；沒有任何可比的格子時，整章只看排版分。
 
@@ -155,6 +159,7 @@ img{max-width:100%;height:auto}svg,video{max-width:100%}
 | 不比對實際用了哪個字型 | 字型不同只會透過換行、行距、字寬間接顯現 |
 | 注音（ruby）標註 | 只透過畫面分反映；base 文字正常比較 |
 | 淺色細邊框（和底色色差 < 8） | 看不到 |
+| `iframe` 框裡的內容 | 對照組載不到，框裡和碰到框裡的格子不比顏色；框的位置、大小照比 |
 | Legacy 橫排的行寬 | 由實際畫出來的墨跡反推，精度約 1pt |
 | Legacy 直排的行內批註（`span.small`） | 舊引擎把批註畫在正文之外的另一條路徑上。擷取時照那條路徑的規則重算每個字和小圖的位置，再把批註的字接回正文的文字流；那條路徑的規則改了，這裡要跟著改 |
 | Legacy 在一塊裡只有一張圖、又排不進那一塊時什麼都不畫 | 量測用的設定（段距 0）下，章末的圖和沒被認成封面頁的封面會遇到；分數照實算成缺圖 |

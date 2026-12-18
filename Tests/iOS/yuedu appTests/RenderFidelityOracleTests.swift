@@ -195,7 +195,12 @@ private enum FidelityProfile {
     static let cell = 4
     static let bitmapScale: CGFloat = 2
     /// 3: each tile waits for the pictures in view to be decoded (`scrollSource`).
-    static let extractorVersion = 3
+    /// 4: an `object` names its file by `data` and one showing its fallback is measured
+    /// as that fallback; a frame records its content box; marks next to CJK text are
+    /// drawn in PingFang SC (`prepareSource`).
+    /// 5: those marks are wrapped in a `fidelity-mark` element, not a `span`, which a
+    /// book's `span` rules (`.chapter1 span`) would style.
+    static let extractorVersion = 5
 
     /// The language the process lays text out in (`-testLanguage`), whatever the
     /// simulator is set to.
@@ -229,9 +234,10 @@ private enum FidelityProfile {
     ///   Apple SD Gothic Neo for Korean. `FidelityCJK` names PingFang SC for Han, kana
     ///   and CJK punctuation alone, whatever the language, and leaves the rest, Hangul
     ///   included, to `-apple-system`.
-    ///   Quotation marks, dashes and ellipses, which the engine draws in PingFang next to
-    ///   CJK text, stay with the system font here: `unicode-range` cannot see the text
-    ///   around a character.
+    ///   Quotation marks, dashes, ellipses and middle dots next to CJK text, which the
+    ///   engine draws in the CJK face, are drawn in PingFang SC too: `unicode-range`
+    ///   cannot see the text around a character, so `prepareSource` names
+    ///   `FidelityCJKMarks` for each such mark.
     /// - `makeBrowserConfig` justifies by default.
     /// - `BlockLayout.resolveReplacedSize` never lets an image exceed its container
     ///   and keeps its proportions, as every reading system does.
@@ -243,10 +249,15 @@ private enum FidelityProfile {
     /// Han, kana, bopomofo, CJK punctuation and symbols, and full-width forms; the Hangul blocks are left out.
     static let cjkRange = "U+2E80-2FFF,U+3000-30FF,U+3100-312F,U+3190-33FF,U+3400-4DBF,U+4E00-9FFF,"
         + "U+F900-FAFF,U+FE10-FE1F,U+FE30-FE4F,U+FF00-FFEF,U+20000-3FFFF"
-    /// PingFang SC's faces by weight, for `cjkRange` alone.
-    static let cjkFaces = [(100, "Ultralight"), (200, "Thin"), (300, "Light"), (400, "Regular"), (500, "Medium"), (600, "Semibold")]
-        .map { "@font-face{font-family:FidelityCJK;font-weight:\($0.0);src:local(\"PingFangSC-\($0.1)\");unicode-range:\(cjkRange)}" }
-        .joined()
+    /// The marks CJK and Latin text share (`ScriptKind.shared`): middle dot, dashes,
+    /// quotation marks, ellipses.
+    static let markRange = "U+00B7,U+2014-2015,U+2018-2019,U+201C-201D,U+2025-2027,U+2E3A-2E3B"
+    /// PingFang SC's faces by weight: `FidelityCJK` for `cjkRange`, and `FidelityCJKMarks`
+    /// for `markRange`, which `prepareSource` names for the marks next to CJK text.
+    static let cjkFaces = [("FidelityCJK", cjkRange), ("FidelityCJKMarks", markRange)].flatMap { family, range in
+        [(100, "Ultralight"), (200, "Thin"), (300, "Light"), (400, "Regular"), (500, "Medium"), (600, "Semibold")]
+            .map { "@font-face{font-family:\(family);font-weight:\($0.0);src:local(\"PingFangSC-\($0.1)\");unicode-range:\(range)}" }
+    }.joined()
 
     @MainActor static var description: [String: Any] {
         ["screenWidth": Double(screen.width), "screenHeight": Double(screen.height), "margin": Double(margin),
@@ -680,9 +691,12 @@ private enum FidelityEngineCapture {
                 }
             case .image(let image):
                 let rect = image.rect.rawValue
+                // A picture the engine draws for an element (a player, a frame, a canvas, a
+                // formula) is keyed `browser-…`: it names no file, and pairs by order.
+                let source = image.source.hasPrefix("browser-") ? "" : image.source
                 images.append(["x": FidelityOutput.number(rect.minX), "y": FidelityOutput.number(rect.minY),
                                "w": FidelityOutput.number(rect.width), "h": FidelityOutput.number(rect.height),
-                               "src": image.source, "at": image.sourceRange.location, "page": image.isBackgroundPaint])
+                               "src": source, "at": image.sourceRange.location, "page": image.isBackgroundPaint])
             case .fill(let fill):
                 let rect = fill.rect.rawValue
                 let color = FidelityOutput.hex(fill.color)
@@ -1294,6 +1308,110 @@ private final class FidelityWebReference: NSObject, WKNavigationDelegate {
       }
     });
     note(await within(Promise.all(waits), 15000, 'images'));
+    // The marks CJK and Latin text share take the CJK face next to CJK text, as the engine
+    // draws them (`CJKTypography.applyFonts`, `ScriptKind.joinsCJK`): the nearest letter or
+    // CJK character on either side, within its paragraph, is CJK, or there is none. Each
+    // such mark is wrapped in an element naming `FidelityCJKMarks` ahead of its parent's
+    // families: `fidelity-mark`, inline and unstyled, which no book's `span` rule
+    // matches. A mark whose families include a face the publication supplies keeps them,
+    // as the engine keeps a publication font that holds CJK.
+    (function () {
+      var NS = 'http://www.w3.org/1999/xhtml';
+      var SHARED = { 0xB7: 1, 0x2014: 1, 0x2015: 1, 0x2018: 1, 0x2019: 1, 0x201C: 1, 0x201D: 1,
+                     0x2025: 1, 0x2026: 1, 0x2027: 1, 0x2E3A: 1, 0x2E3B: 1 };
+      var SKIP = { script: 1, style: 1, head: 1, title: 1, meta: 1, link: 1, template: 1, noscript: 1, rt: 1, rp: 1,
+                   img: 1, svg: 1, video: 1, audio: 1, canvas: 1, object: 1, iframe: 1, embed: 1, math: 1 };
+      var ALPHABETIC = /\p{Alphabetic}/u;
+      // c: CJK, l: letter, b: paragraph break, s: shared mark, o: anything else.
+      function kind(code) {
+        if (code <= 0x20 || (code >= 0x7F && code <= 0xA0)) return code === 0x0A || code === 0x0D ? 'b' : 'o';
+        if (code >= 0x30 && code <= 0x39) return 'o';
+        if ((code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A)) return 'l';
+        if (code === 0x2028 || code === 0x2029) return 'b';
+        if ((code >= 0x0300 && code <= 0x036F) || code === 0x200C || code === 0x200D || (code >= 0x20D0 && code <= 0x20FF)
+            || code === 0x3099 || code === 0x309A || (code >= 0xFE00 && code <= 0xFE0F) || (code >= 0xE0100 && code <= 0xE01EF)) return 'o';
+        if (SHARED[code]) return 's';
+        if ((code >= 0x1100 && code <= 0x11FF) || (code >= 0x3131 && code <= 0x318E) || (code >= 0xA960 && code <= 0xA97C)
+            || (code >= 0xAC00 && code <= 0xD7A3) || (code >= 0xD7B0 && code <= 0xD7FB) || (code >= 0xFFA0 && code <= 0xFFDC)) return 'c';
+        if ((code >= 0x3041 && code <= 0x3096) || (code >= 0x309B && code <= 0x309F) || (code >= 0x30A1 && code <= 0x30FA)
+            || (code >= 0x30FD && code <= 0x30FF) || (code >= 0x31F0 && code <= 0x31FF) || (code >= 0xFF66 && code <= 0xFF9F)
+            || (code >= 0x1AFF0 && code <= 0x1B16F)) return 'c';
+        if ((code >= 0x2E80 && code <= 0x2FFF) || (code >= 0x3000 && code <= 0x3040) || code === 0x3097 || code === 0x3098
+            || code === 0x30A0 || code === 0x30FB || code === 0x30FC || (code >= 0x3100 && code <= 0x3130)
+            || (code >= 0x3190 && code <= 0x31EF) || (code >= 0x3200 && code <= 0x4DBF) || (code >= 0x4E00 && code <= 0x9FFF)
+            || (code >= 0xF900 && code <= 0xFAFF) || (code >= 0xFE10 && code <= 0xFE1F) || (code >= 0xFE30 && code <= 0xFE4F)
+            || (code >= 0xFF01 && code <= 0xFF65) || (code >= 0xFFE0 && code <= 0xFFEE) || (code >= 0x20000 && code <= 0x3FFFD)) return 'c';
+        return code >= 0x80 && ALPHABETIC.test(String.fromCodePoint(code)) ? 'l' : 'o';
+      }
+      function families(value) {
+        return (value || '').split(',').map(function (f) { return f.trim().replace(/^["']|["']$/g, '').toLowerCase(); });
+      }
+      var supplied = {};
+      if (document.fonts) document.fonts.forEach(function (face) {
+        var family = families(face.family)[0];
+        if (face.status === 'loaded' && family && family.indexOf('fidelity') !== 0) supplied[family] = true;
+      });
+      // The text, one entry per code point, with breaks between paragraphs.
+      var units = [];
+      function brk() { if (units.length && units[units.length - 1].k !== 'b') units.push({ k: 'b' }); }
+      (function walk(element) {
+        for (var child = element.firstChild; child; child = child.nextSibling) {
+          if (child.nodeType === 3) {
+            var data = child.data;
+            for (var i = 0; i < data.length;) {
+              var code = data.codePointAt(i), length = code > 0xFFFF ? 2 : 1;
+              units.push({ k: kind(code), node: child, at: i, length: length });
+              i += length;
+            }
+          } else if (child.nodeType === 1) {
+            var tag = (child.localName || '').toLowerCase();
+            if (SKIP[tag]) continue;
+            if (tag === 'br') { brk(); continue; }
+            var display = getComputedStyle(child).display;
+            if (display === 'none') continue;
+            var inline = display === 'inline' || display === 'contents' || display.indexOf('ruby') === 0;
+            if (!inline) brk();
+            walk(child);
+            if (!inline) brk();
+          }
+        }
+      })(document.body || document.documentElement);
+      function nearest(from, step) {
+        for (var j = from; j >= 0 && j < units.length; j += step) {
+          var k = units[j].k;
+          if (k === 'c' || k === 'l') return k;
+          if (k === 'b') return null;
+        }
+        return null;
+      }
+      var marks = new Map();
+      for (var index = 0; index < units.length; index++) {
+        var unit = units[index];
+        if (unit.k !== 's') continue;
+        var before = nearest(index - 1, -1), after = nearest(index + 1, 1);
+        if (!(before === 'c' || after === 'c' || (before === null && after === null))) continue;
+        var parent = unit.node.parentNode;
+        if (!parent || parent.namespaceURI !== NS) continue;
+        var own = families(getComputedStyle(parent).fontFamily);
+        if (own.some(function (family) { return supplied[family]; })) continue;
+        if (!marks.has(unit.node)) marks.set(unit.node, []);
+        marks.get(unit.node).push(unit);
+      }
+      marks.forEach(function (list, node) {
+        var parent = node.parentNode, family = getComputedStyle(parent).fontFamily;
+        // From the last mark back, so the earlier offsets stay where they were.
+        for (var m = list.length - 1; m >= 0; m--) {
+          var start = list[m].at, end = start + list[m].length;
+          while (m > 0 && list[m - 1].at + list[m - 1].length === start) { m--; start = list[m].at; }
+          var tail = node.splitText(start);
+          tail.splitText(end - start);
+          var mark = document.createElementNS(NS, 'fidelity-mark');
+          mark.style.fontFamily = 'FidelityCJKMarks, ' + family;
+          parent.insertBefore(mark, tail);
+          mark.appendChild(tail);
+        }
+      });
+    })();
     void document.documentElement.offsetHeight;
     if (document.fonts && document.fonts.ready && late.indexOf('fonts') < 0) {
       note(await within(document.fonts.ready, 8000, 'fonts'));
@@ -1499,20 +1617,40 @@ private final class FidelityWebReference: NSObject, WKNavigationDelegate {
       var style = styleOf(node);
       if (style.display === 'none') return false;
       paint(node, style);
-      if (REPLACED[tag]) {
+      if (REPLACED[tag] && !(tag === 'object' && showsFallback(node))) {
         var rect = node.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden') {
-          var source = node.getAttribute('src') || '';
+          var source = node.getAttribute(tag === 'object' ? 'data' : 'src') || '';
           if (tag === 'svg') {
             var inner = node.querySelector('image');
             if (inner) source = inner.getAttribute('xlink:href') || inner.getAttribute('href') || '';
           }
-          images.push({ x: round(rect.left + offsetX), y: round(rect.top + offsetY), w: round(rect.width), h: round(rect.height),
-                        src: source, at: text.length, kind: tag, b: blockOf(node.parentElement || node) });
+          var entry = { x: round(rect.left + offsetX), y: round(rect.top + offsetY), w: round(rect.width), h: round(rect.height),
+                        src: source, at: text.length, kind: tag, b: blockOf(node.parentElement || node) };
+          if (tag === 'iframe') {
+            // The content box: what a frame holds is not compared, its border is.
+            var top = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.paddingTop) || 0);
+            var right = (parseFloat(style.borderRightWidth) || 0) + (parseFloat(style.paddingRight) || 0);
+            var bottom = (parseFloat(style.borderBottomWidth) || 0) + (parseFloat(style.paddingBottom) || 0);
+            var left = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0);
+            entry.inner = { x: round(rect.left + offsetX + left), y: round(rect.top + offsetY + top),
+                            w: round(Math.max(0, rect.width - left - right)), h: round(Math.max(0, rect.height - top - bottom)) };
+          }
+          images.push(entry);
         }
         return false;
       }
       return true;
+    }
+    // WebKit lays out an object's children only when it shows nothing of its own: a type
+    // it cannot show, or a picture that did not load (iOS 27.2). The object is then
+    // measured as its fallback.
+    function showsFallback(node) {
+      var range = document.createRange();
+      range.selectNodeContents(node);
+      var rects = range.getClientRects();
+      for (var i = 0; i < rects.length; i++) if (rects[i].width > 0 || rects[i].height > 0) return true;
+      return false;
     }
     (function walk(node) {
       for (var child = node.firstChild; child; child = child.nextSibling) {
