@@ -266,6 +266,40 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 原因：`vertical-align: super` 抬高的行內圖片應該照 CSS 2.1 §10.8 加高行框，引擎沒有算進去（待查是上標的抬高量還是圖片的高度沒算）
 - 狀態：未做
 
+### S033 — 直排的字向、縱中橫與影音
+- 測試書：[`S033-vertical-declarations`](../../../scripts/fidelity/fixtures/gaps/S033-vertical-declarations/)：第 1 章 `text-orientation` 的 upright、sideways、`-webkit-` 寫法、舊草案的 `sideways-right`；第 2 章 `text-combine-upright` 在讀得懂的值後面寫 WebKit 丟掉的值、`-moz-` 寫法；第 3 章 `audio` 控制列與 `video`（沒有附影音檔：測試書格式不打包影音）
+- 改前（run `s6-0400-gaps`，scorer 6，套件 0.40.0）：62.1（各章 79.0／74.7／32.5），舊引擎（准入拒收直排的這些宣告）
+- 修法（PLAN 1-9d 第一批，套件 0.41.0）：`text-orientation` 照 WebKit：upright 直立、sideways 橫躺、mixed 照字元決定；`-webkit-` 寫法和標準寫法一樣讀，`sideways-right` 只在前綴寫法讀成 sideways；讀不懂的 `text-combine-upright` 值丟掉、前面讀得懂的照用；`audio` 控制列、`video` 播放卡照自己的寬高、置中在欄裡；組合記號跟著前一個字轉向
+- 改後（run `s6-0410-gaps`，scorer 6）：88.5（各章 99.4／99.6／66.3），走新引擎
+- 還差的：`ruby` 在 mixed 下整段直立（WebKit 照字元）；影片卡是區塊、最小 200×120（WebKit 是行內、照影片大小）；沒有來源的 `video` 排出它的子元素（WebKit 什麼都不畫）
+- 狀態：**已改走新引擎**（套件 0.41.0）
+
+### S034 — 直排的區塊軸尺寸
+- 測試書：[`S034-vertical-block-axis-sizes`](../../../scripts/fidelity/fixtures/gaps/S034-vertical-block-axis-sizes/)：第 1 章區塊的 `width`／`min-width`／`margin` 用 vw、`max-width` 用 vw 和 px（文字超出後繼續排）、讀不懂的值接在讀得懂的後面、百分比與含百分比的 `calc()`、`height` 用 vh；第 2 章圖片的 `max-width: 100%`、`width: 50%` 直接放在 200px 寬的區塊裡和放在段落裡，以及 vw、vh、含百分比的 `calc()` 寬度
+- 改前（run `s6-0400-gaps`，scorer 6，套件 0.40.0）：64.2（各章 60.1／68.3），舊引擎（准入拒收直排的寬度百分比、vw、calc、max-width）
+- 修法（PLAN 1-9d 第二批，套件 0.42.0）：直排時橫跨頁面的方向是區塊軸：`width`、`min-width`、`max-width` 照 WebKit 收下；max-width 把區塊限住、文字超出後在下一個區塊底下繼續；百分比對寬度確定的區塊算（圖片），否則當 auto；vw／vh 跟著軸對調
+- 改後（run `s6-0420-gaps`，scorer 6）：96.6（各章 94.2／98.9），走新引擎。同一版讓 S001f（直排的 UA 規則）也改走新引擎：它的 `<hr width="50%">` 以前把整章送回舊引擎，49.4 → 99.1
+- 還差的：區塊的百分比區塊軸尺寸對確定尺寸的容器仍當 auto（WebKit：200px 寬的區塊裡 `width: 50%` 是 100）
+- 狀態：**已改走新引擎**（套件 0.42.0）
+
+### S035 — 區塊的上下限與視口單位（橫排）
+- 測試書：[`S035-block-limits-and-viewport-units`](../../../scripts/fidelity/fixtures/gaps/S035-block-limits-and-viewport-units/)：寬度與左右 margin 用 vw、區塊的 `max-height`（文字超出後在下一個區塊底下繼續）、`max-width: none`、讀不懂的 `max-height`／`min-height`
+- 改前（run `s6-0400-gaps`，scorer 6，套件 0.40.0）：90.8
+- 修法（套件 0.42.0）：vw／vh 在建盒樹與排版時都帶視口；區塊的 `max-height` 照 WebKit 限住盒子；`max-width: none` 解除前面的上限；讀不懂的值丟掉、前面的照用
+- 改後（run `s6-0420-gaps`，scorer 6）：99.8
+- 還差的：區塊的 `height: 50%` 對確定高度的容器仍當 auto（WebKit：200px 高的容器裡是 100）
+- 狀態：**已修**（套件 0.42.0）
+
+### S036 — 表格的表現屬性與預設值（橫排、直排共用）
+- 看到的事（直排表格量 WebKit 時發現，排法和橫排共用同一段程式）：
+  - `cellpadding`、`cellspacing`、`border`，`table`／`td`／`th` 的 `width`、`height`，`table` 的 `align` 都沒有讀（`HTMLPresentationalHintExtractor` 只收 img、hr、font、清單）。WebKit：`align="center"` 讓表格在行內方向置中（直排是上下置中），`width`／`height` 屬性照實體方向
+  - `<table>` 裡的格子沒有預設 1px padding（WebKit `HTMLTableElement` 的 cellpadding 預設 1；`display: table` 的 div 沒有）
+  - `th` 在父元素的 `text-align` 是初始值時置中（HTML 呈現規則）：引擎的 UA 有設，但 `applyingUA` 沒有複製 `textAlign`，所以從沒生效。閱讀器預設兩端對齊時 WebKit 也不置中，所以目前語料看不到差
+  - 跨欄的格子分寬度時沒有扣掉中間的 `border-spacing`（間距 3px 時引擎 122＋122、WebKit 120.5＋120.5）
+  - 表格比內容的 max-content 窄時，引擎照 max-content 比例縮欄，會縮到比 min-content 還窄（一欄長文字旁的「短い」被縮到 14.14，一個字都放不下）；WebKit 每欄至少給 min-content
+  - 表格的區塊方向尺寸比列大時，WebKit 把列撐滿，引擎不撐
+- 狀態：未做
+
 還沒細查的：flex／grid 與 `position`（orv 10 章、game-designer:10）；整頁背景圖的大小與位置（guimi:64、redchamber:305）；行內小圖相對容器左移沒有生效（game-designer:58）；版面相關的 `@media`（寬度查詢）求值。
 
 ## 分頁模式
@@ -317,6 +351,12 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 做法回顧（0.30.0）：浮動的第一塊（圖或第一行）放得進一頁、但放不進目前這頁剩下的空間時，整個浮動和旁邊的文字從下一頁開始。第一塊本身比一頁高時（圖縮到剛好一頁高、下面還有同一行的下伸部），浮動不整個推過去，由圖自己移到下一頁；旁邊的文字排在圖之後，跟著過去（`PageWalker.gatherBesideFloat` 讓浮動到第一塊為止都照浮動的上緣排序）
 - 還不知道的事：後一種情況下，浮動的盒子本身還從前一頁開始。浮動有背景或邊框時，前一頁底部可能會畫出一截空的框。沒有測試書，語料裡也還沒看到
 - 狀態：未查
+
+### 被 height／max-height 限住、內容超出好幾頁的盒子
+- 看到的事：盒子的內容超出盒子、跨過好幾頁時，盒子後面的內容在 WebKit 從盒子底端開始、壓在超出的文字上；引擎照順序走，走到後面的內容時已經在超出文字的最後一頁，被放到那頁上緣之外，看不到（`div { height: 40px }` 包三頁文字，下一段在最後一頁的 y = -2660）
+- 修法（套件 0.42.0）：分頁時把超出的文字和它壓到的內容一起收集，照位置由上往下放，和比一頁高的浮動同一套；收集中遇到比一頁高的浮動、flex 列、表格列整組一起收。普查：哈利波特全集兩頁目錄（閱讀器的段距）有浮動在 `height: 1.2em` 的框裡，浮動裡的字和旁邊的書名改成照上下順序，位置不變
+- 還差的：收集時先走到的內容會先改動分頁處的 margin 狀態，超出區後面緊接很大的 `margin-top` 可能多出一頁空白（浮動的收集也是這樣）
+- 狀態：**已修**（套件 0.42.0）；margin 一項未做
 
 ### 圖片上壓著字
 - 看到的事：直拿時全能遊戲設計師 1,181 章（幾乎整本，都在第 1 頁的同一個位置 y = 28），另有 redchamber 4 章、quanzhi、book-d53a7692、哈利波特各 1 章，有文字和圖片重疊。全能遊戲設計師可能是書本來就把標題疊在圖上（這本書用了 `position: absolute`）
