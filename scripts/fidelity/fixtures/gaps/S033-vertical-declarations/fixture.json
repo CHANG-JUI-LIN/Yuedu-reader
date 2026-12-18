@@ -1,0 +1,6 @@
+{
+ "title": "S033 直排的字向、縦中横與影音",
+ "language": "ja",
+ "vertical": true,
+ "reproduces": "PLAN 1-9d: declarations a vertical-rl chapter is sent to Legacy for, though WebKit lays them out. Chapter 1: text-orientation upright and sideways, the -webkit- spelling, the earlier draft's sideways-right under the prefix (sideways in WebKit) and unprefixed (dropped). Chapter 2: text-combine-upright with a value WebKit drops after one it reads, and a spelling it does not read (-moz-). Chapter 3: an audio bar and a video, which stand at their own width and height, centred on the column. The media files are left out on purpose: the fixture format packs no audio or video."
+}

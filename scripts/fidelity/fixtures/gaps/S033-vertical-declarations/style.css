@@ -1,0 +1,15 @@
+html {
+  writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+  -epub-writing-mode: vertical-rl;
+}
+body { margin: 0; }
+p { margin: 0; line-height: 1.75; }
+.up { text-orientation: upright; }
+.wup { -webkit-text-orientation: upright; }
+.side { text-orientation: sideways; }
+.old { -webkit-text-orientation: sideways-right; }
+.bad { text-orientation: sideways-right; }
+.tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
+.odd { text-combine-upright: digits 5; }
+.moz { -moz-text-combine-upright: all; }
