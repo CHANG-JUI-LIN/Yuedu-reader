@@ -197,14 +197,17 @@ struct BrowserLayoutLineBreakBaselineTests {
                 return .element(cloneWithZeroTextIndent(element))
             }
         }
+        // Every copy of a node passes its list ordinal on (`ComputedStyleNode.listItemOrdinal`):
+        // a list item without one stops a debug build at its marker.
         return ComputedStyleNode(
             tag: node.tag,
-            element: node.element,
+            semanticElement: node.element,
             style: style,
             children: children,
             nodeID: node.nodeID,
             linkTarget: node.linkTarget,
-            anchorID: node.anchorID
+            anchorID: node.anchorID,
+            listItemOrdinal: node.listItemOrdinal
         )
     }
 
