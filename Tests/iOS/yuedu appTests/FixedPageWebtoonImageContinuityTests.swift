@@ -106,6 +106,74 @@ struct FixedPageWebtoonImageContinuityTests {
         }
     }
 
+    /// 回饋 #342（3.0.4、漫畫、條漫）：上滑看已載入的頁，整個畫面黑一幀，下滑不會。上方的頁
+    /// 量到真實比例、整串往下長，畫面上的頁要原地不動，也不能被結束顯示一幀（unload 清圖）。
+    @Test("a page above the screen that grows taller than the screen leaves the pages on screen shown")
+    func heightChangeAboveKeepsPagesOnScreen() async throws {
+        let strip = Self.cachedPages(count: 10, chapter: "grow-above")
+        try await Self.withReader(strip) { reader in
+            reader.goToPage(5, animated: false)
+            await Self.settle()
+            let shown = try await Self.pagesOnScreen(in: reader)
+            #expect(shown.allSatisfy { $0.item > 1 })
+            let watch = ImageClearWatch(shown.map(\.cell.imageView))
+
+            // 400 × 5 = 2000 pt, against a 574 pt placeholder: the strip below moves down by
+            // more than a screen.
+            reader.pageImageDidLoad(index: 1, page: strip[1], ratio: 5)
+            reader.collectionView.layoutIfNeeded()
+
+            #expect(watch.clears == 0, "a page on screen lost its image when a page above grew")
+            Self.expectStillShown(shown, movedBy: 0, in: reader)
+        }
+    }
+
+    /// The same, as a reader scrolling up meets it: the page coming in at the top already has
+    /// its image in memory (pages above are prefetched, FB-313), so it reports its height from
+    /// inside the list's own display pass.
+    @Test("scrolling up onto a prefetched page taller than its placeholder leaves the pages on screen shown")
+    func scrollingUpOntoTallerPrefetchedPageKeepsPagesOnScreen() async throws {
+        // Item 3 is never on screen before the scroll up reaches it.
+        var strip = Self.cachedPages(count: 12, chapter: "scroll-up")
+        strip[3] = Self.page(chapter: "scroll-up-tall", id: 3)
+        Self.cache(strip[3], imageSize: CGSize(width: 100, height: 500))
+        try await Self.withReader(strip) { reader in
+            let collectionView = reader.collectionView
+            reader.goToPage(8, animated: false)
+            await Self.settle()
+            // Scroll up, a frame at a time, until item 4 is the top page on screen.
+            var offset = collectionView.contentOffset.y
+            let stop = Self.size.width * 1.435 * 4 + 12
+            while offset > stop {
+                offset = max(stop, offset - 40)
+                collectionView.contentOffset.y = offset
+                collectionView.layoutIfNeeded()
+            }
+            let shown = try await Self.pagesOnScreen(in: reader)
+            #expect(shown.allSatisfy { $0.item >= 4 })
+            let watch = ImageClearWatch(shown.map(\.cell.imageView))
+
+            // Item 3's bottom edge comes on screen, and with it its 2000 pt image.
+            collectionView.contentOffset.y = offset - 40
+            collectionView.layoutIfNeeded()
+            collectionView.layoutIfNeeded()
+
+            let tall = try #require(reader.layout.layoutAttributesForItem(at: IndexPath(item: 3, section: 0))?.frame)
+            #expect(abs(tall.height - Self.size.width * 5) < 0.01)
+            #expect(watch.clears == 0, "a page on screen lost its image when the page above it came in")
+            for page in shown {
+                let cell = collectionView.cellForItem(at: IndexPath(item: page.item, section: 0))
+                #expect(cell === page.cell, "item \(page.item) is in another cell")
+                #expect(page.cell.imageView.image === page.image, "item \(page.item) shows another image")
+                // Everything on screen moved down by the 40 pt scrolled, and no further.
+                #expect(
+                    abs(page.cell.frame.minY - collectionView.contentOffset.y - page.screenY - 40) < 0.5,
+                    "item \(page.item) moved on screen"
+                )
+            }
+        }
+    }
+
     // MARK: - Chapter limit
 
     @Test("a fourth chapter below lets go of the first once it is off screen; the pages on screen stay put")

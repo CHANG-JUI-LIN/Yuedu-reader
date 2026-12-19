@@ -23,6 +23,9 @@ final class FixedPageWebtoonLayout: UICollectionViewFlowLayout {
     /// The zoom the previous pass laid out at. A pass that changes it leaves the offset
     /// to the zoom code, which places it around the pinch itself.
     private var preparedZoomScale: CGFloat = 1
+    /// The pending pass's scroll offset was already moved by its invalidation context
+    /// (`invalidateLayout(forResizedItem:)`), so the pass leaves it alone.
+    private var offsetAdjustedByContext = false
 
     /// Pinch and double-tap zoom: every page and every gap between pages scales by this,
     /// so the content grows in both directions and a zoomed strip scrolls sideways
@@ -82,6 +85,34 @@ final class FixedPageWebtoonLayout: UICollectionViewFlowLayout {
         ratios = ratios.filter { $0.key < index }
     }
 
+    /// Lays the strip out again for an item whose height just changed (`setRatio`). An item
+    /// above the page being read grows upwards, out of view: the scroll offset moves with it
+    /// through the invalidation context, so UIKit picks the cells to show from the offset they
+    /// will be seen at. Moved inside `prepare()` instead, the pass it is part of went on
+    /// choosing cells for the old offset, which on the new frames covers pages higher up the
+    /// strip: every page on screen was taken off it and emptied for a frame, and the reader saw
+    /// the black background flash while scrolling up (FB-342). A height reported from inside a
+    /// display pass is the usual case: a page above comes on screen with its image already in
+    /// memory (pages above are prefetched) and reports it from `willDisplay`.
+    func invalidateLayout(forResizedItem item: Int) {
+        // A zoom or a prepend not yet laid out moves the offset in that pass, from the anchor.
+        guard zoomScale == preparedZoomScale, pendingInsertedAtStart == 0,
+              let collectionView,
+              let anchor = scrollAnchor(in: collectionView),
+              item < anchor.item,
+              let before = currentAttributes[IndexPath(item: anchor.item, section: 0)]?.frame,
+              let after = attributesForEveryItem(in: collectionView, scale: zoomScale)
+                  .attributes[IndexPath(item: anchor.item, section: 0)]?.frame
+        else {
+            invalidateLayout()
+            return
+        }
+        let context = UICollectionViewFlowLayoutInvalidationContext()
+        context.contentOffsetAdjustment = CGPoint(x: 0, y: after.minY - before.minY)
+        offsetAdjustedByContext = true
+        invalidateLayout(with: context)
+    }
+
     private func height(for index: Int, width: CGFloat) -> CGFloat {
         width * (ratios[index] ?? defaultRatio)
     }
@@ -138,11 +169,29 @@ final class FixedPageWebtoonLayout: UICollectionViewFlowLayout {
 
     private func layOut(_ collectionView: UICollectionView) {
         let scale = zoomScale
-        let anchor = scale == preparedZoomScale ? scrollAnchor(in: collectionView) : nil
+        let anchor = scale == preparedZoomScale && !offsetAdjustedByContext ? scrollAnchor(in: collectionView) : nil
         pendingInsertedAtStart = 0
         preparedZoomScale = scale
-        currentAttributes = [:]
+        offsetAdjustedByContext = false
+        (currentAttributes, computedContentSize) = attributesForEveryItem(in: collectionView, scale: scale)
 
+        // Keep the anchor item where it was on screen.
+        if let anchor, let frame = currentAttributes[IndexPath(item: anchor.item, section: 0)]?.frame {
+            let maxY = max(0, computedContentSize.height - collectionView.bounds.height)
+            let y = min(max(0, frame.minY - anchor.distanceFromTop), maxY)
+            if abs(y - collectionView.contentOffset.y) > 0.5 {
+                UIView.performWithoutAnimation {
+                    collectionView.contentOffset.y = y
+                }
+            }
+        }
+    }
+
+    private func attributesForEveryItem(
+        in collectionView: UICollectionView,
+        scale: CGFloat
+    ) -> (attributes: [IndexPath: UICollectionViewLayoutAttributes], contentSize: CGSize) {
+        var result: [IndexPath: UICollectionViewLayoutAttributes] = [:]
         let totalWidth = collectionView.bounds.width
         let effectiveWidth = fixedPageReaderConfiguration.pillarbox
             ? min(totalWidth, max(200, totalWidth * fixedPageReaderConfiguration.pillarboxAmount))
@@ -171,22 +220,11 @@ final class FixedPageWebtoonLayout: UICollectionViewFlowLayout {
             let minY = pixelAligned(originY * scale)
             let maxY = pixelAligned((originY + h) * scale)
             attributes.frame = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-            currentAttributes[indexPath] = attributes
+            result[indexPath] = attributes
             lastMaxY = maxY
             originY += h + minimumLineSpacing
         }
-        computedContentSize = CGSize(width: totalWidth * scale, height: lastMaxY)
-
-        // Keep the anchor item where it was on screen.
-        if let anchor, let frame = currentAttributes[IndexPath(item: anchor.item, section: 0)]?.frame {
-            let maxY = max(0, computedContentSize.height - collectionView.bounds.height)
-            let y = min(max(0, frame.minY - anchor.distanceFromTop), maxY)
-            if abs(y - collectionView.contentOffset.y) > 0.5 {
-                UIView.performWithoutAnimation {
-                    collectionView.contentOffset.y = y
-                }
-            }
-        }
+        return (result, CGSize(width: totalWidth * scale, height: lastMaxY))
     }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {

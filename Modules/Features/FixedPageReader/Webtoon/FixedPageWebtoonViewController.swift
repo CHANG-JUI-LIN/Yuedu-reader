@@ -425,7 +425,7 @@ final class FixedPageWebtoonViewController: UIViewController, FixedPageModeReade
         guard pages.indices.contains(index), pages[index] == page,
               layout.setRatio(ratio, forItem: index)
         else { return }
-        layout.invalidateLayout()
+        layout.invalidateLayout(forResizedItem: index)
     }
 
     /// A previous chapter's pages go above the strip. Measured heights move with their
