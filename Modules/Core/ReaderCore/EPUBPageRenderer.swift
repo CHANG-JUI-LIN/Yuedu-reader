@@ -60,7 +60,10 @@ final class EPUBPageRenderer: ObservableObject {
     /// 整章翻譯's translations for the book being read. Handed to every document store, so
     /// both engines lay out the same translated chapters.
     var translationSource: (any ReaderTranslationSource)? {
-        didSet { chapterDocumentStore?.translationSource = translationSource }
+        didSet {
+            chapterDocumentStore?.translationSource = translationSource
+            (engine as? BrowserLayoutPageEngine)?.translationSource = translationSource
+        }
     }
     /// What is added to the book's chapters beside their text (a module's comments). Handed to
     /// every document store: the chapters the CoreText path lays out (TXT, online, a module's,
@@ -577,6 +580,7 @@ final class EPUBPageRenderer: ObservableObject {
         )
         additions.settings = { [weak browserEngine] in browserEngine?.renderSettings }
         browserEngine.writingModes = resolved?.modes
+        browserEngine.translationSource = translationSource
         scrollEngine?.writingModes = resolved?.modes
         browserEngine.onBrowserChapterPictures = onBrowserChapterPictures
         self.engine = browserEngine

@@ -716,7 +716,11 @@ extension ReaderView {
                 AppLogger.render(
                     "reader refresh failed transaction=\(transactionID) failure=\(failure)"
                 )
+                return
             }
+            // A chapter on the browser engine has text to translate only once it is laid out
+            // with translation on, which turning it on asks for through this refresh.
+            translateVisibleChapterIfNeeded()
         }
     }
 

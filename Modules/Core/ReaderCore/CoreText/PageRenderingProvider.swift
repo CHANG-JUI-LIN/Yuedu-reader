@@ -90,6 +90,9 @@ protocol StablePositionResolving: AnyObject {
     /// Materialises the whole chapter, so callers that only need "is it laid
     /// out" or a page number must use `chapterPagination` instead.
     func chapterText(forSpine spineIndex: Int) -> String?
+    /// The text 整章翻譯 sends for the chapter, and where in it a reader at `readingOffset` of
+    /// `chapterText` is; nil when the chapter is not laid out.
+    func chapterTranslationText(forSpine spineIndex: Int, readingOffset: Int) -> (text: String, readingOffset: Int)?
     func chapterPronunciationHints(forSpine spineIndex: Int) -> [TTSPronunciationHint]
 
     /// Element id → char offset for one chapter (TOC fragments, EPUB CFI), or
@@ -98,6 +101,10 @@ protocol StablePositionResolving: AnyObject {
 }
 
 extension StablePositionResolving {
+    /// Default: the chapter's own text, which the CoreText path cuts its translations from.
+    func chapterTranslationText(forSpine spineIndex: Int, readingOffset: Int) -> (text: String, readingOffset: Int)? {
+        chapterText(forSpine: spineIndex).map { ($0, readingOffset) }
+    }
     func chapterPronunciationHints(forSpine spineIndex: Int) -> [TTSPronunciationHint] { [] }
     /// Default: engines without in-spine anchors fall back to the spine start.
     func charOffset(forSpine spineIndex: Int, fragment: String) -> Int? { nil }

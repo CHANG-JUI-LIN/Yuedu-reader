@@ -34,9 +34,11 @@ struct BrowserLayoutDebugDumpTests {
         let rootNode = builder.buildTree(body: body)
         var source = SourceTextBuilder()
         var anchors: [String: Int] = [:]
+        // No paragraph segmenter: nothing shrinks to fit.
+        var shrinkingPieces: [BlockBox] = []
         let rootBox = BoxTreeBuilder.buildBlock(
             for: rootNode, config: config,
-            sourceText: &source, anchors: &anchors, imageLoader: { _ in nil }
+            sourceText: &source, anchors: &anchors, shrinkingPieces: &shrinkingPieces, imageLoader: { _ in nil }
         )
         _ = BlockLayout.layOut(root: rootBox, containerWidth: 300, rootFontSize: 17)
         var boxes: [String] = []

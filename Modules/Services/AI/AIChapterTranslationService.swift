@@ -74,6 +74,13 @@ final class AIChapterTranslationService: ObservableObject {
         entries(Table(book: book, language: language))[ReaderTranslationText.storageKey(key)]
     }
 
+    /// The book's translations into `language`, by `ReaderTranslationText.storageKey`, loaded as
+    /// `translation(book:language:paragraph:)` loads them: what a chapter the browser engine lays
+    /// out is laid out with.
+    func translations(book: UUID, language: AIAnswerLanguage) -> [String: String] {
+        entries(Table(book: book, language: language))
+    }
+
     private func entries(_ table: Table) -> [String: String] {
         if let loaded = tables[table] { return loaded }
         let loaded: [String: String]
@@ -111,6 +118,9 @@ final class AIChapterTranslationService: ObservableObject {
         }
         func translation(forParagraph key: String, language: AIAnswerLanguage) -> String? {
             service?.translation(book: book, language: language, paragraph: key)
+        }
+        func translations(language: AIAnswerLanguage) -> [String: String] {
+            service?.translations(book: book, language: language) ?? [:]
         }
     }
 

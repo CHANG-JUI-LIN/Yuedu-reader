@@ -6,8 +6,8 @@ import UIKit
 
 @Suite("Page bars survive engine lifecycle", .serialized)
 struct EPUBPageBarsLifecycleTests {
-    /// 整章翻譯 hands the chapter to the legacy engine.
-    @Test @MainActor func firstFallbackChapterSnapshotKeepsPreboundBars() async throws {
+    /// 整章翻譯 lays the chapter out on the browser engine too.
+    @Test @MainActor func firstTranslatedChapterSnapshotKeepsPreboundBars() async throws {
         var entries = EPUBTestFixtures.proseSmoke().entries
         entries["OPS/chapter1.xhtml"] = Data(EPUBTestFixtures.xhtml(title: "Translated",
             body: "<p>Fallback chapter</p>").utf8)
@@ -22,7 +22,8 @@ struct EPUBPageBarsLifecycleTests {
             renderSize: CGSize(width: 360, height: 800), settings: settings)
         for await ready in renderer.$isCoreTextReady.values where ready { break }
         let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
-        #expect(engine.choice(for: 0)?.isBrowser == false)
+        await engine.preloadChapter(at: 0)
+        #expect(engine.choice(for: 0)?.isBrowser == true)
         let firstSnapshot = try #require(engine.renderSnapshot(forPage: 0)?.pngData())
         renderer.pageBarsProvider = nil
         #expect(engine.renderSnapshot(forPage: 0)?.pngData() != firstSnapshot)

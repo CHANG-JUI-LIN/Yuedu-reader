@@ -15,6 +15,35 @@ struct BrowserVerticalReaderRouteTests {
         return settings
     }
 
+    /// 整章翻譯 in vertical text: a place read off any column of a paragraph's translation
+    /// goes back to that paragraph, never past the translation to the next one.
+    @Test func placeInTranslationColumnsGoesBackToItsParagraph() throws {
+        let long = String(repeating: "譯文的一句話。", count: 30)
+        var config = BrowserLayoutConfig(renderWidth: 300, renderHeight: 400, rootFontSize: 17,
+            fontFamilies: ["PingFangSC-Regular"], textColor: .black, backgroundColor: .white)
+        config.writingMode = .verticalRTL
+        config.textSupplements = { _ in [BrowserTextSupplement(unit: 0, text: long, placement: .replace)] }
+        let doc = HTMLLayoutDocument(
+            input: .currentCompatibility(html: "<html><body><p>甲乙丙。</p><p>第二段。</p></body></html>",
+                                         cssTexts: ["body { margin: 0 } p { margin: 0 } p + p { margin-right: 40px }"]),
+            configuration: config)
+        let document = try doc.prepareContinuous(validateCapabilities: false).makeDocument()
+        let texts = document.displayList.items.compactMap { item -> DisplayTextItem? in
+            if case .text(let text) = item { return text }
+            return nil
+        }
+        let added = texts.filter(\.isAddedContent).map(\.rect.rawValue)
+        #expect(added.count > 1)
+        let firstColumn = try #require(added.first)
+        let second = try #require(texts.first { $0.text.contains("第二段") }).rect.rawValue
+        for column in added {
+            let place = try #require(document.columnStart(atDocumentX: column.midX))
+            let edge = try #require(document.columnRightEdge(forCharOffset: place))
+            #expect(edge >= firstColumn.minX - 0.5 && edge <= firstColumn.maxX + 0.5, "\(column) → \(place) → \(edge)")
+            #expect(edge > second.maxX + 0.5)
+        }
+    }
+
     @Test func pagedAndScrollUseBrowserWithRTLTiles() async throws {
         let html = "<html><body>" + String(repeating: "<p><a href='#end'><ruby>山路<rt>やまみち</rt></ruby></a>を登りながら考えた。</p>", count: 25) + "<p id='end'>終わり</p></body></html>"
         let resource = MockBrowserLayoutResource(chapters: [.init(title: "Vertical", href: "one.xhtml", html: html,

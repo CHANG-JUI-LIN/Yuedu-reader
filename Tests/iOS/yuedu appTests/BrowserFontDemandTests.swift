@@ -73,9 +73,9 @@ struct BrowserFontDemandTests {
             == BrowserLayoutGeometryFingerprint.snapshot(pipeline: baseline, pages: baselinePages))
     }
 
-    /// 整章翻譯 hands the chapter to the legacy engine, which never asks for the browser's fonts.
+    /// 整章翻譯 lays the chapter out on the browser engine, which asks for the fonts it names.
     @Test(arguments: [false, true])
-    func translatedChapterNeverPreparesBrowserFonts(scroll: Bool) async throws {
+    func translatedChapterPreparesBrowserFonts(scroll: Bool) async throws {
         let resource = MockBrowserLayoutResource(chapters: [.init(
             title: "Chapter", href: "chapter.xhtml", html: "<p>Text</p>",
             css: ["p { font-family: Unused }"])])
@@ -91,13 +91,13 @@ struct BrowserFontDemandTests {
         if scroll {
             let result = try await engine.makeScrollChapter(at: 0, settings: settings,
                 contentSize: CGSize(width: 320, height: 480))
-            #expect(result == nil)
+            #expect(result != nil)
         } else {
             await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
-            #expect(delegate.layouts[0] != nil)
+            #expect(delegate.layouts[0] == nil)
+            #expect(engine.choice(for: 0)?.isBrowser == true)
         }
-        #expect(engine.choice(for: 0)?.isBrowser == false)
-        #expect(resource.preparedFontRequests.isEmpty)
+        #expect(!resource.preparedFontRequests.isEmpty)
     }
 
     @Test func acceptedScrollReloadsFontDemandWhenReaderBoldChanges() async throws {

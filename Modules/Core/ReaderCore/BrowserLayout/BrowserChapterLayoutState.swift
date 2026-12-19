@@ -6,8 +6,7 @@ import AppKit
 #endif
 import YueduCoreText
 
-/// Precise reason the browser engine could not lay a chapter out, or (for
-/// `readerTranslation`) why the chapter goes to the CoreText path.
+/// Precise reason the browser engine could not lay a chapter out.
 /// Never a bare string — distinguishes capability, content and resource
 /// causes so diagnostics can tell "unsupported" from "empty" from "failed".
 enum BrowserChapterFailureReason: Equatable {
@@ -17,9 +16,6 @@ enum BrowserChapterFailureReason: Equatable {
     case emptyRenderableContent
     case resourceFailure(String)
     case layoutFailure(String)
-    /// 整章翻譯 is on: translations are spliced into the chapter document, which only the
-    /// CoreText path lays out.
-    case readerTranslation
     /// Admission refused the chapter on a device with no engine to hand it to (the Mac,
     /// `RefusedChapterHandling.placeholderPage`).
     case noFallbackEngine
@@ -32,7 +28,6 @@ enum BrowserChapterFailureReason: Equatable {
         case .emptyRenderableContent: return "empty-renderable-content"
         case .resourceFailure(let r): return "resource-failure(\(r))"
         case .layoutFailure(let f): return "layout-failure(\(f))"
-        case .readerTranslation: return "reader-translation"
         case .noFallbackEngine: return "no-fallback-engine"
         }
     }
@@ -42,7 +37,7 @@ enum BrowserChapterFailureReason: Equatable {
     /// Failure pages split accordingly (unsupported vs failed).
     var isUnsupportedKind: Bool {
         switch self {
-        case .unsupportedSVG, .unsupportedLayoutProperty, .imageOnlyDocument, .emptyRenderableContent, .readerTranslation,
+        case .unsupportedSVG, .unsupportedLayoutProperty, .imageOnlyDocument, .emptyRenderableContent,
              .noFallbackEngine:
             return true
         case .resourceFailure, .layoutFailure:
@@ -126,8 +121,9 @@ enum ChapterLayoutState: Equatable {
 ///
 /// A chapter the browser engine fails on stays `.browser` and shows its failure
 /// page (`ChapterLayoutState.failedDiagnostic`), and so does one admission reports
-/// (laid out degraded); only 整章翻譯 (`legacyEngineFailure(.readerTranslation)`)
-/// hands one to the delegate.
+/// (laid out degraded). Nothing hands a chapter to the delegate since 整章翻譯 is laid
+/// out by the browser engine too; the route goes with the legacy engine (retirement
+/// plan, phase 5).
 enum ChapterEngineChoice {
     case browser
     case legacyEngineFailure(BrowserChapterFailureReason)

@@ -37,13 +37,6 @@ struct ChapterDocument: Sendable {
     }
 }
 
-/// Where the chapter documents find 整章翻譯's translations, looked up by paragraph text
-/// (`ReaderTranslationText.paragraphs`) while a document is built.
-@MainActor
-protocol ReaderTranslationSource: AnyObject {
-    func translation(forParagraph key: String, language: AIAnswerLanguage) -> String?
-}
-
 /// Full identity of a builder invocation.
 ///
 /// Colors remain in the request until the builder output is split into

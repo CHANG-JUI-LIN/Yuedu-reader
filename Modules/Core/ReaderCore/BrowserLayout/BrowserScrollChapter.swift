@@ -22,6 +22,9 @@ final class BrowserScrollChapter {
     let backgroundColor: PlatformColor
     let usesReaderBackground: Bool
     let paragraphRanges: [NSRange]
+    /// The units of the chapter's text 整章翻譯 was offered (`BrowserReaderTranslation`); none
+    /// without translation on.
+    let textUnits: [BrowserTextUnit]
     let mediaAttachments: [Int: EPUBMediaAttachment]
     /// The picture characters of the chapter's source text.
     let pictureOffsets: BrowserPictureOffsets
@@ -43,8 +46,9 @@ final class BrowserScrollChapter {
     private var pending: Request?
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(spineIndex: Int, document: BrowserScrollDocument, writingMode: ReaderWritingMode = .horizontal, backgroundColor: PlatformColor, usesReaderBackground: Bool, paragraphRanges: [NSRange] = [], mediaAttachments: [Int: EPUBMediaAttachment] = [:], pictureOffsets: BrowserPictureOffsets = BrowserPictureOffsets([])) {
+    init(spineIndex: Int, document: BrowserScrollDocument, writingMode: ReaderWritingMode = .horizontal, backgroundColor: PlatformColor, usesReaderBackground: Bool, paragraphRanges: [NSRange] = [], textUnits: [BrowserTextUnit] = [], mediaAttachments: [Int: EPUBMediaAttachment] = [:], pictureOffsets: BrowserPictureOffsets = BrowserPictureOffsets([])) {
         self.paragraphRanges = paragraphRanges
+        self.textUnits = textUnits
         self.pictureOffsets = pictureOffsets
         self.mediaAttachments = mediaAttachments
         self.spineIndex = spineIndex
@@ -70,6 +74,7 @@ final class BrowserScrollChapter {
         self.usesReaderBackground = usesReaderBackground
         self.pageBackgroundImage = pageBackgroundImage
         paragraphRanges = layoutOwner.facts.paragraphRanges
+        textUnits = layoutOwner.facts.textUnits
         pictureOffsets = layoutOwner.facts.pictureOffsets
         self.mediaAttachments = mediaAttachments
         attributedString = NSAttributedString(string: layoutOwner.facts.sourceText)
@@ -242,14 +247,25 @@ extension BrowserScrollDocument {
     func columnStart(atDocumentX x: CGFloat) -> Int? {
         var best: (distance: CGFloat, location: Int)?
         for item in displayList.items {
-            guard let (range, rect) = Self.columnGeometry(of: item) else { continue }
+            guard let (location, rect) = Self.columnPlace(of: item) else { continue }
             let distance = max(0, rect.minX - x, x - rect.maxX)
             let isBetter = best.map {
-                distance < $0.distance || (distance == $0.distance && range.location < $0.location)
+                distance < $0.distance || (distance == $0.distance && location < $0.location)
             } ?? true
-            if isBetter { best = (distance, range.location) }
+            if isBetter { best = (distance, location) }
         }
         return best?.location
+    }
+
+    /// The place a column shows, as the package reads one off a page (`charOffset(atDocumentY:)`):
+    /// its first character. A column of 整章翻譯's text shows the last character of the paragraph
+    /// the text stands with, so a place read off it goes back to that paragraph, not past the
+    /// text to the next one.
+    private static func columnPlace(of item: DisplayItem) -> (Int, CGRect)? {
+        if case .text(let text) = item, text.isAddedContent {
+            return (max(0, text.sourceRange.location - 1), text.rect.rawValue)
+        }
+        return columnGeometry(of: item).map { ($0.0.location, $0.1) }
     }
 
     /// What a column is made of, with the source it shows: text, and images other than the page's

@@ -30,6 +30,8 @@ struct BrowserLayoutConfigInputs: Sendable {
     var publicationFontResolver: BrowserFontResolver?
     /// The chapter asks to sit in the middle of its page (`PublicationPageAlignment`). Paged only.
     var centresSinglePage = false
+    /// 整章翻譯's translations, read when the chapter is laid out; nil with translation off.
+    var translation: BrowserReaderTranslation? = nil
 
     func makeConfiguration() -> BrowserLayoutConfig {
         // Use the same reader-font policy as the EPUB builder before shaping.
@@ -92,6 +94,12 @@ struct BrowserLayoutConfigInputs: Sendable {
             style: settings.dialogueBubbleStyle, columnWidth: contentWidth,
             bodyFontSize: configuration.rootFontSize)
         #endif
+        // 整章翻譯: each unit's translation laid out with it, taking no character of the chapter.
+        // Offered whenever translation is on, translated or not: the units are also what the
+        // chapter is sent to the translator as (`BrowserReaderTranslation.serviceText`).
+        if let translation {
+            configuration.textSupplements = { translation.supplements($0) }
+        }
         // 繁簡轉換: the chapter is laid out, searched and read aloud converted. The conversion
         // keeps every character's UTF-16 width, so stored positions hold.
         let conversion = settings.textConversion

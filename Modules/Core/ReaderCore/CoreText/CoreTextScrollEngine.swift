@@ -49,6 +49,16 @@ final class CoreTextScrollEngine: ObservableObject, ScrollReaderEngine {
         return chapterTranslations[spine]?.sourceText ?? chunks[row].attributedString.string
     }
 
+    /// The text 整章翻譯 sends for a chapter, and where in it a reader at `readingOffset` of
+    /// its own text is: a browser chapter's units of text, what its translations are laid out
+    /// by (`BrowserReaderTranslation.serviceText`); another chapter's own text.
+    func chapterTranslationText(forSpine spine: Int, readingOffset: Int) -> (text: String, readingOffset: Int)? {
+        if let chapter = browserChapter(at: spine) {
+            return BrowserReaderTranslation.serviceText(chapter.textUnits, readingOffset: readingOffset)
+        }
+        return chapterText(forSpine: spine).map { ($0, readingOffset) }
+    }
+
     // MARK: - 整章翻譯 offsets
 
     func translation(forChapter chapter: Int) -> ReaderTranslationLayout? {

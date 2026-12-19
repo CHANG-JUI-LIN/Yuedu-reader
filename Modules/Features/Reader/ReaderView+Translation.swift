@@ -15,12 +15,20 @@ extension ReaderView {
         return displayedCoreTextPosition(in: engine)
     }
 
-    /// A chapter's own text once it is laid out — the text the translations are cut from.
+    /// The text a chapter is translated from once it is laid out, and where in it a reader at
+    /// `readingOffset` of the chapter's own text is: a browser chapter's units of text, laid out
+    /// with translation on (`BrowserReaderTranslation.serviceText`); another chapter's own text.
+    func translationSource(forSpine spine: Int, readingOffset: Int) -> (text: String, readingOffset: Int)? {
+        let found = effectiveScrollMode
+            ? epubRenderer.scrollEngine?.chapterTranslationText(forSpine: spine, readingOffset: readingOffset)
+            : epubRenderer.engine?.chapterTranslationText(forSpine: spine, readingOffset: readingOffset)
+        guard let found, !found.text.isEmpty else { return nil }
+        return found
+    }
+
+    /// The text a chapter is translated from, for 整章翻譯's sheet.
     func translationSourceText(forSpine spine: Int) -> String? {
-        let text = effectiveScrollMode
-            ? epubRenderer.scrollEngine?.chapterText(forSpine: spine)
-            : epubRenderer.engine?.chapterText(forSpine: spine)
-        return text?.isEmpty == false ? text : nil
+        translationSource(forSpine: spine, readingOffset: 0)?.text
     }
 
     /// Asks for whatever the chapter on screen is still missing. Called wherever the
@@ -35,8 +43,8 @@ extension ReaderView {
         let service = AIChapterTranslationService.shared
         let chapter = AIChapterTranslationService.Chapter(book: bookId, spine: spine, language: readerTranslation.language)
         if !force, service.runs[chapter] != nil { return }
-        guard let text = translationSourceText(forSpine: spine) else { return }
-        service.translate(chapter, text: text, readingOffset: readingOffset, bookTitle: book?.title)
+        guard let source = translationSource(forSpine: spine, readingOffset: readingOffset) else { return }
+        service.translate(chapter, text: source.text, readingOffset: source.readingOffset, bookTitle: book?.title)
     }
 
     /// A batch of a chapter's translations landed: lay the chapter out again with them. Once

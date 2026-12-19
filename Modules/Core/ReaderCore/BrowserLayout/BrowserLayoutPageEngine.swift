@@ -75,6 +75,8 @@ final class BrowserLayoutPageEngine {
     var writingModes: BookWritingModes? {
         didSet { delegate.writingModes = writingModes }
     }
+    /// 整章翻譯's translations for the book (`browserTranslation`). Nil lays chapters out without.
+    var translationSource: (any ReaderTranslationSource)?
     /// The pages' colours are baked at layout and a theme change does not lay out again
     /// (`applyThemeChange`); what it cannot recolour — regex-highlight decorations and a
     /// formula or svg drawn in the theme's text colour — asks for a layout instead.
@@ -415,9 +417,6 @@ final class BrowserLayoutPageEngine {
     }
 
     private func decideEngine(for spineIndex: Int, generation: Int) async -> sending ChapterAdmission? {
-        if settings.translation.isActive {
-            return ChapterAdmission(choice: .legacyEngineFailure(.readerTranslation))
-        }
         if let cached = choices[spineIndex] {
             BrowserLayoutDeviceDiagnostic.log(
                 .engineDecision(spine: spineIndex, generation: layoutGeneration),
@@ -616,6 +615,7 @@ final class BrowserLayoutPageEngine {
                 },
                 pronunciationHints: facts.pronunciationHints,
                 paragraphRanges: facts.paragraphRanges,
+                textUnits: facts.textUnits,
                 pictureOffsets: facts.pictureOffsets,
                 fontSize: settings.fontSize,
                 themeTextColor: self.themeTextColor,
@@ -727,8 +727,18 @@ final class BrowserLayoutPageEngine {
             publicationFontResolver: resource.fontResolver(),
             // A scroll column has no page to sit in the middle of.
             centresSinglePage: scrollSettings == nil
-                && PublicationPageAlignment.centresSinglePage(bodyInlineStyle: bodyInlineStyle)
+                && PublicationPageAlignment.centresSinglePage(bodyInlineStyle: bodyInlineStyle),
+            translation: browserTranslation(settings)
         )
+    }
+
+    /// 整章翻譯 for a chapter laid out now: the book's translations as they stand, so a batch that
+    /// lands later lays the chapter out again (`notifyChapterDataChanged`, the scroll refresh).
+    private func browserTranslation(_ settings: ReaderRenderSettings) -> BrowserReaderTranslation? {
+        let presentation = settings.translation
+        guard presentation.isActive, let translationSource else { return nil }
+        return BrowserReaderTranslation(mode: presentation.mode, language: presentation.language,
+                                        translations: translationSource.translations(language: presentation.language))
     }
 
     /// The mode a paged chapter is laid out in. Admission has usually resolved it already.
@@ -1117,6 +1127,21 @@ final class BrowserLayoutPageEngine {
         }
     }
 
+    /// A browser chapter is sent to 整章翻譯 as its units of text, what its translations are laid
+    /// out by (`BrowserReaderTranslation.serviceText`); none without translation on.
+    func chapterTranslationText(forSpine spineIndex: Int, readingOffset: Int) -> (text: String, readingOffset: Int)? {
+        if let chapter = scrollChapters[spineIndex] {
+            return BrowserReaderTranslation.serviceText(chapter.textUnits, readingOffset: readingOffset)
+        }
+        switch choices[spineIndex] ?? .browser {
+        case .browser:
+            guard let layout = browserChapters[spineIndex], !layout.pages.isEmpty else { return nil }
+            return BrowserReaderTranslation.serviceText(layout.textUnits, readingOffset: readingOffset)
+        case .legacyEngineFailure:
+            return delegate.chapterText(forSpine: spineIndex).map { ($0, readingOffset) }
+        }
+    }
+
     func chapterPronunciationHints(forSpine spineIndex: Int) -> [TTSPronunciationHint] {
         if let facts = scrollChapters[spineIndex]?.facts { return facts.pronunciationHints }
         switch choices[spineIndex] ?? .browser {
@@ -1238,9 +1263,8 @@ final class BrowserLayoutPageEngine {
 
     func updateRenderSettings(_ settings: ReaderRenderSettings) {
         if self.settings != settings { discardScrollPreparation() }
-        // Admission owns font demand as well as the translation routing choice.
-        if self.settings.translation.isActive != settings.translation.isActive
-            || self.settings.fontPostScriptName != settings.fontPostScriptName
+        // Admission owns font demand.
+        if self.settings.fontPostScriptName != settings.fontPostScriptName
             || self.settings.isBold != settings.isBold
             || self.settings.bodyFontWeight != settings.bodyFontWeight {
             choices.removeAll()
@@ -2013,6 +2037,7 @@ extension BrowserLayoutPageEngine {
         FootnoteStore.index(notes: prepared.footnotes, spineIndex: spine)
         // Read before the layout moves to the display-list stage; nothing reads it after.
         let paragraphRanges = prepared.paragraphRanges
+        let textUnits = prepared.textUnits
         let pictureOffsets = prepared.pictureOffsets
         let mediaAttachments = prepared.mediaAttachments.mapValues {
             resource.resolveMediaAttachment(forChapter: spine, media: $0)
@@ -2021,7 +2046,7 @@ extension BrowserLayoutPageEngine {
         return BrowserScrollChapter(spineIndex: spine, document: document, writingMode: settings.writingMode,
             backgroundColor: settings.backgroundColor,
             usesReaderBackground: settings.readerBackgroundImageURL != nil,
-            paragraphRanges: paragraphRanges,
+            paragraphRanges: paragraphRanges, textUnits: textUnits,
             mediaAttachments: mediaAttachments, pictureOffsets: pictureOffsets)
     }
 

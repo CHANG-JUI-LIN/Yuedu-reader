@@ -24,6 +24,9 @@ struct BrowserChapterLayout {
     let mediaAttachments: [Int: EPUBMediaAttachment]
     let pronunciationHints: [TTSPronunciationHint]
     let paragraphRanges: [NSRange]
+    /// The units of the chapter's text 整章翻譯 was offered (`BrowserReaderTranslation`); none
+    /// without translation on.
+    let textUnits: [BrowserTextUnit]
     /// The picture characters of `sourceText`, and the map for offsets saved before they had one.
     let pictureOffsets: BrowserPictureOffsets
     /// Page-local source ranges (into `sourceText`), rebuilt whenever `pages`
@@ -57,6 +60,7 @@ struct BrowserChapterLayout {
          mediaAttachments: [Int: EPUBMediaAttachment] = [:],
          pronunciationHints: [TTSPronunciationHint] = [],
          paragraphRanges: [NSRange] = [],
+         textUnits: [BrowserTextUnit] = [],
          pictureOffsets: BrowserPictureOffsets = BrowserPictureOffsets([]),
          fontSize: CGFloat, themeTextColor: PlatformColor, themeBackgroundColor: PlatformColor) {
         self.spineIndex = spineIndex
@@ -68,6 +72,7 @@ struct BrowserChapterLayout {
         self.mediaAttachments = mediaAttachments
         self.pronunciationHints = pronunciationHints
         self.paragraphRanges = paragraphRanges
+        self.textUnits = textUnits
         // `didSet` does not run during init.
         self.pageSourceRanges = Self.buildPageRanges(pages, sourceText: sourceText)
         self.pageAddedStarts = Self.buildPageAddedStarts(pages, sourceText: sourceText)

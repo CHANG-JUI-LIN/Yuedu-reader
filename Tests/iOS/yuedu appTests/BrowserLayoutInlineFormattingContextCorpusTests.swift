@@ -1385,11 +1385,14 @@ struct BrowserLayoutInlineFormattingContextCorpusTests {
     ) -> GeometryBuild {
         var sourceText = SourceTextBuilder()
         var anchors: [String: Int] = [:]
+        // No paragraph segmenter: nothing shrinks to fit.
+        var shrinkingPieces: [BlockBox] = []
         let rootBox = BoxTreeBuilder.buildBlock(
             for: styleRoot,
             config: config,
             sourceText: &sourceText,
             anchors: &anchors,
+            shrinkingPieces: &shrinkingPieces,
             imageLoader: { images[$0] }
         )
         _ = BlockLayout.layOut(
@@ -1492,11 +1495,14 @@ struct BrowserLayoutInlineFormattingContextCorpusTests {
     ) -> GeometryEvidence {
         var sourceText = SourceTextBuilder()
         var anchors: [String: Int] = [:]
+        // No paragraph segmenter: nothing shrinks to fit.
+        var shrinkingPieces: [BlockBox] = []
         let rootBox = BoxTreeBuilder.buildBlock(
             for: styleRoot,
             config: config,
             sourceText: &sourceText,
             anchors: &anchors,
+            shrinkingPieces: &shrinkingPieces,
             imageLoader: { images[$0] }
         )
         _ = BlockLayout.layOut(
@@ -1967,11 +1973,14 @@ struct BrowserLayoutInlineFormattingContextCorpusTests {
         ).rootNode
         var sourceText = SourceTextBuilder()
         var anchors: [String: Int] = [:]
+        // No paragraph segmenter: nothing shrinks to fit.
+        var shrinkingPieces: [BlockBox] = []
         let root = BoxTreeBuilder.buildBlock(
             for: styleRoot,
             config: config,
             sourceText: &sourceText,
             anchors: &anchors,
+            shrinkingPieces: &shrinkingPieces,
             imageLoader: { images[$0] }
         )
         guard !containsFloat(in: root) else {
