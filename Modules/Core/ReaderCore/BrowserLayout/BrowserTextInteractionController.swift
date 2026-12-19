@@ -4,6 +4,13 @@ import YueduCoreText
 /// Reuses the reader's selection state, annotation visuals and persistence
 /// requests; only the geometry comes from the browser display list.
 @MainActor
+/// One annotation overlay per style, color and direction.
+struct AnnotationLayerKey: Hashable {
+    let style: AnnotationStyle
+    let color: AnnotationColor
+    let isVertical: Bool
+}
+
 final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate {
     private weak var page: BrowserLayoutPageView?
     private var source: NSAttributedString
@@ -16,7 +23,7 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
     let selection = TextSelectionInteractor()
     private let selectionOverlay = InteractionOverlayView()
     private let noteOverlay = NoteMarkerOverlayView()
-    private var annotationOverlays: [LayerKey: InteractionOverlayView] = [:]
+    private var annotationOverlays: [AnnotationLayerKey: InteractionOverlayView] = [:]
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
     private lazy var handlePan = UIPanGestureRecognizer(target: self, action: #selector(dragHandle(_:)))
     private var fixedDragOffset: Int?
@@ -126,23 +133,19 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
 
     func refreshAnnotations() {
         guard let page else { return }
-        // A vertical page's underline runs down the right of its column and a note's badge
-        // sits beside the column, as on the CoreText page. A page of a vertical chapter is one
-        // with any vertical text on it: a 縦中横 cell is a horizontal item inside its column, and
-        // a page can begin with one.
-        let isVertical = page.displayList.items.contains { item in
-            if case .text(let text) = item { return text.writingMode.isVertical }
-            return false
-        }
-        var layers: [LayerKey: [CGRect]] = [:]
+        var layers: [AnnotationLayerKey: [CGRect]] = [:]
         var markers: [CoreTextAnnotationRenderer.NoteMarker] = []
         for annotation in annotations where annotation.spineIndex == spineIndex {
-            let rects = BrowserTextGeometry.rects(in: page.displayList, range: annotation.range)
-            guard !rects.isEmpty else { continue }
-            layers[LayerKey(style: annotation.style, color: annotation.color), default: []].append(contentsOf: rects)
+            let pieces = Self.directedRects(in: page.displayList, range: annotation.range)
+            guard let anchor = pieces.first else { continue }
+            for piece in pieces {
+                let key = AnnotationLayerKey(style: annotation.style, color: annotation.color, isVertical: piece.isVertical)
+                layers[key, default: []].append(piece.rect)
+            }
             if let note = annotation.note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               NSLocationInRange(annotation.startOffset, page.pageSourceRange), let anchor = rects.first {
-                markers.append(.init(annotationID: annotation.id, badgeRect: NoteMarkerGeometry.badgeRect(anchoredTo: anchor, isVertical: isVertical)))
+               NSLocationInRange(annotation.startOffset, page.pageSourceRange) {
+                markers.append(.init(annotationID: annotation.id,
+                                     badgeRect: NoteMarkerGeometry.badgeRect(anchoredTo: anchor.rect, isVertical: anchor.isVertical)))
             }
         }
         for key in Array(annotationOverlays.keys) where layers[key] == nil {
@@ -152,11 +155,24 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
             let overlay = annotationOverlays[key] ?? InteractionOverlayView(frame: page.bounds)
             if overlay.superview == nil { page.insertSubview(overlay, belowSubview: selectionOverlay) }
             overlay.showsHandles = false
-            overlay.apply(layer: .init(rects: rects, style: key.style, color: key.color), isVertical: isVertical)
+            overlay.apply(layer: .init(rects: rects, style: key.style, color: key.color), isVertical: key.isVertical)
             annotationOverlays[key] = overlay
         }
         noteOverlay.markers = markers
         updateSelectionOverlay()
+    }
+
+    /// An annotation's rects, each with the writing mode of the text it covers: a vertical
+    /// column's underline runs down its right and a note's badge sits beside the column, as on
+    /// the CoreText page, and a horizontal block in a vertical chapter (or the other way round)
+    /// keeps its own. A 縦中横 cell is a horizontal item inside its column; until the package
+    /// says which cells those are, its underline follows the cell.
+    static func directedRects(in list: DisplayList, range: NSRange) -> [(rect: CGRect, isVertical: Bool)] {
+        list.items.flatMap { item -> [(rect: CGRect, isVertical: Bool)] in
+            guard case .text(let text) = item, NSIntersectionRange(text.sourceRange, range).length > 0 else { return [] }
+            return BrowserTextGeometry.rects(in: DisplayList(items: [item]), range: range)
+                .map { ($0, text.writingMode.isVertical) }
+        }
     }
 
     private func annotation(at point: CGPoint) -> CoreTextTextAnnotation? {
