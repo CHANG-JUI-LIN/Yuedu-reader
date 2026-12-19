@@ -127,12 +127,13 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
     func refreshAnnotations() {
         guard let page else { return }
         // A vertical page's underline runs down the right of its column and a note's badge
-        // sits beside the column, as on the CoreText page. Every text item on a page is set
-        // in its chapter's writing mode.
-        let isVertical = page.displayList.items.lazy.compactMap { item -> ReaderWritingMode? in
-            if case .text(let text) = item { return text.writingMode }
-            return nil
-        }.first?.isVertical ?? false
+        // sits beside the column, as on the CoreText page. A page of a vertical chapter is one
+        // with any vertical text on it: a 縦中横 cell is a horizontal item inside its column, and
+        // a page can begin with one.
+        let isVertical = page.displayList.items.contains { item in
+            if case .text(let text) = item { return text.writingMode.isVertical }
+            return false
+        }
         var layers: [LayerKey: [CGRect]] = [:]
         var markers: [CoreTextAnnotationRenderer.NoteMarker] = []
         for annotation in annotations where annotation.spineIndex == spineIndex {

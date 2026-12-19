@@ -114,6 +114,44 @@ struct BrowserTextInteractionTests {
         #expect(note.markers.map(\.badgeRect) == [NoteMarkerGeometry.badgeRect(anchoredTo: anchor, isVertical: true)])
     }
 
+    /// A 縦中横 cell is a horizontal item inside its column; a vertical page that begins with
+    /// one (a date at the top of a column) still draws its annotations down the columns.
+    @Test func verticalPageBeginningWithCombinedUprightCellStaysVertical() throws {
+        let text = "3甲乙丙"
+        let font = UIFont.systemFont(ofSize: 24)
+        let cellLine = CTLineCreateWithAttributedString(NSAttributedString(
+            string: "3", attributes: [.font: font]))
+        let cellWidth = CGFloat(CTLineGetTypographicBounds(cellLine, nil, nil, nil))
+        let columnLine = CTLineCreateWithAttributedString(NSAttributedString(
+            string: "甲乙丙", attributes: [.font: font, .verticalGlyphForm: true]))
+        let length = CGFloat(CTLineGetTypographicBounds(columnLine, nil, nil, nil))
+        let page = BrowserLayoutPageView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        page.pageSourceText = text
+        page.pageSourceRange = NSRange(location: 0, length: (text as NSString).length)
+        page.displayList = DisplayList(items: [
+            .text(DisplayTextItem(
+                sourceRange: NSRange(location: 0, length: 1), nodeID: 1, linkTarget: nil, writingMode: .horizontal,
+                rect: .init(rawValue: CGRect(x: 255 - cellWidth / 2, y: 0, width: cellWidth, height: 24)),
+                baselineY: 20, font: font, color: .black, text: "3", ctLine: cellLine
+            )),
+            .text(DisplayTextItem(
+                sourceRange: NSRange(location: 1, length: 3), nodeID: 1, linkTarget: nil, writingMode: .verticalRTL,
+                rect: .init(rawValue: CGRect(x: 240, y: 24, width: 30, height: length)),
+                baselineY: 255, font: font, color: .black, text: "甲乙丙", ctLine: columnLine
+            )),
+        ])
+        page.configureTextInteraction(sourceText: text, spineIndex: 2, annotations: [])
+        let range = NSRange(location: 1, length: 2)
+        page.textInteraction?.annotations = [.init(spineIndex: 2, range: range, note: "直排筆記")]
+
+        let underline = try #require(page.subviews.compactMap { $0 as? InteractionOverlayView }
+            .first { !$0.showsHandles && !$0.underlineRects.isEmpty })
+        #expect(underline.drawsVerticalUnderlines)
+        let anchor = try #require(BrowserTextGeometry.rects(in: page.displayList, range: range).first)
+        let note = try #require(page.subviews.compactMap { $0 as? NoteMarkerOverlayView }.first)
+        #expect(note.markers.map(\.badgeRect) == [NoteMarkerGeometry.badgeRect(anchoredTo: anchor, isVertical: true)])
+    }
+
     @Test func annotationContinuationDoesNotDuplicateNoteMarker() throws {
         let (page, _) = fixture()
         page.pageSourceRange = NSRange(location: 2, length: 4)
