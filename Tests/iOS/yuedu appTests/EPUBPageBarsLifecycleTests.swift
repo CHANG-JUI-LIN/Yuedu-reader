@@ -6,17 +6,20 @@ import UIKit
 
 @Suite("Page bars survive engine lifecycle", .serialized)
 struct EPUBPageBarsLifecycleTests {
+    /// 整章翻譯 hands the chapter to the legacy engine.
     @Test @MainActor func firstFallbackChapterSnapshotKeepsPreboundBars() async throws {
         var entries = EPUBTestFixtures.proseSmoke().entries
-        entries["OPS/chapter1.xhtml"] = Data(EPUBTestFixtures.xhtml(title: "Table",
-            body: "<table><tr><td>Fallback chapter</td></tr></table>").utf8)
+        entries["OPS/chapter1.xhtml"] = Data(EPUBTestFixtures.xhtml(title: "Translated",
+            body: "<p>Fallback chapter</p>").utf8)
         let url = try await EPUBTestFixtures.makeArchive(entries: entries)
         let session = try await PublicationSession.open(sourceURL: url)
         let renderer = EPUBPageRenderer()
         let expected = bars(title: "Fallback header")
         renderer.pageBarsProvider = { _ in expected }
+        var settings = EPUBTestFixtures.renderSettings()
+        settings.translation = ReaderTranslationPresentation(mode: .bilingual)
         renderer.load(publicationSession: session, bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 360, height: 800), settings: EPUBTestFixtures.renderSettings())
+            renderSize: CGSize(width: 360, height: 800), settings: settings)
         for await ready in renderer.$isCoreTextReady.values where ready { break }
         let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
         #expect(engine.choice(for: 0)?.isBrowser == false)

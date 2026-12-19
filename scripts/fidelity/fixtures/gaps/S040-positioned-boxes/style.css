@@ -1,0 +1,9 @@
+body { margin: 0; }
+p { margin: 0 0 0.5em 0; line-height: 1.75; }
+.panel { background-color: #e8e0d0; padding: 0.5em; }
+.rel { position: relative; background-color: #d0e0e8; padding: 0.5em; min-height: 8em; }
+.fixed { position: fixed; top: 0; right: 0; background-color: #f0d0d0; }
+.sticky { position: sticky; top: 0; background-color: #f0d0d0; margin: 0; }
+.abs { position: absolute; top: 0.5em; left: 0.5em; background-color: #f0d0d0; }
+.pct { position: absolute; top: 40%; right: 0.5em; background-color: #f0d0d0; }
+.bottom { position: absolute; bottom: 0.5em; right: 0.5em; background-color: #f0d0d0; }

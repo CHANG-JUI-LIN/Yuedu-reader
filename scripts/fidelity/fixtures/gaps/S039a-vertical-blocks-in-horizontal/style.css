@@ -1,0 +1,11 @@
+body { margin: 0; padding: 0; }
+p { margin: 0; line-height: 1.75; }
+h2 { font-size: 1em; margin: 1em 0 0.3em; }
+.v { writing-mode: vertical-rl; -webkit-writing-mode: vertical-rl; -epub-writing-mode: vertical-rl; }
+.box { background: #dde; margin: 0.5em 0; }
+.fixed { height: 200px; }
+.half { width: 50%; }
+.center { margin: 0.5em auto; height: 8em; }
+.tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
+.tall { height: 900px; }
+.framed { margin: 1em 2em; padding: 1em; border: 1px solid #99a; }

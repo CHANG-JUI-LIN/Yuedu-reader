@@ -1,0 +1,6 @@
+{
+ "title": "S039 直排章節裡的橫排區塊",
+ "language": "zh-Hant",
+ "vertical": true,
+ "reproduces": "PLAN 1-9d batch 5: an element of a vertical-rl chapter set horizontal-tb sends the chapter to Legacy (PrincipalWritingMode.hasHorizontalElement). Chapter 1: horizontal blocks of auto size (a short label, a long paragraph that wraps, an English paragraph), of a fixed width, a percentage height, auto margins across, percentage padding and four borders. Chapter 2: the shapes books use: a horizontal table, a list, a picture and a link. Chapter 3: probes past one page: a horizontal table taller than the column, and a block wider than the page."
+}

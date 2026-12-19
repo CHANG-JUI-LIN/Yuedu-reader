@@ -1,0 +1,17 @@
+body { margin: 0; }
+p { margin: 0 0 0.5em 0; line-height: 1.75; }
+.cell { background-color: #e8e0d0; padding: 0.3em; }
+.alt { background-color: #d0e0e8; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5em; margin-bottom: 1em; }
+.areas { display: grid; grid-template-columns: 1fr 2fr; grid-template-areas: 'head head' 'side main'; gap: 0.5em; }
+.head { grid-area: head; }
+.side { grid-area: side; }
+.main { grid-area: main; }
+.row-reverse { display: flex; flex-direction: row-reverse; gap: 0.5em; }
+.column-reverse { display: flex; flex-direction: column-reverse; }
+.ordered { display: flex; gap: 0.5em; }
+.o1 { order: 2; }
+.o2 { order: 1; }
+.wrap-reverse { display: flex; flex-wrap: wrap-reverse; gap: 0.5em; }
+.wrap-reverse > div { width: 40%; }
+.row-reverse > div, .ordered > div { flex: 1; }

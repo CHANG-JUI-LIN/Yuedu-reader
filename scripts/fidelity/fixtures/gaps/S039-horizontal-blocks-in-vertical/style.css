@@ -1,0 +1,16 @@
+html { writing-mode: vertical-rl; -webkit-writing-mode: vertical-rl; -epub-writing-mode: vertical-rl; }
+body { margin: 0; padding: 0; }
+p { margin: 0; line-height: 1.75; }
+h2 { font-size: 1em; margin: 0 0 0 1em; }
+.h { writing-mode: horizontal-tb; -webkit-writing-mode: horizontal-tb; -epub-writing-mode: horizontal-tb; }
+.box { background: #dde; margin: 0 0.5em; }
+.fixed { width: 200px; }
+.half { height: 50%; }
+.center { margin: auto 0.5em; width: 8em; }
+.pad { padding: 5%; }
+.border { border-style: solid; border-color: #c33 #3a3 #33c #a3a; border-width: 1px 3px 5px 7px; }
+table.h { border-collapse: collapse; margin: 0 0.5em; }
+table.h td, table.h th { border: 1px solid #99a; padding: 0.2em 0.4em; }
+ul.h { margin: 0 0.5em; padding-left: 1.5em; }
+img.pic { width: 120px; height: 80px; }
+.wide { width: 600px; }

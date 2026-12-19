@@ -1,0 +1,8 @@
+body { margin: 0; }
+p { margin: 0 0 0.5em 0; line-height: 1.75; }
+.box { background-color: #e8e0d0; padding: 0.5em; margin-bottom: 0.5em; }
+.calc { width: calc(100% - 4em); margin: calc(1em + 4px) 2em; }
+.min { width: min(60%, 200px); padding: min(2em, 5vw); }
+.max { width: max(50%, 150px); margin-left: max(1em, 3vw); }
+h2.clamp { font-size: clamp(14px, 5vw, 28px); }
+p.clamp { line-height: clamp(1.2em, 6vw, 2.4em); }

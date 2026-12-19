@@ -1,0 +1,6 @@
+{
+ "title": "S039a 橫排章節裡的直排區塊",
+ "language": "ja",
+ "vertical": false,
+ "reproduces": "PLAN 1-9d batch 5: an element of a horizontal chapter set vertical-rl sends the chapter to Legacy (BrowserLayoutCapabilityScanner, .verticalWritingMode). Chapter 1: vertical blocks of auto width (a short poem, a long paragraph that runs past the page's height), of a fixed height, a percentage width, auto margins across, with 縦中横 and ruby inside. Chapter 2: probes: a vertical block taller than the page, and one inside a body with margins and padding."
+}

@@ -8,10 +8,11 @@ import YueduCoreText
 import YueduCoreTextTypography
 
 /// Reader adapter for the browser-layout engine. Implements the FULL
-/// `PageRenderingProvider` contract with per-chapter dispatch: chapters that
-/// pass the capability scan (or are forced in `browserForced` mode) render with
-/// the browser engine; everything else — and any internal error — falls back to
-/// a legacy `CoreTextPageEngine` delegate for the WHOLE chapter (atomic).
+/// `PageRenderingProvider` contract with per-chapter dispatch: every chapter renders
+/// with the browser engine, one the capability scan reports laid out with less than
+/// its CSS asks (degraded, logged by feature name); a chapter it cannot lay out shows
+/// its failure page. Only 整章翻譯 hands the WHOLE chapter (atomic) to a legacy
+/// `CoreTextPageEngine` delegate.
 ///
 /// The browser engine depends only on `BrowserLayoutResourceProviding` and
 /// reader MODEL types — never on ReaderView/GlobalSettings/Readium UI.
@@ -99,10 +100,10 @@ final class BrowserLayoutPageEngine {
     /// (ready / diagnostic) MUST NOT re-ensure a session (livelock fix:
     /// `pages.isEmpty` no longer means "not laid out yet").
     private var chapterLayoutStates: [Int: ChapterLayoutState] = [:]
-    /// Unsupported-feature list recorded by the forced-mode capability scan —
-    /// preserved so the FORCED UNSUPPORTED diagnostic page shows WHAT the
-    /// scanner rejected even though the browser engine attempted the layout.
-    private var forcedUnsupportedFeatures: [Int: [UnsupportedFeature]] = [:]
+    /// What the capability scan reported for a chapter the browser engine lays out
+    /// anyway (degraded): the debug status names it, and so does the chapter's failure
+    /// page should its layout fail.
+    private var degradedFeatures: [Int: [UnsupportedFeature]] = [:]
     /// sessionEnsure attempts per "\(generation):\(spine)". Seal: a normal
     /// chapter ensures exactly ONCE per generation; >2 on a NON-terminal
     /// chapter is a retry storm (device fault log + debug assertion).
@@ -215,8 +216,8 @@ final class BrowserLayoutPageEngine {
     /// set it once at startup), and a decision path that re-reads it can be
     /// changed underneath itself. That is not hypothetical — two tests in one
     /// suite, one flipping the global to `.browserForced` while the other
-    /// asserted the capability fallback, raced and made
-    /// `capabilityFailureFallsBackWholeChapterToLegacy` fail intermittently.
+    /// asserted the capability fallback (since retired), raced and made that
+    /// test fail intermittently.
     /// The app sets the mode before any engine exists, so pinning it at init
     /// changes nothing at runtime.
     private let mode: EPUBLayoutEngineMode
@@ -297,8 +298,8 @@ final class BrowserLayoutPageEngine {
                     contentSize: CGSize(width: contentWidth, height: contentHeight)) != nil {
                     return Task.isCancelled ? .cancelled : .laidOut
                 }
-                // Preserve the existing capability fallback for unsupported EPUB chapters.
-                // Their legacy renderer still needs its own pagination/semantic content.
+                // A chapter under 整章翻譯 is the legacy engine's, which still needs
+                // its own pagination/semantic content.
                 if !delegateStarted, let startBookID {
                     await delegate.start(renderSize: renderSize, bookId: startBookID, preloadingFirstChapter: false)
                     delegateStarted = true
@@ -376,16 +377,10 @@ final class BrowserLayoutPageEngine {
         switch choice {
         case .browser:
             await layoutBrowserChapter(spineIndex, admitted: admission.evaluation)
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure(let reason):
             if mode == .browserForced {
                 // Forced mode NEVER hands a chapter to the legacy engine.
                 // Publish the browser engine's own terminal page instead.
-                let reason: BrowserChapterFailureReason
-                if case .legacyEngineFailure(let r) = choice {
-                    reason = r
-                } else {
-                    reason = .unsupportedLayoutProperty("forced-scan-fallback")
-                }
                 publishFailurePage(spineIndex, reason: reason)
                 return
             }
@@ -393,9 +388,6 @@ final class BrowserLayoutPageEngine {
                 // No engine to hand it to: the chapter is one page saying so.
                 AppLogger.render("[BrowserLayout] refused chapter stands on its placeholder page",
                                  context: ["spine": spineIndex, "choice": choice.debugLabel])
-                if case .legacyFallback(let features) = choice {
-                    forcedUnsupportedFeatures[spineIndex] = features
-                }
                 publishFailurePage(spineIndex, reason: .noFallbackEngine)
                 return
             }
@@ -487,40 +479,23 @@ final class BrowserLayoutPageEngine {
         SourcePerfTrace.record("browser.admission", "spine=\(spineIndex)", since: parseStart, thresholdMs: 0)
         let scan = evaluation.capabilities
         guard isCurrentWork(generation) else { return nil }
-        let decision: ChapterEngineChoice
-        if scan.supported {
-            decision = .browser
-        } else if mode == .browserForced {
-            // Forced mode: attempt the browser engine anyway; failures below
-            // become engine failures, never silent capability fallbacks.
-            // Preserve the scan findings so a forced diagnostic page can show
-            // WHAT was rejected alongside WHY layout failed.
-            forcedUnsupportedFeatures[spineIndex] = scan.unsupportedFeatures
-            engineStatus[spineIndex] = "forced (unsupported: \(scan.unsupportedFeatures.map(\.description).joined(separator: ",")))"
-            decision = .browser
-        } else {
-            decision = .legacyFallback(scan.unsupportedFeatures)
+        // Every chapter is the browser engine's. One the scan reports is laid out with less
+        // than its CSS asks (YueduCoreText lays out what admission reports, every character
+        // kept): the report is a diagnostic, kept for the debug status and a failure page,
+        // and logged by feature name only.
+        let decision = ChapterEngineChoice.browser
+        if !scan.supported {
+            degradedFeatures[spineIndex] = scan.unsupportedFeatures
+            BrowserLayoutDeviceDiagnostic.summary("\(BrowserLayoutDeviceDiagnostic.prefix) degraded=\(scan.unsupportedFeatures.map(\.description).joined(separator: ",")) spine=\(spineIndex)")
         }
-        if decision.isBrowser {
-            chapterFontRequests[spineIndex] = scan.fontRequests
-        }
-        let isBrowser: Bool
-        switch decision {
-        case .browser: isBrowser = true
-        case .legacyFallback, .legacyEngineFailure: isBrowser = false
-        }
+        chapterFontRequests[spineIndex] = scan.fontRequests
         BrowserLayoutDeviceDiagnostic.log(
             .engineDecision(spine: spineIndex, generation: layoutGeneration),
             spine: spineIndex, generation: layoutGeneration,
             message: "engineDecision mode=\(mode) scanSupported=\(scan.supported) "
-                + "unsupported=\(scan.unsupportedFeatures.map(\.description)) "
-                + "selectedEngine=\(decision.debugLabel) effectiveEngine=\(isBrowser ? "browser" : "legacy") "
-                + "fallbackReason=\(isBrowser ? "none" : scan.unsupportedFeatures.map(\.description).joined(separator: ","))"
+                + "unsupported=\(scan.unsupportedFeatures.map(\.description)) selectedEngine=\(decision.debugLabel)"
         )
-        if case .legacyFallback(let reasons) = decision {
-            BrowserLayoutDeviceDiagnostic.summary("\(BrowserLayoutDeviceDiagnostic.prefix) fallbackReason=\(reasons.map(\.description).joined(separator: ",")) spine=\(spineIndex)")
-        }
-        return ChapterAdmission(choice: decision, evaluation: decision.isBrowser ? evaluation : nil)
+        return ChapterAdmission(choice: decision, evaluation: evaluation)
     }
 
     private func layoutBrowserChapter(_ spineIndex: Int, admitted: sending BrowserChapterEvaluation?) async {
@@ -643,7 +618,9 @@ final class BrowserLayoutPageEngine {
             layout.recordLifecycleBytes(nodeCount: facts.nodeCount, boxCount: facts.boxCount)
             browserChapters[spineIndex] = layout
             chapterLayoutStates[spineIndex] = .ready
-            engineStatus[spineIndex] = "browser"
+            engineStatus[spineIndex] = degradedFeatures[spineIndex].map {
+                "browser (degraded: \($0.map(\.description).joined(separator: ",")))"
+            } ?? "browser"
             rebuildOffsets()
             reportPictures(spineIndex, sourceText: layout.sourceText, pictures: layout.pictureOffsets)
             onChapterReady?(spineIndex)
@@ -823,7 +800,7 @@ final class BrowserLayoutPageEngine {
         let page = BrowserChapterFailurePage(
             spineIndex: spineIndex,
             reason: reason,
-            unsupportedFeatures: forcedUnsupportedFeatures[spineIndex] ?? []
+            unsupportedFeatures: degradedFeatures[spineIndex] ?? []
         )
         let state: ChapterLayoutState = reason.isUnsupportedKind
             ? .unsupportedDiagnostic(page)
@@ -898,7 +875,7 @@ final class BrowserLayoutPageEngine {
         chapterFontRequests.removeAll()
         engineStatus.removeAll()
         chapterLayoutStates.removeAll()
-        forcedUnsupportedFeatures.removeAll()
+        degradedFeatures.removeAll()
         sessionEnsureCounts.removeAll()
         for task in preloadTasks.values { task.cancel() }
         preloadTasks.removeAll()
@@ -978,7 +955,7 @@ final class BrowserLayoutPageEngine {
         choices.removeValue(forKey: spineIndex)
         chapterFontRequests.removeValue(forKey: spineIndex)
         chapterLayoutStates.removeValue(forKey: spineIndex)
-        forcedUnsupportedFeatures.removeValue(forKey: spineIndex)
+        degradedFeatures.removeValue(forKey: spineIndex)
         sessionEnsureCounts.removeValue(forKey: "\(layoutGeneration):\(spineIndex)")
         if !usesViewportScrolling { await delegate.notifyChapterDataChanged(at: spineIndex) }
         await preloadChapter(at: spineIndex)
@@ -1035,7 +1012,7 @@ final class BrowserLayoutPageEngine {
             guard browserSessions[spine] != nil else { return true }
             let coveredEnd = layout.pageSourceRanges.last.map { $0.location + $0.length } ?? 0
             return position.charOffset < coveredEnd
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.pageIndex(for: position) != nil
         }
     }
@@ -1060,7 +1037,7 @@ final class BrowserLayoutPageEngine {
                 return (spine, 0)
             }
             return (spine, layout.pageSourceRanges[local].location)
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.charOffset(forPage: delegatePageIndex(for: spine, localPage: local))
         }
     }
@@ -1069,7 +1046,7 @@ final class BrowserLayoutPageEngine {
         switch choices[spineIndex] ?? .browser {
         case .browser:
             return scrollChapters[spineIndex]?.document.anchorOffsets[fragment] ?? browserChapters[spineIndex]?.anchorOffsets[fragment]
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.charOffset(forSpine: spineIndex, fragment: fragment)
         }
     }
@@ -1117,7 +1094,7 @@ final class BrowserLayoutPageEngine {
                 // engine's `displayPageCount`.
                 displayPageCount: layout.pages.count
             )
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.chapterPagination(forSpine: spineIndex, charOffset: charOffset)
         }
     }
@@ -1128,7 +1105,7 @@ final class BrowserLayoutPageEngine {
         case .browser:
             guard let layout = browserChapters[spineIndex], !layout.pages.isEmpty else { return nil }
             return layout.sourceText
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.chapterText(forSpine: spineIndex)
         }
     }
@@ -1137,7 +1114,7 @@ final class BrowserLayoutPageEngine {
         if let facts = scrollChapters[spineIndex]?.facts { return facts.pronunciationHints }
         switch choices[spineIndex] ?? .browser {
         case .browser: return browserChapters[spineIndex]?.pronunciationHints ?? []
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.chapterPronunciationHints(forSpine: spineIndex)
         }
     }
@@ -1148,7 +1125,7 @@ final class BrowserLayoutPageEngine {
         case .browser:
             guard let layout = browserChapters[spineIndex], !layout.pages.isEmpty else { return nil }
             return layout.anchorOffsets
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.chapterAnchorOffsets(forSpine: spineIndex)
         }
     }
@@ -1165,7 +1142,7 @@ final class BrowserLayoutPageEngine {
             let ns = layout.sourceText as NSString
             guard range.location >= 0, range.location + range.length <= ns.length else { return "" }
             return ns.substring(with: range)
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.plainText(forPage: delegatePageIndex(for: spine, localPage: local))
         }
     }
@@ -1306,7 +1283,7 @@ final class BrowserLayoutPageEngine {
                 readerBackgroundImage: currentReaderBackgroundImage(),
                 bars: pageBarsProvider?(globalPage)
             )
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return delegate.renderSnapshot(forPage: delegatePageIndex(for: spine, localPage: local))
         }
     }
@@ -1319,7 +1296,7 @@ final class BrowserLayoutPageEngine {
         switch choices[spine] ?? .browser {
         case .browser:
             return
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             delegate.prefetchPageImages(around: delegatePageIndex(for: spine, localPage: local))
         }
     }
@@ -1409,7 +1386,7 @@ final class BrowserLayoutPageEngine {
                 commitSHA: Self.currentCommitSHA,
                 engineMode: modeLabel,
                 fallbackReason: engineStatus[spine].flatMap {
-                    $0.hasPrefix("legacy") || $0.hasPrefix("failed") ? $0 : nil
+                    $0.hasPrefix("legacy") || $0.hasPrefix("failed") || $0.hasPrefix("browser (degraded") ? $0 : nil
                 },
                 k1PageLocalRect: k1Rect,
                 traceID: BrowserLayoutDeviceDiagnostic.traceID(for: spine, generation: layoutGeneration),
@@ -1431,7 +1408,7 @@ final class BrowserLayoutPageEngine {
                 message: "pageViewConfigure trace=\(spec.traceID) k1PageLocalRect=\(BrowserLayoutDeviceDiagnostic.rect(k1Rect, space: "coordinate=pageLocal"))"
             )
             return vc
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return rebaseDelegatePage(
                 delegate.pageViewController(at: delegatePageIndex(for: spine, localPage: local)),
                 globalPage: index
@@ -1533,13 +1510,13 @@ final class BrowserLayoutPageEngine {
                 let stillBrowser: Bool
                 switch self.choices[spine] {
                 case .browser: stillBrowser = true
-                case .legacyFallback, .legacyEngineFailure, nil: stillBrowser = false
+                case .legacyEngineFailure, nil: stillBrowser = false
                 }
                 guard stillBrowser, self.browserChapters[spine] != nil else { return }
                 self.onChapterReady?(spine)
             }
             return placeholder
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             return rebaseDelegatePage(delegate.pageViewController(for: position),
                                       globalPage: pageIndex(forSpine: spine, charOffset: position.charOffset))
         }
@@ -1703,7 +1680,7 @@ final class BrowserLayoutPageEngine {
         switch choices[spineIndex] ?? .browser {
         case .browser:
             return browserChapters[spineIndex]?.pageIndex(forCharOffset: charOffset, addedIndex: addedIndex) ?? 0
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             let delegateBase = delegate.pageIndex(forSpine: spineIndex, charOffset: 0)
             return max(0, delegate.pageIndex(forSpine: spineIndex, charOffset: charOffset) - delegateBase)
         }
@@ -1729,7 +1706,7 @@ final class BrowserLayoutPageEngine {
                 // preload via pageViewController(for:). A 0 here pins the
                 // reader at the last laid-out chapter with no way forward.
                 count = browserChapters[spine]?.pages.count ?? 1
-            case .legacyFallback, .legacyEngineFailure:
+            case .legacyEngineFailure:
                 count = max(0, delegate.lastPageIndex(ofChapter: spine).map { $0 - delegate.pageIndex(forSpine: spine, charOffset: 0) + 1 } ?? 0)
             }
             counts[spine] = count
@@ -2094,7 +2071,7 @@ extension BrowserLayoutPageEngine {
         case .browser:
             chapterLayoutStates[spineIndex]?.diagnosticPage != nil
                 || (browserChapters[spineIndex] != nil && browserSessions[spineIndex] == nil)
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             delegate.lastPageIndex(ofChapter: spineIndex) != nil
         }
     }
@@ -2137,7 +2114,7 @@ extension BrowserLayoutPageEngine {
             let added = layout.pageAddedStarts.indices.contains(local) ? layout.pageAddedStarts[local] : nil
             return .page(list, position: CoreTextReadingPosition(
                 spineIndex: spine, charOffset: layout.pageSourceRanges[local].location, translationOffset: added))
-        case .legacyFallback, .legacyEngineFailure:
+        case .legacyEngineFailure:
             // Only a device with an engine behind lays a refused chapter out; elsewhere it is
             // its own page (`RefusedChapterHandling.placeholderPage`) and never lands here.
             AppLogger.render("[BrowserLayout] page content asked of a chapter the engine behind lays out",

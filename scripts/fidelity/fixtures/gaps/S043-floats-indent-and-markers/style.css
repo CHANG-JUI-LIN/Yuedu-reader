@@ -1,0 +1,7 @@
+body { margin: 0; }
+p { margin: 0 0 0.5em 0; line-height: 1.75; }
+.outer { float: left; width: 60%; background-color: #e8e0d0; margin-right: 0.5em; }
+.inner { float: right; width: 45%; background-color: #d0e0e8; margin-left: 0.3em; }
+.hanging { text-indent: 2em hanging; }
+.each { text-indent: 2em each-line; }
+ul.inside, ol.inside { list-style-position: inside; padding-left: 0; margin: 0 0 1em 0; }

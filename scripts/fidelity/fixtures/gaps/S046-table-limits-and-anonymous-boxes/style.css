@@ -1,0 +1,9 @@
+body { margin: 0; }
+p { margin: 0 0 0.5em 0; line-height: 1.75; }
+table { border-collapse: collapse; margin-bottom: 1em; }
+td, th { border: 1px solid #555; padding: 0.3em; }
+.t { display: table; border: 1px solid #555; }
+.r { display: table-row; }
+.c { display: table-cell; border: 1px solid #555; padding: 0.3em; background-color: #e8e0d0; }
+.row { display: table-row; }
+.cap { display: table-caption; background-color: #d0e0e8; }

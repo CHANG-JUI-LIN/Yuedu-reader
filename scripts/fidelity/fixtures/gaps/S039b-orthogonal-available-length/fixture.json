@@ -1,0 +1,6 @@
+{
+ "title": "S039b 正交區塊的可用長度",
+ "language": "ja",
+ "vertical": false,
+ "reproduces": "PLAN 1-9d batch 5 probe: how long a vertical block of auto height in a horizontal chapter may run before it starts a new column. Each chapter sets one 100-character run of kanji with no punctuation in a vertical block, so the column length is a whole number of characters. Chapter 1: the block is the body's first child, body margin 0. Chapter 2: the same with body font-size 20px. Chapter 3: body margin 30px top and bottom. Chapter 4: after a heading with a 1em top margin."
+}

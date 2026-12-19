@@ -3,9 +3,10 @@ import YueduCoreText
 
 /// The engine behind `BrowserLayoutPageEngine` on the Mac.
 ///
-/// The Mac has no legacy engine, so this one lays out no chapter: one the browser engine's
-/// admission refuses stands on its own placeholder page (`RefusedChapterHandling.placeholderPage`),
-/// and every page the reader shows is the browser engine's. What it keeps is what the browser
+/// The Mac has no legacy engine, so this one lays out no chapter: the browser engine lays out
+/// every chapter, and one under 整章翻譯, which only the legacy engine shows, stands on its own
+/// placeholder page (`RefusedChapterHandling.placeholderPage`). Every page the reader shows is
+/// the browser engine's. What it keeps is what the browser
 /// engine asks of the engine behind for every chapter: reading progress by chapter size, through
 /// the same `BookContentUnits` the iOS engine keeps, so a place reads as the same percentage on
 /// the Mac and on the phone.
@@ -48,7 +49,7 @@ final class MacBookProgressEngine: BrowserFallbackEngine {
         }
     }
 
-    /// Never asked on the Mac: a refused chapter stands on its placeholder page.
+    /// Never asked on the Mac: a chapter under 整章翻譯 stands on its placeholder page.
     func preloadChapter(at spineIndex: Int) async -> ChapterLayoutOutcome { .contentUnavailable }
     func invalidateLayout(newSize: CGSize) async {}
     func warmUpNext(currentGlobalPage: Int) {}

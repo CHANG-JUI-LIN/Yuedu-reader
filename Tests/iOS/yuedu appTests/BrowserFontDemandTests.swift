@@ -73,12 +73,14 @@ struct BrowserFontDemandTests {
             == BrowserLayoutGeometryFingerprint.snapshot(pipeline: baseline, pages: baselinePages))
     }
 
+    /// 整章翻譯 hands the chapter to the legacy engine, which never asks for the browser's fonts.
     @Test(arguments: [false, true])
-    func rejectedChapterNeverPreparesBrowserFonts(scroll: Bool) async throws {
+    func translatedChapterNeverPreparesBrowserFonts(scroll: Bool) async throws {
         let resource = MockBrowserLayoutResource(chapters: [.init(
             title: "Chapter", href: "chapter.xhtml", html: "<p>Text</p>",
-            css: ["p { display: grid; font-family: Unused }"])])
-        let settings = EPUBTestFixtures.renderSettings()
+            css: ["p { font-family: Unused }"])])
+        var settings = EPUBTestFixtures.renderSettings()
+        settings.translation = ReaderTranslationPresentation(mode: .bilingual)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let delegate = CoreTextPageEngine(attributedBuilder: MockAttributedStringBuilder(texts: ["Text"]),

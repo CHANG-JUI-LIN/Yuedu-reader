@@ -117,9 +117,11 @@ struct EPUBAutoRoutingTests {
         }
     }
 
+    /// A grid is what admission reports: both modes lay the chapter out on the browser
+    /// engine, its content kept (both handed it to the legacy engine until then).
     @Test func unsupportedChapterUsesTheSameAutoDecisionInBothModes() async throws {
         var entries = EPUBTestFixtures.proseSmoke().entries
-        entries["OPS/chapter1.xhtml"] = Data("<html xmlns='http://www.w3.org/1999/xhtml'><body><div style='display:flex'><p>Retained content.</p></div></body></html>".utf8)
+        entries["OPS/chapter1.xhtml"] = Data("<html xmlns='http://www.w3.org/1999/xhtml'><body><div style='display:grid'><p>Retained content.</p></div></body></html>".utf8)
         let session = try await PublicationSession.open(sourceURL: EPUBTestFixtures.makeArchive(entries: entries))
         let renderer = EPUBPageRenderer()
         let bookID = UUID().uuidString
@@ -127,12 +129,16 @@ struct EPUBAutoRoutingTests {
             renderSize: CGSize(width: 320, height: 480), settings: EPUBTestFixtures.renderSettings())
         let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
         for await ready in renderer.$isCoreTextReady.values where ready { break }
-        #expect(engine.choice(for: 0)?.isBrowser == false)
+        await engine.preloadChapter(at: 0)
+        #expect(engine.choice(for: 0)?.isBrowser == true)
+        #expect(engine.chapterText(forSpine: 0)?.contains("Retained content.") == true)
         let scroll = try #require(renderer.scrollEngine)
         await scroll.start(initialChapter: 0, contentWidth: 320, viewportExtent: 480, loadAdjacentChapters: false)
-        let item = try #require(scroll.chunks.first)
-        #expect(item.legacyChunk != nil)
-        #expect(item.attributedString.string.contains("Retained content."))
+        guard case .browser(let tile)? = scroll.chunks.first else {
+            Issue.record("expected a browser scroll tile, got \(String(describing: scroll.chunks.first))")
+            return
+        }
+        #expect(tile.chapter.document.sourceText.contains("Retained content."))
     }
 
 }

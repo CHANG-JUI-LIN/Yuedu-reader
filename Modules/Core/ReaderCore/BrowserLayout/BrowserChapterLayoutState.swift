@@ -69,12 +69,12 @@ struct BrowserChapterFailurePage: Equatable {
     }
 }
 
-/// What becomes of a chapter the browser engine's admission refuses.
+/// What becomes of a chapter the browser engine does not take: one under 整章翻譯.
 enum RefusedChapterHandling: Equatable {
     /// The engine behind lays it out: on iOS, the legacy CoreText engine.
     case fallbackEngine
     /// It stands on one page of its own, saying it cannot be shown here: a device with no
-    /// engine behind (the Mac). Not forced mode, which lays the chapter out anyway.
+    /// engine behind (the Mac). Forced mode shows its failure page instead.
     case placeholderPage
 
     static var platformDefault: RefusedChapterHandling {
@@ -125,11 +125,11 @@ enum ChapterLayoutState: Equatable {
 /// Per-chapter engine choice with structured reasons (never book content).
 ///
 /// A chapter the browser engine fails on stays `.browser` and shows its failure
-/// page (`ChapterLayoutState.failedDiagnostic`); only admission (`legacyFallback`)
-/// and 整章翻譯 (`legacyEngineFailure(.readerTranslation)`) hand one to the delegate.
+/// page (`ChapterLayoutState.failedDiagnostic`), and so does one admission reports
+/// (laid out degraded); only 整章翻譯 (`legacyEngineFailure(.readerTranslation)`)
+/// hands one to the delegate.
 enum ChapterEngineChoice {
     case browser
-    case legacyFallback([UnsupportedFeature])
     case legacyEngineFailure(BrowserChapterFailureReason)
 
     var isBrowser: Bool {
@@ -140,7 +140,6 @@ enum ChapterEngineChoice {
     var debugLabel: String {
         switch self {
         case .browser: return "browser"
-        case .legacyFallback(let reasons): return "legacy: capability \(reasons.map(\.description).joined(separator: ","))"
         case .legacyEngineFailure(let reason): return "legacy: engineFailure \(reason.description)"
         }
     }

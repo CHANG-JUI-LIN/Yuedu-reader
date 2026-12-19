@@ -2,10 +2,10 @@ import CoreGraphics
 import YueduCoreText
 
 /// What `BrowserLayoutPageEngine` asks of the engine behind it: the one that lays out the
-/// chapters its admission refuses, and that keeps the book-wide figures (reading progress
-/// by chapter size, the saved character offsets) for every chapter.
+/// chapters under 整章翻譯, and that keeps the book-wide figures (reading progress by
+/// chapter size, the saved character offsets) for every chapter.
 ///
-/// The browser engine places that engine's pages among its own: a refused chapter's pages
+/// The browser engine places that engine's pages among its own: such a chapter's pages
 /// are found through `pageIndex(forSpine:charOffset:)` and `localPosition(for:)` and
 /// rebased into the browser engine's page space. On iOS it is `CoreTextPageEngine`, which
 /// also vends those pages' view controllers (`BrowserFallbackPageVending`).

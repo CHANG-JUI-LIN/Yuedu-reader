@@ -1,0 +1,6 @@
+{
+ "title": "S042 calc 與比較函式",
+ "language": "zh-Hant",
+ "vertical": false,
+ "reproduces": "PLAN 1-9e: calc(), min(), max() and clamp() in lengths, which admission reports (calcOrModernFunctions) and the engine does not compute. One chapter for each function. Chapter 1: a width of calc(100% - 4em) and a margin shorthand of calc(1em + 4px) 2em. Chapter 2: a width of min(60%, 200px) and padding of min(2em, 5vw). Chapter 3: a width of max(50%, 150px) and a left margin of max(1em, 3vw). Chapter 4: a font size of clamp(14px, 5vw, 28px) on a heading and clamp() on a paragraph's line-height."
+}

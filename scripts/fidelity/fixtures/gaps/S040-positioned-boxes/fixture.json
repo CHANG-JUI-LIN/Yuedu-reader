@@ -1,0 +1,6 @@
+{
+ "title": "S040 定位",
+ "language": "zh-Hant",
+ "vertical": false,
+ "reproduces": "PLAN 1-9e: positioned boxes admission reports (BrowserLayoutCapabilityScanner and PositionSupport), laid out by 1-9e in the flow where they stand. One chapter for each, since admission is decided per chapter. Chapter 1: a box with position: fixed at the top right. Chapter 2: a heading with position: sticky. Chapter 3: an absolutely positioned box whose parent is not positioned. Chapter 4: an absolutely positioned box pinned by a percentage top. Chapter 5: a box pinned by bottom alone that is not the last in its block. Chapter 6: an absolutely positioned box among a paragraph's lines."
+}

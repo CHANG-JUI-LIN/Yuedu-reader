@@ -1,0 +1,6 @@
+{
+ "title": "S043 浮動、縮排關鍵字與內側記號",
+ "language": "zh-Hant",
+ "vertical": false,
+ "reproduces": "PLAN 1-9e: a float inside a float, text-indent with hanging or each-line, and list-style-position: inside, which admission reports. One chapter for each. Chapter 1: a right float inside a left float, the inner one taller than the outer's own text, followed by body text that runs beside both. Chapter 2: text-indent: 2em hanging. Chapter 3: text-indent: 2em each-line across forced line breaks. Chapter 4: an unordered and an ordered list with inside markers."
+}

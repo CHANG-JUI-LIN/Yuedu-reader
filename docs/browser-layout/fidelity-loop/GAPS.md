@@ -327,6 +327,79 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 還差的：第 1 章拉伸的圖片 WebKit 是 1164×776、超出頁寬，引擎照一頁的範圍縮（`pictureBlockLimit`，刻意不讓圖片切成兩半），這是刻意的差；flex 項目排完後被拉伸時，裡面用 `bottom` 釘住的框不跟著重放（審查記下、沒修）
 - 狀態：**已改走新引擎**（套件 0.44.0）
 
+### S039 — 正交區塊：直排裡的橫排、橫排裡的直排（S039、S039a、S039b）
+- 測試書：[`S039-horizontal-blocks-in-vertical`](../../../scripts/fidelity/fixtures/gaps/S039-horizontal-blocks-in-vertical/)（直排章節裡的橫排區塊：自動大小、定寬、百分比高、左右 auto margin、百分比 padding 與四邊框；橫排的表格、清單、圖片與連結；比一欄長的橫排表格、比頁面寬的區塊）、[`S039a-vertical-blocks-in-horizontal`](../../../scripts/fidelity/fixtures/gaps/S039a-vertical-blocks-in-horizontal/)（橫排章節裡的直排區塊，含縱中橫與 ruby）、[`S039b-orthogonal-available-length`](../../../scripts/fidelity/fixtures/gaps/S039b-orthogonal-available-length/)（橫排裡自動高度的直排區塊一欄能排多長）
+- 原因：直排章節裡有元素設成 `horizontal-tb`（`PrincipalWritingMode.hasHorizontalElement`）、橫排章節裡有元素設成 `vertical-rl`（`.verticalWritingMode`），整章回退
+- 改前（run `gaps-0440`，scorer 6，套件 0.44.0）：S039 38.1（47.4／32.9／33.9）、S039a 53.6（54.7／52.5）、S039b 47.8（50.2／46.5／45.8／48.5），舊引擎
+- 修法（PLAN 1-9e，套件 0.45.0）：不再回退。另一種書寫方向的區塊照章節本身的方向排（字都在、順序不變），還沒照 WebKit 轉成正交排版
+- 改後（run `gaps-degrade4`，scorer 6）：S039 48.4（53.7／49.9／41.4）、S039a 59.1（58.7／59.5）、S039b 51.9（51.3／51.8／51.8／52.6），走新引擎
+- 還差的：正交排版本身（1-9d 第五批）：區塊轉成另一種方向排、可用長度照 WebKit（S039b 量的是這個）
+- 狀態：**已改走新引擎（降級）**（套件 0.45.0）；正交排版待做
+
+### S040 — 定位
+- 測試書：[`S040-positioned-boxes`](../../../scripts/fidelity/fixtures/gaps/S040-positioned-boxes/)：`position: fixed` 釘在右上、`sticky` 的標題、父元素沒有定位的絕對定位框、用百分比 `top` 釘住的框、只用 `bottom` 釘住又不是塊裡最後一個的框、段落行間的絕對定位框
+- 原因：`PositionSupport` 只放得了已定位區塊裡用 `top`（或塊裡最後一個用 `bottom`）釘住的框，其他整章回退
+- 改前（run `gaps-0440`）：87.0（74.7／96.3／79.4／89.9／90.0／91.8），舊引擎
+- 修法（PLAN 1-9e，套件 0.45.0）：放不了的定位框照靜態排在它在流裡的位置；它裡面再釘住的框也一起進流
+- 改後（run `gaps-degrade4`）：88.2（73.2／99.7／82.0／92.8／92.9／88.7），走新引擎
+- 還差的：`fixed` 釘在視口角落、行間的絕對定位框壓在行上，引擎都排進流裡；這兩章比舊引擎低 1.5、3.1
+- 狀態：**已改走新引擎（降級）**（套件 0.45.0）
+
+### S041 — Grid 與反向 flex
+- 測試書：[`S041-grid-and-reversed-flex`](../../../scripts/fidelity/fixtures/gaps/S041-grid-and-reversed-flex/)：兩欄六格的 grid 加間距、`grid-template-areas` 跨兩欄的標頭、`row-reverse`、`column-reverse`、`order`、`wrap-reverse`
+- 原因：准入回報 `grid` 與反向、重排的 flex，整章回退
+- 改前（run `gaps-0440`）：74.2（74.6／82.2／77.8／71.2／76.7／62.8），舊引擎
+- 修法（PLAN 1-9e，套件 0.45.0）：grid 照區塊、照原文順序排；反向與 `order` 照原文順序排
+- 改後（run `gaps-degrade4`）：81.9（76.0／83.7／97.8／78.3／83.5／72.3），走新引擎
+- 還差的：grid 的欄與格、flex 的反向與 `order`
+- 狀態：**已改走新引擎（降級）**（套件 0.45.0）
+
+### S042 — calc 與比較函式
+- 測試書：[`S042-math-functions`](../../../scripts/fidelity/fixtures/gaps/S042-math-functions/)：寬度 `calc(100% - 4em)` 與 margin 簡寫裡的 `calc()`、`min()`、`max()`、標題字級與段落行高的 `clamp()`
+- 原因：准入回報 `calcOrModernFunctions`，整章回退
+- 改前（run `gaps-0440`）：76.4（58.7／77.0／79.5／90.4），舊引擎
+- 修法（PLAN 1-9e，套件 0.45.0）：`margin`／`padding` 簡寫的左右兩邊收 `calc()`（和分寫一樣）；簡寫把函式的參數當一個值，不在空白處切開；其他讀不懂的值丟掉、前面的照用
+- 改後（run `gaps-degrade4`）：84.7（93.0／77.0／80.5／88.5），走新引擎
+- 還差的：`min()`／`max()`／`clamp()` 不計算，宣告被丟掉（第 4 章標題用預設字級，比舊引擎低 1.9）
+- 狀態：**已改走新引擎（降級）**（套件 0.45.0）
+
+### S043 — 浮動裡的浮動、縮排關鍵字、內側記號
+- 測試書：[`S043-floats-indent-and-markers`](../../../scripts/fidelity/fixtures/gaps/S043-floats-indent-and-markers/)：左浮動裡的右浮動、`text-indent: 2em hanging`、`each-line`、`list-style-position: inside`
+- 原因：准入回報這四種寫法，整章回退
+- 改前（run `gaps-0440`）：78.5（52.8／85.0／90.3／86.0），舊引擎
+- 修法（PLAN 1-9e，套件 0.45.0）：浮動裡的浮動照常排；子集外的 `text-indent` 當沒有縮排；內側記號畫成清單項目第一行開頭的生成文字（編號加後綴、或項目符號加空白），不佔原文字元，VoiceOver 照外側編號一樣在項目開頭讀編號
+- 改後（run `gaps-degrade4`）：93.6（100.0／85.1／91.9／97.6），走新引擎
+- 還差的：`hanging`、`each-line` 的縮排
+- 狀態：**已改走新引擎**（套件 0.45.0）
+
+### S044 — 範圍外的 ruby
+- 測試書：[`S044-ruby-outside-the-subset`](../../../scripts/fidelity/fixtures/gaps/S044-ruby-outside-the-subset/)：`rt` 前的 `rtc`、讀音後還有親文字的內層 ruby、三層 ruby、`display: block` 的 ruby、沒有 `rt` 與空 `rt` 的 ruby、`rp` 加 `rtc`
+- 原因：`HorizontalRubySupport` 排不了的 ruby，整章回退
+- 改前（run `gaps-0440`）：71.7（73.4／70.0／71.7／64.9／78.0／72.1），舊引擎
+- 修法（PLAN 1-9e，套件 0.45.0）：排不了的 ruby 當行內元素排：親文字是原文、`rp` 不顯示、讀音用自己的小字排在親文字後面，不佔原文字元（不管讀音的 `display` 是什麼），VoiceOver 不讀
+- 改後（run `gaps-degrade4`）：87.7（88.4／75.1／88.4／92.8／92.0／89.3），走新引擎
+- 還差的：讀音排在親文字上方
+- 狀態：**已改走新引擎（降級）**（套件 0.45.0）
+
+### S045 — 直排其餘
+- 測試書：[`S045-vertical-remainder`](../../../scripts/fidelity/fixtures/gaps/S045-vertical-remainder/)：含文字的行內向量 SVG、沒有來源只有後備內容的 `video`、`writing-mode: vertical-lr` 的區塊
+- 原因：`VerticalTextSupport` 拒收，整章回退（第 1 章 0.44.0 已由宿主畫成圖片）
+- 改前（run `gaps-0440`）：67.1（87.6 新引擎／60.6／53.0），第 2、3 章舊引擎
+- 看到的事（WebKit iOS 27.2）：`video` 的子元素一個都不排；沒有東西可播的 `video` 是一個 300×150（或它的 `width`／`height`）的空框
+- 修法（PLAN 1-9e，套件 0.45.0）：沒有東西可播的 `video`（沒有來源，或宿主不播影片）是一個空框，橫排直排都一樣，佔一個原文字元（和圖片一樣）；以前橫排會排出它的後備內容。`vertical-lr` 的區塊照 `vertical-rl` 排
+- 改後（run `gaps-degrade4`）：85.7（87.6／93.3／76.3），走新引擎；第 2 章 60.6 → 93.3
+- 還差的：`vertical-lr` 的欄由左到右
+- 狀態：**已改走新引擎**（套件 0.45.0）
+
+### S046 — 表格的上限與匿名盒
+- 測試書：[`S046-table-limits-and-anonymous-boxes`](../../../scripts/fidelity/fixtures/gaps/S046-table-limits-and-anonymous-boxes/)：三層巢狀表格（超過 `TableSupport.maximumTableNesting`）、`display: table` 的 div 在列之前的文字與列在格之前的文字、格子內容裡的列與表格外的標題、`colspan="0"`
+- 原因：准入拒收超過上限的表格與需要匿名盒的寫法，整章回退
+- 改前（run `gaps-0440`）：58.6（65.8／65.5／53.3／50.1），舊引擎
+- 修法（PLAN 1-9e，套件 0.45.0）：超過巢狀上限或格數預算的表格當一個區塊，格子與標題照原文順序排成區塊；表格、列組、列裡不屬於它的內容照 CSS 2.1 §17.2.1 包進匿名的格與列，表格外的列、列組、標題、欄包進匿名表格（以前這些內容會不見）；`colspan="0"` 當 1；設成表格角色的圖片仍是圖片
+- 改後（run `gaps-degrade4`）：87.1（93.6／98.1／63.5／93.4），走新引擎
+- 還差的：第 3 章格子裡的列與表格外的標題，原因待查
+- 狀態：**已改走新引擎**（套件 0.45.0）
+
 還沒細查的：flex／grid 與 `position`（orv 10 章、game-designer:10）；整頁背景圖的大小與位置（guimi:64、redchamber:305）；行內小圖相對容器左移沒有生效（game-designer:58）；版面相關的 `@media`（寬度查詢）求值。
 
 ## 分頁模式

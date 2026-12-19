@@ -1,0 +1,6 @@
+{
+ "title": "S041 Grid 與反向 flex",
+ "language": "zh-Hant",
+ "vertical": false,
+ "reproduces": "PLAN 1-9e: display: grid, a reversed flex direction and flex order, which admission reports. One chapter for each. Chapter 1: a two-column grid of six cells with a gap. Chapter 2: grid-template-areas with a header spanning both columns. Chapter 3: flex-direction: row-reverse. Chapter 4: flex-direction: column-reverse. Chapter 5: order on flex items. Chapter 6: flex-wrap: wrap-reverse."
+}

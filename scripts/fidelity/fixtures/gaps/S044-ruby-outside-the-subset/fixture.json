@@ -1,0 +1,6 @@
+{
+ "title": "S044 範圍外的ルビ",
+ "language": "ja",
+ "vertical": false,
+ "reproduces": "PLAN 1-9e: ruby markup HorizontalRubySupport turns away, laid out by 1-9e inline with each reading after its base in small type. One chapter for each. Chapter 1: an rtc before the rt. Chapter 2: an inner ruby with base text after its reading, inside an outer ruby. Chapter 3: rubies three deep. Chapter 4: a ruby with display: block. Chapter 5: a ruby with no rt and one with an empty rt. Chapter 6: rp around a reading in a ruby that also holds an rtc."
+}

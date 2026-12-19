@@ -208,7 +208,7 @@ struct LexborComputedStyleCoverageTests {
         ("background-image", "linear-gradient(red, blue)"), ("background-size", "10px 20px"),
         ("background-repeat", "repeat-x"), ("background-attachment", "local"), ("background-position", "right 10px bottom 20px"),
         ("border-top-style", "double"), ("border-top-color", "red"), ("border-radius", "10%"),
-        ("font-style", "oblique 20deg"), ("text-indent", "-1em"), ("ruby-align", "space-around"),
+        ("font-style", "oblique 20deg"), ("text-indent", "1em hanging"), ("ruby-align", "space-around"),
         ("padding-top", "auto"), ("padding-left", "-1px"), ("width", "calc(100% - 2px)"), ("font-size", "10"),
         ("visibility", "hidden"), ("visibility", "collapse")
     ])

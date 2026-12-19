@@ -1,0 +1,6 @@
+{
+ "title": "S046 表格的上限與匿名盒",
+ "language": "zh-Hant",
+ "vertical": false,
+ "reproduces": "PLAN 1-9e: tables admission turned away. Chapter 1: three tables one in another's cell, past TableSupport.maximumTableNesting, laid out by 1-9e as blocks. Chapter 2: text a display: table div holds before its row, and text a row holds before its cell, which CSS 2.1 §17.2.1 wraps in an anonymous cell. Chapter 3: a row in a cell's content and a caption outside a table, which get an anonymous table. Chapter 4: a cell with colspan=\"0\", which HTML takes as 1."
+}

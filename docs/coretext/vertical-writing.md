@@ -93,8 +93,8 @@ For vertical run delegates:
 - padding-left/right from CSS must not move the image away from the column
   center in x.
 
-BrowserAuto still sends a vertical chapter holding an `<img>` to legacy
-(`VerticalTextSupport.accepts`).
+BrowserAuto lays out every EPUB chapter with the browser engine, vertical ones
+holding an `<img>` included; only 整章翻譯 sends a chapter to legacy.
 
 ## Inline Annotation Spans
 

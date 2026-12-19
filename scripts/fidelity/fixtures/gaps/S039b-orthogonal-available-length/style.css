@@ -1,0 +1,6 @@
+body { margin: 0; padding: 0; }
+p { margin: 0; line-height: 1.75; }
+.v { writing-mode: vertical-rl; -webkit-writing-mode: vertical-rl; -epub-writing-mode: vertical-rl; background: #dde; }
+.big { font-size: 20px; }
+.spaced { margin: 30px 0; }
+h2 { font-size: 1em; margin: 1em 0 0.3em; }

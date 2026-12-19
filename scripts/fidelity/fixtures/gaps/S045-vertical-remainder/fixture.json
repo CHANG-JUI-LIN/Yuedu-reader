@@ -1,0 +1,6 @@
+{
+ "title": "S045 直排其餘",
+ "language": "ja",
+ "vertical": true,
+ "reproduces": "PLAN 1-9e: what VerticalTextSupport still turns away in a vertical-rl chapter. One chapter for each. Chapter 1: an inline vector SVG holding text. Chapter 2: a video with no source, showing its fallback content. Chapter 3: a block with writing-mode: vertical-lr. The orthogonal blocks of batch five are S039."
+}
