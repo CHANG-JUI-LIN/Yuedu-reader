@@ -755,12 +755,12 @@ final class BrowserLayoutPageEngine {
     /// The result is `sending`: built from `admitted` and a configuration made off
     /// this class's isolation, nothing on the main actor holds it, so the scroll
     /// path can move it to a layout owner.
-    /// The chapter's stylesheets as the book ships them, then the reader's own sheet when
-    /// 套用書本間距 is off. Every layout path asks here, so the admission scan and the layout
+    /// The chapter's stylesheets as the book ships them, then the reader's own sheet
+    /// (`ReaderStyleSheet`). Every layout path asks here, so the admission scan and the layout
     /// read the same sheets.
     private func styleInput(forChapter spineIndex: Int, html: String) async -> CSSFrontendInput {
         let input = await resource.cssFrontendInput(forChapter: spineIndex, html: html)
-        return ReaderBookSpacingStyleSheet.applying(to: input, settings: settings)
+        return ReaderStyleSheet.applying(to: input, settings: settings)
     }
 
     private func chapterEvaluation(

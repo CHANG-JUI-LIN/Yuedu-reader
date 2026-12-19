@@ -95,8 +95,10 @@ enum ChapterTitleAlignment: String, Codable, CaseIterable, Sendable {
 /// Modelled as one value type (rather than a handful of loose `GlobalSettings`
 /// fields) so that presets, "my presets", and file import/export are all just
 /// storage of this struct. Only the paged/scroll TXT and online builders honour
-/// the full set; the EPUB `<h1>` path (`NodeAttributedStringRenderer`) reads
-/// only `visible`/`size`/`bottomSpacing`, matching its previous behaviour.
+/// the full set. An EPUB's `<h1>` takes `visible` always, and size, spacing and
+/// the name font only while 套用書本間距 is off (`ReaderChapterTitleStyleSheet`);
+/// the legacy engine, which lays out a chapter under 整章翻譯, applies size and
+/// spacing either way (`NodeAttributedStringRenderer`).
 struct ChapterTitleStyle: Codable, Equatable, Sendable {
     /// "顯示標題": whether the in-content title is drawn at all.
     var visible: Bool

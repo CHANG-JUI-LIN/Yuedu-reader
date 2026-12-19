@@ -37,6 +37,8 @@ struct BrowserLayoutConfigInputs: Sendable {
         let selectedFont = settings.fontPostScriptName
         let publicationResolver = publicationFontResolver
         let bodyWeight = settings.fontWeight
+        let titleFont = settings.chapterTitleStyle.nameFontName()
+        let titleWeight = settings.chapterTitleStyle.weight
         var configuration = BrowserLayoutConfig(
             renderWidth: contentWidth,
             renderHeight: contentHeight,
@@ -55,6 +57,11 @@ struct BrowserLayoutConfigInputs: Sendable {
             defaultTextAlignment: settings.bodyTextAlignment.nsTextAlignment,
             textTransform: BrowserReaderAttributes.transform(settings: settings),
             fontResolver: { families, weight, italic, size in
+                // A title font the user picked, named by the reader's title sheet
+                // (`ReaderChapterTitleStyleSheet`) at its own weight, as on the legacy engine.
+                if let titleFont, families.first == ReaderChapterTitleStyleSheet.fontFamily {
+                    return UserReaderFontResolver.titleFont(size: size, weight: titleWeight, postScriptName: titleFont)
+                }
                 let shiftedWeight = ReaderBodyFontWeight.shifted(weight, body: bodyWeight)
                 return UserReaderFontResolver.epubOverride(postScriptName: selectedFont,
                     size: size, weight: shiftedWeight, italic: italic)

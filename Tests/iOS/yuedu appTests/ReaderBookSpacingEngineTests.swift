@@ -59,7 +59,7 @@ struct ReaderBookSpacingEngineTests {
         var settings = EPUBTestFixtures.renderSettings(lineHeightMultiple: 1.5)
         #expect(ReaderBookSpacingStyleSheet.css(for: settings) == nil)
         let input = CSSFrontendInput.currentCompatibility(html: "<p>x</p>", cssTexts: ["p { margin: 1em }"])
-        #expect(ReaderBookSpacingStyleSheet.applying(to: input, settings: settings).stylesheets.count
+        #expect(ReaderStyleSheet.applying(to: input, settings: settings).stylesheets.count
             == input.stylesheets.count)
 
         settings.usesBookSpacing = false
@@ -67,10 +67,11 @@ struct ReaderBookSpacingEngineTests {
         let css = try! #require(ReaderBookSpacingStyleSheet.css(for: settings))
         #expect(css.contains("line-height: 1.500 !important"))
         #expect(css.contains("text-indent: 1.000em !important"))
-        let styled = ReaderBookSpacingStyleSheet.applying(to: input, settings: settings)
+        let styled = ReaderStyleSheet.applying(to: input, settings: settings)
         #expect(styled.stylesheets.count == input.stylesheets.count + 1)
         // After every sheet of the book's, so it is the last word in the cascade.
-        #expect(styled.productionStylesheetTexts.last == css)
+        #expect(styled.productionStylesheetTexts.last == ReaderStyleSheet.css(for: settings))
+        #expect(styled.productionStylesheetTexts.last?.hasPrefix(css) == true)
     }
 
     /// The legacy engine carries the same rule on its node tree.
