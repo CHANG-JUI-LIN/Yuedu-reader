@@ -86,6 +86,34 @@ struct BrowserTextInteractionTests {
         #expect(!page.subviews.compactMap { $0 as? InteractionOverlayView }.contains { !$0.showsHandles })
     }
 
+    /// A vertical page underlines down the column's right and sets a note's badge beside the
+    /// column, as the CoreText page does.
+    @Test func verticalPageDrawsAnnotationsDownItsColumns() throws {
+        let text = "甲乙丙丁"
+        let font = UIFont.systemFont(ofSize: 24)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(
+            string: text, attributes: [.font: font, .verticalGlyphForm: true]))
+        let length = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        let page = BrowserLayoutPageView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        page.pageSourceText = text
+        page.pageSourceRange = NSRange(location: 0, length: (text as NSString).length)
+        page.displayList = DisplayList(items: [.text(DisplayTextItem(
+            sourceRange: page.pageSourceRange, nodeID: 1, linkTarget: nil, writingMode: .verticalRTL,
+            rect: .init(rawValue: CGRect(x: 240, y: 24, width: 30, height: length)),
+            baselineY: 255, font: font, color: .black, text: text, ctLine: line
+        ))])
+        page.configureTextInteraction(sourceText: text, spineIndex: 2, annotations: [])
+        let range = NSRange(location: 1, length: 2)
+        page.textInteraction?.annotations = [.init(spineIndex: 2, range: range, note: "直排筆記")]
+
+        let underline = try #require(page.subviews.compactMap { $0 as? InteractionOverlayView }
+            .first { !$0.showsHandles && !$0.underlineRects.isEmpty })
+        #expect(underline.drawsVerticalUnderlines)
+        let anchor = try #require(BrowserTextGeometry.rects(in: page.displayList, range: range).first)
+        let note = try #require(page.subviews.compactMap { $0 as? NoteMarkerOverlayView }.first)
+        #expect(note.markers.map(\.badgeRect) == [NoteMarkerGeometry.badgeRect(anchoredTo: anchor, isVertical: true)])
+    }
+
     @Test func annotationContinuationDoesNotDuplicateNoteMarker() throws {
         let (page, _) = fixture()
         page.pageSourceRange = NSRange(location: 2, length: 4)
