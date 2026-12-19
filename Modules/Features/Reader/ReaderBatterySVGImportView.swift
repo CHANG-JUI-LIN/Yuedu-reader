@@ -519,11 +519,12 @@ struct ReaderBatterySVGStatePreviewStrip: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                Image(systemName: state.systemImage)
-                    .resizable()
-                    .scaledToFit()
-                    .foregroundStyle(Color(uiColor: color))
-                    .padding(.horizontal, DSSpacing.xs)
+                ReaderBatteryGlyphView(
+                    level: state.level,
+                    isCharging: state.isCharging,
+                    color: color
+                )
+                .padding(.horizontal, DSSpacing.xs)
             }
 
             if isLoading {
@@ -627,13 +628,6 @@ private enum ReaderBatterySVGPreviewState: String, CaseIterable, Identifiable {
         case .charging: localized("充電中")
         }
     }
-
-    var systemImage: String {
-        ReaderBatteryValueResolver.resolve(
-            rawLevel: level,
-            isCharging: isCharging
-        ).iconName
-    }
 }
 
 private enum ReaderBatterySVGStatePreviewError: Error {
@@ -699,4 +693,44 @@ private extension UIColor {
                 .appendingPathComponent("ReaderBatterySVGImportPreview", isDirectory: true)
         )
     )
+}
+
+/// The system battery the bars draw, for SwiftUI surfaces: the same
+/// `ReaderBatteryGlyph` drawing, so a preview never shows a different battery from
+/// the page.
+struct ReaderBatteryGlyphView: View {
+    let level: Double?
+    let isCharging: Bool
+    let color: UIColor
+
+    var body: some View {
+        Canvas { context, size in
+            context.withCGContext { cgContext in
+                ReaderBatteryGlyph.draw(
+                    level: level,
+                    isCharging: isCharging,
+                    in: CGRect(origin: .zero, size: size),
+                    color: color,
+                    context: cgContext
+                )
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+#Preview("System battery") {
+    VStack(spacing: DSSpacing.md) {
+        ForEach([0.05, 0.25, 0.5, 0.85, 1.0], id: \.self) { level in
+            HStack(spacing: DSSpacing.md) {
+                ReaderBatteryGlyphView(level: level, isCharging: false, color: .label)
+                ReaderBatteryGlyphView(level: level, isCharging: true, color: .label)
+            }
+            .frame(
+                width: DSLayout.readerBatterySVGPreviewWidth * 2,
+                height: DSLayout.readerBatterySVGPreviewHeight
+            )
+        }
+    }
+    .padding()
 }

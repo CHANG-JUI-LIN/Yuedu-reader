@@ -672,6 +672,28 @@ enum DSLayout {
     static let readerOverlayProgressWidthScale: CGFloat = 5
     /// System and imported battery width relative to the component font line height.
     static let readerOverlayBatteryAspectRatio: CGFloat = 2.25
+    /// The drawn system battery (`ReaderBatteryGlyph`): width over height, cap included —
+    /// the proportions of SF Symbols' `battery.100`.
+    static let readerBatteryGlyphAspectRatio: CGFloat = 2.1
+    /// The drawn battery's height as a fraction of its box (`ReaderBarRenderer.imageSize`,
+    /// one system line high): the height SF Symbols gives `battery.100` at the bar's
+    /// point size, so it sits beside the percentage digits instead of filling the row.
+    static let readerBatteryGlyphHeightRatio: CGFloat = 0.7
+    /// Battery cap width, cap height, the gap before the cap, the outline width, the
+    /// gap between the outline and the fill, and the body's corner radius, each as a
+    /// fraction of the glyph height.
+    static let readerBatteryCapWidthRatio: CGFloat = 0.12
+    static let readerBatteryCapHeightRatio: CGFloat = 0.36
+    static let readerBatteryCapGapRatio: CGFloat = 0.05
+    static let readerBatteryOutlineWidthRatio: CGFloat = 0.08
+    static let readerBatteryFillInsetRatio: CGFloat = 0.08
+    static let readerBatteryCornerRadiusRatio: CGFloat = 0.3
+    /// Charging bolt height as a fraction of the fill area's height (so its knockout
+    /// stays clear of the outline), and its width as a fraction of its own height.
+    static let readerBatteryBoltHeightRatio: CGFloat = 0.9
+    static let readerBatteryBoltAspectRatio: CGFloat = 0.6
+    /// Outline and cap opacity relative to the fill, as the iOS status bar draws them.
+    static let readerBatteryOutlineOpacity: CGFloat = 0.4
     /// Width of the anchored edit/delete menu beside a selected reader overlay component.
     static let readerOverlayActionMenuWidth: CGFloat = 156
     /// Height of anchored editor menus and compact floating controls.

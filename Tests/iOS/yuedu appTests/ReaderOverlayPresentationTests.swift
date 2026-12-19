@@ -53,7 +53,8 @@ struct ReaderOverlayPresentationTests {
         )
 
         #expect(presentation.content == .systemBattery(
-            iconName: "battery.75",
+            level: snapshot.batteryLevel,
+            isCharging: false,
             percentage: "64%"
         ))
     }

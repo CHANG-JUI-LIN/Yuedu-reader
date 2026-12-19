@@ -20,7 +20,7 @@ struct ReaderOverlayResolvedStyle: Equatable {
 enum ReaderOverlayResolvedContent: Equatable, Sendable {
     case text(String)
     case progress(value: Double)
-    case systemBattery(iconName: String, percentage: String?)
+    case systemBattery(level: Double?, isCharging: Bool, percentage: String?)
     case importedBattery(assetID: UUID, percentage: String?)
 }
 
@@ -89,7 +89,11 @@ enum ReaderOverlayPresentationResolver {
                availableSVGAssetIDs.contains(assetID) {
                 content = .importedBattery(assetID: assetID, percentage: percentage)
             } else {
-                content = .systemBattery(iconName: battery.iconName, percentage: percentage)
+                content = .systemBattery(
+                    level: battery.level,
+                    isCharging: battery.isCharging,
+                    percentage: percentage
+                )
             }
             accessibilityValue = formattedValue
         case .customText:

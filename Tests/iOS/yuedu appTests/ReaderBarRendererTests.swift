@@ -27,7 +27,8 @@ struct ReaderBarRendererTests {
                 let field = try #require(model.slots[0].first)
                 let color: UIColor?
                 switch field {
-                case .text(_, let value), .progress(_, let value), .image(_, _, let value): color = value
+                case .text(_, let value), .progress(_, let value), .image(_, _, let value),
+                     .battery(_, _, _, let value): color = value
                 }
                 #expect(ReaderOverlayPresentationResolver.rgbaHex(try #require(color), userInterfaceStyle: appearance) == hex)
                 #expect(ReaderOverlayPresentationResolver.rgbaHex(model.color, userInterfaceStyle: appearance) == "#0000FFFF")
@@ -70,6 +71,99 @@ struct ReaderBarRendererTests {
             #expect(channels[(region + 1) % 3] == 0)
             #expect(channels[(region + 2) % 3] == 0)
         }
+    }
+
+    // MARK: System battery (FB-344, FB-340, FB-341)
+
+    @Test("The battery fill follows the real level, not a quarter step")
+    func batteryFillFollowsLevel() {
+        let box = CGRect(origin: .zero, size: ReaderBarRenderer.imageSize(font: .systemFont(ofSize: 12)))
+        for level in [0.05, 0.37, 0.85, 0.99] {
+            let geometry = ReaderBatteryGlyph.geometry(in: box, level: level, isCharging: false)
+            #expect(abs(geometry.fill.width / geometry.interior.width - CGFloat(level)) < 0.0001)
+        }
+        #expect(ReaderBatteryGlyph.geometry(in: box, level: nil, isCharging: false).fill.width == 0)
+        let full = ReaderBatteryGlyph.geometry(in: box, level: 1, isCharging: false)
+        #expect(full.fill == full.interior)
+    }
+
+    @Test("A charging battery is drawn at the same size as an idle one")
+    func chargingBatteryKeepsItsSize() {
+        for pointSize in [8.0, 12.0, 16.0] {
+            let box = CGRect(origin: .zero, size: ReaderBarRenderer.imageSize(font: .systemFont(ofSize: pointSize)))
+            let idle = ReaderBatteryGlyph.geometry(in: box, level: 0.85, isCharging: false)
+            let charging = ReaderBatteryGlyph.geometry(in: box, level: 0.85, isCharging: true)
+            #expect(idle.glyph == charging.glyph)
+            #expect(idle.body == charging.body)
+            #expect(idle.cap == charging.cap)
+            #expect(idle.fill == charging.fill)
+            #expect(idle.bolt == nil)
+            #expect(charging.bolt.map { charging.interior.contains($0) } == true)
+        }
+    }
+
+    @Test("The battery is drawn at its symbol size, not stretched to the row height")
+    func batteryIsNotStretchedToTheRow() {
+        for pointSize in [8.0, 12.0, 16.0] {
+            let box = CGRect(origin: .zero, size: ReaderBarRenderer.imageSize(font: .systemFont(ofSize: pointSize)))
+            let geometry = ReaderBatteryGlyph.geometry(in: box, level: 0.5, isCharging: false)
+            #expect(abs(geometry.glyph.height - box.height * DSLayout.readerBatteryGlyphHeightRatio) < 0.0001)
+            #expect(geometry.glyph.height < box.height)
+            #expect(box.contains(geometry.glyph))
+        }
+    }
+
+    @Test @MainActor func drawnBatteryInkMatchesLevelAndChargingKeepsBounds() throws {
+        let font = UIFont.systemFont(ofSize: 16)
+        func render(level: Double, isCharging: Bool) throws -> (pixels: [UInt8], width: Int, height: Int) {
+            let model = ReaderBarRenderModel(
+                bar: .footer,
+                slots: [[.battery(level: level, isCharging: isCharging, percentage: nil)], [], []],
+                font: font, color: .black, opacity: 1,
+                horizontalPadding: 0, showsDivider: false, accessibilityValue: ""
+            )
+            let bounds = CGRect(x: 0, y: 0, width: 80, height: 30)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { context in
+                ReaderBarRenderer.draw(model, in: bounds, canvasHeight: bounds.height, context: context.cgContext)
+            }
+            let cgImage = try #require(image.cgImage)
+            var bytes = [UInt8](repeating: 0, count: 80 * 30 * 4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context = try #require(CGContext(
+                    data: buffer.baseAddress, width: 80, height: 30, bitsPerComponent: 8,
+                    bytesPerRow: 320, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                ))
+                context.draw(cgImage, in: bounds)
+            }
+            return (bytes, 80, 30)
+        }
+        func inkBounds(_ r: (pixels: [UInt8], width: Int, height: Int)) -> CGRect {
+            var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
+            for y in 0..<r.height {
+                for x in 0..<r.width where r.pixels[(y * r.width + x) * 4 + 3] > 0 {
+                    minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+            return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        }
+        let idle = try render(level: 0.85, isCharging: false)
+        let charging = try render(level: 0.85, isCharging: true)
+        #expect(inkBounds(idle) == inkBounds(charging))
+
+        // Along the middle row, the solid fill ends at 85% of the interior.
+        let box = CGRect(x: 0, y: 15 - ReaderBarRenderer.imageSize(font: font).height / 2,
+                         width: ReaderBarRenderer.batteryWidth(font: font),
+                         height: ReaderBarRenderer.imageSize(font: font).height)
+        let geometry = ReaderBatteryGlyph.geometry(in: box, level: 0.85, isCharging: false)
+        func alpha(atFraction fraction: CGFloat) -> UInt8 {
+            let x = Int(geometry.interior.minX + geometry.interior.width * fraction)
+            return idle.pixels[(15 * idle.width + x) * 4 + 3]
+        }
+        #expect(alpha(atFraction: 0.7) == 255)
+        #expect(alpha(atFraction: 0.95) == 0)
     }
 
     @Test @MainActor func drawnTextUsesConfiguredColorAndOpacity() throws {

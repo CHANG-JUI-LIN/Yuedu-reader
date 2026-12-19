@@ -128,7 +128,6 @@ enum ReaderClockSchedule {
 struct ReaderResolvedBatteryValue: Equatable, Sendable {
     let level: Double?
     let isCharging: Bool
-    let iconName: String
 }
 
 enum ReaderBatteryValueResolver {
@@ -140,23 +139,7 @@ enum ReaderBatteryValueResolver {
             ? min(max(rawLevel, 0), 1)
             : nil
 
-        let iconName: String
-        if isCharging {
-            iconName = "battery.100.bolt"
-        } else if let level {
-            if level > 0.75 { iconName = "battery.100" }
-            else if level > 0.5 { iconName = "battery.75" }
-            else if level > 0.25 { iconName = "battery.50" }
-            else { iconName = "battery.25" }
-        } else {
-            iconName = "battery.0"
-        }
-
-        return ReaderResolvedBatteryValue(
-            level: level,
-            isCharging: isCharging,
-            iconName: iconName
-        )
+        return ReaderResolvedBatteryValue(level: level, isCharging: isCharging)
     }
 }
 

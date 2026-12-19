@@ -5,11 +5,11 @@ import UIKit
 /// `ReaderBarRenderer` can draw.
 ///
 /// Everything that needs the main actor happens here — the presentation resolver,
-/// the SVG asset store, symbol rasterization — so that the model handed to
+/// the SVG asset store, battery rasterization — so that the model handed to
 /// `CoreTextPageView.renderPage` is inert and can be drawn on the snapshot thread.
 ///
 /// Owns the image cache because imported batteries rasterize asynchronously. A
-/// field whose template has not landed yet resolves to the system symbol rather
+/// field whose template has not landed yet resolves to the system battery rather
 /// than a gap, exactly as the SwiftUI bar did, and `onAssetLoaded` asks the reader
 /// to redraw once the real one arrives.
 @MainActor
@@ -28,15 +28,8 @@ final class ReaderBarRenderModelBuilder {
         let pixelHeight: Int
     }
 
-    private struct SymbolKey: Hashable {
-        let name: String
-        let pointSize: CGFloat
-        let colorHex: String
-    }
-
     private var importedBatteries: [ImportedKey: UIImage] = [:]
     private var inFlightImports: Set<ImportedKey> = []
-    private var symbols: [SymbolKey: UIImage] = [:]
 
     // MARK: - Building
 
@@ -162,9 +155,8 @@ final class ReaderBarRenderModelBuilder {
             return value.isEmpty ? nil : .text(value, color: style.color)
         case .progress(let value):
             return .progress(value, color: style.color)
-        case .systemBattery(let iconName, let percentage):
-            guard let image = symbol(named: iconName, style: style, colorHex: colorHex) else { return nil }
-            return .image(image, percentage: percentage, color: style.color)
+        case .systemBattery(let level, let isCharging, let percentage):
+            return .battery(level: level, isCharging: isCharging, percentage: percentage, color: style.color)
         case .importedBattery(_, let percentage):
             guard let importedKey, let image = importedBatteries[importedKey] else { return nil }
             return .image(image, percentage: percentage, color: style.color)
@@ -241,21 +233,8 @@ final class ReaderBarRenderModelBuilder {
         }
     }
 
-    private func symbol(named name: String, style: ReaderOverlayResolvedStyle, colorHex: String) -> UIImage? {
-        let key = SymbolKey(name: name, pointSize: style.font.pointSize, colorHex: colorHex)
-        if let cached = symbols[key] { return cached }
-        let configuration = UIImage.SymbolConfiguration(pointSize: style.font.pointSize)
-        guard let image = UIImage(systemName: name, withConfiguration: configuration) else { return nil }
-        // Baked to `.alwaysOriginal` because the drawing side is a bare CGContext
-        // with no tint colour of its own.
-        let tinted = image.withTintColor(style.color, renderingMode: .alwaysOriginal)
-        symbols[key] = tinted
-        return tinted
-    }
-
     /// Colour and font changes invalidate every cached image.
     func invalidate() {
         importedBatteries.removeAll()
-        symbols.removeAll()
     }
 }

@@ -224,7 +224,6 @@ struct ReaderOverlayContentTests {
         )
         #expect(unavailable.level == nil)
         #expect(unavailable.isCharging == false)
-        #expect(unavailable.iconName == "battery.0")
 
         let full = ReaderBatteryValueResolver.resolve(
             rawLevel: 1,
@@ -232,7 +231,6 @@ struct ReaderOverlayContentTests {
         )
         #expect(full.level == 1)
         #expect(full.isCharging)
-        #expect(full.iconName == "battery.100.bolt")
     }
 
     @Test("every overlay component kind returns deterministic text")

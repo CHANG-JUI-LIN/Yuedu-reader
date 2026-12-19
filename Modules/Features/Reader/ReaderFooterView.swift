@@ -16,7 +16,6 @@ struct ReaderOverlayClockSnapshot: Equatable {
 @MainActor
 final class ClockBatteryModel: ObservableObject {
     @Published private(set) var displayTime: String = ""
-    @Published private(set) var batteryIcon: String = "battery.100"
     @Published private(set) var now: Date = Date()
     @Published private(set) var batteryLevel: Double?
     @Published private(set) var isCharging = false
@@ -92,7 +91,6 @@ final class ClockBatteryModel: ObservableObject {
         )
         batteryLevel = value.level
         isCharging = value.isCharging
-        batteryIcon = value.iconName
         didUpdate.send(snapshot)
     }
 }
