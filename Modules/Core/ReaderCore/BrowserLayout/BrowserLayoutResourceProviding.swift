@@ -10,6 +10,15 @@ import AppKit
 /// main actor, and the configuration it goes into moves there with the chapter.
 typealias BrowserFontResolver = @Sendable ([String], Int, Bool, CGFloat) -> PlatformFont?
 
+/// What `chapterHTML(at:)` throws for a chapter whose content has not arrived: an online
+/// chapter not downloaded yet. Not a failure: the chapter stands on its 載入中 page, nothing
+/// about it is kept, and it is laid out once the reader supplies the content
+/// (`notifyChapterDataAvailable`, the scroll engine's `retryChapterIfNeeded`). Any other
+/// error from `chapterHTML(at:)` is the chapter's failure page.
+struct BrowserChapterContentPending: Error, Equatable {
+    let spineIndex: Int
+}
+
 /// What the browser-layout engine needs from a book. Implemented by an EPUB
 /// adapter (Core layer); the engine never touches Readium or UI types.
 ///
@@ -23,6 +32,7 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     var chapterCount: Int { get }
     func chapterTitle(at index: Int) -> String
     func chapterSourceHref(at index: Int) -> String?
+    /// Throws `BrowserChapterContentPending` while the chapter's content has not arrived.
     func chapterHTML(at index: Int) async throws -> String
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment
     /// CSS ready for the browser engine: @imports inlined, @font-face stripped,

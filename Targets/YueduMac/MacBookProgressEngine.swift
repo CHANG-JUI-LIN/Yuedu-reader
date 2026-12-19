@@ -60,6 +60,9 @@ final class MacBookProgressEngine: BrowserFallbackEngine {
         scanTask = nil
     }
     func notifyChapterDataChanged(at spineIndex: Int) async {}
+    /// An EPUB chapter's size is its archive entry's: comments and translations added to it
+    /// leave it as it is.
+    func updateChapterDataSize(at spineIndex: Int) async {}
     func updateReadingPosition(_ position: CoreTextReadingPosition) {}
     func updateRenderSettings(_ settings: ReaderRenderSettings) {}
     func applyThemeChange(textColor: PlatformColor, backgroundColor: PlatformColor) {}

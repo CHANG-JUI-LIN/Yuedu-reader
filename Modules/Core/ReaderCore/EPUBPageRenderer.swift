@@ -55,6 +55,8 @@ final class EPUBPageRenderer: ObservableObject {
     /// answers "what does chapter N say", which the layout cache cannot — it holds five
     /// chapters, and the AI features need the book.
     private var contentBuilder: (any AttributedStringBuilding)?
+    /// Where 全書搜尋 and AI read a chapter's text: the book's own content, never a layout.
+    private var textSource: (any ChapterTextSource)?
     /// The one document store the paged and scroll engines share for the current book.
     private var chapterDocumentStore: ChapterDocumentStore?
     /// 整章翻譯's translations for the book being read. Handed to every document store, so
@@ -559,6 +561,7 @@ final class EPUBPageRenderer: ObservableObject {
         self.chapterDocumentStore = chapterDocumentStore
         self.epubBuilder = builder
         self.contentBuilder = builder
+        self.textSource = EPUBChapterTextSource(session: session)
         let newEngine = CoreTextPageEngine(
             attributedBuilder: builder,
             renderSettings: settings,
@@ -674,6 +677,7 @@ final class EPUBPageRenderer: ObservableObject {
         self.epubBuilder = nil
         self.onlineBuilder = nil
         self.contentBuilder = attributedBuilder
+        self.textSource = BuilderChapterTextSource(builder: attributedBuilder)
         self.scrollEngine = CoreTextScrollEngine(
             builder: attributedBuilder,
             renderSettings: settings,
@@ -742,6 +746,7 @@ final class EPUBPageRenderer: ObservableObject {
         self.engine = newEngine
         self.onlineBuilder = onlineBuilder
         self.contentBuilder = onlineBuilder
+        self.textSource = OnlineChapterTextSource(provider: contentProvider)
         self.scrollEngine = CoreTextScrollEngine(
             builder: onlineBuilder,
             renderSettings: settings,
@@ -764,15 +769,14 @@ final class EPUBPageRenderer: ObservableObject {
     /// One chapter's text straight from the source — the epub archive, the mapped txt file,
     /// or the online chapter cache — with no layout and no network.
     ///
-    /// See `AttributedStringBuilding.chapterPlainText(at:)` for why this cannot go through
-    /// `engine.chapterText(forSpine:)`.
+    /// See `ChapterTextSource` for why this cannot go through `engine.chapterText(forSpine:)`.
     func localChapterText(at index: Int, applyingReplaceRules: Bool = true) async -> AILocalChapterText {
-        await contentBuilder?.localChapterText(at: index, applyingReplaceRules: applyingReplaceRules)
+        await textSource?.localChapterText(at: index, applyingReplaceRules: applyingReplaceRules)
             ?? .init(text: nil, status: .unsupported)
     }
 
-    /// Whether 替換規則 change what this book shows. See `AttributedStringBuilding.appliesReplaceRules`.
-    var appliesReplaceRules: Bool { contentBuilder?.appliesReplaceRules ?? false }
+    /// Whether 替換規則 change what this book shows. See `ChapterTextSource.appliesReplaceRules`.
+    var appliesReplaceRules: Bool { textSource?.appliesReplaceRules ?? false }
 
     /// The chapter as laid out — the text reading positions and highlights count in — laying
     /// it out first if it is not. Nil when there is no engine or the chapter cannot be laid out.
@@ -784,10 +788,6 @@ final class EPUBPageRenderer: ObservableObject {
         let outcome = await engine.preloadChapter(at: index)
         guard outcome.isReady else { return nil }
         return engine.chapterText(forSpine: index)
-    }
-
-    func chapterSourceText(at index: Int) async -> String? {
-        await contentBuilder?.chapterPlainText(at: index)
     }
 
     /// Called by ReaderView whenever its own window size changes, with the size one page is laid

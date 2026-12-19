@@ -790,7 +790,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
         return await preloadChapter(at: spineIndex)
     }
 
-    private func updateChapterDataSize(at spineIndex: Int) async {
+    func updateChapterDataSize(at spineIndex: Int) async {
         let size = await attributedBuilder.chapterDataSize(at: spineIndex)
         contentUnits.setSize(size, at: spineIndex, rebuildsMap: !attributedBuilder.prefersLazyByteScan)
     }

@@ -264,41 +264,11 @@ final class OnlineProviderAttributedStringBuilder: @preconcurrency AttributedStr
 
     var prefersLazyByteScan: Bool { true }
 
-    /// `OnlineBookContentProvider` asks with `.cacheOnly`, so this reads downloaded chapters
-    /// and returns nil for the rest — a whole-book gather must never pull a novel over the
-    /// network behind the reader's back.
-    func chapterPlainText(at index: Int) async -> String? { await localChapterText(at: index).text }
-
     private var replaceRuleScopeURL: String {
         (provider as? OnlineBookContentProvider)?.replaceRuleScopeURL ?? ""
     }
 
-    var appliesReplaceRules: Bool { true }
     var decorationRenderWidth: CGFloat? { renderSize.width }
-
-    func localChapterText(at index: Int, applyingReplaceRules: Bool) async -> AILocalChapterText {
-        do {
-            // OnlineBookContentProvider uses cacheOnly. No AI-specific network loader.
-            let payload = try await provider.contentForChapter(index: index)
-            let text: String
-            switch payload.body {
-            case let .plainText(plain): text = plain
-            case let .html(html):
-                text = await Task.detached(priority: .utility) { ChapterPlainText.fromHTML(html) }.value
-            }
-            // The cache holds the source's text; rules apply on the way out, here as on
-            // screen (`applyReplaceRules`), so AI reads what the reader shows.
-            let rules = applyingReplaceRules ? ReplaceRuleStore.rules(for: replaceRuleScopeURL) : []
-            return .extracted(rules.isEmpty ? text : await ReplaceRuleEngine.applyingOffMain(rules, to: text))
-        } catch BookContentProviderError.contentNotCached {
-            return .init(text: nil, status: .notDownloaded)
-        } catch BookContentProviderError.unsupportedChapterContent {
-            return .init(text: nil, status: .unsupported)
-        } catch {
-            AppLogger.error("AI local chapter extraction failed", context: ["chapter": "\(index)"])
-            return .init(text: nil, status: .extractionFailed)
-        }
-    }
 
     func chapterTitle(at index: Int) -> String {
         provider.chapterTitle(at: index)

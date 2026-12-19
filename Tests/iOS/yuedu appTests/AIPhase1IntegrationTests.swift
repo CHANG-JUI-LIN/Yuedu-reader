@@ -221,8 +221,7 @@ extension AIPhase1IntegrationTests {
         book.onlineChapters = [OnlineChapterRef(index: 0, title: "fixture", url: "https://fixture.invalid/1")]
         let service = OnlineChapterContentService(book: book, store: nil)
         let provider = OnlineBookContentProvider(service: service)
-        let builder = OnlineProviderAttributedStringBuilder(provider: provider, renderSize: .init(width: 320, height: 600))
-        let result = await builder.localChapterText(at: 0)
+        let result = await OnlineChapterTextSource(provider: provider).localChapterText(at: 0, applyingReplaceRules: true)
         #expect(result.status == .notDownloaded)
         #expect(result.text == nil)
     }

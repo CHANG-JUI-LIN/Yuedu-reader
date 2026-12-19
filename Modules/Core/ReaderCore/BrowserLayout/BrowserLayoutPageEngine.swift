@@ -102,6 +102,17 @@ final class BrowserLayoutPageEngine {
     /// (ready / diagnostic) MUST NOT re-ensure a session (livelock fix:
     /// `pages.isEmpty` no longer means "not laid out yet").
     private var chapterLayoutStates: [Int: ChapterLayoutState] = [:]
+    /// Chapters whose last read found no content yet (`BrowserChapterContentPending`). They
+    /// have no state above: unsettled, on their 載入中 page, until a read finds the content.
+    private var contentPendingSpines: Set<Int> = []
+    /// The chapter the reader last settled on (`updateReadingPosition`).
+    private var readingSpine: Int?
+    /// Chapters held laid out either side of the one being read: five in all, as the legacy
+    /// engine's `LayoutCache` held. Every chapter read stayed laid out before (simulator,
+    /// 2026-12-20: 2.8 MB a chapter of Project Hail Mary, 113 MB after 40 chapters; 0.5 MB a
+    /// chapter of a web novel, read hundreds of chapters at a sitting). A chapter let go is laid
+    /// out again when it is next shown, on its 載入中 page like one never laid out.
+    static let heldChapterRadius = 2
     /// What the capability scan reported for a chapter the browser engine lays out
     /// anyway (degraded): the debug status names it, and so does the chapter's failure
     /// page should its layout fail.
@@ -307,6 +318,8 @@ final class BrowserLayoutPageEngine {
                     delegateStarted = true
                 }
                 return await delegate.preloadChapter(at: spineIndex)
+            } catch is BrowserChapterContentPending {
+                return .contentUnavailable
             } catch {
                 AppLogger.render("[Viewport] content preparation failed spine=\(spineIndex): \(error)")
                 return (error is CancellationError || Task.isCancelled) ? .cancelled : .buildFailed
@@ -366,8 +379,15 @@ final class BrowserLayoutPageEngine {
     }
 
     private func preloadChapterInternal(_ spineIndex: Int, generation: Int) async {
-        guard let admission = await decideEngine(for: spineIndex, generation: generation),
-              isCurrentWork(generation) else { return }
+        let admission: ChapterAdmission
+        do {
+            guard let decided = try await decideEngine(for: spineIndex, generation: generation),
+                  isCurrentWork(generation) else { return }
+            admission = decided
+        } catch {
+            noteContentPending(spineIndex)
+            return
+        }
         if let failure = admission.failure {
             // The chapter could not be read or parsed: the delegate would read the same
             // bytes, so the chapter shows its failure page.
@@ -416,7 +436,11 @@ final class BrowserLayoutPageEngine {
         var failure: BrowserChapterFailureReason? = nil
     }
 
-    private func decideEngine(for spineIndex: Int, generation: Int) async -> sending ChapterAdmission? {
+    /// Throws for a chapter whose content has not arrived: no choice is made and nothing is
+    /// kept, so the chapter is decided afresh once the content is supplied.
+    private func decideEngine(
+        for spineIndex: Int, generation: Int
+    ) async throws(BrowserChapterContentPending) -> sending ChapterAdmission? {
         if let cached = choices[spineIndex] {
             BrowserLayoutDeviceDiagnostic.log(
                 .engineDecision(spine: spineIndex, generation: layoutGeneration),
@@ -428,6 +452,9 @@ final class BrowserLayoutPageEngine {
         let html: String
         do {
             html = try await resource.chapterHTML(at: spineIndex)
+        } catch let pending as BrowserChapterContentPending {
+            guard isCurrentWork(generation) else { return nil }
+            throw pending
         } catch {
             guard isCurrentWork(generation) else { return nil }
             AppLogger.parse("Browser admission could not read the chapter", context: [
@@ -436,6 +463,7 @@ final class BrowserLayoutPageEngine {
             return ChapterAdmission(choice: .browser, failure: .resourceFailure("chapterHTML"))
         }
         guard isCurrentWork(generation) else { return nil }
+        contentPendingSpines.remove(spineIndex)
         let input = await styleInput(forChapter: spineIndex, html: html)
         guard isCurrentWork(generation) else { return nil }
         // Parses the chapter's HTML and CSS: off the main thread, which a chapter
@@ -510,6 +538,7 @@ final class BrowserLayoutPageEngine {
         do {
             let html = try await resource.chapterHTML(at: spineIndex)
             guard isCurrentWork(generation) else { return }
+            contentPendingSpines.remove(spineIndex)
             let input = await styleInput(forChapter: spineIndex, html: html)
             guard isCurrentWork(generation) else { return }
             await prepareBrowserFonts(at: spineIndex)
@@ -628,6 +657,9 @@ final class BrowserLayoutPageEngine {
             engineStatus[spineIndex] = degradedFeatures[spineIndex].map {
                 "browser (degraded: \($0.map(\.description).joined(separator: ",")))"
             } ?? "browser"
+            // Before the offsets are rebuilt: the chapters let go reach the reader with this one's
+            // `onChapterReady`, which finds the page on screen again by its position.
+            releaseDistantChapters(keeping: spineIndex)
             rebuildOffsets()
             reportPictures(spineIndex, sourceText: layout.sourceText, pictures: layout.pictureOffsets)
             onChapterReady?(spineIndex)
@@ -640,6 +672,12 @@ final class BrowserLayoutPageEngine {
             return
         } catch HTMLLayoutError.cancelled {
             return
+        } catch is BrowserChapterContentPending {
+            // A chapter whose choice was kept and whose content is gone again (移除下載, then a
+            // relayout): back to unsettled, on its 載入中 page.
+            guard isCurrentWork(generation) else { return }
+            chapterLayoutStates.removeValue(forKey: spineIndex)
+            noteContentPending(spineIndex)
         } catch {
             guard isCurrentWork(generation) else { return }
             AppLogger.render("[BrowserLayout] chapter layout failed spine=\(spineIndex): \(error)")
@@ -974,13 +1012,61 @@ final class BrowserLayoutPageEngine {
         chapterLayoutStates.removeValue(forKey: spineIndex)
         degradedFeatures.removeValue(forKey: spineIndex)
         sessionEnsureCounts.removeValue(forKey: "\(layoutGeneration):\(spineIndex)")
-        if !usesViewportScrolling { await delegate.notifyChapterDataChanged(at: spineIndex) }
+        contentPendingSpines.remove(spineIndex)
+        // Only this engine lays the chapter out. Asking the delegate to take the change laid
+        // the chapter out a second time in the legacy engine, on every translation batch and
+        // every comment arrival: 8.7–12.2 s a time for a 68,000-character chapter (simulator,
+        // 2026-12-20), for a layout nothing reads.
+        if !usesViewportScrolling { await delegate.updateChapterDataSize(at: spineIndex) }
         await preloadChapter(at: spineIndex)
+    }
+
+    /// The chapter's content arrived (an online chapter downloaded): the delegate's book-wide
+    /// unit map (progress by chapter size) reads the chapter's size, and this engine lays it out.
+    func notifyChapterDataAvailable(at spineIndex: Int) async -> ChapterLayoutOutcome {
+        if !usesViewportScrolling { await delegate.updateChapterDataSize(at: spineIndex) }
+        return await preloadChapter(at: spineIndex)
+    }
+
+    /// Lets go of every finished chapter farther than `heldChapterRadius` from the one being
+    /// read, back to the state of one never laid out. Kept: `spine`, the chapter just laid out
+    /// (a jump lays its target out before the reader settles there); the chapters around the
+    /// page last shown, which a jump shows before the reader settles and whose neighbours are
+    /// laid out meanwhile; and a chapter still laying out pages, until it finishes.
+    private func releaseDistantChapters(keeping spine: Int) {
+        // `currentPage` and the offsets are from before this chapter's pages are counted.
+        let centers = [readingSpine ?? spine, localPosition(for: currentPage).spineIndex]
+        let distant = browserChapters.keys.filter { other in
+            other != spine && browserSessions[other] == nil
+                && centers.allSatisfy { abs(other - $0) > Self.heldChapterRadius }
+        }
+        guard !distant.isEmpty else { return }
+        for other in distant {
+            browserChapters.removeValue(forKey: other)?.releaseLifecycleBytes()
+            choices.removeValue(forKey: other)
+            chapterFontRequests.removeValue(forKey: other)
+            chapterLayoutStates.removeValue(forKey: other)
+            degradedFeatures.removeValue(forKey: other)
+            engineStatus.removeValue(forKey: other)
+            sessionEnsureCounts.removeValue(forKey: "\(layoutGeneration):\(other)")
+        }
+        // Global pages after a chapter let go moved: no cached artifact keyed by one still
+        // names what it drew.
+        evictAllDisplayLists()
+    }
+
+    /// A chapter whose content has not arrived. `notice`, as the legacy engine logs it: for an
+    /// online book it is the ordinary state of a neighbour preloaded ahead of its fetch.
+    private func noteContentPending(_ spineIndex: Int) {
+        contentPendingSpines.insert(spineIndex)
+        AppLogger.render("⟐ browser preload contentUnavailable spine=\(spineIndex) generation=\(layoutGeneration)",
+                         level: .notice)
     }
 
     // MARK: - StablePositionResolving
 
     func updateReadingPosition(_ position: CoreTextReadingPosition) {
+        readingSpine = position.spineIndex
         delegate.updateReadingPosition(position)
         if let page = pageIndex(for: position) ?? estimatedGlobalPage(for: position) {
             currentPage = max(0, min(page, max(totalPages - 1, 0)))
@@ -1487,9 +1573,13 @@ final class BrowserLayoutPageEngine {
         )
         Task { [weak self] in
             guard let self else { return }
-            await self.preloadChapter(at: spine)
+            let outcome = await self.preloadChapter(at: spine)
             guard self.browserChapters[spine] != nil
-                    || self.chapterLayoutStates[spine]?.isTerminal == true else { return }
+                    || self.chapterLayoutStates[spine]?.isTerminal == true else {
+                // Bookkeeping for the stuck-placeholder report, as the legacy engine does.
+                self.onChapterLayoutUnresolved?(spine, outcome)
+                return
+            }
             self.onChapterReady?(spine)
         }
         return placeholder
@@ -1543,13 +1633,18 @@ final class BrowserLayoutPageEngine {
             )
             Task { [weak self] in
                 guard let self else { return }
-                await self.preloadChapter(at: spine)
+                let outcome = await self.preloadChapter(at: spine)
                 let stillBrowser: Bool
                 switch self.choices[spine] {
                 case .browser: stillBrowser = true
                 case .legacyEngineFailure, nil: stillBrowser = false
                 }
-                guard stillBrowser, self.browserChapters[spine] != nil else { return }
+                guard stillBrowser, self.browserChapters[spine] != nil else {
+                    if self.chapterLayoutStates[spine]?.isTerminal != true {
+                        self.onChapterLayoutUnresolved?(spine, outcome)
+                    }
+                    return
+                }
                 self.onChapterReady?(spine)
             }
             return placeholder
@@ -1673,8 +1768,16 @@ final class BrowserLayoutPageEngine {
     func pictureOffsets(forSpine spine: Int, renderSize size: CGSize) async -> BrowserPictureOffsets? {
         if renderSize == .zero { renderSize = size }
         let generation = layoutGeneration
-        guard let admission = await decideEngine(for: spine, generation: generation),
-              isCurrentWork(generation), admission.choice.isBrowser else { return nil }
+        let decided: ChapterAdmission?
+        do {
+            decided = try await decideEngine(for: spine, generation: generation)
+        } catch {
+            // Only an online chapter not downloaded has no content, and the positions moved
+            // here are EPUB's (`EPUBPageRenderer`): nothing to count yet.
+            AppLogger.render("[PictureOffsets] no content yet spine=\(spine)", level: .notice)
+            return nil
+        }
+        guard let admission = decided, isCurrentWork(generation), admission.choice.isBrowser else { return nil }
         guard let evaluation = admission.evaluation else {
             // Only a choice cached by an earlier layout comes without its evaluation, and
             // that layout reported its pictures.
@@ -1958,9 +2061,11 @@ extension BrowserLayoutPageEngine {
         let admitted: BrowserChapterEvaluation?
         if settings.writingMode.isVertical {
             await preloadChapter(at: spine)
+            // The scroll engine stands the chapter on its 載入中 placeholder and asks for it.
+            if contentPendingSpines.contains(spine) { throw BrowserChapterContentPending(spineIndex: spine) }
             admitted = nil
         } else {
-            guard let admission = await decideEngine(for: spine, generation: layoutGeneration) else { throw CancellationError() }
+            guard let admission = try await decideEngine(for: spine, generation: layoutGeneration) else { throw CancellationError() }
             choices[spine] = admission.choice
             admitted = admission.evaluation
         }

@@ -788,13 +788,12 @@ final class CoreTextScrollEngine: ObservableObject, ScrollReaderEngine {
                 since: loadStart,
                 thresholdMs: 0
             )
-        } catch AttributedStringBuildingError.contentNotCached(let missingChapter) {
+        } catch AttributedStringBuildingError.contentNotCached {
             guard generation == resliceGeneration, !Task.isCancelled else { return }
-            let requestedChapter = missingChapter == chapterIndex ? missingChapter : chapterIndex
-            pendingMissingChapters.insert(requestedChapter)
-            AppLogger.render("[ScrollEngine] chapter content missing chapter=\(requestedChapter)")
-            insertLoadingPlaceholder(for: requestedChapter)
-            onChapterContentRequired?(requestedChapter)
+            requireContent(of: chapterIndex)
+        } catch is BrowserChapterContentPending {
+            guard generation == resliceGeneration, !Task.isCancelled else { return }
+            requireContent(of: chapterIndex)
         } catch is CancellationError {
             // A superseded preparation (a newer layout generation took over), not a failure.
             return
@@ -803,6 +802,15 @@ final class CoreTextScrollEngine: ObservableObject, ScrollReaderEngine {
             AppLogger.render("[ScrollEngine] buildChapter error chapter=\(chapterIndex) error=\(error)")
             insertFailurePlaceholder(for: chapterIndex)
         }
+    }
+
+    /// The chapter's content has not arrived: it stands on its 載入中 placeholder, and the
+    /// reader is asked for it (`retryChapterIfNeeded` loads it once supplied).
+    private func requireContent(of chapterIndex: Int) {
+        pendingMissingChapters.insert(chapterIndex)
+        AppLogger.render("[ScrollEngine] chapter content missing chapter=\(chapterIndex)")
+        insertLoadingPlaceholder(for: chapterIndex)
+        onChapterContentRequired?(chapterIndex)
     }
 
     // MARK: - Loading placeholder

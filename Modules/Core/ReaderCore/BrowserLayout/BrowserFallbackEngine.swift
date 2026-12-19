@@ -25,6 +25,9 @@ protocol BrowserFallbackEngine: AnyObject {
     func warmUpNext(currentGlobalPage: Int)
     func cancelPendingWork(cause: LayoutInvalidationCause)
     func notifyChapterDataChanged(at spineIndex: Int) async
+    /// A chapter's content arrived or changed: the book-wide unit map reads its size again.
+    /// Lays nothing out.
+    func updateChapterDataSize(at spineIndex: Int) async
     func updateReadingPosition(_ position: CoreTextReadingPosition)
     func updateRenderSettings(_ settings: ReaderRenderSettings)
     func applyThemeChange(textColor: PlatformColor, backgroundColor: PlatformColor)

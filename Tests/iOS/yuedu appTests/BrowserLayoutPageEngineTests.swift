@@ -16,6 +16,10 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
 
     var chapters: [Chapter]
     var failChapterHTML: Set<Int> = []
+    /// Chapters whose content has not arrived (an online chapter not downloaded yet).
+    var pendingChapterHTML: Set<Int> = []
+    /// Called after each read is counted, before it answers: a test changes what later reads see.
+    var onChapterHTMLRead: ((Int) -> Void)?
     /// Every `chapterHTML` call, by chapter: a settled failure must not be read again.
     var chapterHTMLReads: [Int: Int] = [:]
     var failChapterCSS: Set<Int> = []
@@ -30,7 +34,9 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
     func chapterSourceHref(at index: Int) -> String? { chapters[safe: index]?.href }
     func chapterHTML(at index: Int) async throws -> String {
         chapterHTMLReads[index, default: 0] += 1
+        onChapterHTMLRead?(index)
         if failChapterHTML.contains(index) { throw MockError.failed }
+        if pendingChapterHTML.contains(index) { throw BrowserChapterContentPending(spineIndex: index) }
         return chapters[safe: index]?.html ?? ""
     }
     func cssFrontendInput(forChapter index: Int, html: String) async -> CSSFrontendInput {
