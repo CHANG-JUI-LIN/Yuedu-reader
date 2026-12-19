@@ -85,6 +85,41 @@ enum ReaderDialogueBubbleRenderer {
         }
     }
 
+    /// The bubble of a piece the browser engine laid out (`ReaderDialogueBubbleSegmenter`),
+    /// in `borderBox`, the piece's box on this page in the page's y-down coordinates. A
+    /// bubble a page break cuts is drawn a slice per page: the name and the avatar head its
+    /// first slice, the tail ends its last.
+    static func draw(
+        _ paint: ReaderDialogueBubblePaint,
+        borderBox: CGRect,
+        position: BlockDecorationFragmentPosition,
+        context: CGContext
+    ) {
+        let opens = position == .single || position == .first
+        let closes = position == .single || position == .last
+        // The box holds the name above the bubble and, on the bubble's side, the room the
+        // avatar, the tail and an outside sticker take.
+        var rect = borderBox
+        if opens {
+            rect.size.height -= paint.metrics.nameHeight
+            rect.origin.y += paint.metrics.nameHeight
+        }
+        rect.size.width -= paint.nearRoom
+        if paint.side == .left { rect.origin.x += paint.nearRoom }
+        guard rect.width > 0.5, rect.height > 0.5 else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        // The painting below is CoreText's, y-up: flip about the box so it keeps its place.
+        context.translateBy(x: 0, y: rect.minY + rect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        let bubble = Bubble(
+            mark: ReaderDialogueBubbleMark(side: paint.side, style: paint.sideStyle, metrics: paint.metrics),
+            rect: rect,
+            lineHeight: paint.lineHeight
+        )
+        draw(bubble, context: context, drawsHead: opens, drawsTail: closes)
+    }
+
     // MARK: - Geometry
 
     private static func mark(
@@ -127,11 +162,13 @@ enum ReaderDialogueBubbleRenderer {
 
     // MARK: - Painting
 
-    private static func draw(_ bubble: Bubble, context: CGContext) {
+    private static func draw(_ bubble: Bubble, context: CGContext, drawsHead: Bool = true, drawsTail: Bool = true) {
         let style = bubble.mark.style
         let metrics = bubble.mark.metrics
-        drawAvatar(bubble, context: context)
-        drawName(bubble, context: context)
+        if drawsHead {
+            drawAvatar(bubble, context: context)
+            drawName(bubble, context: context)
+        }
         defer { drawDecoration(bubble, context: context) }
 
         if let skin = style.skin,
@@ -161,7 +198,7 @@ enum ReaderDialogueBubbleRenderer {
         let fill = PlatformColor(rgbHex: style.fillHex)
 
         context.saveGState()
-        if let tail = tailPath(for: bubble) {
+        if drawsTail, let tail = tailPath(for: bubble) {
             context.setFillColor(fill.cgColor)
             context.addPath(tail)
             context.fillPath()

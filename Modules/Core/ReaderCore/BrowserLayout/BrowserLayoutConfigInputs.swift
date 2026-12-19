@@ -57,6 +57,12 @@ struct BrowserLayoutConfigInputs: Sendable {
             defaultTextAlignment: settings.bodyTextAlignment.nsTextAlignment,
             textTransform: BrowserReaderAttributes.transform(settings: settings),
             fontResolver: { families, weight, italic, size in
+                #if os(iOS)
+                // A 對話氣泡's own font, named by the bubble's text declarations.
+                if let bubbleFont = ReaderDialogueBubbleSegmenter.font(families: families, weight: weight, size: size) {
+                    return bubbleFont
+                }
+                #endif
                 // A title font the user picked, named by the reader's title sheet
                 // (`ReaderChapterTitleStyleSheet`) at its own weight, as on the legacy engine.
                 if let titleFont, families.first == ReaderChapterTitleStyleSheet.fontFamily {
@@ -80,6 +86,11 @@ struct BrowserLayoutConfigInputs: Sendable {
         // A video plays in place, an audio opens the player sheet, a frame's page loads in
         // place (`InlineLiveContent`, `EPUBMediaPlayerView.sheet`).
         configuration.supportedMediaKinds = [.video, .audio, .webPage]
+        // 對話氣泡: speech split out of its paragraphs into bubbles, sized against the body
+        // text. The Mac app has no 對話氣泡 yet.
+        configuration.paragraphSegmenter = ReaderDialogueBubbleSegmenter.segmenter(
+            style: settings.dialogueBubbleStyle, columnWidth: contentWidth,
+            bodyFontSize: configuration.rootFontSize)
         #endif
         // 繁簡轉換: the chapter is laid out, searched and read aloud converted. The conversion
         // keeps every character's UTF-16 width, so stored positions hold.

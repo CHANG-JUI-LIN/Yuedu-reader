@@ -62,12 +62,21 @@ enum ReaderDisplayListDrawer {
         let spans = highlightSpans ?? HighlightLineSpans(list.items)
         let base = context.ctm
         func paint(_ part: DisplayList) {
-            part.draw(in: context, skipAuthoredBackgroundPaint: skipAuthoredBackgroundPaint, textPaintPhase: textPaintPhase) { line, text, context in
+            part.draw(in: context, skipAuthoredBackgroundPaint: skipAuthoredBackgroundPaint,
+                      textPaintPhase: textPaintPhase, textDecoration: { line, text, context in
                 let fragments = RegexHighlightDecorationRenderer.horizontalFragments(line: line, origin: .zero,
                     attributedString: text, range: NSRange(location: 0, length: text.length))
                 guard !fragments.isEmpty else { return }
                 spans.paint(fragments, local: context.ctm, base: base, origin: origin, context: context)
-            }
+            }, hostDecoration: { fill, context in
+                #if os(iOS)
+                guard let bubble = fill.hostDecoration?.value as? ReaderDialogueBubblePaint else { return }
+                ReaderDialogueBubbleRenderer.draw(bubble, borderBox: fill.rect.rawValue,
+                                                  position: fill.fragmentPosition, context: context)
+                #endif
+                // The Mac app has no 對話氣泡 yet: its configuration splits no paragraph
+                // (`BrowserLayoutConfigInputs.makeConfiguration`).
+            })
         }
         #if os(iOS)
         guard list.items.contains(where: { $0.reviewCardGlass != nil }) else { return paint(list) }
