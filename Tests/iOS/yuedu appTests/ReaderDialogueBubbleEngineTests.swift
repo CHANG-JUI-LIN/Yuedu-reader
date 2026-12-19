@@ -68,6 +68,14 @@ struct ReaderDialogueBubbleEngineTests {
         #expect(left.minY > right.maxY)
     }
 
+    @Test func speechInStraightQuotesBecomesBubbles() async throws {
+        let html = "<html><body><p>\"Hello.\" said Ann. \"Long time no see, how are you?\" said Bob.</p></body></html>"
+        let on = try await layout(ReaderDialogueBubbleStyle(isEnabled: true), html: html)
+        #expect(Self.bubbles(on).map(\.paint.side) == [.right, .left])
+        // The book's own quotes stay in its text.
+        #expect((on.sourceText as NSString).range(of: "\"Hello.\"").location != NSNotFound)
+    }
+
     @Test func quoteMarksAreHiddenNotRemoved() async throws {
         let layout = try await layout(ReaderDialogueBubbleStyle(isEnabled: true))
         let text = layout.sourceText as NSString

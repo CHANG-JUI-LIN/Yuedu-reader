@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import UIKit
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// 對話氣泡 on the browser engine: the chapter's paragraphs split as
 /// `ReaderDialogueBubblePlanner` plans them (`BrowserLayoutConfig.paragraphSegmenter`).
@@ -42,7 +43,11 @@ enum ReaderDialogueBubbleSegmenter {
         var planner = ReaderDialogueBubblePlanner(style: style)
         var result: [BrowserParagraphSegmentation] = []
         for (index, paragraph) in paragraphs.enumerated() where !headingTags.contains(paragraph.tag) {
-            let ns = paragraph.text as NSString
+            // Speech is found in the text with its straight quotes curled, as the legacy engine
+            // found it: `DialogueHighlighter` knows curly quotes only, and that engine curled a
+            // chapter's quotes before it planned bubbles. Curling keeps every UTF-16 offset, so
+            // the plan's ranges are the paragraph's own.
+            let ns = CJKTypographyProcessor.normalizeEnglishPunctuation(paragraph.text) as NSString
             let dialogueRanges = DialogueHighlighter.dialogueRanges(in: ns)
             guard !dialogueRanges.isEmpty else { continue }
             var parts: [Part] = []
