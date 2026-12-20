@@ -39,6 +39,25 @@ struct ReaderDialogueSpeakerTests {
         #expect(ReaderDialogueSpeakerDetector.speaker(before: "", after: "") == nil)
     }
 
+    /// A picture in the narration (a footnote mark, a gaiji) is one U+FFFC of the chapter's
+    /// text, neither a name nor punctuation. Opening a shared beat it hid the name, and the
+    /// line took the speaker of the next beat instead.
+    @Test("reads a beat's speaker past a picture in it")
+    func readsPastAPicture() throws {
+        let text = "「好，」\u{FFFC}齐源老道面露无奈，「何意？」" as NSString
+        let quotes = [text.range(of: "「好，」"), text.range(of: "「何意？」")]
+        let segments = ReaderDialogueSegmentation.segments(
+            of: NSRange(location: 0, length: text.length),
+            dialogueRanges: quotes,
+            in: text,
+            mergesAdjacent: true
+        )
+        let speakers = segments.indices
+            .filter { segments[$0].isDialogue }
+            .map { ReaderDialogueSegmentation.speaker(forSegmentAt: $0, in: segments, ns: text) }
+        #expect(speakers == ["齐源老道", "齐源老道"])
+    }
+
     /// One speaker keeps one side for the whole chapter — the reason the name is
     /// read at all. Alternation only fills in for unattributed lines.
     @Test("pins a speaker to one side across the chapter")

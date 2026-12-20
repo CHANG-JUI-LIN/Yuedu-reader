@@ -137,7 +137,7 @@ enum ReaderDialogueSegmentation {
               segments[offset - 2].isDialogue else {
             return false
         }
-        let beat = ns.substring(with: segments[offset - 1].range)
+        let beat = attribution(ns.substring(with: segments[offset - 1].range))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard let last = beat.last else { return false }
         return continuations.contains(last)
@@ -158,7 +158,7 @@ enum ReaderDialogueSegmentation {
         if offset >= 2, segments[offset - 2].isDialogue, !includingSharedBeat {
             return ""
         }
-        return ns.substring(with: segments[offset - 1].range)
+        return attribution(ns.substring(with: segments[offset - 1].range))
     }
 
     private static func narration(
@@ -168,7 +168,16 @@ enum ReaderDialogueSegmentation {
     ) -> String {
         let next = offset + 1
         guard next < segments.count, !segments[next].isDialogue else { return "" }
-        return ns.substring(with: segments[next].range)
+        return attribution(ns.substring(with: segments[next].range))
+    }
+
+    /// Narration as an attribution is read: without the pictures in it. A picture is one
+    /// U+FFFC of the chapter's text, neither a name nor punctuation, and one opening a beat
+    /// hid its speaker: in `「好。」[注]李四怒曰：「何意？」王五退曰：「不可。」`, a footnote
+    /// mark before 李四 left the shared beat with no name, and 李四's line took the next
+    /// beat's 王五 (a footnote mark in 三国演义-注评版, 2026-12-20).
+    private static func attribution(_ narration: String) -> String {
+        narration.replacingOccurrences(of: "\u{FFFC}", with: "")
     }
 
     private static func isBlank(_ range: NSRange, in ns: NSString) -> Bool {
