@@ -11,7 +11,7 @@ struct BookSyncDeviceLocalStateTests {
     private let lastSync = Date(timeIntervalSince1970: 1_700_000_000)
 
     private func hash(_ book: ReadingBook) -> String {
-        ICloudSyncManager.stableHash(book.strippedForSync())
+        ICloudSyncManager.syncHash(book)
     }
 
     /// A book as the record file holds it: decoded from its own encoding.

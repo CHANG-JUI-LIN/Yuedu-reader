@@ -162,13 +162,13 @@ struct LegacyOnlineBookmarksTests {
     // MARK: - Cut under other settings
 
     @Test("a bookmark made under other settings lands where its text is", arguments: [
-        (Text.Variant.bubbles, Text.Variant.plain, true),
-        (.plain, .bubbles, false),
-        (.plain, .top0, true),
-        (.top0, .plain, false),
-        (.split, .plain, false),
+        (Text.Variant.bubbles, Text.Variant.plain),
+        (.plain, .bubbles),
+        (.plain, .top0),
+        (.top0, .plain),
+        (.split, .plain),
     ])
-    func otherSettings(made: Text.Variant, now: Text.Variant, highlights: Bool) async throws {
+    func otherSettings(made: Text.Variant, now: Text.Variant) async throws {
         let chapter = try await chapter("plain-basic", now)
         let then = try #require(Text.goldens.first { $0.chapter == "plain-basic" && $0.variant == made }).expected
         let current = try #require(Text.goldens.first { $0.chapter == "plain-basic" && $0.variant == now }).expected
@@ -186,11 +186,13 @@ struct LegacyOnlineBookmarksTests {
             let page = Self.moved([Self.page(at: start, in: then)], chapter)?.first ?? Self.page(at: start, in: then)
             #expect(page.position.charOffset == Self.mapped(NSRange(location: there, length: 0), chapter.legacy).location,
                     "\(line.debugDescription)")
-            guard highlights, end - start >= 10 else { continue }
+            guard end - start >= 10 else { continue }
+            // Its text, which a setting may have broken into bubbles since, or joined again.
             let range = NSRange(location: start + 1, length: 9)
             let highlight = Self.moved([Self.highlight(range, in: then)], chapter)?.first ?? Self.highlight(range, in: then)
-            #expect(NSRange(location: highlight.position.charOffset, length: highlight.length)
-                == Self.mapped(NSRange(location: there + 1, length: 9), chapter.legacy), "\(line.debugDescription)")
+            let covered = (chapter.engine as NSString).substring(with: NSRange(location: highlight.position.charOffset,
+                                                                                length: highlight.length))
+            #expect(Self.visible(covered) == Self.visible(thenString.substring(with: range)), "\(line.debugDescription)")
         }
         #expect(checked >= 3)
     }

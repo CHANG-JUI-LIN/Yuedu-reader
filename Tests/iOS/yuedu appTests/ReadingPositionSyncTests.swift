@@ -32,7 +32,7 @@ struct ReadingPositionSyncTests {
         }
     }
 
-    private func hash(_ item: ReadingPositionSyncItem) -> String { ICloudSyncManager.stableHash(item) }
+    private func hash(_ item: ReadingPositionSyncItem) -> String { ICloudSyncManager.syncHash(item) }
 
     /// One device's sync against the cloud's records, as `mergeReadingPositions` runs it.
     private func sync(_ device: Device, cloud: inout [FirestoreSyncRecord<ReadingPositionSyncItem>], now: Date)

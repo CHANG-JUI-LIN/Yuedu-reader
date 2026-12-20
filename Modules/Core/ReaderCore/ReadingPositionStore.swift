@@ -5,6 +5,11 @@ protocol ReadingPositionStore: AnyObject, Sendable {
     /// Saves a place saying how the reader came to it (`ReadingPositionArrival`); `save`
     /// alone is a reader resting where it was put.
     func save(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) async
+    /// Saves a place counted in the text `offsetSpace` names (`OffsetSpace`), nil for
+    /// the legacy engine's. A place carried from another record keeps that record's
+    /// (`offsetSpace(for:)`); never a reader's pipeline for an offset it did not lay out.
+    func save(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival,
+              offsetSpace: Int?) async
     func load(for bookId: String) async -> CoreTextReadingPosition?
     func loadSync(for bookId: String) -> CoreTextReadingPosition?
     func flush(for bookId: String) async
@@ -15,6 +20,10 @@ protocol ReadingPositionStore: AnyObject, Sendable {
     /// The TXT chapter index the saved position counts in (`TXTIndexIdentity`); nil for one
     /// saved before positions were stamped, by an older build, or for a book that is not a TXT.
     func txtIndexStamp(for bookId: String) -> String?
+    /// The text the saved place counts in (`OffsetSpace`), as `loadSync` reads it (a
+    /// local conversion's, `convertSavedPosition(for:from:to:offsetSpace:)`); nil for a place
+    /// the legacy engine saved, an older build's, or no place.
+    func offsetSpace(for bookId: String) -> Int?
     /// A TXT re-split moved the saved position from `original`, counted in the index stamped
     /// `originalStamp`, to `position` in the one stamped `txtIndex`. The position is read as
     /// that from here on (`loadSync`, `txtIndexStamp`) and is not saved again: a conversion
@@ -22,6 +31,11 @@ protocol ReadingPositionStore: AnyObject, Sendable {
     /// they read since (FB-296). False when another place is saved by now: it stays.
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
                               to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool
+    /// The browser engine moved an online book's saved place, unstamped at `original`, to
+    /// `position` in the text `offsetSpace` names. Read as that from here on and not saved
+    /// again, as a TXT conversion. False when another place is saved by now: it stays.
+    func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition,
+                              to position: CoreTextReadingPosition, offsetSpace: Int) throws -> Bool
 }
 
 extension ReadingPositionStore {
@@ -29,6 +43,13 @@ extension ReadingPositionStore {
         await save(position, for: bookId)
     }
     func txtIndexStamp(for bookId: String) -> String? { nil }
+    func save(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival,
+              offsetSpace: Int?) async {
+        await save(position, for: bookId, arrival: arrival)
+    }
+    func offsetSpace(for bookId: String) -> Int? { nil }
+    func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition,
+                              to position: CoreTextReadingPosition, offsetSpace: Int) throws -> Bool { false }
     /// A store that holds no TXT places has none to convert.
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
                               to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool { false }
@@ -57,6 +78,11 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         write(position, for: bookId, arrival: arrival)
     }
 
+    func save(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival,
+              offsetSpace: Int?) async {
+        write(position, for: bookId, arrival: arrival, offsetSpace: offsetSpace)
+    }
+
     /// `save(_:for:arrival:)` on the calling thread, written when it returns: the Mac reader saves
     /// each page it turns to, and nothing it saved can still be waiting when the app quits.
     /// False when the file could not be written; true when it was, or when this place needs no
@@ -70,7 +96,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
 
     @discardableResult
     private func write(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival,
-                       makesFolder: Bool = false) -> Bool {
+                       offsetSpace: Int? = nil, makesFolder: Bool = false) -> Bool {
         // A converted book's text version, from its reader (`ConvertedTextVersions`).
         let textVersion = ConvertedTextVersions.shared.version(for: bookId)
         let identities = TXTIndexIdentities.shared
@@ -88,23 +114,27 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
                stored.spineIndex == position.spineIndex, stored.charOffset == position.charOffset { return true }
         }
         let txtIndex = arrival == .chosen ? identities.stampForChosenChapter(of: bookId) : identities.stamp(for: bookId)
-        let stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
+        var stored = StoredPosition(position, textVersion: textVersion, txtIndex: txtIndex)
+        stored.offsetSpace = offsetSpace
         let url = fileURL(for: bookId)
-        if arrival == .resting, !replacesApart, let txtIndex, let data = try? Data(contentsOf: url),
+        if arrival == .resting, !replacesApart, txtIndex != nil || offsetSpace != nil, let data = try? Data(contentsOf: url),
            let saved = try? decoder.decode(StoredPosition.self, from: data) {
-            // A TXT place saved again where it stands is not reading: the reader saves as it
-            // closes, read or not. Written, an unstamped place would carry this device's
+            // A stamped place saved again where it stands is not reading: the reader saves as
+            // it closes, read or not. Written, an unstamped place would carry this device's
             // stamp and a new time, and one taken from another device because it fits this
             // index (FB-296) would go back to that device as one it cannot read; a place a
-            // re-split converted (`convertSavedPosition`) would go out as read now. Either is
-            // written when a place read to replaces it.
+            // re-split or the browser engine converted (`convertSavedPosition`) would go out as
+            // read now. Either is written when a place read to replaces it. So is an online
+            // place the engine has not converted yet, a reader closed before its chapter came:
+            // the place it rests at is the record's own, in the legacy engine's offsets.
             let reading = localReading(of: data, bookId: bookId)
-            if reading?.txtIndex == txtIndex, reading?.position == position { return true }
-            if reading == nil, saved.txtIndex == nil, saved.position == position { return true }
+            if let reading, reading.txtIndex == txtIndex, reading.offsetSpace == offsetSpace,
+               reading.position == position { return true }
+            if reading == nil, saved.txtIndex == nil, saved.offsetSpace == nil, saved.position == position { return true }
             // A sync replaced the record while the reader stayed open, with a place another
             // device read through another index: what the open found apart no longer says so.
             // Where the reader rests is the older place, and not reading.
-            if let theirs = reading?.txtIndex ?? saved.txtIndex, theirs != txtIndex { return true }
+            if let txtIndex, let theirs = reading?.txtIndex ?? saved.txtIndex, theirs != txtIndex { return true }
         }
         do {
             if makesFolder { try FileManager.default.createDirectory(at: baseURL, withIntermediateDirectories: true) }
@@ -122,7 +152,8 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         // each one directly would flood Firestore.
         Task { @MainActor in
             FirestoreSyncManager.shared.scheduleReadingPositionPush(position, for: bookId, textVersion: textVersion,
-                                                                    txtIndex: txtIndex)
+                                                                    txtIndex: txtIndex, countsPictures: stored.countsPictures,
+                                                                    offsetSpace: offsetSpace)
         }
         #else
         // Sync is not on the Mac yet: the place is saved on this Mac only
@@ -191,6 +222,25 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         }
     }
 
+    func offsetSpace(for bookId: String) -> Int? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL(for: bookId))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        } catch {
+            AppLogger.cache("[OnlineOffsets] unreadable position file bookId=\(bookId): \(error)", level: .error)
+            return nil
+        }
+        if let reading = localReading(of: data, bookId: bookId) { return reading.offsetSpace }
+        do {
+            return try decoder.decode(StoredPosition.self, from: data).offsetSpace
+        } catch {
+            AppLogger.cache("[OnlineOffsets] unreadable position file bookId=\(bookId): \(error)", level: .error)
+            return nil
+        }
+    }
+
     func countsPictures(for bookId: String) -> Bool {
         guard let data = try? Data(contentsOf: fileURL(for: bookId)) else { return true }
         do {
@@ -203,15 +253,19 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
 
     // MARK: Re-split conversions
 
-    /// How this device reads a saved TXT record after a re-split moved it: kept beside the
-    /// record (`<book id>.txt-place.json`), never in it. The record is what syncs, so it
-    /// keeps its bytes, its sync hash and its time, and a conversion is no edit to any merge.
-    /// It holds for the record it was made for and no other: one a sync or a save replaced
-    /// is read as it is stored.
+    /// How this device reads a saved record after a conversion moved it — a TXT re-split
+    /// (`txtIndex`), or the browser engine taking over an online book's place from the legacy
+    /// engine (`offsetSpace`): kept beside the record (`<book id>.txt-place.json`, named for
+    /// the first kind), never in it. The record is what syncs, so it keeps its bytes, its sync
+    /// hash and its time, and a conversion is no edit to any merge. It holds for the record it
+    /// was made for and no other: one a sync or a save replaced is read as it is stored.
     fileprivate struct LocalReading: Codable {
         let from: StoredPosition
         let position: CoreTextReadingPosition
-        let txtIndex: String
+        /// The TXT chapter index the converted place counts in; nil for an online conversion.
+        let txtIndex: String?
+        /// The text an online conversion's place counts in (`OffsetSpace`).
+        var offsetSpace: Int?
     }
 
     private func localReadingURL(for bookId: String) -> URL {
@@ -250,6 +304,24 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         }
     }
 
+    func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition,
+                              to position: CoreTextReadingPosition, offsetSpace: Int) throws -> Bool {
+        let url = fileURL(for: bookId)
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        // Read once, as a TXT conversion.
+        let data = try Data(contentsOf: url)
+        let saved = try decoder.decode(StoredPosition.self, from: data)
+        let reading = localReading(of: data, bookId: bookId)
+        let place = reading?.position ?? saved.position
+        let space = reading.map(\.offsetSpace) ?? saved.offsetSpace
+        if place == position, space == offsetSpace { return true }
+        guard place == original, space == nil else { return false }
+        try encoder.encode(LocalReading(from: saved, position: position, txtIndex: nil, offsetSpace: offsetSpace))
+            .write(to: localReadingURL(for: bookId), options: .atomic)
+        AppLogger.cache("[OnlineOffsets] saved position converted bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(original.charOffset)→\(position.charOffset)")
+        return true
+    }
+
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
                               to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool {
         let url = fileURL(for: bookId)
@@ -282,6 +354,10 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         var textVersion: Int?
         /// The TXT chapter index it counts in (`TXTIndexIdentity`); encoded only when present.
         var txtIndex: String?
+        /// The text it counts in (`OffsetSpace`); encoded only when present. Absent,
+        /// an online book's place is the legacy engine's, moved once the browser engine lays
+        /// out its chapter (`LegacyOnlinePosition`).
+        var offsetSpace: Int?
 
         init(_ position: CoreTextReadingPosition, countsPictures: Bool? = true, textVersion: Int?, txtIndex: String? = nil) {
             spineIndex = position.spineIndex
@@ -297,11 +373,12 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         }
     }
 
-    /// Another device's positions, from Firestore. They carry no 0.11 stamp.
+    /// Another device's positions, from Firestore, with the stamps it wrote beside them.
     static func replacePositionsFromSync(_ positions: [String: SyncedReadingPosition]) {
         JSONFileReadingPositionStore().applySyncItems(positions.map { bookId, synced in
-            ReadingPositionSyncItem(bookId: bookId, position: synced.position, textVersion: synced.textVersion,
-                                    txtIndex: synced.txtIndex)
+            ReadingPositionSyncItem(bookId: bookId, position: synced.position, countsPictures: synced.countsPictures,
+                                    textVersion: synced.textVersion, txtIndex: synced.txtIndex,
+                                    offsetSpace: synced.offsetSpace)
         })
     }
 
@@ -347,7 +424,18 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             if FileManager.default.fileExists(atPath: url.path) {
                 do {
                     let saved = try decoder.decode(StoredPosition.self, from: Data(contentsOf: url))
-                    if ReadingPositionSyncItem(bookId: item.bookId, saved) == item { continue }
+                    let mine = ReadingPositionSyncItem(bookId: item.bookId, saved)
+                    if mine == item { continue }
+                    // The same place without a stamp this device wrote: a build that does not
+                    // know the stamp synced it back (an iCloud upload re-encodes every item; a
+                    // Firestore write leaves out what it cannot name). Taken, the place would be
+                    // read as unstamped and moved again — by its pictures (`countsPictures`),
+                    // from legacy offsets (`offsetSpace`). Delete once no build from before
+                    // 3-5 (2026-12) syncs.
+                    if mine.keepsStamps(over: item) {
+                        AppLogger.cache("[PositionSync] synced position kept with its stamps bookId=\(item.bookId)")
+                        continue
+                    }
                     if (saved.textVersion ?? ConvertedTextVersions.unstamped) != (item.textVersion ?? ConvertedTextVersions.unstamped) {
                         AppLogger.cache("[ConvertedText] synced position of another text version kept apart bookId=\(item.bookId) saved=\(saved.textVersion.map(String.init) ?? "none") synced=\(item.textVersion.map(String.init) ?? "none")", level: .notice)
                         continue
@@ -359,8 +447,9 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             // A TXT's is written whichever index it counts in: its reader decides as it opens
             // (`TXTReaderIndexMigrationService`). Left out here, the file and the merge's
             // shadow would disagree, and the next sync would upload the older place as new.
-            let stored = StoredPosition(item.position, countsPictures: item.countsPictures, textVersion: item.textVersion,
+            var stored = StoredPosition(item.position, countsPictures: item.countsPictures, textVersion: item.textVersion,
                                         txtIndex: item.txtIndex)
+            stored.offsetSpace = item.offsetSpace
             do {
                 try encoder.encode(stored).write(to: url, options: .atomic)
                 written += 1
@@ -402,9 +491,11 @@ struct ReadingPositionSyncItem: Codable, Equatable, Sendable {
     /// A TXT's chapter index (`TXTIndexIdentity`); absent from one saved unstamped, so its
     /// item keeps its bytes and its sync hash.
     var txtIndex: String?
+    /// The text the place counts in (`OffsetSpace`); absent from a legacy place.
+    var offsetSpace: Int?
 
     init(bookId: String, position: CoreTextReadingPosition, countsPictures: Bool? = nil, textVersion: Int? = nil,
-         txtIndex: String? = nil) {
+         txtIndex: String? = nil, offsetSpace: Int? = nil) {
         self.bookId = bookId
         spineIndex = position.spineIndex
         charOffset = position.charOffset
@@ -412,17 +503,42 @@ struct ReadingPositionSyncItem: Codable, Equatable, Sendable {
         self.countsPictures = countsPictures
         self.textVersion = textVersion
         self.txtIndex = txtIndex
+        self.offsetSpace = offsetSpace
     }
 
     fileprivate init(bookId: String, _ saved: JSONFileReadingPositionStore.StoredPosition) {
         self.init(bookId: bookId,
                   position: CoreTextReadingPosition(spineIndex: saved.spineIndex, charOffset: saved.charOffset,
                                                     translationOffset: saved.translationOffset),
-                  countsPictures: saved.countsPictures, textVersion: saved.textVersion, txtIndex: saved.txtIndex)
+                  countsPictures: saved.countsPictures, textVersion: saved.textVersion, txtIndex: saved.txtIndex,
+                  offsetSpace: saved.offsetSpace)
     }
 
     var position: CoreTextReadingPosition {
         CoreTextReadingPosition(spineIndex: spineIndex, charOffset: charOffset, translationOffset: translationOffset)
+    }
+
+    /// Whether this item, as saved here, stays over `synced`: the same place, and every stamp
+    /// `synced` lacks of the two a build may not know (`countsPictures`, `offsetSpace`) one this
+    /// item has, the others equal.
+    func keepsStamps(over synced: ReadingPositionSyncItem) -> Bool {
+        guard synced.countsPictures == nil || synced.countsPictures == countsPictures,
+              synced.offsetSpace == nil || synced.offsetSpace == offsetSpace else { return false }
+        var taken = synced
+        taken.countsPictures = countsPictures
+        taken.offsetSpace = offsetSpace
+        return taken == self
+    }
+
+    /// The item as the iCloud merge hashes it: without `offsetSpace`. A build that does not know
+    /// the stamp uploads the item without it, and seen in the hash that would read as an edit:
+    /// taken, it would be put back here (`keepsStamps(over:)`), and the item uploaded again,
+    /// on every round with that build. The stamp moves with the place it describes, so an item
+    /// stamped anew is one whose place changed. It still uploads.
+    var hashedForSync: ReadingPositionSyncItem {
+        var item = self
+        item.offsetSpace = nil
+        return item
     }
 }
 
@@ -430,7 +546,36 @@ struct ReadingPositionSyncItem: Codable, Equatable, Sendable {
 /// (nil for a book that is not converted, or one saved unstamped).
 struct SyncedReadingPosition: Equatable, Sendable {
     var position: CoreTextReadingPosition
-    var textVersion: Int? = nil
+    var textVersion: Int?
     /// A TXT's chapter index (`TXTIndexIdentity`).
-    var txtIndex: String? = nil
+    var txtIndex: String?
+    /// The 0.11 stamp (`ReadingPositionSyncItem.countsPictures`).
+    var countsPictures: Bool?
+    /// The text the place counts in (`OffsetSpace`).
+    var offsetSpace: Int?
+
+    init(position: CoreTextReadingPosition, textVersion: Int? = nil, txtIndex: String? = nil,
+         countsPictures: Bool? = nil, offsetSpace: Int? = nil) {
+        self.position = position
+        self.textVersion = textVersion
+        self.txtIndex = txtIndex
+        self.countsPictures = countsPictures
+        self.offsetSpace = offsetSpace
+    }
+
+    /// The place the stamps are written beside in Firestore (`stampedAt`), to tell them from
+    /// stamps a build that does not know them left standing: its merge write replaces the
+    /// place and keeps every key it leaves out.
+    static func stampedAt(_ position: CoreTextReadingPosition) -> [Int] {
+        [position.spineIndex, position.charOffset, position.translationOffset ?? -1]
+    }
+
+    /// A Firestore position with the stamps written beside it, kept only when they were
+    /// written beside this place.
+    init(remote position: CoreTextReadingPosition, textVersion: Int?, txtIndex: String?, countsPictures: Bool?,
+         offsetSpace: Int?, stampedAt: [Int]?) {
+        let stamped = stampedAt == Self.stampedAt(position)
+        self.init(position: position, textVersion: textVersion, txtIndex: txtIndex,
+                  countsPictures: stamped ? countsPictures : nil, offsetSpace: stamped ? offsetSpace : nil)
+    }
 }

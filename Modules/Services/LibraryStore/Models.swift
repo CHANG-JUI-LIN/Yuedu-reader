@@ -243,6 +243,43 @@ extension ReadingBook {
         withoutTableOfContents().withDeviceLocalState(of: nil)
     }
 
+    /// The value the sync hash is computed from: `strippedForSync()` without the bookmarks'
+    /// `offsetSpace`. A build that does not know the stamp uploads the book without it, and seen
+    /// in the hash that would read as an edit: taken, the stamps would be put back here
+    /// (`keepingBookmarkStamps(of:)`), and the book uploaded again on every round with that
+    /// build. A bookmark is stamped only as it moves or is made, which the hash sees. The stamps
+    /// still upload.
+    func hashedForSync() -> ReadingBook {
+        var copy = strippedForSync()
+        guard copy.bookmarks.contains(where: { $0.offsetSpace != nil }) else { return copy }
+        copy.bookmarks = copy.bookmarks.map { bookmark in
+            var unstamped = bookmark
+            unstamped.offsetSpace = nil
+            return unstamped
+        }
+        return copy
+    }
+
+    /// This book, arrived from a sync, with the stamps of `local`'s bookmarks put back on the
+    /// same bookmarks where they arrived without one: same id, place and length. A build that
+    /// does not know `offsetSpace` drops it when it uploads the book, and a bookmark that lost
+    /// its stamp is read as one saved in the legacy engine's offsets (`LegacyOnlineBookmarks`).
+    /// Delete once no build from before 3-5 (2026-12) syncs.
+    func keepingBookmarkStamps(of local: ReadingBook) -> ReadingBook {
+        let stamped = Dictionary(local.bookmarks.filter { $0.offsetSpace != nil }.map { ($0.id, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        guard !stamped.isEmpty else { return self }
+        var copy = self
+        copy.bookmarks = bookmarks.map { bookmark in
+            guard bookmark.offsetSpace == nil, let mine = stamped[bookmark.id], mine.position == bookmark.position,
+                  mine.length == bookmark.length else { return bookmark }
+            var kept = bookmark
+            kept.offsetSpace = mine.offsetSpace
+            return kept
+        }
+        return copy
+    }
+
     /// This book with the state each device keeps for itself taken from `local`, the record this
     /// device holds — or, for a book new here, reset to what a device that has done nothing with
     /// it holds. The one definition of that state; every other encoded field syncs:

@@ -781,7 +781,9 @@ extension BookStore {
         let key = bookId.uuidString
         let stored = await positionStore.load(for: key)
         if let stored, moves[stored.spineIndex] != nil {
-            await positionStore.save(renumbering.position(for: stored), for: key)
+            // The offset is carried as it was counted.
+            await positionStore.save(renumbering.position(for: stored), for: key, arrival: .resting,
+                                     offsetSpace: positionStore.offsetSpace(for: key))
         }
         AppLogger.cache("⟐ TOC refresh moved chapters", context: [
             "bookId": key,

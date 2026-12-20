@@ -20,11 +20,12 @@ import Foundation
 /// place has nothing but white space after it (the chapter's end, a 段評 card the engine has no
 /// character for) has only its stamp, and moves again once an older build drops it.
 ///
-/// Where it goes wrong: a highlight whose excerpt is shorter than it (merged, trimmed, cut at
-/// the length limit), made under settings that put its text no further away than the
-/// difference, reads inside it and keeps its place, off by that much. A legacy page excerpt that reads at its own offset in the engine's text by
-/// chance (repeated text) leaves its bookmark unmoved. A merged highlight made on the engine,
-/// its excerpt not at its start, moves again once an older build drops its stamp.
+/// Where it goes wrong: a merged highlight, or one cut at the length limit, made under settings
+/// that moved its text so little that the excerpt still falls inside it, keeps its place, off
+/// by that much. A legacy page excerpt
+/// that reads at its own offset in the engine's text by chance (repeated text) leaves its
+/// bookmark unmoved. A merged highlight made on the engine, its excerpt not at its start, moves
+/// again once an older build drops its stamp.
 enum LegacyOnlineBookmarks {
     /// The book's bookmarks with the legacy engine's in `spine` moved, or nil when none moves.
     /// `indexesReadText` says which this device can show (`Bookmark.indexesReadText`).
@@ -69,14 +70,18 @@ enum LegacyOnlineBookmarks {
             // An older build wrote the record again without its stamp.
             return nil
         }
-        let shift = shift(of: bookmark, excerpt: excerpt, texts: texts)
-        let start = max(0, saved + shift)
+        let found = shift(of: bookmark, excerpt: excerpt, texts: texts)
+        var start = max(0, saved + found.shift)
+        var end = start + length
+        if length > 0, let index = found.occurrence {
+            (start, end) = highlight(from: start, excerpt: excerpt, length: length, at: index, texts: texts) ?? (start, end)
+        }
         let mapped = start == 0 ? 0 : legacy.offset(forLegacy: start)
         let location: Int
         let newLength: Int
         if length > 0 {
             location = min(mapped, legacy.engineLength - 1)
-            newLength = max(1, min(legacy.endOffset(forLegacy: start + length), legacy.engineLength) - location)
+            newLength = max(1, min(legacy.endOffset(forLegacy: max(end, start + 1)), legacy.engineLength) - location)
         } else {
             location = mapped
             newLength = 0
@@ -101,33 +106,61 @@ enum LegacyOnlineBookmarks {
         )
     }
 
+    /// The range of the rebuilt string a highlight takes, its excerpt reading at the visible
+    /// character `index`, from `start`, where its place moved by the shift; nil where the excerpt
+    /// does not read there in full. A setting changed since adds or drops the legacy string's own
+    /// characters inside a highlight too (對話氣泡's breaks), which its saved length counts, so
+    /// it ends no earlier than the excerpt does. Where it holds visible characters before the
+    /// excerpt, they are a merged highlight's older selection, or the text moved by less than the
+    /// white space trimmed off the selection the excerpt was cut from; trimmed, the white space
+    /// is there around the excerpt in the rebuilt string too, and the highlight starts at it.
+    private static func highlight(from start: Int, excerpt: NSString, length: Int, at index: Int,
+                                  texts: Texts) -> (start: Int, end: Int)? {
+        let visible = texts.legacyVisible
+        guard let excerptEnd = visible.end(of: excerpt, at: index) else { return nil }
+        let first = visible.offsets[index] - VisibleText.leadingInvisible(in: excerpt)
+        let extra = length - excerpt.length
+        guard extra > 0 else { return (first, excerptEnd) }
+        let end = max(start + length, excerptEnd)
+        guard start < first, visible.firstIndex(atOrAfter: start) < visible.firstIndex(atOrAfter: first) else {
+            return (start, end)
+        }
+        let leading = VisibleText.invisibleRun(in: texts.legacy, from: first, backwards: true, limit: extra)
+        let trailing = extra - leading
+        guard VisibleText.invisibleRun(in: texts.legacy, from: excerptEnd, backwards: false, limit: trailing) == trailing else {
+            return (start, end)
+        }
+        return (first - leading, excerptEnd + trailing)
+    }
+
     /// How far the legacy string the bookmark was saved in is from the rebuilt one where it
-    /// is, from where its excerpt reads in the rebuilt one; 0 where that cannot tell.
-    private static func shift(of bookmark: Bookmark, excerpt: NSString, texts: Texts) -> Int {
+    /// is, from where its excerpt reads in the rebuilt one (`occurrence`, the index of its first
+    /// visible character there); 0 where that cannot tell.
+    private static func shift(of bookmark: Bookmark, excerpt: NSString, texts: Texts) -> (shift: Int, occurrence: Int?) {
         let saved = bookmark.position.charOffset
         let length = bookmark.length
         let visible = texts.legacyVisible
         if length > 0, NSMaxRange(NSRange(location: saved, length: length)) <= texts.legacy.length,
            visible.firstIndex(atOrAfter: saved) >= visible.firstIndex(atOrAfter: saved + length) {
             // Selected white space only: the reader saved the page's opening as its excerpt.
-            return 0
+            return (0, nil)
         }
         let key = VisibleText.key(of: excerpt, length: readLength)
-        guard key.count >= evidence else { return 0 }
+        guard key.count >= evidence else { return (0, nil) }
         // Where the excerpt's first visible character was in the string it was cut from: as far
         // past the bookmark's start as in the excerpt, and for a highlight up to as many more
         // characters as the excerpt is shorter than it (the white space trimmed off a
         // selection, a merged highlight's older part, what the length limit cut).
         let low = saved + VisibleText.leadingInvisible(in: excerpt)
         let high = low + max(0, length - excerpt.length)
-        var nearest: (distance: Int, shift: Int)?
+        var nearest: (distance: Int, shift: Int, occurrence: Int)?
         for index in visible.occurrences(of: key) {
             let offset = visible.offsets[index]
             let delta = offset < low ? offset - low : (offset > high ? offset - high : 0)
-            if delta == 0 { return 0 }
-            if abs(delta) < nearest?.distance ?? .max { nearest = (abs(delta), delta) }
+            if delta == 0 { return (0, index) }
+            if abs(delta) < nearest?.distance ?? .max { nearest = (abs(delta), delta, index) }
         }
-        return nearest?.shift ?? 0
+        return nearest.map { ($0.shift, $0.occurrence) } ?? (0, nil)
     }
 
     /// Whether the bookmark's place is already the engine's: its excerpt is the engine's text
@@ -223,6 +256,31 @@ private struct VisibleText {
             if offsets[middle] < offset { low = middle + 1 } else { high = middle }
         }
         return low
+    }
+
+    /// How many characters of `text` that are not visible run from `offset` (before it, when
+    /// `backwards`), up to `limit`.
+    static func invisibleRun(in text: NSString, from offset: Int, backwards: Bool, limit: Int) -> Int {
+        var count = 0
+        while count < limit {
+            let at = backwards ? offset - 1 - count : offset + count
+            guard at >= 0, at < text.length, visible(text.character(at: at)) == nil else { break }
+            count += 1
+        }
+        return count
+    }
+
+    /// Just past `excerpt` read from the visible character at `index`, its trailing white space
+    /// included; nil where its visible characters do not all read there.
+    func end(of excerpt: NSString, at index: Int) -> Int? {
+        let all = Self.key(of: excerpt, length: .max)
+        guard !all.isEmpty, index + all.count <= units.count,
+              all.indices.allSatisfy({ units[index + $0] == all[$0] }) else { return nil }
+        var trailing = 0
+        while trailing < excerpt.length, Self.visible(excerpt.character(at: excerpt.length - 1 - trailing)) == nil {
+            trailing += 1
+        }
+        return offsets[index + all.count - 1] + 1 + trailing
     }
 
     /// Where `key` starts, in order.

@@ -225,9 +225,11 @@ final class FirestoreSyncManager: ObservableObject {
 
     /// `textVersion`: the converted text the position indexes (`ConvertedTextVersions`).
     /// `txtIndex`: the TXT chapter index it counts in (`TXTIndexIdentity`).
+    /// `countsPictures`, `offsetSpace`: the file's stamps (`ReadingPositionSyncItem`).
     func scheduleReadingPositionPush(_ position: CoreTextReadingPosition, for bookId: String, textVersion: Int? = nil,
-                                     txtIndex: String? = nil) {
-        pendingPositions[bookId] = SyncedReadingPosition(position: position, textVersion: textVersion, txtIndex: txtIndex)
+                                     txtIndex: String? = nil, countsPictures: Bool? = nil, offsetSpace: Int? = nil) {
+        pendingPositions[bookId] = SyncedReadingPosition(position: position, textVersion: textVersion, txtIndex: txtIndex,
+                                                         countsPictures: countsPictures, offsetSpace: offsetSpace)
         schedulePush("position-\(bookId)") { [weak self] in
             guard let self, let pending = self.pendingPositions[bookId] else { return }
             self.pendingPositions[bookId] = nil
@@ -239,13 +241,24 @@ final class FirestoreSyncManager: ObservableObject {
     /// Awaiting `setData`'s async form would wait for the server's ack, which offline never comes.
     private func writeReadingPosition(_ position: SyncedReadingPosition, for bookId: String) throws {
         guard let uid = FirebaseAuthManager.shared.uid else { return }
+        let stamped = position.countsPictures != nil || position.offsetSpace != nil
         let envelope = SyncEnvelope(id: bookId, value: position.position, updatedAt: Date(), textVersion: position.textVersion,
-                                    txtIndex: position.txtIndex)
+                                    txtIndex: position.txtIndex, countsPictures: position.countsPictures,
+                                    offsetSpace: position.offsetSpace,
+                                    stampedAt: stamped ? SyncedReadingPosition.stampedAt(position.position) : nil)
         var payload = try Firestore.Encoder().encode(envelope)
         // A merge keeps keys the write leaves out: an unstamped position must not inherit the
-        // stamp of the one it replaces.
+        // stamp of the one it replaces, nor a place out of 整章翻譯 the translation offset of the
+        // one before (`value` is merged key by key).
         payload["textVersion"] = position.textVersion.map { $0 as Any } ?? FieldValue.delete()
         payload["txtIndex"] = position.txtIndex.map { $0 as Any } ?? FieldValue.delete()
+        payload["countsPictures"] = position.countsPictures.map { $0 as Any } ?? FieldValue.delete()
+        payload["offsetSpace"] = position.offsetSpace.map { $0 as Any } ?? FieldValue.delete()
+        payload["stampedAt"] = envelope.stampedAt.map { $0 as Any } ?? FieldValue.delete()
+        if position.position.translationOffset == nil, var value = payload["value"] as? [String: Any] {
+            value["translationOffset"] = FieldValue.delete()
+            payload["value"] = value
+        }
         userDocument(uid).collection("readingPositions").document(bookId).setData(payload, merge: true, completion: nil)
     }
 
@@ -384,7 +397,7 @@ final class FirestoreSyncManager: ObservableObject {
                 collection: userRef.collection("books"),
                 local: store.syncedBooks,
                 id: { $0.id.uuidString },
-                hash: { [weak self] in self?.stableHash($0.strippedForSync()) ?? "" },
+                hash: { [weak self] in self?.stableHash($0.hashedForSync()) ?? "" },
                 fallbackUpdatedAt: { $0.lastOpenedDate ?? $0.addedDate }
             )
             // The iCloud merge's path: encoded off the main thread, its write queued without
@@ -401,7 +414,8 @@ final class FirestoreSyncManager: ObservableObject {
 
         if let positions = try await fetchEnvelopes(CoreTextReadingPosition.self, at: userRef.collection("readingPositions")) {
             JSONFileReadingPositionStore.replacePositionsFromSync(positions.mapValues {
-                SyncedReadingPosition(position: $0.value, textVersion: $0.textVersion, txtIndex: $0.txtIndex)
+                SyncedReadingPosition(remote: $0.value, textVersion: $0.textVersion, txtIndex: $0.txtIndex,
+                                      countsPictures: $0.countsPictures, offsetSpace: $0.offsetSpace, stampedAt: $0.stampedAt)
             })
         }
 
@@ -509,7 +523,7 @@ final class FirestoreSyncManager: ObservableObject {
             key: "books",
             collection: userDocument(uid).collection("books"),
             id: { $0.id.uuidString },
-            hash: { [weak self] in self?.stableHash($0) ?? "" }
+            hash: { [weak self] in self?.stableHash($0.hashedForSync()) ?? "" }
         )
     }
 
@@ -626,16 +640,16 @@ final class FirestoreSyncManager: ObservableObject {
     }
 
     private func fetchEnvelopes<T: Codable>(_ type: T.Type, at collection: CollectionReference) async throws
-        -> [String: (value: T, textVersion: Int?, txtIndex: String?)]? {
+        -> [String: SyncEnvelope<T>]? {
         let snapshot = try await collection.getDocuments()
         guard !snapshot.documents.isEmpty else { return nil }
-        var result: [String: (value: T, textVersion: Int?, txtIndex: String?)] = [:]
+        var result: [String: SyncEnvelope<T>] = [:]
         for document in snapshot.documents {
             if (document.get("deleted") as? Bool) == true { continue }
             if let envelope = try? document.data(as: SyncEnvelope<T>.self) {
-                result[document.documentID] = (envelope.value, envelope.textVersion, envelope.txtIndex)
+                result[document.documentID] = envelope
             } else if let value = try? document.data(as: T.self) {
-                result[document.documentID] = (value, nil, nil)
+                result[document.documentID] = SyncEnvelope(id: document.documentID, value: value, updatedAt: .distantPast)
             }
         }
         return result
@@ -662,7 +676,7 @@ final class FirestoreSyncManager: ObservableObject {
             shadowKey: "books",
             local: local,
             oldHash: { [weak self] in self?.stableHash(BookSyncHashMigration.legacyHashedBook($0)) ?? "" },
-            newHash: { [weak self] in self?.stableHash($0.strippedForSync()) ?? "" }
+            newHash: { [weak self] in self?.stableHash($0.hashedForSync()) ?? "" }
         )
     }
 
@@ -693,6 +707,12 @@ private struct SyncEnvelope<T: Codable>: Codable {
     var textVersion: Int? = nil
     /// A TXT reading position's chapter index (`TXTIndexIdentity`), as `textVersion`.
     var txtIndex: String? = nil
+    /// A reading position's stamps (`ReadingPositionSyncItem`), written beside the place they
+    /// describe (`stampedAt`, `SyncedReadingPosition.stampedAt`): a build that does not know
+    /// them overwrites the place and leaves them standing.
+    var countsPictures: Bool? = nil
+    var offsetSpace: Int? = nil
+    var stampedAt: [Int]? = nil
 }
 
 struct FirestoreSyncRecord<Value> {

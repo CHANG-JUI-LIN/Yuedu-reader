@@ -179,7 +179,7 @@ struct BookStoreDiskWriteTests {
         let shelf = try Self.makeShelf()
         defer { Self.tearDown(shelf) }
         let id: (ReadingBook) -> String = { $0.id.uuidString }
-        let hash: (ReadingBook) -> String = { ICloudSyncManager.stableHash($0.strippedForSync()) }
+        let hash: (ReadingBook) -> String = { ICloudSyncManager.syncHash($0) }
         let updatedAt: (ReadingBook) -> Date = { $0.lastOpenedDate ?? $0.addedDate }
         // The sync before: this shelf against an empty cloud, uploaded as `uploadRecords` does.
         let local = shelf.store.syncedBooks.map { $0.withoutTableOfContents() }

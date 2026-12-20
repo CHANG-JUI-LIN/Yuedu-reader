@@ -820,7 +820,7 @@ final class ICloudSyncManager: ObservableObject {
                     shadowKey: Self.shadowBooks,
                     local: heldBooks,
                     oldHash: { Self.stableHash(BookSyncHashMigration.legacyHashedBook($0)) },
-                    newHash: { Self.stableHash($0.strippedForSync()) }
+                    newHash: { Self.syncHash($0) }
                 )
                 // What this device keeps for itself stays out of the upload as it stays out of
                 // the hash; `snapshotForSync` puts it back on whatever the merge applies.
@@ -830,7 +830,7 @@ final class ICloudSyncManager: ObservableObject {
                     shadowKey: Self.shadowBooks,
                     local: localBooks,
                     id: { $0.id.uuidString },
-                    hash: { Self.stableHash($0.strippedForSync()) },
+                    hash: { Self.syncHash($0) },
                     fallbackUpdatedAt: { $0.lastOpenedDate ?? $0.addedDate },
                     applyLocally: { merged in
                         // Refused while the shelf is not the one merged: a page turn or a
@@ -1196,7 +1196,7 @@ final class ICloudSyncManager: ObservableObject {
             shadowKey: Self.shadowReadingPositions,
             local: saved.map(\.item),
             id: { $0.bookId },
-            hash: { Self.stableHash($0) },
+            hash: { Self.syncHash($0) },
             fallbackUpdatedAt: { savedAt[$0.bookId] ?? .distantPast },
             firstMergeKeepsRemote: Self.unsyncedPositionYieldsToCloud,
             applyLocally: { merged in
@@ -1585,6 +1585,12 @@ final class ICloudSyncManager: ObservableObject {
     /// applied, re-rendering the reader and the shelf behind it mid-scroll
     /// (15/16.trace). Sets need a sorted encoding of their own
     /// (`BookOfflineDownloadTask.encode(to:)`); sorting keys cannot order them.
+    /// A book's merge hash (`ReadingBook.hashedForSync()`).
+    nonisolated static func syncHash(_ book: ReadingBook) -> String { stableHash(book.hashedForSync()) }
+
+    /// A reading position's merge hash (`ReadingPositionSyncItem.hashedForSync`).
+    nonisolated static func syncHash(_ item: ReadingPositionSyncItem) -> String { stableHash(item.hashedForSync) }
+
     nonisolated static func stableHash<T: Encodable>(_ value: T) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
