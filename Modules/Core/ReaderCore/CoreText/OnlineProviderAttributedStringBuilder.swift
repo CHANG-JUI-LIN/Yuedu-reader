@@ -742,9 +742,7 @@ final class OnlineProviderAttributedStringBuilder: @preconcurrency AttributedStr
     /// header map, overridden by the media's `,{headers}` option — legado's `AnalyzeUrl` order.
     /// The playback manager decodes them back out (`OnlineImageRequestOptions`).
     static func mediaSourceCarryingHeaders(_ src: String, sourceHeaders: [String: String]) -> String {
-        let decoded = OnlineImageRequestOptions.decode(src)
-        let headers = sourceHeaders.merging(decoded.headers) { _, own in own }
-        return OnlineImageRequestOptions.encoding(src: decoded.src, headers: headers)
+        OnlineImageRequestOptions.carrying(src, under: sourceHeaders)
     }
 
     /// Moves a source title's inline review attachment onto the last visible line of the

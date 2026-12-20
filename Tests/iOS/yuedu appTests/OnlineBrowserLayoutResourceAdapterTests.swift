@@ -1,0 +1,356 @@
+import Foundation
+import Testing
+import UIKit
+import YueduCoreText
+@testable import yuedu_app
+
+/// An online book through the browser engine as the reader will open one: the engine, the
+/// comment modules' wrapper (`BrowserChapterAdditions`) and `OnlineBrowserLayoutResourceAdapter`
+/// over a 來源配置's cached chapters.
+@Suite("Online chapters for the browser engine", .serialized)
+@MainActor
+struct OnlineBrowserLayoutResourceAdapterTests {
+    private static let host = "plates-adapter.invalid"
+    private static let chapterURL = "https://\(host)/book/7/12.html"
+
+    private static func settings() -> ReaderRenderSettings {
+        var settings = ReaderRenderSettings(
+            theme: "paper", textColor: .black, backgroundColor: .white,
+            fontSize: 17, lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: 6,
+            letterSpacing: 0, marginH: 12, marginV: 12, footerHeight: 24,
+            contentInsets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        )
+        settings.firstLineIndentEm = 2
+        return settings
+    }
+
+    /// A chapter as `ChapterFetcher` caches it.
+    private static func cached(_ content: String, title: String) -> String {
+        """
+        <!DOCTYPE html>
+        <html lang="zh-Hant"><head><meta charset="utf-8" /><title>\(title)</title></head>
+        <body><article id="reader-content"><h1>\(title)</h1>\(content)</article></body></html>
+        """
+    }
+
+    /// A count marker as the fetcher writes one (`ReaderHTMLUtilities.rewriteReviewComments`).
+    private static func review(_ count: Int) -> String {
+        ReaderHTMLUtilities.rewriteReviewComments(
+            #"<comment count="\#(count)" onClick="java.startBrowser('https://example.com/r?p=\#(count)','段评')"/>"#)
+    }
+
+    private static func pngData(_ size: CGSize = CGSize(width: 40, height: 30)) -> Data {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    /// A source's `imageDecode` that undoes `scrambled`.
+    private static let unscramble: @Sendable (Data, String) async -> Data? = { data, _ in Data(data.map { $0 ^ 0x5A }) }
+    private static func scrambled(_ data: Data) -> Data { Data(data.map { $0 ^ 0x5A }) }
+
+    private func makeEngine(
+        _ adapter: OnlineBrowserLayoutResourceAdapter, settings: ReaderRenderSettings = settings()
+    ) async -> BrowserLayoutPageEngine {
+        let additions = BrowserChapterAdditions(base: adapter, source: nil)
+        let delegate = CoreTextPageEngine(
+            attributedBuilder: MockAttributedStringBuilder(texts: ["Legacy must not build this"]),
+            renderSettings: settings,
+            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("online-adapter-\(UUID().uuidString)"))
+        )
+        let engine = BrowserLayoutPageEngine(resource: additions, delegate: delegate, settings: settings, mode: .browserAuto)
+        additions.settings = { [weak engine] in engine?.renderSettings }
+        adapter.settings = { [weak engine] in engine?.renderSettings }
+        await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
+        return engine
+    }
+
+    // MARK: - Chapters
+
+    @Test("a chapter is prepared once for its layout, and again when its rules or 繁簡 change")
+    func preparedOncePerLayout() async throws {
+        let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>他複製了一段文字。</p>", title: "第1章 出發")])
+        let rules = RuleBox()
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in rules.value })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+
+        #expect(engine.chapterText(forSpine: 0)?.contains("他複製了一段文字") == true)
+        #expect(chapters.reads(0) >= 2, "admission and layout each read the chapter")
+        #expect(adapter.testPreparationCounts[0] == 1)
+
+        rules.value = [ReplaceRule(name: "t", pattern: "文字", replacement: "話", isRegex: false, sortOrder: 1)]
+        #expect(try await adapter.chapterHTML(at: 0).contains("他複製了一段話"))
+        #expect(adapter.testPreparationCounts[0] == 2)
+        _ = try await adapter.chapterHTML(at: 0)
+        #expect(adapter.testPreparationCounts[0] == 2, "nothing it depends on changed")
+
+        var simplified = Self.settings()
+        simplified.textConversion = .toSimplified
+        engine.updateRenderSettings(simplified)
+        #expect(try await adapter.chapterHTML(at: 0).contains("他复制了一段話"), "繁簡 first, then the rule as written")
+        #expect(adapter.testPreparationCounts[0] == 3)
+    }
+
+    @Test("a refreshed chapter is laid out with its new text")
+    func refreshedChapterIsNewText() async throws {
+        let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>舊的內容。</p>", title: "第1章 出發")])
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+        #expect(engine.chapterText(forSpine: 0)?.contains("舊的內容") == true)
+
+        chapters.set(0, Self.cached("<p>新的內容。</p>", title: "第1章 出發"))
+        await engine.notifyChapterDataChanged(at: 0)
+        let text = try #require(engine.chapterText(forSpine: 0))
+        #expect(text.contains("新的內容") && !text.contains("舊的內容"), "\(text)")
+    }
+
+    @Test("a chapter not downloaded stands on 載入中, then lays out with its title when it arrives")
+    func pendingChapterArrives() async throws {
+        let chapters = StubOnlineChapters([
+            "第1章 出發": Self.cached("<p>第一章。</p>", title: "第1章 出發"),
+            "第2章 回來": nil,
+        ])
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+
+        #expect(await engine.preloadChapter(at: 1) == .contentUnavailable)
+        #expect(engine.pageViewController(for: .chapterStart(1)) is PlaceholderPageViewController)
+        chapters.set(1, Self.cached("<p>第二章到了。</p>", title: "第2章 回來"))
+        #expect(await engine.notifyChapterDataAvailable(at: 1) == .laidOut)
+        let text = try #require(engine.chapterText(forSpine: 1))
+        #expect(text.hasPrefix("第2章") && text.contains("第二章到了"), "\(text)")
+        #expect(text.components(separatedBy: "回來").count == 2, "the title once: \(text)")
+    }
+
+    // MARK: - Pictures
+
+    @Test("a downloaded picture is read from disk, through the source's imageDecode, with no request")
+    func offlineCopyFirst() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("online-images-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let src = "https://\(Self.host)/plates/1.png"
+        try OnlineImageDiskCache(directory: directory).write(Self.scrambled(Self.pngData()), for: src)
+        AdapterImageURLProtocol.reset(body: Data())
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: StubOnlineChapters(["第1章": Self.cached("<p>圖。</p>", title: "第1章")]),
+            imageDecode: Self.unscramble, imageCacheDirectory: directory,
+            imageSession: AdapterImageURLProtocol.session, rules: { _ in [] }
+        )
+
+        let image = try #require(await adapter.loadImage(forChapter: 0, source: src, renderWidth: 276))
+        #expect(image.size.width * image.scale == 40)
+        #expect(AdapterImageURLProtocol.requests.isEmpty)
+    }
+
+    @Test("a picture not downloaded is fetched with the source's headers under its own, then decoded")
+    func networkWithHeadersAndDecode() async throws {
+        AdapterImageURLProtocol.reset(body: Self.scrambled(Self.pngData()))
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: StubOnlineChapters(["第1章": Self.cached("<p>圖。</p>", title: "第1章")]),
+            imageDecode: Self.unscramble,
+            imageHeaders: ["User-Agent": "source-ua", "Referer": "https://source.invalid/"],
+            imageSession: AdapterImageURLProtocol.session, rules: { _ in [] }
+        )
+        let src = OnlineImageRequestOptions.encoding(
+            src: "https://\(Self.host)/plates/\(UUID().uuidString).png", headers: ["Referer": "https://own.invalid/"])
+
+        #expect(await adapter.loadImage(forChapter: 0, source: src, renderWidth: 276) != nil)
+        let request = try #require(AdapterImageURLProtocol.requests.last)
+        #expect(request.userAgent == "source-ua")
+        #expect(request.referer == "https://own.invalid/", "the picture's own header wins")
+    }
+
+    @Test("a relative picture is fetched from beside its chapter")
+    func relativePicture() async throws {
+        AdapterImageURLProtocol.reset(body: Self.pngData())
+        let chapters = StubOnlineChapters(["第1章": Self.cached(#"<p><img src="../img/9.png"></p>"#, title: "第1章")],
+                                          sourceHref: Self.chapterURL)
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: chapters, imageSession: AdapterImageURLProtocol.session, rules: { _ in [] })
+        let html = try await adapter.chapterHTML(at: 0)
+
+        let images = await adapter.prefetchImages(forChapter: 0, html: html, renderWidth: 276)
+        #expect(images["../img/9.png"] != nil, "keyed by the source as the chapter names it")
+        #expect(AdapterImageURLProtocol.requests.map(\.url) == ["https://\(Self.host)/book/img/9.png"])
+    }
+
+    @Test("a 段評 is drawn at the reading size, and drawn again in a new theme's colours")
+    func reviewBubbleFollowsTheTheme() async throws {
+        let chapters = StubOnlineChapters([
+            "第1章 出發": Self.cached("<p>有段評的一段。\(Self.review(12))</p>", title: "第1章 出發"),
+            "第2章 回來": Self.cached("<p>沒有段評。</p>", title: "第2章 回來"),
+        ])
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+        #expect(await engine.preloadChapter(at: 1).isReady)
+
+        let layout = try #require(engine.testLayout(for: 0))
+        let bubble = try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages)
+            .first { $0.source.hasPrefix(BrowserAddedPicture.scheme + ":") })
+        #expect(bubble.isAddedContent && bubble.linkTarget?.hasPrefix("ydreview://") == true)
+        let drawn = try #require(await adapter.loadImage(forChapter: 0, source: bubble.source, renderWidth: 276))
+        #expect(drawn.size.height > 8 && drawn.size.height < 40, "about a line of 17 pt: \(drawn.size)")
+        #expect(adapter.drawsInThemeColors(forChapter: 0) && !adapter.drawsInThemeColors(forChapter: 1))
+        #expect(BrowserChapterAdditions(base: adapter, source: nil).drawsInThemeColors(forChapter: 0))
+
+        var night = Self.settings()
+        night.textColor = .white
+        night.backgroundColor = .black
+        engine.updateRenderSettings(night)
+        engine.applyThemeChange(textColor: .white, backgroundColor: .black)
+        await engine.refreshAppearanceRelayoutIfNeeded()
+        #expect(engine.testLayout(for: 0)?.themeTextColor == .white, "the bubble's chapter is laid out again")
+    }
+
+    @Test("a chapter with no picture in the theme's colours keeps its layout through a theme change")
+    func themeChangeLeavesPlainChapters() async throws {
+        let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>沒有段評。</p>", title: "第1章 出發")])
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+
+        engine.applyThemeChange(textColor: .white, backgroundColor: .black)
+        await engine.refreshAppearanceRelayoutIfNeeded()
+        #expect(engine.testLayout(for: 0)?.themeTextColor == .black)
+    }
+
+    // MARK: - Media
+
+    @Test("media go out with the source's headers; a page with its chapter as Referer")
+    func mediaRequests() async throws {
+        let chapters = StubOnlineChapters(["第1章": Self.cached("<p>影片。</p>", title: "第1章")], sourceHref: Self.chapterURL)
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: chapters, imageHeaders: ["User-Agent": "source-ua", "Referer": "https://source.invalid/"],
+            rules: { _ in [] })
+        _ = try await adapter.chapterHTML(at: 0)
+        func resolved(_ kind: EPUBMediaKind, _ src: String, poster: String? = nil) -> EPUBMediaAttachment {
+            adapter.resolveMediaAttachment(forChapter: 0, media: EPUBMediaAttachment(
+                kind: kind, sourceHref: src, mediaType: nil, title: nil, posterHref: poster))
+        }
+
+        let video = resolved(.video, "https://cdn.invalid/egg.mp4", poster: "egg.jpg")
+        #expect(OnlineImageRequestOptions.decode(video.sourceHref).src == "https://cdn.invalid/egg.mp4")
+        #expect(OnlineImageRequestOptions.decode(video.sourceHref).headers
+            == ["User-Agent": "source-ua", "Referer": "https://source.invalid/"])
+        #expect(OnlineImageRequestOptions.decode(video.posterHref ?? "").src == "https://\(Self.host)/book/7/egg.jpg")
+
+        let own = resolved(.video, OnlineImageRequestOptions.encoding(
+            src: "https://cdn.invalid/egg.mp4", headers: ["Referer": "https://own.invalid/"]))
+        #expect(OnlineImageRequestOptions.decode(own.sourceHref).headers["Referer"] == "https://own.invalid/")
+
+        let page = resolved(.webPage, "https://player.invalid/embed/3")
+        #expect(OnlineImageRequestOptions.decode(page.sourceHref).headers == ["Referer": Self.chapterURL])
+        let embed = ReaderWebEmbed(src: page.sourceHref, title: nil, referer: nil)
+        #expect(embed.host == "player.invalid")
+        #expect(ReaderWebEmbed.isEmbeddablePage(page.sourceHref))
+    }
+}
+
+// MARK: - Fixtures
+
+/// A 來源配置's cached chapters: a nil body is a chapter not downloaded.
+private final class StubOnlineChapters: BookContentProvider, @unchecked Sendable {
+    private struct State {
+        var bodies: [Int: String]
+        var reads: [Int: Int] = [:]
+    }
+
+    private let titles: [String]
+    private let sourceHref: String?
+    private let lock = NSLock()
+    private var state: State
+
+    init(_ chapters: KeyValuePairs<String, String?>, sourceHref: String? = nil) {
+        titles = chapters.map(\.key)
+        var bodies: [Int: String] = [:]
+        for (index, chapter) in chapters.enumerated() { bodies[index] = chapter.value }
+        state = State(bodies: bodies)
+        self.sourceHref = sourceHref
+    }
+
+    var totalChapters: Int { titles.count }
+    func chapterTitle(at index: Int) -> String { titles[index] }
+    func reads(_ index: Int) -> Int { lock.withLock { state.reads[index, default: 0] } }
+    func set(_ index: Int, _ body: String) { lock.withLock { state.bodies[index] = body } }
+
+    func contentForChapter(index: Int) async throws -> ChapterContentPayload {
+        let body: String? = lock.withLock {
+            state.reads[index, default: 0] += 1
+            return state.bodies[index]
+        }
+        guard let body else { throw BookContentProviderError.contentNotCached(index) }
+        return ChapterContentPayload(index: index, title: titles[index], plainText: "", body: .html(body),
+                                     sourceHref: sourceHref)
+    }
+}
+
+/// The replace rules a test sets.
+private final class RuleBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var rules: [ReplaceRule] = []
+    var value: [ReplaceRule] {
+        get { lock.withLock { rules } }
+        set { lock.withLock { rules = newValue } }
+    }
+}
+
+/// Answers every request to the test host with `body`, and records what was asked.
+private final class AdapterImageURLProtocol: URLProtocol {
+    struct Request: Equatable {
+        let url: String
+        let userAgent: String?
+        let referer: String?
+    }
+
+    /// `URLProtocol.registerClass` reaches only `URLSession.shared`, which the app does not use.
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AdapterImageURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }()
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var recorded: [Request] = []
+    nonisolated(unsafe) private static var payload = Data()
+
+    static var requests: [Request] { lock.withLock { recorded } }
+
+    static func reset(body: Data) {
+        lock.withLock {
+            recorded = []
+            payload = body
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "plates-adapter.invalid"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let body: Data = Self.lock.withLock {
+            Self.recorded.append(Request(
+                url: request.url?.absoluteString ?? "",
+                userAgent: request.value(forHTTPHeaderField: "User-Agent"),
+                referer: request.value(forHTTPHeaderField: "Referer")
+            ))
+            return Self.payload
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "image/png"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}

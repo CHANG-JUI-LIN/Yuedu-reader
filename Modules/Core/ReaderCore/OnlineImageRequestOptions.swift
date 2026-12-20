@@ -61,6 +61,14 @@ enum OnlineImageRequestOptions {
         return src + marker + base64URLEncoded(data)
     }
 
+    /// `src` with `headers` under the ones it carries itself: its own win, as `AnalyzeUrl` merges
+    /// a URL's options over `source.getHeaderMap()`. What a `<video>`/`<audio>` request and an
+    /// `<iframe>` page's `Referer` go out with.
+    static func carrying(_ src: String, under headers: [String: String]) -> String {
+        let decoded = decode(src)
+        return encoding(src: decoded.src, headers: headers.merging(decoded.headers) { _, own in own })
+    }
+
     /// Splits an encoded src back into the URL to request and the headers to request it with.
     /// A src without the marker comes back untouched with no headers, which is every other image.
     static func decode(_ src: String) -> (src: String, headers: [String: String]) {
