@@ -264,6 +264,65 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect(stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] > 0 }, "something is drawn")
     }
 
+    @Test("進階樣式 design: a theme change draws it again in the dark style; vertical text turns its canvas")
+    func titleDesignFollowsThemeAndWritingMode() async throws {
+        func designed(_ configure: (inout ReaderRenderSettings) -> Void = { _ in })
+            -> (OnlineBrowserLayoutResourceAdapter, ReaderRenderSettings) {
+            var settings = Self.settings()
+            settings.chapterTitleStyle.advancedCSSEnabled = true
+            settings.chapterTitleStyle.design = .default
+            configure(&settings)
+            let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>正文。</p>", title: "第1章 出發")])
+            return (OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] }), settings)
+        }
+        func art(_ engine: BrowserLayoutPageEngine) throws -> ImageFragment {
+            let layout = try #require(engine.testLayout(for: 0))
+            return try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages)
+                .first { $0.source == BrowserAddedPicture.chapterTitleName })
+        }
+
+        let (adapter, settings) = designed()
+        let engine = await makeEngine(adapter, settings: settings)
+        defer { engine.cancelPendingWork() }
+        let day = try #require((try art(engine).image as? ChapterTitleArtImage)?.plan)
+        var night = settings
+        night.textColor = .white
+        night.backgroundColor = .black
+        engine.updateRenderSettings(night)
+        engine.applyThemeChange(textColor: .white, backgroundColor: .black)
+        await engine.refreshAppearanceRelayoutIfNeeded()
+        let dark = try #require((try art(engine).image as? ChapterTitleArtImage)?.plan)
+        #expect(dark != day, "drawn again with the design's dark style")
+
+        let (verticalAdapter, verticalSettings) = designed { $0.writingMode = .verticalRTL }
+        let vertical = await makeEngine(verticalAdapter, settings: verticalSettings)
+        defer { vertical.cancelPendingWork() }
+        let turned = try art(vertical)
+        #expect(abs(turned.documentRect.rawValue.width - 112) < 0.5, "the design's height across the column: \(turned.documentRect)")
+        #expect(turned.documentRect.rawValue.height > 112, "\(turned.documentRect)")
+    }
+
+    @Test("進階樣式 template in vertical text: its lines are columns, right to left")
+    func titleTemplateVertical() async throws {
+        var settings = Self.settings()
+        settings.writingMode = .verticalRTL
+        settings.chapterTitleStyle.advancedCSSEnabled = true
+        settings.chapterTitleStyle = settings.chapterTitleStyle.sanitized()
+        let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>正文。</p>", title: "第1章 出發")])
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = await makeEngine(adapter, settings: settings)
+        defer { engine.cancelPendingWork() }
+        let layout = try #require(engine.testLayout(for: 0))
+        func text(_ string: String) throws -> TextFragment {
+            let range = (layout.sourceText as NSString).range(of: string)
+            return try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+                .first { NSIntersectionRange($0.sourceRange, range).length > 0 })
+        }
+        let number = try text("第1章"), name = try text("出發"), body = try text("正文")
+        #expect(number.documentRect.rawValue.midX > name.documentRect.rawValue.midX, "number, then name, leftwards")
+        #expect(name.documentRect.rawValue.midX > body.documentRect.rawValue.midX)
+    }
+
     @Test("進階樣式 design that does not draw leaves the title plain")
     func titleDesignThatDoesNotDraw() async throws {
         var settings = Self.settings()
