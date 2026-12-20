@@ -58,7 +58,7 @@ enum PictureOffsetMigration {
             excerpt: text.substring(with: NSRange(location: moved.location, length: span)),
             id: bookmark.id, date: bookmark.date,
             annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor,
-            textVersion: bookmark.textVersion
+            textVersion: bookmark.textVersion, offsetSpace: bookmark.offsetSpace
         )
     }
 

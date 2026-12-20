@@ -307,7 +307,8 @@ struct ShelfWorkMerger {
                 chapterIndex: mapped, chapterTitle: title, position: bookmark.position,
                 length: bookmark.length, kind: bookmark.kind, note: bookmark.note,
                 excerpt: bookmark.excerpt, id: bookmark.id, date: bookmark.date,
-                annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor
+                annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor,
+                offsetSpace: bookmark.offsetSpace
             )
         }
         return Bookmark(

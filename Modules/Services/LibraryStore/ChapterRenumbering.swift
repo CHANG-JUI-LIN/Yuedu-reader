@@ -33,7 +33,7 @@ struct ChapterRenumbering: Equatable, Sendable {
                 position: position(for: bookmark.position), length: bookmark.length, kind: bookmark.kind,
                 note: bookmark.note, excerpt: bookmark.excerpt, id: bookmark.id, date: bookmark.date,
                 annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor,
-                textVersion: bookmark.textVersion
+                textVersion: bookmark.textVersion, offsetSpace: bookmark.offsetSpace
             )
         }
     }

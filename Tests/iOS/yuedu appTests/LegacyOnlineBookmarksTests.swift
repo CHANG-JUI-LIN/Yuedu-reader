@@ -1,0 +1,298 @@
+import Foundation
+import Testing
+@testable import yuedu_app
+
+/// Bookmarks and highlights the legacy engine saved in an online chapter, moved to the browser
+/// engine's offsets (`LegacyOnlineBookmarks`, PLAN 3-5b).
+///
+/// The legacy strings are the ones `LegacyOnlineTextTests` keeps; bookmarks are cut from them
+/// as the reader cut them: a page's opening 90 characters, a selection trimmed of white space
+/// and cut at 80, a merged highlight's newest selection.
+@Suite("Legacy online bookmarks", .serialized)
+@MainActor
+struct LegacyOnlineBookmarksTests {
+    typealias Text = LegacyOnlineTextTests
+
+    struct Chapter {
+        let legacy: LegacyOnlineText
+        let engine: String
+    }
+
+    static let spine = 4
+
+    func chapter(_ name: String, _ variant: Text.Variant, rules: Text.Rules = .presets) async throws -> Chapter {
+        let settings = Text.settings(variant)
+        let laid = try await Text().layout(try await Text.chapterHTML(name), settings: settings, rules: rules.list)
+        let legacy = try LegacyOnlineText.rebuilt(html: laid.html, engineText: laid.text, settings: settings,
+                                                  rules: rules.list)
+        return Chapter(legacy: legacy, engine: laid.text)
+    }
+
+    static func page(at offset: Int, in legacy: String) -> Bookmark {
+        Bookmark(chapterIndex: spine, chapterTitle: Text.title, position: .init(spineIndex: spine, charOffset: offset),
+                 excerpt: String((legacy as NSString).substring(from: offset).prefix(Bookmark.pageExcerptLength)))
+    }
+
+    /// A highlight over `range`, its excerpt the selection from `excerptFrom` (a merged
+    /// highlight's newest selection) or the whole range.
+    static func highlight(_ range: NSRange, in legacy: String, excerptFrom: Int? = nil,
+                          translationOffset: Int? = nil) -> Bookmark {
+        let cut = excerptFrom.map { NSRange(location: $0, length: NSMaxRange(range) - $0) } ?? range
+        let excerpt = (legacy as NSString).substring(with: cut).trimmingCharacters(in: .whitespacesAndNewlines)
+        var position = CoreTextReadingPosition(spineIndex: spine, charOffset: range.location)
+        position.translationOffset = translationOffset
+        return Bookmark(chapterIndex: spine, chapterTitle: Text.title, position: position, length: range.length,
+                        kind: .highlight, note: "筆記", excerpt: String(excerpt.prefix(Bookmark.highlightExcerptLength)),
+                        annotationStyle: .highlight, annotationColor: .yellow)
+    }
+
+    static func moved(_ bookmarks: [Bookmark], _ chapter: Chapter) -> [Bookmark]? {
+        LegacyOnlineBookmarks.moved(bookmarks, spine: spine, legacy: chapter.legacy, engineText: chapter.engine,
+                                    indexesReadText: { _ in true })
+    }
+
+    /// Where the legacy text maps a range of the legacy string, as a bookmark keeps it.
+    static func mapped(_ range: NSRange, _ legacy: LegacyOnlineText) -> NSRange {
+        let start = range.location == 0 ? 0 : legacy.offset(forLegacy: range.location)
+        guard range.length > 0 else { return NSRange(location: start, length: 0) }
+        return NSRange(location: start, length: max(1, legacy.endOffset(forLegacy: NSMaxRange(range)) - start))
+    }
+
+    /// The characters a reader sees: no white space, word joiner, U+FFFC or list marker, quotes straight.
+    static func visible(_ text: String) -> String {
+        let unmarked = text.replacingOccurrences(of: "(?:•\\t?|[0-9]+\\.\\t)\\x{2009}", with: "", options: .regularExpression)
+        return String(String.UnicodeScalarView(Text.spelledAlike(unmarked).unicodeScalars.filter { scalar in
+            !(scalar.properties.isWhitespace || scalar == "\u{2060}" || scalar == "\u{FFFC}" || scalar == "\u{200B}")
+        }))
+    }
+
+    /// Where each line of the legacy string starts.
+    static func lineStarts(_ legacy: NSString) -> [Int] {
+        var starts = [0]
+        for offset in 0..<legacy.length where legacy.character(at: offset) == 0x0A && offset + 1 < legacy.length {
+            starts.append(offset + 1)
+        }
+        return starts
+    }
+
+    static func lineEnd(from start: Int, in legacy: NSString) -> Int {
+        let found = legacy.range(of: "\n", range: NSRange(location: start, length: legacy.length - start)).location
+        return found == NSNotFound ? legacy.length : found
+    }
+
+    static func stripped(_ bookmarks: [Bookmark]) -> [Bookmark] {
+        bookmarks.map { bookmark in
+            var copy = bookmark
+            copy.offsetSpace = nil
+            return copy
+        }
+    }
+
+    // MARK: - Cut from the string they were saved in
+
+    @Test("a page bookmark at each line, and a highlight in it, map as the legacy text maps them",
+          arguments: Text.goldens)
+    func mapsAsTheLegacyText(_ golden: Text.Golden) async throws {
+        let chapter = try await chapter(golden.chapter, golden.variant, rules: golden.rules)
+        let legacy = golden.expected as NSString
+        var bookmarks: [Bookmark] = []
+        var expected: [NSRange] = []
+        var comparable: [Bool] = []
+        for start in Self.lineStarts(legacy) {
+            bookmarks.append(Self.page(at: start, in: golden.expected))
+            expected.append(Self.mapped(NSRange(location: start, length: 0), chapter.legacy))
+            comparable.append(false)
+            let end = Self.lineEnd(from: start, in: legacy)
+            guard end - start >= 5 else { continue }
+            let range = NSRange(location: start + 1, length: min(12, end - start - 1))
+            bookmarks.append(Self.highlight(range, in: golden.expected))
+            expected.append(Self.mapped(range, chapter.legacy))
+            comparable.append(!legacy.substring(with: range).contains("\t\u{2009}"))
+        }
+        let moved = Self.moved(bookmarks, chapter) ?? bookmarks
+        let engine = chapter.engine as NSString
+        for index in moved.indices {
+            let bookmark = moved[index]
+            #expect(NSRange(location: bookmark.position.charOffset, length: bookmark.length) == expected[index],
+                    "\(bookmarks[index].excerpt.debugDescription)")
+            if comparable[index] {
+                let saved = NSRange(location: bookmarks[index].position.charOffset, length: bookmarks[index].length)
+                let place = NSRange(location: bookmark.position.charOffset, length: bookmark.length)
+                #expect(Self.visible(engine.substring(with: place)) == Self.visible(legacy.substring(with: saved)))
+            }
+        }
+        // Once moved, never again: neither stamped, nor with the stamp an older build dropped,
+        // unless nothing but white space follows its new place.
+        #expect(Self.moved(moved, chapter) == nil)
+        let again = Self.moved(Self.stripped(moved), chapter) ?? Self.stripped(moved)
+        for (before, after) in zip(Self.stripped(moved), again) where before != after {
+            let blank = before.excerpt.allSatisfy { $0.isWhitespace }
+            #expect(blank, "\(before.excerpt.debugDescription)")
+        }
+    }
+
+    @Test("a merged highlight, its excerpt its newest selection, maps as it is")
+    func mergedHighlight() async throws {
+        let chapter = try await chapter("plain-basic", .plain)
+        let legacy = try #require(Text.goldens.first { $0.chapter == "plain-basic" && $0.variant == .plain }).expected
+        let ns = legacy as NSString
+        let start = ns.range(of: "清晨").location
+        let range = NSRange(location: start, length: ns.range(of: "她問").location + 2 - start)
+        let bookmark = Self.highlight(range, in: legacy, excerptFrom: ns.range(of: "你真的").location)
+        let moved = try #require(Self.moved([bookmark], chapter)?.first)
+        #expect(NSRange(location: moved.position.charOffset, length: moved.length) == Self.mapped(range, chapter.legacy))
+        #expect(moved.note == "筆記")
+        #expect(moved.annotationStyle == .highlight)
+    }
+
+    @Test("selected white space, its excerpt the page's opening, maps as it is")
+    func whiteSpaceHighlight() async throws {
+        let chapter = try await chapter("plain-basic", .plain)
+        let legacy = try #require(Text.goldens.first { $0.chapter == "plain-basic" && $0.variant == .plain }).expected
+        let ns = legacy as NSString
+        let lineBreak = ns.range(of: "她問。\n").location + 3
+        let bookmark = Bookmark(chapterIndex: Self.spine, chapterTitle: Text.title,
+                                position: .init(spineIndex: Self.spine, charOffset: lineBreak), length: 1, kind: .highlight,
+                                excerpt: String(ns.substring(from: ns.range(of: "清晨").location).prefix(30)))
+        let moved = try #require(Self.moved([bookmark], chapter)?.first)
+        #expect(moved.position.charOffset == Self.mapped(NSRange(location: lineBreak, length: 1), chapter.legacy).location)
+        #expect(moved.length >= 1)
+    }
+
+    // MARK: - Cut under other settings
+
+    @Test("a bookmark made under other settings lands where its text is", arguments: [
+        (Text.Variant.bubbles, Text.Variant.plain, true),
+        (.plain, .bubbles, false),
+        (.plain, .top0, true),
+        (.top0, .plain, false),
+        (.split, .plain, false),
+    ])
+    func otherSettings(made: Text.Variant, now: Text.Variant, highlights: Bool) async throws {
+        let chapter = try await chapter("plain-basic", now)
+        let then = try #require(Text.goldens.first { $0.chapter == "plain-basic" && $0.variant == made }).expected
+        let current = try #require(Text.goldens.first { $0.chapter == "plain-basic" && $0.variant == now }).expected
+        let thenString = then as NSString
+        let currentString = current as NSString
+        let bodyStart = thenString.range(of: "清晨").location
+        var checked = 0
+        for start in Self.lineStarts(thenString) where start >= bodyStart {
+            let end = Self.lineEnd(from: start, in: thenString)
+            let line = thenString.substring(with: NSRange(location: start, length: end - start))
+            let probe = String(line.prefix(6))
+            let there = currentString.range(of: probe).location
+            guard there != NSNotFound, currentString.range(of: probe, options: .backwards).location == there else { continue }
+            checked += 1
+            let page = Self.moved([Self.page(at: start, in: then)], chapter)?.first ?? Self.page(at: start, in: then)
+            #expect(page.position.charOffset == Self.mapped(NSRange(location: there, length: 0), chapter.legacy).location,
+                    "\(line.debugDescription)")
+            guard highlights, end - start >= 10 else { continue }
+            let range = NSRange(location: start + 1, length: 9)
+            let highlight = Self.moved([Self.highlight(range, in: then)], chapter)?.first ?? Self.highlight(range, in: then)
+            #expect(NSRange(location: highlight.position.charOffset, length: highlight.length)
+                == Self.mapped(NSRange(location: there + 1, length: 9), chapter.legacy), "\(line.debugDescription)")
+        }
+        #expect(checked >= 3)
+    }
+
+    // MARK: - Where the excerpt does not read
+
+    static let html = LegacyOnlineTextTests.walked
+    static let engine = "第1章甲段落的文字。乙段落的文字。丙段落的文字。"
+
+    func walked() throws -> Chapter {
+        Chapter(legacy: try LegacyOnlineText.rebuilt(html: Self.html, engineText: Self.engine,
+                                                     settings: Text.settings(), rules: []),
+                engine: Self.engine)
+    }
+
+    @Test("a bookmark from before the chapter changed moves with its text")
+    func chapterChanged() throws {
+        let chapter = try walked()
+        let then = "\n第1章\n甲段落的文字。\n多出來的一段。\n乙段落的文字。\n丙段落的文字。\n"
+        let start = (then as NSString).range(of: "乙").location
+        let moved = try #require(Self.moved([Self.page(at: start, in: then)], chapter)?.first)
+        #expect(moved.position.charOffset == (Self.engine as NSString).range(of: "乙").location)
+        #expect(moved.excerpt.hasPrefix("乙段落的文字。丙"))
+        #expect(moved.offsetSpace == OffsetSpace.browserText)
+    }
+
+    @Test("an excerpt that reads nowhere leaves the place the legacy text gives it")
+    func excerptReadsNowhere() throws {
+        let chapter = try walked()
+        let start = (Text.walkedLegacy as NSString).range(of: "乙").location
+        let bookmark = Bookmark(chapterIndex: Self.spine, chapterTitle: Text.title,
+                                position: .init(spineIndex: Self.spine, charOffset: start), excerpt: "完全不同的一段文字內容")
+        let moved = try #require(Self.moved([bookmark], chapter)?.first)
+        #expect(moved.position.charOffset == (Self.engine as NSString).range(of: "乙").location)
+        // The engine's text at its new place, so an older build that drops the stamp cannot move it again.
+        #expect(moved.excerpt.hasPrefix("乙段落的文字。"))
+        #expect(Self.moved(Self.stripped([moved]), chapter) == nil)
+    }
+
+    @Test("a place inside a translation goes back to its paragraph")
+    func translation() throws {
+        let chapter = try walked()
+        let start = (Text.walkedLegacy as NSString).range(of: "乙").location
+        let bookmark = Self.highlight(NSRange(location: start, length: 3), in: Text.walkedLegacy, translationOffset: 12)
+        let moved = try #require(Self.moved([bookmark], chapter)?.first)
+        #expect(moved.position.translationOffset == nil)
+        #expect(moved.position.charOffset == (Self.engine as NSString).range(of: "乙").location)
+        #expect(moved.length == 3)
+    }
+
+    @Test("stamped bookmarks, other chapters' and those this device cannot show stay")
+    func untouched() throws {
+        let chapter = try walked()
+        let start = (Text.walkedLegacy as NSString).range(of: "乙").location
+        var stamped = Self.page(at: start, in: Text.walkedLegacy)
+        stamped.offsetSpace = OffsetSpace.browserText
+        let elsewhere = Bookmark(chapterIndex: Self.spine + 1, chapterTitle: Text.title,
+                                 position: .init(spineIndex: Self.spine + 1, charOffset: start), excerpt: "乙段落的文字。")
+        #expect(Self.moved([stamped, elsewhere], chapter) == nil)
+        let apart = Self.page(at: start, in: Text.walkedLegacy)
+        #expect(LegacyOnlineBookmarks.moved([apart], spine: Self.spine, legacy: chapter.legacy, engineText: Self.engine,
+                                            indexesReadText: { _ in false }) == nil)
+    }
+
+    @Test("a chapter's opening stays its opening")
+    func chapterOpening() throws {
+        let chapter = try walked()
+        #expect(Self.moved([Self.page(at: 0, in: Text.walkedLegacy)], chapter) == nil)
+    }
+
+    // MARK: - The record
+
+    @Test("the stamp is written only when present")
+    func stampEncoding() throws {
+        let bookmark = Self.page(at: 0, in: Text.walkedLegacy)
+        let plain = try JSONEncoder().encode(bookmark)
+        #expect(!(String(data: plain, encoding: .utf8) ?? "").contains("offsetSpace"))
+        var stamped = bookmark
+        stamped.offsetSpace = OffsetSpace.browserText
+        #expect(try JSONDecoder().decode(Bookmark.self, from: JSONEncoder().encode(stamped)).offsetSpace
+            == OffsetSpace.browserText)
+        #expect(try JSONDecoder().decode(Bookmark.self, from: plain).offsetSpace == nil)
+    }
+
+    @Test("the store moves a chapter's bookmarks and saves them")
+    func store() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let start = (Text.walkedLegacy as NSString).range(of: "乙").location
+        book.bookmarks = [Self.page(at: start, in: Text.walkedLegacy)]
+        store.saveReadingBook(book)
+        let chapter = try walked()
+
+        #expect(store.moveLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
+                                                engineText: Self.engine))
+        let saved = try #require(store.readingBook(id: book.id)?.bookmarks.first)
+        #expect(saved.position.charOffset == (Self.engine as NSString).range(of: "乙").location)
+        #expect(saved.offsetSpace == OffsetSpace.browserText)
+        #expect(!store.moveLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
+                                                 engineText: Self.engine))
+    }
+}

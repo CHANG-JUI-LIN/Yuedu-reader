@@ -65,6 +65,15 @@ struct LegacyOnlineText: Equatable, Sendable {
         return next < runs.count ? runs[next].engine : engineLength
     }
 
+    /// Where a range of the legacy string ending at `legacyEnd` ends in the engine's text: just
+    /// past the last character both have before it, so text only the engine has right after
+    /// the range stays out of it. 0 when none comes before.
+    func endOffset(forLegacy legacyEnd: Int) -> Int {
+        guard let index = lastRun(where: { $0.legacy < legacyEnd }) else { return 0 }
+        let run = runs[index]
+        return run.engine + min(run.length, legacyEnd - run.legacy)
+    }
+
     /// The legacy offset of the engine's character at `offset`; for a character only the engine
     /// has, the legacy string's next character both have.
     func legacyOffset(for offset: Int) -> Int {
@@ -77,7 +86,7 @@ struct LegacyOnlineText: Equatable, Sendable {
     }
 
     /// The last run `isBefore` holds for; it holds for a prefix of the runs.
-    private func lastRun(_ isBefore: (Run) -> Bool) -> Int? {
+    private func lastRun(where isBefore: (Run) -> Bool) -> Int? {
         var low = 0, high = runs.count
         while low < high {
             let middle = (low + high) / 2

@@ -40,6 +40,10 @@ struct Bookmark: Identifiable, Codable, Equatable {
     /// The TXT chapter index its place counts in (`TXTIndexIdentity`); nil for one saved
     /// before places were stamped, and for a book that is not a TXT. Encoded only when present.
     var txtIndex: String?
+    /// The text its place counts in where a book's chapters moved from the legacy engine's
+    /// string to the browser engine's text (`OffsetSpace`); nil for one the legacy engine saved,
+    /// and for a book that never moved. Encoded only when present.
+    var offsetSpace: Int?
 
     init(
         chapterIndex: Int,
@@ -54,7 +58,8 @@ struct Bookmark: Identifiable, Codable, Equatable {
         annotationStyle: AnnotationStyle? = nil,
         annotationColor: AnnotationColor? = nil,
         textVersion: Int? = nil,
-        txtIndex: String? = nil
+        txtIndex: String? = nil,
+        offsetSpace: Int? = nil
     ) {
         self.id = id
         self.chapterIndex = chapterIndex
@@ -69,6 +74,7 @@ struct Bookmark: Identifiable, Codable, Equatable {
         self.annotationColor = annotationColor
         self.textVersion = textVersion
         self.txtIndex = txtIndex
+        self.offsetSpace = offsetSpace
     }
 
     /// Whether its place is one this device's reader can show: in the converted text it reads
@@ -78,6 +84,9 @@ struct Bookmark: Identifiable, Codable, Equatable {
         ConvertedTextVersions.shared.indexesReadText(textVersion, bookId: bookId.uuidString)
             && !TXTIndexIdentities.shared.isApart(self, bookId: bookId.uuidString)
     }
+
+    /// How much of a highlight's text its excerpt keeps, in characters.
+    static let highlightExcerptLength = 80
 
     /// 書籤卡片摘錄的字數上限。卡片給摘錄兩行，而章首那一頁的開頭是排進版面的
     /// 章名、顯示時會被 `ReaderBookmarkExcerpt.body(of:chapterTitle:)` 去掉，
@@ -106,7 +115,7 @@ struct Bookmark: Identifiable, Codable, Equatable {
         case id, chapterIndex, chapterTitle, position, length, kind, date, note, excerpt
         case spineIndex, charOffset, pageIndex
         case annotationStyle, annotationColor
-        case textVersion, txtIndex
+        case textVersion, txtIndex, offsetSpace
     }
 
     init(from decoder: Decoder) throws {
@@ -130,6 +139,13 @@ struct Bookmark: Identifiable, Codable, Equatable {
         annotationColor = try? c.decode(AnnotationColor.self, forKey: .annotationColor)
         textVersion = try? c.decode(Int.self, forKey: .textVersion)
         txtIndex = try? c.decode(String.self, forKey: .txtIndex)
+        do {
+            offsetSpace = try c.decodeIfPresent(Int.self, forKey: .offsetSpace)
+        } catch {
+            // Read as unstamped, which is what every record was before the stamp.
+            AppLogger.sync("Bookmark offsetSpace unreadable id=\(id)", error: error)
+            offsetSpace = nil
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -147,7 +163,16 @@ struct Bookmark: Identifiable, Codable, Equatable {
         try c.encodeIfPresent(annotationColor, forKey: .annotationColor)
         try c.encodeIfPresent(textVersion, forKey: .textVersion)
         try c.encodeIfPresent(txtIndex, forKey: .txtIndex)
+        try c.encodeIfPresent(offsetSpace, forKey: .offsetSpace)
     }
+}
+
+/// The text a saved place counts characters in, where a book's chapters moved from one
+/// engine's text to another's (PLAN 3-5).
+enum OffsetSpace {
+    /// The browser engine's source text (`BrowserChapterLayout.sourceText`). An online
+    /// chapter's place without it is the legacy engine's, moved once (`LegacyOnlineBookmarks`).
+    static let browserText = 1
 }
 
 extension Array where Element == Bookmark {

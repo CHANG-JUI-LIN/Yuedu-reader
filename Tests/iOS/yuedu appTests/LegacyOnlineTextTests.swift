@@ -254,6 +254,9 @@ struct LegacyOnlineTextTests {
         #expect(forward.allSatisfy { (0...engine.count).contains($0) }, sourceLocation: sourceLocation)
         let back = (0...engine.count).map(rebuilt.legacyOffset(for:))
         #expect(zip(back, back.dropFirst()).allSatisfy { $0 <= $1 }, sourceLocation: sourceLocation)
+        let ends = (0...legacy.count).map(rebuilt.endOffset(forLegacy:))
+        #expect(zip(ends, ends.dropFirst()).allSatisfy { $0 <= $1 }, sourceLocation: sourceLocation)
+        #expect(zip(ends, forward).allSatisfy { $0 <= $1 }, sourceLocation: sourceLocation)
     }
 
     // MARK: - Where the engine's text is not the walk's

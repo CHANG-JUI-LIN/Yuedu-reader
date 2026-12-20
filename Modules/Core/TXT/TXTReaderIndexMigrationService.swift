@@ -191,7 +191,7 @@ enum TXTReaderIndexMigrationService {
                 position: start, length: end.charOffset - start.charOffset, kind: bookmark.kind,
                 note: bookmark.note, excerpt: bookmark.excerpt, id: bookmark.id, date: bookmark.date,
                 annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor,
-                textVersion: bookmark.textVersion, txtIndex: target
+                textVersion: bookmark.textVersion, txtIndex: target, offsetSpace: bookmark.offsetSpace
             ))
         }
         let journal = Journal(version: journalVersion, bookId: preparation.bookId, fingerprint: preparation.fingerprint,
