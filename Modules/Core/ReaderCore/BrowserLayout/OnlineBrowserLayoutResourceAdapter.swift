@@ -17,7 +17,7 @@ import UIKit
 ///
 /// Wrapped by `BrowserChapterAdditions` for a module's comments, like an EPUB.
 @MainActor
-final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
+final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, LegacyTextRebuilding {
     /// The settings the chapter is laid out with now: 繁簡, the bubble size, and the size and
     /// colours a 段評 picture or a review card is drawn in.
     var settings: () -> ReaderRenderSettings? = { nil }

@@ -3,7 +3,7 @@ import Testing
 @testable import yuedu_app
 
 /// Bookmarks and highlights the legacy engine saved in an online chapter, moved to the browser
-/// engine's offsets (`LegacyOnlineBookmarks`, PLAN 3-5b).
+/// engine's offsets (`LegacyBookmarks`, PLAN 3-5b).
 ///
 /// The legacy strings are the ones `LegacyOnlineTextTests` keeps; bookmarks are cut from them
 /// as the reader cut them: a page's opening 90 characters, a selection trimmed of white space
@@ -47,7 +47,7 @@ struct LegacyOnlineBookmarksTests {
     }
 
     static func moved(_ bookmarks: [Bookmark], _ chapter: Chapter) -> [Bookmark]? {
-        LegacyOnlineBookmarks.moved(bookmarks, spine: spine, legacy: chapter.legacy, engineText: chapter.engine,
+        LegacyBookmarks.moved(bookmarks, spine: spine, legacy: chapter.legacy, engineText: chapter.engine,
                                     indexesReadText: { _ in true })
     }
 
@@ -262,7 +262,7 @@ struct LegacyOnlineBookmarksTests {
                                  position: .init(spineIndex: Self.spine + 1, charOffset: start), excerpt: "乙段落的文字。")
         #expect(Self.moved([stamped, elsewhere], chapter) == nil)
         let apart = Self.page(at: start, in: Text.walkedLegacy)
-        #expect(LegacyOnlineBookmarks.moved([apart], spine: Self.spine, legacy: chapter.legacy, engineText: Self.engine,
+        #expect(LegacyBookmarks.moved([apart], spine: Self.spine, legacy: chapter.legacy, engineText: Self.engine,
                                             indexesReadText: { _ in false }) == nil)
     }
 
@@ -298,12 +298,12 @@ struct LegacyOnlineBookmarksTests {
         store.saveReadingBook(book)
         let chapter = try walked()
 
-        #expect(store.moveLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
+        #expect(store.moveLegacyBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
                                                 engineText: Self.engine))
         let saved = try #require(store.readingBook(id: book.id)?.bookmarks.first)
         #expect(saved.position.charOffset == (Self.engine as NSString).range(of: "乙").location)
         #expect(saved.offsetSpace == OffsetSpace.browserText)
-        #expect(!store.moveLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
+        #expect(!store.moveLegacyBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
                                                  engineText: Self.engine))
     }
 
@@ -322,15 +322,15 @@ struct LegacyOnlineBookmarksTests {
         store.saveReadingBook(epub)
         let chapter = try walked()
 
-        #expect(store.holdsLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine))
-        #expect(!store.holdsLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine + 1))
-        #expect(!store.holdsLegacyOnlineBookmarks(bookId: epub.id, spine: Self.spine), "an EPUB's never moved engines")
-        #expect(store.moveLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
+        #expect(store.holdsLegacyBookmarks(bookId: book.id, spine: Self.spine))
+        #expect(!store.holdsLegacyBookmarks(bookId: book.id, spine: Self.spine + 1))
+        #expect(!store.holdsLegacyBookmarks(bookId: epub.id, spine: Self.spine), "an EPUB's never moved engines")
+        #expect(store.moveLegacyBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
                                                 engineText: Self.engine))
         let saved = try #require(store.readingBook(id: book.id)?.bookmarks.first)
         #expect(saved.position.charOffset == 0, "a chapter's opening stays its opening")
         #expect(saved.offsetSpace == OffsetSpace.browserText)
-        #expect(!store.holdsLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine), "its legacy string is not rebuilt again")
+        #expect(!store.holdsLegacyBookmarks(bookId: book.id, spine: Self.spine), "its legacy string is not rebuilt again")
     }
 
     @Test("a bookmark made in an online book is counted in the engine's text; one in an EPUB keeps no stamp")

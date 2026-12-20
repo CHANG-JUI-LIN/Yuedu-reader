@@ -1,5 +1,13 @@
 import Foundation
 
+/// The browser engine's resource for a book whose places the legacy engine saved: it rebuilds the
+/// legacy string of a chapter it gave the engine, laid out as `engineText`
+/// (`BrowserChapterLayout.sourceText`). Nil for a chapter it has not prepared.
+@MainActor
+protocol LegacyTextRebuilding: AnyObject {
+    func legacyText(forChapter index: Int, engineText: String) throws -> LegacyText?
+}
+
 /// The string a legacy builder laid a chapter out in, rebuilt from the chapter as the browser
 /// engine reads it, and where an offset in it lands in the browser engine's text (PLAN 3-5, 4-0).
 ///

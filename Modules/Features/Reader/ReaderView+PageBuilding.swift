@@ -310,22 +310,22 @@ extension ReaderView {
         }
     }
 
-    /// Moves an online chapter's bookmarks the legacy engine saved the moment the browser engine
-    /// lays it out, before any of them is drawn or jumped to: `jumpToBookmark` reads the moved
-    /// one after its preload. The chapter's legacy string is rebuilt only for a chapter holding
-    /// such a bookmark. An online book's offsets always counted every picture: its bookmarks
-    /// take no picture move (`bindBrowserChapterPictures`).
+    /// Moves a chapter's bookmarks the legacy engine saved the moment the browser engine lays it
+    /// out, before any of them is drawn or jumped to: `jumpToBookmark` reads the moved one after
+    /// its preload. The chapter's legacy string is rebuilt only for a chapter holding such a
+    /// bookmark. The legacy engine's offsets of an online book always counted every picture: its
+    /// bookmarks take no picture move (`bindBrowserChapterPictures`), which is the EPUB's.
     ///
     /// Captures the store, not `self`, as `bindBrowserChapterPictures` does.
-    func bindOnlineChapterText() {
+    func bindLegacyChapterText() {
         let store = store
         let bookId = bookId
         let renderer = epubRenderer
         renderer.onBrowserChapterPictures = nil
         renderer.onBrowserChapterText = { [weak store, weak renderer] spine, sourceText in
-            guard let store, let renderer, store.holdsLegacyOnlineBookmarks(bookId: bookId, spine: spine),
-                  let legacy = renderer.legacyOnlineText(forSpine: spine, engineText: sourceText),
-                  store.moveLegacyOnlineBookmarks(bookId: bookId, spine: spine, legacy: legacy, engineText: sourceText)
+            guard let store, let renderer, store.holdsLegacyBookmarks(bookId: bookId, spine: spine),
+                  let legacy = renderer.legacyText(forSpine: spine, engineText: sourceText),
+                  store.moveLegacyBookmarks(bookId: bookId, spine: spine, legacy: legacy, engineText: sourceText)
             else { return }
             // What `syncCoreTextTextAnnotations` hands both engines.
             let annotations = (store.readingBook(id: bookId)?.bookmarks ?? []).indexingReadText(of: bookId)
@@ -336,21 +336,21 @@ extension ReaderView {
     }
 
     /// Opens an online book. A reading place the legacy engine saved moves to the browser
-    /// engine's offsets first (`LegacyOnlinePosition`), once its chapter's fetch has an outcome,
+    /// engine's offsets first (`LegacyPosition`), once its chapter's fetch has an outcome,
     /// before the engine that restores it exists; every other open goes straight on.
     func openOnline(_ book: ReadingBook) {
         let positions = dependencies.readingPositionStore
         let key = book.id.uuidString
         guard book.currentOffsetSpace != nil, positions.offsetSpace(for: key) == nil,
               let saved = positions.loadSync(for: key),
-              LegacyOnlinePosition.needsText(saved) != nil || saved.translationOffset != nil else {
+              LegacyPosition.needsText(saved) != nil || saved.translationOffset != nil else {
             loadOnlineCoreText(book)
             return
         }
         // `isLoadingPipeline` stays set meanwhile: a chapter turning ready with no engine asks
         // for `rebuildPages`, and only the flag keeps that from opening the book a second time.
         Task { @MainActor in
-            await self.moveSavedOnlinePosition(book: book, needsText: LegacyOnlinePosition.needsText(saved) != nil,
+            await self.moveSavedOnlinePosition(book: book, needsText: LegacyPosition.needsText(saved) != nil,
                                                spine: saved.spineIndex)
             guard self.book?.id == book.id else {
                 self.isLoadingPipeline = false
@@ -369,7 +369,7 @@ extension ReaderView {
             if outcome != .ready {
                 // Opened as it is: it lands a little past its place once, and the places read
                 // from there are the engine's. Moved at the next open the chapter is in hand.
-                AppLogger.render("LegacyOnlinePosition chapter not in hand; the place opens as saved",
+                AppLogger.render("LegacyPosition chapter not in hand; the place opens as saved",
                                  context: ["bookId": book.id.uuidString, "spine": spine,
                                            "state": outcome.map { "\($0)" } ?? "none"])
             }
@@ -378,7 +378,7 @@ extension ReaderView {
         let settings = readerRenderSettings(for: activeReaderDisplayMode)
         let size = sourceCountingSize
         let renderer = epubRenderer
-        let moved = await LegacyOnlinePosition.convertSavedPosition(
+        let moved = await LegacyPosition.convertSavedPosition(
             bookId: book.id.uuidString, positions: dependencies.readingPositionStore
         ) { spine in
             await renderer.legacyOnlineChapter(
@@ -390,7 +390,7 @@ extension ReaderView {
     }
 
     /// The legacy engine's bookmarks of online chapter `spine` moved by an engine of its own:
-    /// for a jump in scroll mode, which lays out no pages for `bindOnlineChapterText` to move
+    /// for a jump in scroll mode, which lays out no pages for `bindLegacyChapterText` to move
     /// them before the jump reads its target.
     func moveLegacyOnlineBookmarksApart(spine: Int) async {
         guard let book, let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: store),
@@ -398,7 +398,7 @@ extension ReaderView {
                   contentProvider: bundle.provider, chapterSourceHrefs: bundle.chapterSourceHrefs,
                   bookIdentifier: bundle.bookIdentifier, renderSize: sourceCountingSize,
                   settings: readerRenderSettings(for: activeReaderDisplayMode), spine: spine),
-              store.moveLegacyOnlineBookmarks(bookId: book.id, spine: spine, legacy: chapter.legacy,
+              store.moveLegacyBookmarks(bookId: book.id, spine: spine, legacy: chapter.legacy,
                                               engineText: chapter.engineText)
         else { return }
         syncCoreTextTextAnnotations()
@@ -468,7 +468,7 @@ extension ReaderView {
         } ?? [:]
 
         attachTranslationSource()
-        bindOnlineChapterText()
+        bindLegacyChapterText()
         epubRenderer.loadWithProvider(
             contentProvider: bundle.provider,
             chapterSourceHrefs: bundle.chapterSourceHrefs,

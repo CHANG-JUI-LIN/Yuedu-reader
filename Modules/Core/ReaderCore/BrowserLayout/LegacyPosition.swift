@@ -1,14 +1,14 @@
 import Foundation
 
-/// Moves an online book's saved reading place from the legacy engine's offsets to the browser
-/// engine's (PLAN 3-5c), once the browser engine has laid out the chapter it is in.
+/// Moves a book's saved reading place from the legacy engine's offsets to the browser engine's
+/// (PLAN 3-5c, 4-0c), once the browser engine has laid out the chapter it is in.
 ///
-/// A place has no excerpt: it maps through `LegacyOnlineText` alone, to the next character both
+/// A place has no excerpt: it maps through the chapter's `LegacyText` alone, to the next character both
 /// texts have. The move is this device's way of reading the record, not reading: it is kept
 /// beside the record (`ReadingPositionStore.convertSavedPosition(for:from:to:offsetSpace:)`),
 /// so a book opened and closed unread sends nothing to the other devices, and the record is
 /// stamped (`StoredPosition.offsetSpace`) only by a place the engine reader saves.
-enum LegacyOnlinePosition {
+enum LegacyPosition {
     /// The place `position`, saved in the legacy string `legacy` rebuilds, is in the engine's
     /// text. A chapter's start and end stay so, and a place inside 整章翻譯 goes back to its
     /// paragraph in the book's own text.
@@ -26,10 +26,10 @@ enum LegacyOnlinePosition {
         return offset
     }
 
-    /// Moves the saved place of an online book the browser engine reads, when the record is
+    /// Moves the saved place of a book the browser engine reads, when the record is
     /// unstamped, before the reader restores it. `legacy` lays out the place's chapter and
     /// rebuilds its legacy string; nil when it cannot (the chapter failed to load, or the
-    /// rebuilt string does not follow the engine's text, `LegacyOnlineText.Failure`): the place
+    /// rebuilt string does not follow the engine's text, `LegacyText.Failure`): the place
     /// is then read as it is, and moves when the reader next opens the book.
     /// - Returns: whether the place the store reads changed, so the reader reads it again.
     @MainActor
@@ -47,7 +47,7 @@ enum LegacyOnlinePosition {
         } else {
             let start = SourcePerfTrace.now
             guard let text = await legacy(saved.spineIndex) else {
-                AppLogger.render("LegacyOnlinePosition saved place left unconverted",
+                AppLogger.render("LegacyPosition saved place left unconverted",
                                  context: ["bookId": bookId, "spine": saved.spineIndex])
                 return false
             }
@@ -59,7 +59,7 @@ enum LegacyOnlinePosition {
             guard try positions.convertSavedPosition(for: bookId, from: saved, to: moved,
                                                      offsetSpace: OffsetSpace.browserText) else { return false }
         } catch {
-            AppLogger.render("LegacyOnlinePosition conversion not kept", context: ["bookId": bookId, "error": "\(error)"])
+            AppLogger.render("LegacyPosition conversion not kept", context: ["bookId": bookId, "error": "\(error)"])
             return false
         }
         return moved != saved

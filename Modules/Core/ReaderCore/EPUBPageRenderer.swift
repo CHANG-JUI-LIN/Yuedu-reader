@@ -89,8 +89,10 @@ final class EPUBPageRenderer: ObservableObject {
     var onBrowserChapterText: ((_ spine: Int, _ sourceText: String) -> Void)? {
         didSet { (engine as? BrowserLayoutPageEngine)?.onBrowserChapterText = onBrowserChapterText }
     }
-    /// The online book's chapters for the browser engine; nil for any other book.
-    private var onlineBrowserAdapter: OnlineBrowserLayoutResourceAdapter?
+    /// The browser engine's resource that rebuilds the legacy engine's string of a chapter, for a
+    /// book whose places the legacy engine saved (`ReadingBook.currentOffsetSpace`); nil for any
+    /// other book.
+    private var legacyTextSource: (any LegacyTextRebuilding)?
 
     /// Scroll-mode-specific engine (alongside the page engine). Created automatically when builder is available.
     @Published private(set) var scrollEngine: CoreTextScrollEngine? {
@@ -558,7 +560,7 @@ final class EPUBPageRenderer: ObservableObject {
         let store = CharOffsetStore(directoryURL: progressDir)
 
         self.onlineBuilder = nil
-        self.onlineBrowserAdapter = nil
+        self.legacyTextSource = nil
         let builder = EPUBAttributedStringBuilder(
             session: session,
             renderSize: effectiveSize
@@ -685,7 +687,7 @@ final class EPUBPageRenderer: ObservableObject {
         self.engine = newEngine
         self.epubBuilder = nil
         self.onlineBuilder = nil
-        self.onlineBrowserAdapter = nil
+        self.legacyTextSource = nil
         self.contentBuilder = attributedBuilder
         self.textSource = BuilderChapterTextSource(builder: attributedBuilder)
         self.scrollEngine = CoreTextScrollEngine(
@@ -772,7 +774,7 @@ final class EPUBPageRenderer: ObservableObject {
             provider: contentProvider, chapterSourceHrefs: chapterSourceHrefs, customScheme: customScheme,
             imageDecode: imageDecode, imageHeaders: imageHeaders, imageCacheDirectory: imageCacheDirectory
         )
-        onlineBrowserAdapter = adapter
+        legacyTextSource = adapter
         let additions = BrowserChapterAdditions(base: adapter, source: decorationSource)
         browserAdditions = additions
         let browserEngine = BrowserLayoutPageEngine(
@@ -801,15 +803,15 @@ final class EPUBPageRenderer: ObservableObject {
         }
     }
 
-    /// The legacy engine's string of the online chapter `spine`, which the browser engine laid
-    /// out as `engineText` (`OnlineBrowserLayoutResourceAdapter.legacyText`); nil for any other
-    /// book, or when it cannot be rebuilt (logged).
-    func legacyOnlineText(forSpine spine: Int, engineText: String) -> LegacyText? {
-        guard let onlineBrowserAdapter else { return nil }
+    /// The legacy engine's string of chapter `spine`, which the browser engine laid out as
+    /// `engineText` (`LegacyTextRebuilding`); nil for a book whose places never moved engines, or
+    /// when it cannot be rebuilt (logged).
+    func legacyText(forSpine spine: Int, engineText: String) -> LegacyText? {
+        guard let legacyTextSource else { return nil }
         do {
-            return try onlineBrowserAdapter.legacyText(forChapter: spine, engineText: engineText)
+            return try legacyTextSource.legacyText(forChapter: spine, engineText: engineText)
         } catch {
-            AppLogger.render("[LegacyOnline] legacy string not rebuilt", context: ["spine": spine, "error": "\(error)"])
+            AppLogger.render("[LegacyText] legacy string not rebuilt", context: ["spine": spine, "error": "\(error)"])
             return nil
         }
     }
@@ -846,7 +848,7 @@ final class EPUBPageRenderer: ObservableObject {
         do {
             return try adapter.legacyText(forChapter: spine, engineText: source.text).map { ($0, source.text) }
         } catch {
-            AppLogger.render("[LegacyOnline] legacy string not rebuilt", context: ["spine": spine, "error": "\(error)"])
+            AppLogger.render("[LegacyText] legacy string not rebuilt", context: ["spine": spine, "error": "\(error)"])
             return nil
         }
     }

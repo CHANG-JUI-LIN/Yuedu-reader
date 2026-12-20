@@ -1,9 +1,9 @@
 import Foundation
 
-/// Moves the bookmarks and highlights the legacy engine saved in an online chapter to the
-/// browser engine's offsets (PLAN 3-5b), once the chapter's browser layout exists.
+/// Moves the bookmarks and highlights the legacy engine saved in a chapter to the browser
+/// engine's offsets (PLAN 3-5b, 4-0c), once the chapter's browser layout exists.
 ///
-/// A place the legacy engine saved counts its string, which `LegacyOnlineText` rebuilds from
+/// A place the legacy engine saved counts its string, which `LegacyText` rebuilds from
 /// the chapter as it is now and maps onto the engine's text. The excerpt tells how far the
 /// string the place was saved in is from that one, and the place moves by as much before it
 /// maps:
@@ -27,7 +27,7 @@ import Foundation
 /// that reads at its own offset in the engine's text by chance (repeated text) leaves its
 /// bookmark unmoved. A merged highlight made on the engine, its excerpt not at its start, moves
 /// again once an older build drops its stamp.
-enum LegacyOnlineBookmarks {
+enum LegacyBookmarks {
     /// The book's bookmarks with the legacy engine's in `spine` moved and stamped, or nil when
     /// the chapter holds none.
     /// `indexesReadText` says which this device can show (`Bookmark.indexesReadText`).
@@ -35,7 +35,7 @@ enum LegacyOnlineBookmarks {
                       indexesReadText: (Bookmark) -> Bool) -> [Bookmark]? {
         let engine = engineText as NSString
         guard engine.length == legacy.engineLength else {
-            AppLogger.render("LegacyOnlineBookmarks engine text is not the one the legacy text maps onto",
+            AppLogger.render("LegacyBookmarks engine text is not the one the legacy text maps onto",
                              context: ["spine": spine, "engine": engine.length, "mapped": legacy.engineLength])
             return nil
         }

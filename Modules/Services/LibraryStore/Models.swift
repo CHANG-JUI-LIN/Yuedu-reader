@@ -171,7 +171,7 @@ struct Bookmark: Identifiable, Codable, Equatable {
 /// engine's text to another's (PLAN 3-5).
 enum OffsetSpace {
     /// The browser engine's source text (`BrowserChapterLayout.sourceText`). An online
-    /// chapter's place without it is the legacy engine's, moved once (`LegacyOnlineBookmarks`).
+    /// chapter's place without it is the legacy engine's, moved once (`LegacyBookmarks`).
     static let browserText = 1
 }
 
@@ -263,7 +263,7 @@ extension ReadingBook {
     /// This book, arrived from a sync, with the stamps of `local`'s bookmarks put back on the
     /// same bookmarks where they arrived without one: same id, place and length. A build that
     /// does not know `offsetSpace` drops it when it uploads the book, and a bookmark that lost
-    /// its stamp is read as one saved in the legacy engine's offsets (`LegacyOnlineBookmarks`).
+    /// its stamp is read as one saved in the legacy engine's offsets (`LegacyBookmarks`).
     /// Delete once no build from before 3-5 (2026-12) syncs.
     func keepingBookmarkStamps(of local: ReadingBook) -> ReadingBook {
         let stamped = Dictionary(local.bookmarks.filter { $0.offsetSpace != nil }.map { ($0.id, $0) },
@@ -673,9 +673,10 @@ extension ReadingBook {
     }
 
     /// The offset space this book's reading places and bookmarks are counted in now, stamped on
-    /// each one saved or made (`OffsetSpace`): an online book's text is the browser engine's.
-    /// Nil for every other book: its offsets never moved engines, or moved by a rule of their
-    /// own (an EPUB's pictures, `PictureOffsetMigration`; a TXT's chapter index).
+    /// each one saved or made (`OffsetSpace`): the browser engine's text, for a book whose places
+    /// the legacy engine saved before (an online book; Markdown and TXT as each moves, PLAN 4-1,
+    /// 4-2). Nil for every other book: its offsets never moved engines, or moved by a rule of
+    /// their own (an EPUB's pictures, `PictureOffsetMigration`).
     var currentOffsetSpace: Int? {
         isOnline && resolvedPipelineKind == .html ? OffsetSpace.browserText : nil
     }

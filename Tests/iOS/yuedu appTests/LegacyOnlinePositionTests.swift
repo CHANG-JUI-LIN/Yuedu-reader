@@ -4,7 +4,7 @@ import YueduCoreText
 @testable import yuedu_app
 
 /// An online book's saved reading place moved from the legacy engine's offsets to the browser
-/// engine's (`LegacyOnlinePosition`, PLAN 3-5c), the stamp that says so, and how the stamps
+/// engine's (`LegacyPosition`, PLAN 3-5c), the stamp that says so, and how the stamps
 /// survive the three syncs and builds that do not know them.
 @Suite("Legacy online position", .serialized)
 @MainActor
@@ -18,7 +18,7 @@ struct LegacyOnlinePositionTests {
 
         init() throws {
             url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("LegacyOnlinePosition-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("LegacyPosition-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             store = JSONFileReadingPositionStore(baseURL: url)
         }
@@ -52,16 +52,16 @@ struct LegacyOnlinePositionTests {
         let legacy = try await plainBasic()
         let text = legacy.text as NSString
         let body = text.range(of: "清晨").location
-        let moved = LegacyOnlinePosition.moved(Self.place(body), legacy: legacy)
+        let moved = LegacyPosition.moved(Self.place(body), legacy: legacy)
         #expect(moved == Self.place(legacy.offset(forLegacy: body)))
         #expect(moved.charOffset < body, "the legacy string's title line and breaks are gone")
 
-        #expect(LegacyOnlinePosition.moved(Self.place(0), legacy: legacy) == Self.place(0))
+        #expect(LegacyPosition.moved(Self.place(0), legacy: legacy) == Self.place(0))
         let end = CoreTextReadingPosition.chapterEnd(3)
-        #expect(LegacyOnlinePosition.moved(end, legacy: legacy) == end)
+        #expect(LegacyPosition.moved(end, legacy: legacy) == end)
         var translated = Self.place(body)
         translated.translationOffset = 12
-        #expect(LegacyOnlinePosition.moved(translated, legacy: legacy) == moved, "back to its paragraph in the book's text")
+        #expect(LegacyPosition.moved(translated, legacy: legacy) == moved, "back to its paragraph in the book's text")
     }
 
     // MARK: - The local conversion
@@ -163,25 +163,25 @@ struct LegacyOnlinePositionTests {
             laidOut += 1
             return spine == 3 ? legacy : nil
         }
-        #expect(await LegacyOnlinePosition.convertSavedPosition(bookId: bookId, positions: folder.store, legacy: lay))
+        #expect(await LegacyPosition.convertSavedPosition(bookId: bookId, positions: folder.store, legacy: lay))
         #expect(folder.store.loadSync(for: bookId) == Self.place(legacy.offset(forLegacy: body)))
-        #expect(!(await LegacyOnlinePosition.convertSavedPosition(bookId: bookId, positions: folder.store, legacy: lay)))
+        #expect(!(await LegacyPosition.convertSavedPosition(bookId: bookId, positions: folder.store, legacy: lay)))
         #expect(laidOut == 1)
 
         let opening = UUID().uuidString
         await folder.store.save(Self.place(0), for: opening)
-        #expect(!(await LegacyOnlinePosition.convertSavedPosition(bookId: opening, positions: folder.store, legacy: lay)))
+        #expect(!(await LegacyPosition.convertSavedPosition(bookId: opening, positions: folder.store, legacy: lay)))
         var translated = Self.place(0)
         translated.translationOffset = 30
         let inTranslation = UUID().uuidString
         await folder.store.save(translated, for: inTranslation)
-        #expect(await LegacyOnlinePosition.convertSavedPosition(bookId: inTranslation, positions: folder.store, legacy: lay))
+        #expect(await LegacyPosition.convertSavedPosition(bookId: inTranslation, positions: folder.store, legacy: lay))
         #expect(folder.store.loadSync(for: inTranslation) == Self.place(0))
         #expect(laidOut == 1)
 
         let unlaid = UUID().uuidString
         await folder.store.save(Self.place(40, spine: 9), for: unlaid)
-        #expect(!(await LegacyOnlinePosition.convertSavedPosition(bookId: unlaid, positions: folder.store, legacy: lay)))
+        #expect(!(await LegacyPosition.convertSavedPosition(bookId: unlaid, positions: folder.store, legacy: lay)))
         #expect(folder.store.offsetSpace(for: unlaid) == nil, "tried again next time")
     }
 

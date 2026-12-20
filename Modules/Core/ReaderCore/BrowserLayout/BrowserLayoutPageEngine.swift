@@ -59,7 +59,7 @@ final class BrowserLayoutPageEngine {
     var onBrowserChapterPictures: ((_ spine: Int, _ sourceText: String, _ pictures: BrowserPictureOffsets) -> Void)?
     /// Every browser chapter's source text as it is laid out, on the main actor, before
     /// `onBrowserChapterPictures` and `onChapterReady`: what moves an online chapter's bookmarks
-    /// saved in the legacy engine's offsets (`LegacyOnlineBookmarks`). Every layout, since such
+    /// saved in the legacy engine's offsets (`LegacyBookmarks`). Every layout, since such
     /// a bookmark can arrive by sync after the chapter's first.
     var onBrowserChapterText: ((_ spine: Int, _ sourceText: String) -> Void)?
     var onChapterLayoutUnresolved: ((Int, ChapterLayoutOutcome) -> Void)?

@@ -362,7 +362,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         var txtIndex: String?
         /// The text it counts in (`OffsetSpace`); encoded only when present. Absent,
         /// an online book's place is the legacy engine's, moved once the browser engine lays
-        /// out its chapter (`LegacyOnlinePosition`).
+        /// out its chapter (`LegacyPosition`).
         var offsetSpace: Int?
 
         init(_ position: CoreTextReadingPosition, countsPictures: Bool? = true, textVersion: Int?, txtIndex: String? = nil) {
