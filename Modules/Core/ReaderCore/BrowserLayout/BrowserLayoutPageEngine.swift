@@ -160,7 +160,7 @@ final class BrowserLayoutPageEngine {
     private var browserSessions: [Int: BrowserPageLayoutOwner] = [:]
     private var backgroundFinishTasks: [Int: Task<Void, Never>] = [:]
     private var spinePageOffsets: [Int] = []
-    private var chapterPageCounts: [Int: Int] = [:]
+    private var chapterPageCounts: [Int] = []
     var usesViewportScrolling = false
     private var startBookID: String?
     private var delegateStarted = false
@@ -1183,7 +1183,9 @@ final class BrowserLayoutPageEngine {
     }
 
     func lastPageIndex(ofChapter spineIndex: Int) -> Int? {
-        guard let count = chapterPageCounts[spineIndex], count > 0 else { return nil }
+        guard chapterPageCounts.indices.contains(spineIndex) else { return nil }
+        let count = chapterPageCounts[spineIndex]
+        guard count > 0 else { return nil }
         let base = spinePageOffsets.indices.contains(spineIndex) ? spinePageOffsets[spineIndex] : 0
         return base + count - 1
     }
@@ -1855,26 +1857,31 @@ final class BrowserLayoutPageEngine {
         delegate.pageIndex(forSpine: spineIndex, charOffset: 0) + localPage
     }
 
+    /// Every chapter's page count and where it starts in the book's page space. Only the
+    /// chapters this engine holds something for are looked up: the rest count as the one page
+    /// below in a pass over plain integers, where a dictionary read per chapter cost a
+    /// 30,000-chapter book 6 ms a call, three calls for every chapter laid out (PLAN 4-0d).
     private func rebuildOffsets() {
+        // Laid out → real page count. NOT laid out yet → estimate 1 page (legacy-engine
+        // semantics) so spinePageOffsets stays contiguous and pageForward's
+        // `globalPage < totalPages-1` guard lets the reader cross INTO the chapter,
+        // triggering its preload via pageViewController(for:). A 0 here pins the reader
+        // at the last laid-out chapter with no way forward.
+        var counts = [Int](repeating: 1, count: resource.chapterCount)
+        for (spine, layout) in browserChapters
+        where counts.indices.contains(spine) && (choices[spine]?.isBrowser ?? true) {
+            counts[spine] = layout.pages.count
+        }
+        for (spine, choice) in choices where counts.indices.contains(spine) && !choice.isBrowser {
+            counts[spine] = max(0, delegate.lastPageIndex(ofChapter: spine).map {
+                $0 - delegate.pageIndex(forSpine: spine, charOffset: 0) + 1
+            } ?? 0)
+        }
         var offsets: [Int] = []
-        var counts: [Int: Int] = [:]
+        offsets.reserveCapacity(counts.count)
         var running = 0
-        for spine in 0..<resource.chapterCount {
+        for count in counts {
             offsets.append(running)
-            let count: Int
-            switch choices[spine] ?? .browser {
-            case .browser:
-                // Laid out → real page count. NOT laid out yet → estimate 1
-                // page (legacy-engine semantics) so spinePageOffsets stays
-                // contiguous and pageForward's `globalPage < totalPages-1`
-                // guard lets the reader cross INTO the chapter, triggering its
-                // preload via pageViewController(for:). A 0 here pins the
-                // reader at the last laid-out chapter with no way forward.
-                count = browserChapters[spine]?.pages.count ?? 1
-            case .legacyEngineFailure:
-                count = max(0, delegate.lastPageIndex(ofChapter: spine).map { $0 - delegate.pageIndex(forSpine: spine, charOffset: 0) + 1 } ?? 0)
-            }
-            counts[spine] = count
             running += count
         }
         spinePageOffsets = offsets
