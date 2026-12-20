@@ -339,19 +339,14 @@ extension ReaderView {
     /// engine's offsets first (`LegacyPosition`), once its chapter's fetch has an outcome,
     /// before the engine that restores it exists; every other open goes straight on.
     func openOnline(_ book: ReadingBook) {
-        let positions = dependencies.readingPositionStore
-        let key = book.id.uuidString
-        guard book.currentOffsetSpace != nil, positions.offsetSpace(for: key) == nil,
-              let saved = positions.loadSync(for: key),
-              LegacyPosition.needsText(saved) != nil || saved.translationOffset != nil else {
+        guard let saved = legacySavedPosition(of: book) else {
             loadOnlineCoreText(book)
             return
         }
         // `isLoadingPipeline` stays set meanwhile: a chapter turning ready with no engine asks
         // for `rebuildPages`, and only the flag keeps that from opening the book a second time.
         Task { @MainActor in
-            await self.moveSavedOnlinePosition(book: book, needsText: LegacyPosition.needsText(saved) != nil,
-                                               spine: saved.spineIndex)
+            await self.moveSavedOnlinePosition(book: book, needsText: saved.needsText, spine: saved.spine)
             guard self.book?.id == book.id else {
                 self.isLoadingPipeline = false
                 self.isRestoringPosition = false
@@ -359,6 +354,35 @@ extension ReaderView {
             }
             self.loadOnlineCoreText(book)
         }
+    }
+
+    /// The reading place the legacy engine saved for `book`, while it has still to move to the
+    /// browser engine's offsets (`LegacyPosition`): whether its chapter's text is needed for
+    /// that, and its chapter. Nil when there is none to move.
+    func legacySavedPosition(of book: ReadingBook) -> (needsText: Bool, spine: Int)? {
+        let positions = dependencies.readingPositionStore
+        let key = book.id.uuidString
+        guard book.currentOffsetSpace != nil, positions.offsetSpace(for: key) == nil,
+              let saved = positions.loadSync(for: key),
+              LegacyPosition.needsText(saved) != nil || saved.translationOffset != nil else { return nil }
+        return (LegacyPosition.needsText(saved) != nil, saved.spineIndex)
+    }
+
+    /// A Markdown book's saved place the legacy engine saved, moved before the reader restores it,
+    /// as `moveSavedOnlinePosition` moves an online book's; the sections are in hand.
+    func moveSavedMarkdownPosition(book: ReadingBook, builder: MarkdownAttributedStringBuilder) async {
+        guard legacySavedPosition(of: book) != nil else { return }
+        let settings = readerRenderSettings(for: activeReaderDisplayMode)
+        let size = sourceCountingSize
+        let renderer = epubRenderer
+        let moved = await LegacyPosition.convertSavedPosition(
+            bookId: book.id.uuidString, positions: dependencies.readingPositionStore
+        ) { spine in
+            await renderer.legacyMarkdownChapter(builder: builder, bookIdentifier: book.id.uuidString,
+                                                 renderSize: size, settings: settings, spine: spine)?.legacy
+        }
+        guard moved, self.book?.id == book.id else { return }
+        refreshInitialRestoreState()
     }
 
     /// The legacy engine's saved place, moved (`openOnline`), then read again.
@@ -389,19 +413,31 @@ extension ReaderView {
         refreshInitialRestoreState()
     }
 
-    /// The legacy engine's bookmarks of online chapter `spine` moved by an engine of its own:
-    /// for a jump in scroll mode, which lays out no pages for `bindLegacyChapterText` to move
-    /// them before the jump reads its target.
-    func moveLegacyOnlineBookmarksApart(spine: Int) async {
-        guard let book, let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: store),
-              let chapter = await epubRenderer.legacyOnlineChapter(
-                  contentProvider: bundle.provider, chapterSourceHrefs: bundle.chapterSourceHrefs,
-                  bookIdentifier: bundle.bookIdentifier, renderSize: sourceCountingSize,
-                  settings: readerRenderSettings(for: activeReaderDisplayMode), spine: spine),
+    /// The legacy engine's bookmarks of chapter `spine` moved by an engine of its own: for a
+    /// jump in scroll mode, which lays out no pages for `bindLegacyChapterText` to move them
+    /// before the jump reads its target.
+    func moveLegacyBookmarksApart(spine: Int) async {
+        guard let book, let chapter = await legacyChapterApart(of: book, spine: spine),
               store.moveLegacyBookmarks(bookId: book.id, spine: spine, legacy: chapter.legacy,
-                                              engineText: chapter.engineText)
+                                        engineText: chapter.engineText)
         else { return }
         syncCoreTextTextAnnotations()
+    }
+
+    /// Chapter `spine` of `book` laid out by an engine of its own, with the legacy string over
+    /// it (`EPUBPageRenderer.legacyOnlineChapter`, `legacyMarkdownChapter`).
+    private func legacyChapterApart(of book: ReadingBook, spine: Int) async -> (legacy: LegacyText, engineText: String)? {
+        let settings = readerRenderSettings(for: activeReaderDisplayMode)
+        if book.isMarkdown {
+            guard let builder = epubRenderer.loadedMarkdownBuilder else { return nil }
+            return await epubRenderer.legacyMarkdownChapter(builder: builder, bookIdentifier: book.id.uuidString,
+                                                            renderSize: sourceCountingSize, settings: settings,
+                                                            spine: spine)
+        }
+        guard let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: store) else { return nil }
+        return await epubRenderer.legacyOnlineChapter(
+            contentProvider: bundle.provider, chapterSourceHrefs: bundle.chapterSourceHrefs,
+            bookIdentifier: bundle.bookIdentifier, renderSize: sourceCountingSize, settings: settings, spine: spine)
     }
 
     /// The size an engine of its own lays a chapter out in to count its source text. The box
@@ -537,11 +573,7 @@ extension ReaderView {
             let targetBook = b
             let targetBookID = targetBook.id
             let txtURL = StorageLocations.bookFile(targetBook.contentFilename)
-            let lowercasedFilename = targetBook.contentFilename.lowercased()
-            let isMarkdownFile = lowercasedFilename.hasSuffix(".md")
-                || lowercasedFilename.hasSuffix(".markdown")
-
-            if isMarkdownFile {
+            if targetBook.isMarkdown {
                 DispatchQueue.global(qos: .userInitiated).async {
                     let markdownText: String
                     do {
@@ -582,11 +614,23 @@ extension ReaderView {
                         self.applyDocument(document)
 
                         self.attachTranslationSource()
-                        self.epubRenderer.loadTXT(
-                            attributedBuilder: markdownBuilder,
+                        // A place the legacy engine saved moves first, before the engine that
+                        // restores it exists (`isLoadingPipeline` stays set meanwhile).
+                        await self.moveSavedMarkdownPosition(book: targetBook, builder: markdownBuilder)
+                        guard self.book?.id == targetBook.id else {
+                            self.isLoadingPipeline = false
+                            self.isRestoringPosition = false
+                            return
+                        }
+                        // The settings as they stand now, not as the open began: the safe area
+                        // and the bars measured meanwhile reached no engine (a refresh needs
+                        // one), and a page laid out to the earlier insets ran under the footer.
+                        self.epubRenderer.loadMarkdown(
+                            builder: markdownBuilder,
                             bookIdentifier: targetBook.id.uuidString,
                             renderSize: self.currentReaderRenderSize,
-                            settings: settings
+                            settings: self.readerRenderSettings(for: self.activeReaderDisplayMode),
+                            continuousScrolling: self.effectiveScrollMode
                         )
 
                         if document.tableOfContents.count > 0 {

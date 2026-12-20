@@ -151,6 +151,9 @@ struct yuedu_appApp: App {
         if let layout = Self.argument(after: "-seed-shelf") {
             BookStoreTestSeed.writeShelf(layout)
         }
+        if let path = Self.argument(after: "-seed-local-book") {
+            BookStoreTestSeed.writeLocalBook(from: path)
+        }
         // AI 推薦 as before its first run (8f): no stored list, so the row offers 產生推薦.
         if ProcessInfo.processInfo.arguments.contains("-reset-ai-recommendations") {
             do {

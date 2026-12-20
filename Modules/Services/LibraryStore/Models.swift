@@ -170,8 +170,8 @@ struct Bookmark: Identifiable, Codable, Equatable {
 /// The text a saved place counts characters in, where a book's chapters moved from one
 /// engine's text to another's (PLAN 3-5).
 enum OffsetSpace {
-    /// The browser engine's source text (`BrowserChapterLayout.sourceText`). An online
-    /// chapter's place without it is the legacy engine's, moved once (`LegacyBookmarks`).
+    /// The browser engine's source text (`BrowserChapterLayout.sourceText`). An online or
+    /// Markdown chapter's place without it is the legacy engine's, moved once (`LegacyBookmarks`).
     static let browserText = 1
 }
 
@@ -674,11 +674,19 @@ extension ReadingBook {
 
     /// The offset space this book's reading places and bookmarks are counted in now, stamped on
     /// each one saved or made (`OffsetSpace`): the browser engine's text, for a book whose places
-    /// the legacy engine saved before (an online book; Markdown and TXT as each moves, PLAN 4-1,
+    /// the legacy engine saved before (an online book, a Markdown one; TXT as it moves, PLAN
     /// 4-2). Nil for every other book: its offsets never moved engines, or moved by a rule of
     /// their own (an EPUB's pictures, `PictureOffsetMigration`).
     var currentOffsetSpace: Int? {
-        isOnline && resolvedPipelineKind == .html ? OffsetSpace.browserText : nil
+        if isOnline { return resolvedPipelineKind == .html ? OffsetSpace.browserText : nil }
+        return isMarkdown ? OffsetSpace.browserText : nil
+    }
+
+    /// A local Markdown file: read as TXT's kind, laid out from its own sections.
+    var isMarkdown: Bool {
+        guard !isOnline, resolvedPipelineKind == .txt else { return false }
+        let filename = contentFilename.lowercased()
+        return filename.hasSuffix(".md") || filename.hasSuffix(".markdown")
     }
 
     var allowsUserSelectedReaderFont: Bool {

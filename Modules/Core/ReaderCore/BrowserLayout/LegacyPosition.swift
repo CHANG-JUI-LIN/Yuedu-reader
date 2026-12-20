@@ -52,7 +52,7 @@ enum LegacyPosition {
                 return false
             }
             moved = Self.moved(saved, legacy: text)
-            SourcePerfTrace.record("reader.legacyOnline.position", "spine=\(saved.spineIndex)", since: start, thresholdMs: 0)
+            SourcePerfTrace.record("reader.legacy.position", "spine=\(saved.spineIndex)", since: start, thresholdMs: 0)
         }
         do {
             // False: a place saved meanwhile replaced the record, and is read as it is.

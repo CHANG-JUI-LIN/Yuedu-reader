@@ -35,5 +35,26 @@ enum BookStoreTestSeed {
             AppLogger.error("-seed-shelf: the shelf was not written: \(error)")
         }
     }
+
+    /// A shelf of one local text book for UI tests (`-seed-local-book <path>`): the file at
+    /// `path` copied into the library as a TXT-kind book, read as Markdown by its extension, as
+    /// an import would leave it. A UI test opens it through the reader's own UI.
+    static func writeLocalBook(from path: String) {
+        let source = URL(fileURLWithPath: path)
+        let filename = "\(UUID().uuidString).\(source.pathExtension.lowercased())"
+        var book = ReadingBook(title: source.deletingPathExtension().lastPathComponent, author: "測試作者",
+                               source: "local", contentFilename: filename)
+        book.contentPipelineKind = .txt
+        do {
+            try FileManager.default.createDirectory(at: StorageLocations.bookFile(filename).deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: source, to: StorageLocations.bookFile(filename))
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode([book]).write(to: StorageLocations.booksMetadataFile, options: .atomic)
+        } catch {
+            AppLogger.error("-seed-local-book: \(path) was not put on the shelf: \(error)")
+        }
+    }
 }
 #endif

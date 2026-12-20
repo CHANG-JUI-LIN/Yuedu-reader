@@ -65,25 +65,9 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
     private struct PreparationInputs: Equatable {
         let payload: ChapterContentPayload
         let conversion: TextConversion
-        let rules: [RuleKey]
+        let rules: [ReplaceRuleKey]
         let bubbleWidthEm: CGFloat
         let titleArt: ChapterTitleArt?
-    }
-
-    private struct RuleKey: Equatable {
-        let id: String
-        let pattern: String
-        let replacement: String
-        let isRegex: Bool
-        let sortOrder: Int
-
-        init(_ rule: ReplaceRule) {
-            id = rule.id
-            pattern = rule.pattern
-            replacement = rule.replacement
-            isRegex = rule.isRegex
-            sortOrder = rule.sortOrder
-        }
     }
 
     init(
@@ -147,7 +131,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
         let rules = self.rules(replaceRuleScopeURL)
         let inputs = PreparationInputs(
             payload: payload, conversion: current?.textConversion ?? .original,
-            rules: rules.map(RuleKey.init), bubbleWidthEm: BrowserAddedPicture.bubbleWidthEm,
+            rules: rules.map(ReplaceRuleKey.init), bubbleWidthEm: BrowserAddedPicture.bubbleWidthEm,
             titleArt: await titleArt(for: payload.title, settings: current)
         )
         if let cached = prepared[index], cached.inputs == inputs {

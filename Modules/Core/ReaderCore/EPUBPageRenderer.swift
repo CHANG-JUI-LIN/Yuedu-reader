@@ -93,6 +93,9 @@ final class EPUBPageRenderer: ObservableObject {
     /// book whose places the legacy engine saved (`ReadingBook.currentOffsetSpace`); nil for any
     /// other book.
     private var legacyTextSource: (any LegacyTextRebuilding)?
+    /// The Markdown book `loadMarkdown` opened, for a place of it moved apart
+    /// (`legacyMarkdownChapter`); nil for any other book.
+    var loadedMarkdownBuilder: MarkdownAttributedStringBuilder? { contentBuilder as? MarkdownAttributedStringBuilder }
 
     /// Scroll-mode-specific engine (alongside the page engine). Created automatically when builder is available.
     @Published private(set) var scrollEngine: CoreTextScrollEngine? {
@@ -713,6 +716,75 @@ final class EPUBPageRenderer: ObservableObject {
         }
     }
 
+    /// A Markdown book's sections, laid out by the browser engine
+    /// (`MarkdownBrowserLayoutResourceAdapter`). `builder`, which holds them, is the CoreText
+    /// engine's the browser engine is made with: it lays out no section, and the scroll engine is
+    /// made on it.
+    func loadMarkdown(
+        builder: MarkdownAttributedStringBuilder,
+        bookIdentifier: String,
+        renderSize: CGSize,
+        settings: ReaderRenderSettings,
+        continuousScrolling: Bool = false
+    ) {
+        mediaOverlaysByChapter = [:]
+        fixedLayoutViewport = nil
+        fixedLayoutSpread = .auto
+        fixedLayoutOrientation = .auto
+        pageProgressionDirection = .default
+        layoutMode = .reflowable
+        publicationSession = nil
+        writingModes = nil
+        bookDirection = nil
+        scrollSegmentMode = nil
+        let store = CharOffsetStore(directoryURL: StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier))
+        let chapterDocumentStore = ChapterDocumentStore(builder: builder)
+        chapterDocumentStore.translationSource = translationSource
+        chapterDocumentStore.decorationSource = decorationSource
+        self.chapterDocumentStore = chapterDocumentStore
+        let delegate = CoreTextPageEngine(
+            attributedBuilder: builder, renderSettings: settings,
+            chapterDocumentStore: chapterDocumentStore, offsetStore: store
+        )
+        delegate.applyThemeChange(textColor: settings.textColor, backgroundColor: settings.backgroundColor)
+        self.epubBuilder = nil
+        self.onlineBuilder = nil
+        self.contentBuilder = builder
+        self.textSource = MarkdownChapterTextSource(sections: builder.sections)
+        self.scrollEngine = CoreTextScrollEngine(
+            builder: builder, renderSettings: settings, chapterDocumentStore: chapterDocumentStore
+        )
+
+        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: builder.sections)
+        legacyTextSource = adapter
+        let additions = BrowserChapterAdditions(base: adapter, source: decorationSource)
+        browserAdditions = additions
+        let browserEngine = BrowserLayoutPageEngine(
+            resource: additions, delegate: delegate, settings: settings, mode: .browserAuto
+        )
+        additions.settings = { [weak browserEngine] in browserEngine?.renderSettings }
+        adapter.settings = { [weak browserEngine] in browserEngine?.renderSettings }
+        browserEngine.translationSource = translationSource
+        browserEngine.onBrowserChapterPictures = onBrowserChapterPictures
+        browserEngine.onBrowserChapterText = onBrowserChapterText
+        self.engine = browserEngine
+        browserEngine.usesViewportScrolling = continuousScrolling && !settings.writingMode.isVertical
+        self.scrollEngine?.browserAutoEngine = browserEngine
+        isCoreTextReady = false
+
+        let effectiveSize = renderSize.width > 0 ? renderSize : lastViewportSize
+        if effectiveSize.width > 0 {
+            builder.updateRenderSize(effectiveSize)
+            Task {
+                await browserEngine.start(renderSize: effectiveSize, bookId: bookIdentifier)
+                guard self.engine === browserEngine else { return }
+                self.isCoreTextReady = true
+            }
+        } else {
+            pendingStartBookId = bookIdentifier
+        }
+    }
+
     /// Online path: the chapters a 來源配置 serves, laid out by the browser engine
     /// (`OnlineBrowserLayoutResourceAdapter`), every one of them.
     func loadWithProvider(
@@ -832,21 +904,48 @@ final class EPUBPageRenderer: ObservableObject {
                                                           chapterSourceHrefs: chapterSourceHrefs),
             chapterSourceHrefs: chapterSourceHrefs
         )
-        // The same offset store `loadWithProvider` opens for this book; this engine never writes to it.
+        // Its own adapter, without a module's comments: they own no character of the chapter in
+        // either engine (`OnlineBrowserLayoutResourceAdapter.legacyText`).
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: contentProvider, chapterSourceHrefs: chapterSourceHrefs)
+        return await legacyChapterApart(
+            builder: builder, resource: adapter, rebuilder: adapter, bookIdentifier: bookIdentifier,
+            renderSize: renderSize, settings: settings, spine: spine
+        ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
+    }
+
+    /// Markdown section `spine` of `builder`'s book as an engine of its own lays it out, as
+    /// `legacyOnlineChapter` does an online chapter.
+    func legacyMarkdownChapter(
+        builder: MarkdownAttributedStringBuilder, bookIdentifier: String,
+        renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
+    ) async -> (legacy: LegacyText, engineText: String)? {
+        guard renderSize.width > 0, renderSize.height > 0 else { return nil }
+        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: builder.sections)
+        return await legacyChapterApart(
+            builder: builder, resource: adapter, rebuilder: adapter, bookIdentifier: bookIdentifier,
+            renderSize: renderSize, settings: settings, spine: spine
+        ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
+    }
+
+    /// Chapter `spine` laid out by a browser engine of its own on `resource`, and the legacy
+    /// string `rebuilder` makes over it. Lays out, publishes and keeps nothing.
+    private func legacyChapterApart(
+        builder: any AttributedStringBuilding, resource: any BrowserLayoutResourceProviding,
+        rebuilder: any LegacyTextRebuilding, bookIdentifier: String, renderSize: CGSize,
+        settings: ReaderRenderSettings, spine: Int, bindSettings: (BrowserLayoutPageEngine) -> Void
+    ) async -> (legacy: LegacyText, engineText: String)? {
+        // The same offset store the reader opens for this book; this engine never writes to it.
         let delegate = CoreTextPageEngine(
             attributedBuilder: builder, renderSettings: settings,
             chapterDocumentStore: ChapterDocumentStore(builder: builder),
             offsetStore: CharOffsetStore(directoryURL: StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier))
         )
-        // Its own adapter, without a module's comments: they own no character of the chapter in
-        // either engine (`OnlineBrowserLayoutResourceAdapter.legacyText`).
-        let adapter = OnlineBrowserLayoutResourceAdapter(provider: contentProvider, chapterSourceHrefs: chapterSourceHrefs)
-        let engine = BrowserLayoutPageEngine(resource: adapter, delegate: delegate, settings: settings, mode: .browserAuto)
-        adapter.settings = { [weak engine] in engine?.renderSettings }
+        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        bindSettings(engine)
         defer { engine.cancelPendingWork() }
         guard let source = await engine.chapterSource(forSpine: spine, renderSize: renderSize) else { return nil }
         do {
-            return try adapter.legacyText(forChapter: spine, engineText: source.text).map { ($0, source.text) }
+            return try rebuilder.legacyText(forChapter: spine, engineText: source.text).map { ($0, source.text) }
         } catch {
             AppLogger.render("[LegacyText] legacy string not rebuilt", context: ["spine": spine, "error": "\(error)"])
             return nil

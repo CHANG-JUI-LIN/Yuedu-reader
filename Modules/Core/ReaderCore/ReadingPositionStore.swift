@@ -254,7 +254,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     // MARK: Re-split conversions
 
     /// How this device reads a saved record after a conversion moved it — a TXT re-split
-    /// (`txtIndex`), or the browser engine taking over an online book's place from the legacy
+    /// (`txtIndex`), or the browser engine taking over an online or Markdown book's place from the legacy
     /// engine (`offsetSpace`): kept beside the record (`<book id>.txt-place.json`, named for
     /// the first kind), never in it. The record is what syncs, so it keeps its bytes, its sync
     /// hash and its time, and a conversion is no edit to any merge. It holds for the record it
@@ -361,7 +361,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         /// The TXT chapter index it counts in (`TXTIndexIdentity`); encoded only when present.
         var txtIndex: String?
         /// The text it counts in (`OffsetSpace`); encoded only when present. Absent,
-        /// an online book's place is the legacy engine's, moved once the browser engine lays
+        /// an online or Markdown book's place is the legacy engine's, moved once the browser engine lays
         /// out its chapter (`LegacyPosition`).
         var offsetSpace: Int?
 

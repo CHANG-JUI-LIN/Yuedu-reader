@@ -1,4 +1,6 @@
 import Foundation
+import YueduCoreText
+import YueduCoreTextTypography
 
 /// The browser engine's resource for a book whose places the legacy engine saved: it rebuilds the
 /// legacy string of a chapter it gave the engine, laid out as `engineText`
@@ -296,5 +298,41 @@ extension LegacyText {
         private static func same(_ engine: UInt16, _ walk: UInt16) -> Bool {
             engine == walk || (isBlank(engine) && isBlank(walk))
         }
+    }
+}
+
+extension LegacyText {
+    // MARK: - 對話氣泡
+
+    /// With 對話氣泡 on in horizontal text, the line break `ReaderDialogueBubbleMarker` put before
+    /// every utterance of a paragraph but its first, into the legacy string from `bodyStart`.
+    /// Planned over the text with its quotes curled, as the legacy renderer's text had them
+    /// (`NodeAttributedStringRenderer`, which every legacy builder of a chapter went through).
+    static func insertDialogueBubbleBreaks(into cells: inout [Cell], from bodyStart: Int, settings: ReaderRenderSettings) {
+        guard settings.dialogueBubbleStyle.isEnabled, settings.writingMode == .horizontal else { return }
+        for location in dialogueBubbleBreaks(in: cells, from: bodyStart, style: settings.dialogueBubbleStyle).reversed() {
+            cells.insert(Cell(unit: 0x0A, engine: nil), at: location)
+        }
+    }
+
+    private static func dialogueBubbleBreaks(in cells: [Cell], from bodyStart: Int, style: ReaderDialogueBubbleStyle) -> [Int] {
+        guard bodyStart < cells.count else { return [] }
+        let units = cells[bodyStart...].map(\.unit)
+        let body = String(utf16CodeUnits: units, count: units.count)
+        let ns = CJKTypographyProcessor.normalizeEnglishPunctuation(body) as NSString
+        let dialogueRanges = DialogueHighlighter.dialogueRanges(in: ns)
+        guard !dialogueRanges.isEmpty else { return [] }
+        var planner = ReaderDialogueBubblePlanner(style: style)
+        var breaks: [Int] = []
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length),
+                               options: [NSString.EnumerationOptions.byParagraphs, .substringNotRequired]) { _, paragraph, _, _ in
+            guard paragraph.length > 0,
+                  let segments = planner.plan(paragraph: paragraph, dialogueRanges: dialogueRanges, in: ns),
+                  !(segments.count == 1 && segments[0].side != nil) else { return }
+            for segment in segments.dropFirst() where segment.range.location > 0 {
+                breaks.append(bodyStart + segment.range.location)
+            }
+        }
+        return breaks.sorted()
     }
 }

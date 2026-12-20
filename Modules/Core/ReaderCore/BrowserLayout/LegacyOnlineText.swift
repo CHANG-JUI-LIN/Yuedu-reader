@@ -43,42 +43,11 @@ enum LegacyOnlineText {
         var aligned = LegacyText.Alignment(engine: engine, units: walk.units)
         try aligned.run()
         var cells = aligned.cells
-        if settings.dialogueBubbleStyle.isEnabled, settings.writingMode == .horizontal {
-            let breaks = bubbleBreaks(in: cells, bodyStart: aligned.bodyStart, style: settings.dialogueBubbleStyle)
-            for location in breaks.reversed() {
-                cells.insert(LegacyText.Cell(unit: 0x0A, engine: nil), at: location)
-            }
-        }
+        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: aligned.bodyStart, settings: settings)
         for rule in lineRules(in: rules) {
             replay(rule, on: &cells, from: aligned.bodyStart)
         }
         return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
-    }
-
-    // MARK: - 對話氣泡
-
-    /// Where `ReaderDialogueBubbleMarker` broke the body's paragraphs: before every utterance
-    /// but a paragraph's first, planned over the body with its quotes curled as the legacy
-    /// builder's text had them.
-    private static func bubbleBreaks(in cells: [LegacyText.Cell], bodyStart: Int, style: ReaderDialogueBubbleStyle) -> [Int] {
-        guard bodyStart < cells.count else { return [] }
-        let units = cells[bodyStart...].map(\.unit)
-        let body = String(utf16CodeUnits: units, count: units.count)
-        let ns = CJKTypographyProcessor.normalizeEnglishPunctuation(body) as NSString
-        let dialogueRanges = DialogueHighlighter.dialogueRanges(in: ns)
-        guard !dialogueRanges.isEmpty else { return [] }
-        var planner = ReaderDialogueBubblePlanner(style: style)
-        var breaks: [Int] = []
-        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length),
-                               options: [NSString.EnumerationOptions.byParagraphs, .substringNotRequired]) { _, paragraph, _, _ in
-            guard paragraph.length > 0,
-                  let segments = planner.plan(paragraph: paragraph, dialogueRanges: dialogueRanges, in: ns),
-                  !(segments.count == 1 && segments[0].side != nil) else { return }
-            for segment in segments.dropFirst() where segment.range.location > 0 {
-                breaks.append(bodyStart + segment.range.location)
-            }
-        }
-        return breaks.sorted()
     }
 
     // MARK: - The rules on the legacy string

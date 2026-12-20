@@ -3,7 +3,8 @@ import Foundation
 import UIKit
 
 struct MarkdownAttributedStringBuilder: AttributedStringBuilding {
-    private let sections: [MarkdownSection]
+    /// The book's sections: its chapters, for the browser engine too (`MarkdownBrowserLayoutResourceAdapter`).
+    let sections: [MarkdownSection]
     private let replaceRules: [ReplaceRule]
     /// The column this book is laid out in, told by the engine (`RenderSizeAware…`): the
     /// renderer sizes everything that is not text against it.

@@ -88,8 +88,32 @@ final class OnlineChapterTextSource: ChapterTextSource {
     }
 }
 
-/// TXT, Markdown and 青空文庫 text: their builders still hold the text extraction. Goes when
-/// those formats move to the browser engine (phase 4 of the legacy retirement).
+/// A Markdown section's text: its blocks as `MarkdownRenderableNodeConverter` reads them, one
+/// per line, so `**` and `#` do not reach a search or the AI's index as words; 替換規則 run over
+/// each block's text as on screen (`MarkdownChapterHTML`).
+@MainActor
+final class MarkdownChapterTextSource: ChapterTextSource {
+    private let sections: [MarkdownSection]
+    private let rules: () -> [ReplaceRule]
+
+    init(sections: [MarkdownSection], rules: @escaping () -> [ReplaceRule] = { ReplaceRuleStore.rules(for: "") }) {
+        self.sections = sections
+        self.rules = rules
+    }
+
+    var appliesReplaceRules: Bool { true }
+
+    func localChapterText(at index: Int, applyingReplaceRules: Bool) async -> AILocalChapterText {
+        guard sections.indices.contains(index) else { return .extracted(nil) }
+        let nodes = MarkdownRenderableNodeConverter.convertBody(
+            sections[index].body, rules: applyingReplaceRules ? rules() : [])
+        let text = MarkdownRenderableNodeConverter.plainParagraphs(from: nodes).joined(separator: "\n")
+        return .extracted(text.isEmpty ? nil : text)
+    }
+}
+
+/// TXT and 青空文庫 text: their builders still hold the text extraction. Goes when those
+/// formats move to the browser engine (PLAN 4-2).
 @MainActor
 final class BuilderChapterTextSource: ChapterTextSource {
     private let builder: any AttributedStringBuilding
