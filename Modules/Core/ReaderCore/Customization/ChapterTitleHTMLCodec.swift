@@ -96,6 +96,12 @@ enum ChapterTitleHTMLCodec {
         }
         return ChapterTitleDesign(layers: layers, legacySource: source).sanitized()
     }
+
+    /// Throws when `template`, one appearance of a 進階樣式 template, holds what the title
+    /// editor does not read: an element or attribute it does not know, or a resource from the web.
+    static func validateLegacy(_ template: String) throws {
+        _ = try parseLegacy(template)
+    }
 }
 
 // MARK: - Canonical source

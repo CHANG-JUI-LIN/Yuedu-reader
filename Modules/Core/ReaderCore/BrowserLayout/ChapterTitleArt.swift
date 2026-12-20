@@ -1,0 +1,111 @@
+import Foundation
+import UIKit
+import YueduCoreText
+
+/// 章節標題的進階樣式 on the browser engine, for a chapter whose title the reader writes
+/// (`OnlineChapterHTML`), as the legacy engine set it (`ChapterTitleAttributedBuilder`).
+///
+/// - A template (the built-in presets, a style switched to 進階樣式 before a design was made, an
+///   imported theme's) is HTML: the text stage writes it into the chapter as the title, its 1em
+///   the title's 大小 (`ReaderChapterTitleStyleSheet.templateClass`). The engine sets its text,
+///   borders and lines as any of the chapter's, vertical text included.
+/// - A design of layers keeps the title's text as the chapter's, taking no room and showing
+///   nothing, and the reader draws the design in the picture the title starts with
+///   (`BrowserAddedPicture.chapterTitle`, `ChapterTitleArtImage`): what searching, selecting and
+///   reading aloud find stays the title as written.
+enum ChapterTitleArt: Equatable, Sendable {
+    /// The template for the page's appearance, `{number}` and `{name}` not yet filled in.
+    case template(String)
+    /// A design of layers.
+    case design
+
+    /// What 章節標題樣式 asks for a chapter's title; nil for the plain title. A template the
+    /// title editor's codec does not read (an element or attribute it does not know, a picture
+    /// from the web) is left out, logged, and the title is plain: the template's HTML goes into
+    /// the chapter, where a remote picture would be fetched with the source's headers.
+    static func resolve(_ settings: ReaderRenderSettings) -> ChapterTitleArt? {
+        let style = settings.chapterTitleStyle
+        guard style.visible, style.advancedCSSEnabled, let design = style.design else { return nil }
+        guard design.layers.isEmpty, let source = design.legacySource else { return .design }
+        let template = settings.backgroundColor.yd_isDark ? source.dark : source.light
+        do {
+            try ChapterTitleHTMLCodec.validateLegacy(template)
+        } catch {
+            AppLogger.render("Chapter title template the browser engine does not set; the title is plain",
+                             context: ["error": String(describing: error), "length": "\(template.count)"])
+            return nil
+        }
+        return .template(template)
+    }
+
+    /// `template` with the title's number and name in it, escaped, as the legacy engine filled it.
+    static func filled(_ template: String, title: String) -> String {
+        let (number, name) = ChapterTitleSplitter.split(title)
+        return template
+            .replacingOccurrences(of: "{number}", with: ReaderHTMLUtilities.escapeHTML(number ?? ""))
+            .replacingOccurrences(of: "{name}", with: ReaderHTMLUtilities.escapeHTML(name))
+    }
+
+    /// The design of the reader's `settings` drawn for `title`, `renderWidth` wide, as the
+    /// legacy engine compiled it (`ChapterTitleAttributedBuilder.compileDesignBlock`).
+    @MainActor
+    static func plan(title: String, settings: ReaderRenderSettings,
+                     renderWidth: CGFloat) async throws -> ChapterTitleRenderPlan {
+        guard let design = settings.chapterTitleStyle.design else {
+            throw ChapterTitleDesignRendererError.invalidCanvasSize
+        }
+        return try await ChapterTitleDesignRenderer.compile(
+            title: title, design: design,
+            appearance: settings.backgroundColor.yd_isDark ? .dark : .light,
+            writingMode: settings.writingMode, renderWidth: renderWidth, assetStore: .shared,
+            cjkTypographyStyle: CJKTypographyStyleResolver.shared.style(
+                for: title, book: settings.bookID, conversion: settings.textConversion, declaredLanguage: nil))
+    }
+}
+
+/// A chapter title's design as a picture the engine lays out at the design's canvas size and
+/// draws through `draw(in:)`, which paints the layers (`ChapterTitleCanvasPainter`) instead of
+/// a bitmap: drawn sharp at any scale, in a page, a scroll tile or a snapshot.
+final class ChapterTitleArtImage: UIImage, @unchecked Sendable {
+    /// Set once, by the initializer.
+    private(set) var plan: ChapterTitleRenderPlan?
+    private(set) var writingMode: ReaderWritingMode = .horizontal
+    private var canvasSize: CGSize = .zero
+
+    /// The picture of `plan`; nil for a canvas with no size.
+    convenience init?(plan: ChapterTitleRenderPlan, writingMode: ReaderWritingMode) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        guard plan.canvasSize.width > 0, plan.canvasSize.height > 0,
+              let pixel = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format)
+                .image(actions: { _ in }).cgImage
+        else { return nil }
+        self.init(cgImage: pixel, scale: 1, orientation: .up)
+        self.plan = plan
+        self.writingMode = writingMode
+        canvasSize = plan.canvasSize
+    }
+
+    /// The design's canvas, which the engine lays the picture out at: its one transparent pixel
+    /// only gives `UIImage` something to hold.
+    override var size: CGSize { canvasSize == .zero ? super.size : canvasSize }
+
+    override func draw(in rect: CGRect) {
+        guard let plan, let context = UIGraphicsGetCurrentContext() else { return }
+        ChapterTitleCanvasPainter.draw(plan, in: rect, writingMode: writingMode, context: context)
+    }
+
+    override func draw(in rect: CGRect, blendMode: CGBlendMode, alpha: CGFloat) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.saveGState()
+        context.setBlendMode(blendMode)
+        context.setAlpha(alpha)
+        draw(in: rect)
+        context.restoreGState()
+    }
+
+    override func draw(at point: CGPoint) {
+        draw(in: CGRect(origin: point, size: size))
+    }
+}

@@ -13,10 +13,10 @@ struct OnlineBrowserLayoutResourceAdapterTests {
     private static let host = "plates-adapter.invalid"
     private static let chapterURL = "https://\(host)/book/7/12.html"
 
-    private static func settings() -> ReaderRenderSettings {
+    private static func settings(paragraphSpacing: CGFloat = 6) -> ReaderRenderSettings {
         var settings = ReaderRenderSettings(
             theme: "paper", textColor: .black, backgroundColor: .white,
-            fontSize: 17, lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: 6,
+            fontSize: 17, lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: paragraphSpacing,
             letterSpacing: 0, marginH: 12, marginV: 12, footerHeight: 24,
             contentInsets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         )
@@ -203,6 +203,113 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect(abs(aligned.minX - 12) < 0.5, "the source's alignment of the paragraph stands: \(aligned)")
         let inline = try await picture(#"<p>圖在文字裡<img src="https://\#(Self.host)/plates/c.png">。</p>"#)
         #expect(inline.minX > 12 + 34, "a picture in a line of text stays in it: \(inline)")
+    }
+
+    // MARK: - Title designs
+
+    @Test("進階樣式 design: drawn in a picture the title starts with, the title's text kept and taking no room")
+    func titleDesign() async throws {
+        func designed(bottom: CGFloat, spacing: CGFloat = 6,
+                      _ configure: (inout ReaderRenderSettings) -> Void = { _ in })
+            async throws -> (OnlineBrowserLayoutResourceAdapter, BrowserChapterLayout) {
+            var settings = Self.settings(paragraphSpacing: spacing)
+            settings.chapterTitleStyle.advancedCSSEnabled = true
+            settings.chapterTitleStyle.design = .default
+            settings.chapterTitleStyle.topSpacing = 16
+            settings.chapterTitleStyle.bottomSpacing = bottom
+            configure(&settings)
+            let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>正文。</p>", title: "第1章 出發")])
+            let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+            let engine = await makeEngine(adapter, settings: settings)
+            defer { engine.cancelPendingWork() }
+            return (adapter, try #require(engine.testLayout(for: 0)))
+        }
+        func art(_ layout: BrowserChapterLayout) throws -> ImageFragment {
+            try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages)
+                .first { $0.source == BrowserAddedPicture.chapterTitleName })
+        }
+        func text(_ string: String, in layout: BrowserChapterLayout) throws -> TextFragment {
+            let range = (layout.sourceText as NSString).range(of: string)
+            return try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+                .first { NSIntersectionRange($0.sourceRange, range).length > 0 })
+        }
+
+        let (adapter, layout) = try await designed(bottom: 24)
+        #expect(layout.sourceText.hasPrefix("第1章 出發"), "the title's text is the chapter's: \(layout.sourceText)")
+        let picture = try art(layout)
+        #expect(picture.isAddedContent && picture.image is ChapterTitleArtImage)
+        // The page is 300pt wide, its column 276pt between margins of 12; the design is 112 high.
+        #expect(abs(picture.documentRect.width - 276) < 0.5 && abs(picture.documentRect.height - 112) < 0.5,
+                "\(picture.documentRect)")
+        #expect(abs(picture.documentRect.minY - 16) < 0.5, "上距 above it: \(picture.documentRect)")
+        let hidden = try text("出發", in: layout)
+        #expect(hidden.documentRect.height < 2 && hidden.color.cgColor.alpha == 0, "\(hidden.documentRect)")
+        #expect(adapter.drawsInThemeColors(forChapter: 0))
+
+        func under(_ layout: BrowserChapterLayout) throws -> CGFloat {
+            try text("正文", in: layout).documentRect.minY - art(layout).documentRect.maxY
+        }
+        let gap = try under(layout)
+        #expect(abs(try under(try await designed(bottom: 74).1) - gap - 50) < 0.5, "下距 under it")
+        #expect(abs(try under(try await designed(bottom: 24, spacing: 20).1) - gap) < 0.5, "段距 does not reach it")
+
+        // The picture paints the design, not its one transparent pixel.
+        let image = try #require(picture.image)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let drawn = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
+        let pixels = try #require(drawn.cgImage?.dataProvider?.data as Data?)
+        #expect(stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] > 0 }, "something is drawn")
+    }
+
+    @Test("進階樣式 design that does not draw leaves the title plain")
+    func titleDesignThatDoesNotDraw() async throws {
+        var settings = Self.settings()
+        settings.chapterTitleStyle.advancedCSSEnabled = true
+        var design = ChapterTitleDesign.default
+        design.version = ChapterTitleDesign.currentVersion + 1
+        settings.chapterTitleStyle.design = design
+        let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>正文。</p>", title: "第1章 出發")])
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = await makeEngine(adapter, settings: settings)
+        defer { engine.cancelPendingWork() }
+        let layout = try #require(engine.testLayout(for: 0))
+        #expect(!BrowserLayoutTestSupport.allImageFragments(layout.pages)
+            .contains { $0.source == BrowserAddedPicture.chapterTitleName })
+        let range = (layout.sourceText as NSString).range(of: "出發")
+        let title = try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+            .first { NSIntersectionRange($0.sourceRange, range).length > 0 })
+        #expect(abs(title.font.pointSize - settings.chapterTitleStyle.size) < 0.5)
+    }
+
+    @Test("進階樣式 template: a theme change lays the title out again in the template's dark version")
+    func titleTemplateFollowsTheTheme() async throws {
+        var settings = Self.settings()
+        settings.chapterTitleStyle.advancedCSSEnabled = true
+        settings.chapterTitleStyle = settings.chapterTitleStyle.sanitized()
+        let chapters = StubOnlineChapters(["第1章 出發": Self.cached("<p>正文。</p>", title: "第1章 出發")])
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = await makeEngine(adapter, settings: settings)
+        defer { engine.cancelPendingWork() }
+        func nameColor() throws -> [Int]? {
+            let layout = try #require(engine.testLayout(for: 0))
+            let range = (layout.sourceText as NSString).range(of: "出發")
+            let name = try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+                .first { NSIntersectionRange($0.sourceRange, range).length > 0 })
+            return name.color.cgColor.components?.prefix(3).map { Int(($0 * 255).rounded()) }
+        }
+        #expect(adapter.drawsInThemeColors(forChapter: 0))
+        #expect(try nameColor() == [0x1C, 0x1C, 0x1E])
+
+        var night = settings
+        night.textColor = .white
+        night.backgroundColor = .black
+        engine.updateRenderSettings(night)
+        engine.applyThemeChange(textColor: .white, backgroundColor: .black)
+        await engine.refreshAppearanceRelayoutIfNeeded()
+        #expect(try nameColor() == [0xF2, 0xF2, 0xF7], "the dark template")
     }
 
     @Test("a 段評 is drawn at the reading size, and drawn again in a new theme's colours")

@@ -28,6 +28,15 @@ enum ReaderChapterTitleStyleSheet {
     static let separatorClass = "yd-title-separator"
     static let nameClass = "yd-title-name"
 
+    /// The class of a title set from a 進階樣式 template (`ChapterTitleArt.template`): the
+    /// template's own HTML, its 1em the title's 大小, as the legacy engine set it.
+    static let templateClass = "yd-chapter-title-template"
+    /// The class of a title drawn from a design of layers (`ChapterTitleArt.design`): its text
+    /// stays the chapter's and shows nothing, and the design is the picture of `artClass` it
+    /// starts with.
+    static let designedClass = "yd-chapter-title-designed"
+    static let artClass = "yd-chapter-title-art"
+
     /// Nil while the book's titles are left alone.
     static func css(for settings: ReaderRenderSettings) -> String? {
         let style = settings.chapterTitleStyle
@@ -56,12 +65,19 @@ enum ReaderChapterTitleStyleSheet {
     /// - 拆分標題: the number on a line of its own at 數字大小, size × 0.1 above the name, in its
     ///   own font (`numberFontFamily`); what stood between the two is not shown.
     ///
-    /// 進階樣式 (a designed title) is not drawn here: the title stays plain until the host draws
-    /// designs for this engine.
+    /// 進階樣式 (`ChapterTitleArt`), whichever the chapter's text stage wrote:
+    /// - a template: 上距 and 下距 as above, its 1em 大小, no 段首縮排, and between its own blocks
+    ///   only the template's margins, as the legacy engine set one with no 段距. The text stage
+    ///   puts the template in a block of its own inside the title, so 段距 always falls on a
+    ///   block inside it, which takes it back, whether the template is lines of text or blocks;
+    ///   the title's own 下距 then collapses with that margin.
+    /// - a design: the picture first, on a block of its own; the title's text at no size and no
+    ///   line height, drawn in no colour, so the title takes the picture's room and nothing more.
     static func readerTitleCSS(for settings: ReaderRenderSettings) -> String {
         let style = settings.chapterTitleStyle
         let title = "h1.\(titleClass)"
-        guard style.visible else { return "\(title) { display: none !important; }" }
+        let template = "div.\(templateClass)"
+        guard style.visible else { return "\(title), \(template) { display: none !important; }" }
         let paragraphSpacing = max(0, settings.paragraphSpacing)
         let alignment = switch style.alignment {
         case .left: "start"
@@ -93,6 +109,21 @@ enum ReaderChapterTitleStyleSheet {
             ]))
             rules.append("\(title) .\(separatorClass) " + block(["display: none"]))
         }
+        rules.append("\(template) " + block([
+            "display: block",
+            "font-size: \(ReaderStyleSheet.number(style.size))px",
+            "text-indent: 0",
+            "margin-block-start: \(ReaderStyleSheet.number(style.topSpacing))px",
+            "margin-block-end: \(ReaderStyleSheet.number(style.bottomSpacing))px",
+            "margin-inline: 0",
+            "padding: 0",
+        ]))
+        // Not important: a margin the template sets on its own element stands.
+        rules.append("\(template) * { margin-block-end: \(ReaderStyleSheet.number(-paragraphSpacing))px; }")
+        let designed = "\(title).\(designedClass)"
+        rules.append("\(designed) " + block(["font-size: 1px", "line-height: 0", "color: rgba(0, 0, 0, 0)"]))
+        rules.append("\(designed) .\(numberClass) " + block(["display: inline", "font-size: 1px", "margin: 0"]))
+        rules.append("\(designed) img.\(artClass) " + block(["display: block", "margin: 0"]))
         return rules.joined(separator: "\n")
     }
 

@@ -34,9 +34,10 @@ enum OnlineChapterHTML {
     /// `body` with `title`, `conversion` and `rules` applied, as the HTML the package reads.
     /// Throws when the HTML cannot be read, as the package would on the same HTML.
     /// `bubbleWidthEm`: 氣泡大小, the width of a 段評 bubble in ems, written into the chapter.
+    /// `titleArt`: the title's 進階樣式, nil for the plain title (`ChapterTitleArt.resolve`).
     nonisolated static func prepared(
         _ body: ChapterRenderBody, title: String, conversion: TextConversion, rules: [ReplaceRule],
-        bubbleWidthEm: CGFloat = BrowserAddedPicture.bubbleWidthEm
+        bubbleWidthEm: CGFloat = BrowserAddedPicture.bubbleWidthEm, titleArt: ChapterTitleArt? = nil
     ) throws -> Prepared {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let html: String
@@ -54,7 +55,7 @@ enum OnlineChapterHTML {
         document.outputSettings().prettyPrint(pretty: false)
         guard let root = document.body() else { return Prepared(html: html, pictures: [:]) }
 
-        let heading = try placeTitle(trimmedTitle, in: root, document: document)
+        let heading = try placeTitle(trimmedTitle, art: titleArt, in: root, document: document)
         try stripLeadingWhitespace(under: root)
         if conversion != .original { convert(under: root, to: conversion) }
         if !rules.isEmpty {
@@ -62,7 +63,10 @@ enum OnlineChapterHTML {
             for rule in rules { try apply(rule, under: root, skipping: heading) }
             for placeholder in placeholders where placeholder.parent() != nil { try placeholder.remove() }
         }
-        let pictures = try addReviewPictures(under: root, bubbleWidthEm: bubbleWidthEm)
+        var pictures = try addReviewPictures(under: root, bubbleWidthEm: bubbleWidthEm)
+        if heading != nil, titleArt == .design {
+            pictures[BrowserAddedPicture.chapterTitleName] = .chapterTitle(trimmedTitle)
+        }
         try markStandalonePictures(under: root)
         return Prepared(html: try document.outerHtml(), pictures: pictures)
     }
@@ -196,11 +200,42 @@ enum OnlineChapterHTML {
     /// text is the title's (whitespace aside), its pictures kept after the title's text, as the
     /// legacy builder's `OnlineChapterTitleDeduplicator`; otherwise the heading goes before
     /// everything else.
-    private static func placeTitle(_ title: String, in root: Element, document: Document) throws -> Element? {
+    ///
+    /// With a 進階樣式 template the title is the template, filled in (`templateClass`); with a
+    /// design, the heading starts with the picture the design is drawn in (`artClass`).
+    private static func placeTitle(_ title: String, art: ChapterTitleArt?, in root: Element,
+                                   document: Document) throws -> Element? {
         guard !title.isEmpty else { return nil }
-        let heading = try document.createElement("h1")
         typealias Sheet = ReaderChapterTitleStyleSheet
-        try heading.addClass(Sheet.titleClass)
+        let heading: Element
+        if case .template(let template) = art {
+            heading = try document.createElement("div").addClass(Sheet.templateClass)
+            // In a block of its own, for the title's 段距 (`ReaderChapterTitleStyleSheet`).
+            try heading.appendElement("div").html(ChapterTitleArt.filled(template, title: title))
+        } else {
+            heading = try document.createElement("h1").addClass(Sheet.titleClass)
+            try writeTitle(title, into: heading, document: document)
+            if art == .design {
+                try heading.addClass(Sheet.designedClass)
+                let picture = try document.createElement("img").addClass(Sheet.artClass)
+                try picture.attr("src", BrowserAddedPicture.chapterTitleName)
+                try picture.attr(BrowserAddedContent.attributeName, "")
+                try heading.prependChild(picture)
+            }
+        }
+        if let source = firstLeafBlock(in: root, depth: 0), titleKey(of: source) == titleKey(title) {
+            for picture in pictures(of: source) { try heading.appendChild(picture) }
+            try source.replaceWith(heading)
+        } else {
+            try root.prependChild(heading)
+        }
+        return heading
+    }
+
+    /// The title's text as the heading holds it: its number and its name marked as both when it
+    /// has both.
+    private static func writeTitle(_ title: String, into heading: Element, document: Document) throws {
+        typealias Sheet = ReaderChapterTitleStyleSheet
         if let parts = splitTitle(title) {
             try heading.appendChild(try document.createElement("span").addClass(Sheet.numberClass).appendText(parts.number))
             if !parts.separator.isEmpty {
@@ -211,13 +246,6 @@ enum OnlineChapterHTML {
         } else {
             try heading.appendText(title)
         }
-        if let source = firstLeafBlock(in: root, depth: 0), titleKey(of: source) == titleKey(title) {
-            for picture in pictures(of: source) { try heading.appendChild(picture) }
-            try source.replaceWith(heading)
-        } else {
-            try root.prependChild(heading)
-        }
-        return heading
     }
 
     // A title with a number and a name is marked up as both, whatever 拆分標題 says: the reader's

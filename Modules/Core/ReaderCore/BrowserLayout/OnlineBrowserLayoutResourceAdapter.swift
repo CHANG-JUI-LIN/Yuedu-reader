@@ -65,6 +65,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         let conversion: TextConversion
         let rules: [RuleKey]
         let bubbleWidthEm: CGFloat
+        let titleArt: ChapterTitleArt?
     }
 
     private struct RuleKey: Equatable {
@@ -144,7 +145,8 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         let rules = self.rules(replaceRuleScopeURL)
         let inputs = PreparationInputs(
             payload: payload, conversion: current?.textConversion ?? .original,
-            rules: rules.map(RuleKey.init), bubbleWidthEm: BrowserAddedPicture.bubbleWidthEm
+            rules: rules.map(RuleKey.init), bubbleWidthEm: BrowserAddedPicture.bubbleWidthEm,
+            titleArt: await titleArt(for: payload.title, settings: current)
         )
         if let cached = prepared[index], cached.inputs == inputs {
             remember(index)
@@ -152,7 +154,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         }
         let result = try await Self.prepare(
             payload.body, title: payload.title, conversion: inputs.conversion, rules: rules,
-            bubbleWidthEm: inputs.bubbleWidthEm, spine: index
+            bubbleWidthEm: inputs.bubbleWidthEm, titleArt: inputs.titleArt, spine: index
         )
         testPreparationCounts[index, default: 0] += 1
         let pictures = (prepared[index]?.pictures ?? [:]).merging(result.pictures) { _, new in new }
@@ -166,12 +168,32 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
     @concurrent
     private nonisolated static func prepare(
         _ body: ChapterRenderBody, title: String, conversion: TextConversion, rules: [ReplaceRule],
-        bubbleWidthEm: CGFloat, spine: Int
+        bubbleWidthEm: CGFloat, titleArt: ChapterTitleArt?, spine: Int
     ) async throws -> OnlineChapterHTML.Prepared {
         try SourcePerfTrace.span("online.chapterText", "spine=\(spine) bytes=\(body.byteCount) rules=\(rules.count)") {
             try OnlineChapterHTML.prepared(
-                body, title: title, conversion: conversion, rules: rules, bubbleWidthEm: bubbleWidthEm
+                body, title: title, conversion: conversion, rules: rules, bubbleWidthEm: bubbleWidthEm,
+                titleArt: titleArt
             )
+        }
+    }
+
+    /// The title's 進階樣式 for the chapter titled `title`. A design that does not draw (an
+    /// asset gone, a version this build does not read) leaves the title plain, as the legacy
+    /// engine set it (`ChapterTitleAttributedBuilder.append`): the design is drawn when the
+    /// chapter is laid out, and a heading that kept its text hidden would show nothing.
+    private func titleArt(for title: String, settings: ReaderRenderSettings?) async -> ChapterTitleArt? {
+        guard let settings, let art = ChapterTitleArt.resolve(settings) else { return nil }
+        guard art == .design else { return art }
+        let converted = title.converted(to: settings.textConversion)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            _ = try await ChapterTitleArt.plan(title: converted, settings: settings, renderWidth: 1)
+            return art
+        } catch {
+            AppLogger.render("Chapter title design does not draw; the title is plain",
+                             context: ["error": String(describing: error), "title": converted])
+            return nil
         }
     }
 
@@ -185,11 +207,13 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         }
     }
 
-    /// True when a picture of the chapter is drawn in the theme's colours: a 段評 bubble, or a
-    /// review card the image loader draws for the page (`ReviewCardRaster`).
+    /// True when a picture of the chapter is drawn in the theme's colours: a 段評 bubble, a
+    /// review card the image loader draws for the page (`ReviewCardRaster`) or the title's
+    /// design; or when its title is a template, whose light or dark version the page picks.
     func drawsInThemeColors(forChapter index: Int) -> Bool {
         guard let chapter = prepared[index] else { return false }
         return !chapter.pictures.isEmpty || chapter.html.contains(OnlineChapterHTML.reviewImageClass)
+            || chapter.inputs.titleArt != nil
     }
 
     // MARK: - CSS and fonts

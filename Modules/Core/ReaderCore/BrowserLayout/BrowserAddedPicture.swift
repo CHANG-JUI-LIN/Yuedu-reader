@@ -16,9 +16,14 @@ enum BrowserAddedPicture: Equatable {
     /// A source's picture drawn at the text's size (Legado `style:"text"`), `widthEm` wide: a
     /// bubble the reader recognises is drawn by its 段評氣泡 settings, any other picture as it is.
     case sourceBubble(source: String, widthEm: CGFloat)
+    /// The chapter's title, as the reader's 進階樣式 design draws it (`ChapterTitleArt.design`).
+    case chapterTitle(String)
 
     /// Sources of added pictures: no publication resource has this scheme.
     nonisolated static let scheme = "yd-added"
+
+    /// The name a chapter's title design is drawn under: one to a chapter.
+    nonisolated static let chapterTitleName = "\(scheme):chapter-title"
 
     /// The name a bubble is drawn under: two paragraphs share one only when they would draw the same.
     nonisolated static func bubbleName(count: String, traits: CommentBubbleTraits) -> String {
@@ -95,6 +100,17 @@ enum BrowserAddedPicture: Equatable {
                 drawn = await load(source)
             }
             return drawn.flatMap { Self.centredOnText($0, widthEm: widthEm) }
+        case .chapterTitle(let title):
+            let converted = title.converted(to: settings.textConversion)
+            do {
+                let plan = try await ChapterTitleArt.plan(title: converted, settings: settings,
+                                                          renderWidth: max(1, renderWidth))
+                return ChapterTitleArtImage(plan: plan, writingMode: settings.writingMode)
+            } catch {
+                AppLogger.render("Chapter title design not drawn",
+                                 context: ["error": String(describing: error), "title": converted])
+                return nil
+            }
         }
     }
 

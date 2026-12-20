@@ -208,7 +208,7 @@ struct OnlineChapterEngineTests {
         configure(&settings)
         let cached = #"<article id="reader-content">\#(body)</article>"#
         let html = try OnlineChapterHTML.prepared(.html(cached), title: title, conversion: settings.textConversion,
-                                                  rules: rules).html
+                                                  rules: rules, titleArt: ChapterTitleArt.resolve(settings)).html
         let resource = MockBrowserLayoutResource(chapters: [.init(title: title, href: "c.xhtml", html: html, css: css)])
         resource.preparesChapterText = true
         let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
@@ -286,6 +286,63 @@ struct OnlineChapterEngineTests {
         #expect(whole.sourceText.hasPrefix("第1章　出發"))
     }
 
+    /// 進階樣式 switched on with no design made: the default template (簡約置中), as the
+    /// built-in presets are templates too.
+    private static func templated(_ settings: inout ReaderRenderSettings, size: CGFloat = 30, bottom: CGFloat = 24) {
+        settings.chapterTitleStyle.advancedCSSEnabled = true
+        settings.chapterTitleStyle.size = size
+        settings.chapterTitleStyle.bottomSpacing = bottom
+        settings.chapterTitleStyle = settings.chapterTitleStyle.sanitized()
+    }
+
+    @Test("進階樣式 template: the template is the title, its 1em 大小, in the page's light or dark version")
+    func titleTemplate() async throws {
+        let layout = try await layout("<p>正文。</p>", title: "第1章 出發") { Self.templated(&$0) }
+        #expect(layout.sourceText.hasPrefix("第1章出發正文"), "\(layout.sourceText)")
+        let number = try Self.fragment("第1章", in: layout)
+        let name = try Self.fragment("出發", in: layout)
+        #expect(abs(number.font.pointSize - 16.5) < 0.5, "0.55em of 30")
+        #expect(abs(name.font.pointSize - 30) < 0.5)
+        #expect(name.font.fontDescriptor.symbolicTraits.contains(.traitBold))
+        #expect(abs(name.documentRect.rawValue.midX - 138) < 1, "centred in the 276pt column: \(name.documentRect)")
+        #expect(name.color.cgColor.components?.prefix(3).map { Int(($0 * 255).rounded()) } == [0x1C, 0x1C, 0x1E])
+        let night = try await self.layout("<p>正文。</p>", title: "第1章 出發") {
+            Self.templated(&$0)
+            $0.backgroundColor = .black
+            $0.textColor = .white
+        }
+        #expect(try Self.fragment("出發", in: night).color.cgColor.components?.prefix(3)
+            .map { Int(($0 * 255).rounded()) } == [0xF2, 0xF2, 0xF7], "the dark template on a dark page")
+        // A template the title editor does not read leaves the title plain.
+        let unread = try await self.layout("<p>正文。</p>", title: "第1章 出發") {
+            Self.templated(&$0)
+            $0.chapterTitleStyle.design?.legacySource = .init(light: "<b>{name}</b>", dark: "<b>{name}</b>")
+        }
+        #expect(unread.sourceText.hasPrefix("第1章 出發"))
+        #expect(abs(try Self.fragment("出發", in: unread).font.pointSize - 30) < 0.5)
+    }
+
+    @Test("進階樣式 template: 上距 and 下距 around it, 段距 neither inside it nor under it")
+    func titleTemplateSpacing() async throws {
+        func templated(_ spacing: CGFloat, bottom: CGFloat) async throws -> BrowserChapterLayout {
+            try await layout("<p>正文。</p>", title: "第1章 出發", paragraphSpacing: spacing) {
+                Self.templated(&$0, bottom: bottom)
+                $0.chapterTitleStyle.topSpacing = 30
+            }
+        }
+        func gaps(_ layout: BrowserChapterLayout) throws -> (inside: CGFloat, under: CGFloat) {
+            let number = try Self.fragment("第1章", in: layout)
+            let name = try Self.fragment("出發", in: layout)
+            return (name.baselineY - number.baselineY, try Self.fragment("正文", in: layout).baselineY - name.baselineY)
+        }
+        let plain = try await templated(0, bottom: 10)
+        #expect(try Self.fragment("第1章", in: plain).documentRect.minY > 30 - 0.5, "上距 above the template")
+        let spaced = try await templated(20, bottom: 10)
+        #expect(abs(try gaps(spaced).inside - gaps(plain).inside) < 0.5, "段距 does not reach inside the template")
+        #expect(abs(try gaps(spaced).under - gaps(plain).under) < 0.5, "段距 does not reach the gap under it")
+        #expect(abs(try gaps(try await templated(0, bottom: 60)).under - gaps(plain).under - 50) < 0.5)
+    }
+
     @Test("字重 of the title sets the title, not the body")
     func titleWeight() async throws {
         let layout = try await layout("<p>正文。</p>") {
@@ -310,6 +367,36 @@ struct OnlineChapterEngineTests {
         #expect(tightAdvance < 17 * 1.4 + 1, "and nothing else: \(tightAdvance)")
         let unindented = try await self.layout("<p>第一段。</p>", css: ["p { text-indent: 0 }"])
         #expect(abs(try Self.fragment("第一段", in: unindented).documentRect.minX) < 0.5, "the source's own wins")
+    }
+
+    @Test("進階樣式 in the text stage: a template is the title, filled in; a design starts the heading with its picture")
+    func titleArtInTheText() throws {
+        let body = ChapterRenderBody.html(#"<article id="reader-content"><p>出發了。</p></article>"#)
+        let template = try OnlineChapterHTML.prepared(
+            body, title: "第1章 出發", conversion: .original,
+            rules: [ReplaceRule(name: "t", pattern: "出發", replacement: "回來", isRegex: false, sortOrder: 1)],
+            titleArt: .template(#"<div style="color:#111">{number}</div><div>— {name} —</div>"#))
+        let document = try SwiftSoup.parse(template.html)
+        let title = try #require(try document.select("div.\(ReaderChapterTitleStyleSheet.templateClass)").first())
+        #expect(try title.child(0).children().map { try $0.text() } == ["第1章", "— 出發 —"],
+                "filled in, and the rules leave it")
+        #expect(try document.select("h1").isEmpty())
+        #expect(try document.select("p").text() == "回來了。")
+        #expect(template.pictures.isEmpty)
+
+        let escaped = try OnlineChapterHTML.prepared(body, title: "第1章 <b>&", conversion: .original, rules: [],
+                                                     titleArt: .template("<div>{name}</div>"))
+        #expect(try SwiftSoup.parse(escaped.html).select("div.\(ReaderChapterTitleStyleSheet.templateClass) b").isEmpty())
+
+        let design = try OnlineChapterHTML.prepared(body, title: "第1章 出發", conversion: .original, rules: [],
+                                                    titleArt: .design)
+        let heading = try #require(try SwiftSoup.parse(design.html).select("h1").first())
+        #expect(heading.hasClass(ReaderChapterTitleStyleSheet.designedClass))
+        let picture = try #require(heading.children().first())
+        #expect(picture.tagName() == "img" && picture.hasAttr(BrowserAddedContent.attributeName))
+        #expect(try picture.attr("src") == BrowserAddedPicture.chapterTitleName)
+        #expect(try heading.text() == "第1章 出發", "the title's text stays the chapter's")
+        #expect(design.pictures == [BrowserAddedPicture.chapterTitleName: .chapterTitle("第1章 出發")])
     }
 
     @Test("a picture alone in its block marks the block; one in a line of text, a 段評 or a list item does not")
