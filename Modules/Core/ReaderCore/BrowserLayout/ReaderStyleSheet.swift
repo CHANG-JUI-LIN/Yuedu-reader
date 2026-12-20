@@ -19,39 +19,46 @@ enum ReaderStyleSheet {
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    /// The reader's defaults for a chapter of its own, before every sheet of the chapter's, so
-    /// what the source declares wins (「所有样式都要遵守书源」): the legacy engine's defaults for
-    /// one (`HTMLAttributedStringBuilder.defaultStyles`). 段首縮排 on the root, inherited by
-    /// every paragraph the source does not indent itself; a `<p>` with no margins, so only the
-    /// reader's 段距 separates paragraphs, where the engine's own defaults add WebKit's 1em; and
-    /// a body with none of WebKit's 8px around the text.
+    /// The class a chapter's text stage gives a block that holds a picture and nothing else, and
+    /// a picture standing in the body itself (`OnlineChapterHTML`): the defaults centre it there,
+    /// as the legacy builder centred an image-only block (`centerStandaloneImages`) and Legado
+    /// centres a picture on its own line. Every rule of the source still wins.
+    static let standalonePictureClass = "yd-standalone-image"
+
+    /// The reader's defaults for a chapter of its own, as the user sheet
+    /// (`CSSFrontendInput.userStylesheet`, the CSS user origin), so every rule of the source's
+    /// wins, even a `*` rule (「所有样式都要遵守书源」): the legacy engine's defaults for one
+    /// (`HTMLAttributedStringBuilder.defaultStyles`). 段首縮排 on the root, inherited by every
+    /// paragraph the source does not indent itself; a `<p>` with no margins, so only the reader's
+    /// 段距 separates paragraphs, where the engine's own defaults add WebKit's 1em; a body with
+    /// none of WebKit's 8px around the text; and a picture on its own centred and not indented
+    /// (`standalonePictureClass`).
     static func defaultsCSS(for settings: ReaderRenderSettings) -> String {
-        """
+        let standalone = standalonePictureClass
+        return """
         html { text-indent: \(number(settings.firstLineIndentEm))em; }
         body { margin: 0; }
         p { margin-block-start: 0; margin-block-end: 0; }
+        .\(standalone) { text-align: center; text-indent: 0; }
+        img.\(standalone), svg.\(standalone) { display: block; margin-left: auto; margin-right: auto; }
         """
     }
 
     /// `input` with the reader's sheet after every sheet of the book's, and for a chapter of
-    /// the reader's own its defaults before them.
+    /// the reader's own its defaults as the user sheet.
     static func applying(to input: CSSFrontendInput, settings: ReaderRenderSettings,
                          readerChapters: Bool = false) -> CSSFrontendInput {
+        let userStylesheet = readerChapters ? defaultsCSS(for: settings) : input.userStylesheet
         var stylesheets = input.stylesheets
-        if readerChapters {
-            let firstOrder = stylesheets.map(\.sourceOrder).min() ?? 0
-            let firstCompatibilityOrder = stylesheets.compactMap(\.currentCompatibilityOrder).min() ?? 0
-            stylesheets.insert(sheet(defaultsCSS(for: settings), order: firstOrder - 1,
-                                     compatibilityOrder: firstCompatibilityOrder - 1, nodeOrdinal: Int.min), at: 0)
-        }
         if let css = css(for: settings, readerChapters: readerChapters) {
             let lastOrder = stylesheets.map(\.sourceOrder).max() ?? -1
             let lastCompatibilityOrder = stylesheets.compactMap(\.currentCompatibilityOrder).max() ?? -1
             stylesheets.append(sheet(css, order: lastOrder + 1, compatibilityOrder: lastCompatibilityOrder + 1,
                                      nodeOrdinal: Int.max))
         }
-        guard stylesheets.count != input.stylesheets.count else { return input }
-        return CSSFrontendInput(html: input.html, stylesheets: stylesheets, diagnostics: input.diagnostics)
+        guard stylesheets.count != input.stylesheets.count || userStylesheet != input.userStylesheet else { return input }
+        return CSSFrontendInput(html: input.html, stylesheets: stylesheets, diagnostics: input.diagnostics,
+                                userStylesheet: userStylesheet)
     }
 
     private static func sheet(_ css: String, order: Int, compatibilityOrder: Int, nodeOrdinal: Int) -> AuthorStylesheet {

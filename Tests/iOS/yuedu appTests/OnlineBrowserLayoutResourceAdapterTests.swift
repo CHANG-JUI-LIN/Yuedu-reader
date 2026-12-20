@@ -181,6 +181,30 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect(AdapterImageURLProtocol.requests.map(\.url) == ["https://\(Self.host)/book/img/9.png"])
     }
 
+    @Test("a picture alone in its paragraph stands centred, unless the source aligns the paragraph itself")
+    func standalonePictureCentres() async throws {
+        func picture(_ content: String, style: String = "") async throws -> CGRect {
+            AdapterImageURLProtocol.reset(body: Self.pngData())
+            let html = Self.cached(content, title: "第1章")
+                .replacingOccurrences(of: "</head>", with: style.isEmpty ? "</head>" : "<style>\(style)</style></head>")
+            let chapters = StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL)
+            let adapter = OnlineBrowserLayoutResourceAdapter(
+                provider: chapters, imageSession: AdapterImageURLProtocol.session, rules: { _ in [] })
+            let engine = await makeEngine(adapter)
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            return try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages).first).rect.rawValue
+        }
+        // The page is 300pt wide, its column 276pt between margins of 12.
+        let plate = #"<p><img src="https://\#(Self.host)/plates/c.png"></p>"#
+        let centred = try await picture("<p>上一段。</p>\(plate)<p>下一段。</p>")
+        #expect(abs(centred.midX - 150) < 0.5, "the middle of the column: \(centred)")
+        let aligned = try await picture("<p>上一段。</p>\(plate)", style: "p { text-align: left }")
+        #expect(abs(aligned.minX - 12) < 0.5, "the source's alignment of the paragraph stands: \(aligned)")
+        let inline = try await picture(#"<p>圖在文字裡<img src="https://\#(Self.host)/plates/c.png">。</p>"#)
+        #expect(inline.minX > 12 + 34, "a picture in a line of text stays in it: \(inline)")
+    }
+
     @Test("a 段評 is drawn at the reading size, and drawn again in a new theme's colours")
     func reviewBubbleFollowsTheTheme() async throws {
         let chapters = StubOnlineChapters([

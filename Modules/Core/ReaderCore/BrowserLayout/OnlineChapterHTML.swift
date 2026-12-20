@@ -63,7 +63,60 @@ enum OnlineChapterHTML {
             for placeholder in placeholders where placeholder.parent() != nil { try placeholder.remove() }
         }
         let pictures = try addReviewPictures(under: root, bubbleWidthEm: bubbleWidthEm)
+        try markStandalonePictures(under: root)
         return Prepared(html: try document.outerHtml(), pictures: pictures)
+    }
+
+    // MARK: - Pictures on their own
+
+    /// The class of a block that holds a picture and nothing else, and of a picture standing in
+    /// the body itself (`ReaderStyleSheet.standalonePictureClass`).
+    static let standalonePictureClass = ReaderStyleSheet.standalonePictureClass
+
+    /// The blocks the legacy builder laid out as an image-only block (`renderBlock`): a
+    /// paragraph, a sectioning element, a heading, a blockquote. A list item and a table cell
+    /// it laid out otherwise.
+    private static let pictureHolderTags: Set<String> = [
+        "address", "article", "aside", "blockquote", "div", "figcaption", "figure", "footer", "h1", "h2", "h3",
+        "h4", "h5", "h6", "header", "main", "nav", "p", "section",
+    ]
+
+    /// Marks each picture of the chapter's own that stands alone: the only thing its block holds
+    /// besides blank text and line breaks, through a link or an inline element holding it alone
+    /// (the legacy `singleImagePayload`), its block marked; or standing in the body, itself
+    /// marked. A 段評, an added picture and a `style:"text"` picture keep to their line.
+    private static func markStandalonePictures(under root: Element) throws {
+        // An `<svg>` is one picture to the legacy builder (its `.image(svgContent:)`), as to the package.
+        for image in try root.select("img, svg").array() {
+            guard !image.hasAttr(BrowserAddedContent.attributeName), !image.hasAttr("data-yd-imgstyle"),
+                  reviewAnchor(around: image) == nil else { continue }
+            var held: Element = image
+            while let parent = held.parent() {
+                let tag = parent.tagName().lowercased()
+                if parent === root || tag == "body" {
+                    try image.addClass(standalonePictureClass)
+                    break
+                }
+                guard holdsOnly(held, parent) else { break }
+                if pictureHolderTags.contains(tag) {
+                    try parent.addClass(standalonePictureClass)
+                    break
+                }
+                guard !blockTags.contains(tag) else { break }
+                held = parent
+            }
+        }
+    }
+
+    /// True when `element` is all `parent` shows: its other children are blank text, line
+    /// breaks and comments.
+    private static func holdsOnly(_ element: Element, _ parent: Element) -> Bool {
+        parent.getChildNodes().allSatisfy { node in
+            if node === element { return true }
+            if let text = node as? TextNode { return text.getWholeText().allSatisfy(\.isWhitespace) }
+            if let other = node as? Element { return other.tagName().lowercased() == "br" }
+            return true
+        }
     }
 
     // MARK: - 段評

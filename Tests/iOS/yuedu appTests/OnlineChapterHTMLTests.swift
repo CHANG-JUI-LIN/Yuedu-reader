@@ -1,5 +1,6 @@
 @testable import YueduCoreText
 import Testing
+import SwiftSoup
 import UIKit
 @testable import yuedu_app
 
@@ -309,6 +310,49 @@ struct OnlineChapterEngineTests {
         #expect(tightAdvance < 17 * 1.4 + 1, "and nothing else: \(tightAdvance)")
         let unindented = try await self.layout("<p>第一段。</p>", css: ["p { text-indent: 0 }"])
         #expect(abs(try Self.fragment("第一段", in: unindented).documentRect.minX) < 0.5, "the source's own wins")
+    }
+
+    @Test("a picture alone in its block marks the block; one in a line of text, a 段評 or a list item does not")
+    func standalonePictures() throws {
+        let marked = OnlineChapterHTML.standalonePictureClass
+        func classes(_ content: String) throws -> [String: Bool] {
+            let cached = #"<html><body><article id="reader-content">\#(content)</article></body></html>"#
+            let html = try OnlineChapterHTML.prepared(.html(cached), title: "第1章 出發", conversion: .original,
+                                                      rules: []).html
+            let document = try SwiftSoup.parse(html)
+            var result: [String: Bool] = [:]
+            for element in try document.select("[id]").array() {
+                let id = try element.attr("id")
+                if id != "reader-content" { result[id] = element.hasClass(marked) }
+            }
+            return result
+        }
+        let found = try classes("""
+            <p id="alone"><img src="a.png"></p>
+            <p id="linked"> <a href="x.html"><span><img src="a.png"></span></a><br/></p>
+            <p id="text">圖<img src="a.png"></p>
+            <div id="outer"><p id="inner"><img src="a.png"></p></div>
+            <ul><li id="item"><img src="a.png"></li></ul>
+            <p id="vector"><svg width="10" height="10"></svg></p>
+            <p id="textSized"><img data-yd-imgstyle="text" src="b.png"></p>
+            """)
+        #expect(found == ["alone": true, "linked": true, "text": false, "outer": false, "inner": true,
+                          "item": false, "vector": true, "textSized": false])
+        let bare = try OnlineChapterHTML.prepared(
+            .html(#"<html><body><p>段。</p><img id="bare" src="a.png"><p>段。</p></body></html>"#),
+            title: "", conversion: .original, rules: []).html
+        #expect(try SwiftSoup.parse(bare).getElementById("bare")?.hasClass(marked) == true,
+                "a picture standing in the body is marked itself")
+    }
+
+    @Test("the reader's defaults are the user sheet: a source's * rule wins over them")
+    func defaultsLoseToTheSource() async throws {
+        let layout = try await layout("<p>第一段。</p><p>第二段。</p>", css: ["* { margin-block-start: 20px }"],
+                                      paragraphSpacing: 0)
+        let tight = try await self.layout("<p>第一段。</p><p>第二段。</p>", paragraphSpacing: 0)
+        let advance = try Self.fragment("第二段", in: layout).baselineY - Self.fragment("第一段", in: layout).baselineY
+        let tightAdvance = try Self.fragment("第二段", in: tight).baselineY - Self.fragment("第一段", in: tight).baselineY
+        #expect(abs(advance - tightAdvance - 20) < 0.5, "the source's margin, not the reader's 0: \(advance)")
     }
 
     @Test("繁簡 is written once: a rule after it stands")
