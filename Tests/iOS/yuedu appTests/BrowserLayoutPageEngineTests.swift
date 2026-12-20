@@ -24,6 +24,8 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
     var chapterHTMLReads: [Int: Int] = [:]
     var failChapterCSS: Set<Int> = []
     var preparedFontRequests: [Set<BrowserFontRequest>] = []
+    /// The chapters are the reader's own, as an online chapter is (`OnlineChapterHTML`).
+    var preparesChapterText = false
 
     init(chapters: [Chapter]) {
         self.chapters = chapters

@@ -32,6 +32,10 @@ struct BrowserLayoutConfigInputs: Sendable {
     var centresSinglePage = false
     /// 整章翻譯's translations, read when the chapter is laid out; nil with translation off.
     var translation: BrowserReaderTranslation? = nil
+    /// The chapter's text comes already converted by 繁簡轉換, the reader's replace rules applied
+    /// after it (`BrowserLayoutResourceProviding.preparesChapterText`): converting again could
+    /// undo what a rule wrote.
+    var textIsPrepared = false
 
     func makeConfiguration() -> BrowserLayoutConfig {
         // Use the same reader-font policy as the EPUB builder before shaping.
@@ -39,7 +43,10 @@ struct BrowserLayoutConfigInputs: Sendable {
         let selectedFont = settings.fontPostScriptName
         let publicationResolver = publicationFontResolver
         let bodyWeight = settings.fontWeight
-        let titleFont = settings.chapterTitleStyle.nameFontName()
+        // A title in the font picked for it, else the reader's, at exactly 字重 as the legacy
+        // engine drew one (`UserReaderFontResolver.titleFont`), from this snapshot.
+        let titleFont = settings.chapterTitleStyle.nameFontName() ?? selectedFont
+        let numberFont = settings.chapterTitleStyle.numberFontName() ?? selectedFont
         let titleWeight = settings.chapterTitleStyle.weight
         var configuration = BrowserLayoutConfig(
             renderWidth: contentWidth,
@@ -65,10 +72,15 @@ struct BrowserLayoutConfigInputs: Sendable {
                     return bubbleFont
                 }
                 #endif
-                // A title font the user picked, named by the reader's title sheet
-                // (`ReaderChapterTitleStyleSheet`) at its own weight, as on the legacy engine.
-                if let titleFont, families.first == ReaderChapterTitleStyleSheet.fontFamily {
-                    return UserReaderFontResolver.titleFont(size: size, weight: titleWeight, postScriptName: titleFont)
+                // The title's fonts, named by the reader's title sheet (`ReaderChapterTitleStyleSheet`).
+                switch families.first {
+                case ReaderChapterTitleStyleSheet.fontFamily:
+                    return UserReaderFontResolver.namedFont(size: size, weight: titleWeight.uiFontWeight,
+                                                            postScriptName: titleFont)
+                case ReaderChapterTitleStyleSheet.numberFontFamily:
+                    return UserReaderFontResolver.namedFont(size: size, weight: titleWeight.uiFontWeight,
+                                                            postScriptName: numberFont)
+                default: break
                 }
                 let shiftedWeight = ReaderBodyFontWeight.shifted(weight, body: bodyWeight)
                 return UserReaderFontResolver.epubOverride(postScriptName: selectedFont,
@@ -103,7 +115,7 @@ struct BrowserLayoutConfigInputs: Sendable {
         // 繁簡轉換: the chapter is laid out, searched and read aloud converted. The conversion
         // keeps every character's UTF-16 width, so stored positions hold.
         let conversion = settings.textConversion
-        if conversion != .original {
+        if conversion != .original, !textIsPrepared {
             configuration.textConversion = BrowserTextConversion(identifier: conversion.rawValue) {
                 conversion.apply(to: $0)
             }

@@ -746,10 +746,12 @@ final class BrowserLayoutPageEngine {
         writingMode: ReaderWritingMode,
         scrollSettings: ReaderRenderSettings? = nil, scrollSize: CGSize? = nil) -> BrowserLayoutConfigInputs {
         let settings = scrollSettings ?? self.settings
+        let textIsPrepared = resource.preparesChapterText
         // The same decision the legacy builders reach from their rendered text: what the
         // reader will show, after 繁簡轉換.
+        let sample = CJKTypographyStyleResolver.textSample(fromHTML: html)
         let cjkTypographyStyle = CJKTypographyStyleResolver.shared.style(
-            for: CJKTypographyStyleResolver.textSample(fromHTML: html).converted(to: settings.textConversion),
+            for: textIsPrepared ? sample : sample.converted(to: settings.textConversion),
             book: settings.bookID, conversion: settings.textConversion,
             declaredLanguage: resource.declaredLanguage)
         return BrowserLayoutConfigInputs(
@@ -766,7 +768,8 @@ final class BrowserLayoutPageEngine {
             // A scroll column has no page to sit in the middle of.
             centresSinglePage: scrollSettings == nil
                 && PublicationPageAlignment.centresSinglePage(bodyInlineStyle: bodyInlineStyle),
-            translation: browserTranslation(settings)
+            translation: browserTranslation(settings),
+            textIsPrepared: textIsPrepared
         )
     }
 
@@ -815,7 +818,7 @@ final class BrowserLayoutPageEngine {
     /// read the same sheets.
     private func styleInput(forChapter spineIndex: Int, html: String) async -> CSSFrontendInput {
         let input = await resource.cssFrontendInput(forChapter: spineIndex, html: html)
-        return ReaderStyleSheet.applying(to: input, settings: settings)
+        return ReaderStyleSheet.applying(to: input, settings: settings, readerChapters: resource.preparesChapterText)
     }
 
     private func chapterEvaluation(

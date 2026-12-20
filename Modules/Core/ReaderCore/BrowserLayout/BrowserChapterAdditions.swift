@@ -32,6 +32,7 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
 
     var chapterCount: Int { base.chapterCount }
     var declaredLanguage: String? { base.declaredLanguage }
+    var preparesChapterText: Bool { base.preparesChapterText }
     func chapterTitle(at index: Int) -> String { base.chapterTitle(at: index) }
     func chapterSourceHref(at index: Int) -> String? { base.chapterSourceHref(at: index) }
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment {

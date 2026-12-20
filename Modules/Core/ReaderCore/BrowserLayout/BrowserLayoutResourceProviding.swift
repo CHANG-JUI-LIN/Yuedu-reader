@@ -62,10 +62,16 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     /// The language the publication declares. CJK typography follows the text's own
     /// script and falls back to this only when the text shows none.
     var declaredLanguage: String? { get }
+    /// The chapters' text and titles are the reader's own: the resource has converted 繁簡,
+    /// applied the replace rules and written the chapter's title (`OnlineChapterHTML`), so the
+    /// engine converts nothing again and sets the reader's title and defaults over the source's
+    /// styling (`ReaderStyleSheet`, `readerChapters`). False for a publication's own chapters.
+    var preparesChapterText: Bool { get }
 }
 
 extension BrowserLayoutResourceProviding {
     var declaredLanguage: String? { nil }
+    var preparesChapterText: Bool { false }
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment { media }
     /// Providers without embedded fonts have no asynchronous resources to prepare.
     func prepareFonts(requests: Set<BrowserFontRequest>) async {}
