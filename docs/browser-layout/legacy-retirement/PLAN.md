@@ -206,10 +206,26 @@ YUEDU_DEST="id=C3499039-670D-4829-90E5-37DBC1BBD50F" bash scripts/fidelity/measu
 
 把純文字與 Markdown 逐章轉成 HTML 再交給新引擎，和線上的純文字章節同一條路（第三階段的做法）。
 
+**第四階段的做法（2026-12-21，我和 Gemini 各出一份後合併，advisor 看過）。** 兩份一致的：先 Markdown（小、規則少）再 TXT；每章轉成極簡 HTML，交給 `BrowserLayoutPageEngine`、外面包評論模組（`BrowserChapterAdditions`），同 EPUB 與線上；TXT 不經 SwiftSoup、不經 `OnlineChapterHTML`（純字串轉義）；TXT 索引版本維持 7；`LocalReading` 兩種換算互相清標記要先修；delegate 只給中繼資料、不排任何一章；TXT、Markdown 各一個 `ChapterTextSource`；`loadTXT` 照設定開捲動（`continuousScrolling`）並設 `scrollEngine.browserAutoEngine`。
+採納我的：TXT 索引遷移照紀錄所在的座標重新分章（舊座標的在舊座標上分、標記不改），之後由開書換算和排章搬移處理；Gemini 要一律輸出新引擎座標並在 journal 加欄位，那樣一個換算做兩件事。效能只修量到比舊引擎慢或卡住的。
+advisor 補的：
+- 4-0a 每種換算都從 `reading ?? saved` 帶著另一種標記；兩種順序和各自重跑都要測；位移換算在 `complete()` 之後才跑。
+- `TXTLocationMigration` 傳入標題和段落分隔的長度（舊引擎 1、新引擎 0），同一次重新分章可能兩種座標都看到。
+- 章節 HTML 和預期的原文由同一個函式產生，進版本庫的測試涵蓋 ruby、［＃］、實體字、拿掉的標籤、連續空白與 tab、空章、每種標題樣式。先查 `<rt>` 和摺疊的空白在原文裡怎麼算；算不準就用另一個引擎的 `chapterSource`。
+- 4-0d 在 4-1 之前：暫時的 `BrowserLayoutResourceProviding` 造 30,000 個小章，量引擎啟動、`rebuildOffsets`、內容單位掃描；主要數字是剛匯入到第一頁。
+- 不默默改變的（留到最後問使用者）：Markdown 的標題走完整的章節標題樣式、Markdown 繁簡排在規則前、行內程式碼用 `<code>`。先照舊引擎的輸出。
+- 忠實度的坑：有序清單用 `<li value>` 不用 `<ol start>`；TXT 連續空白和 tab 在 CSS 會摺疊；ruby 的讀音提示可能改變聽書；預覽換最終引擎時畫面上的位置要守住。
+- 還沒核實的：本機的 `.html`（網頁匯入）在哪裡開；改取代規則時本機書會不會重排（含轉接器快取）；`EPUBPageRenderer` 742／827 的建構器會不會真的排章。
+- 對舊建構器的黃金測試第五階段會跟著刪：先把預期字串凍結成字面值，`LegacyOnlineTextTests` 若叫活的建構器也一樣。
+
 | 步驟 | 內容 | 狀態 |
 |---|---|---|
-| 4-1 | Markdown | 還沒做 |
-| 4-2 | TXT：青空文庫的 ruby、兩階段索引、索引遷移不靠舊建構器、大檔量測（先量再做） | 還沒做 |
+| 4-0a | `LocalReading` 同時留 `txtIndex` 和 `offsetSpace`，每種換算保留另一欄 | **完成**（App）。兩種換算都從本機換算（沒有就從紀錄）帶著另一種標記：TXT 重新分章後再搬到新引擎、先搬再重新分章，兩種順序都留著兩個標記，各自重跑是同一個結果，搬過的不再搬（`LegacyOnlinePositionTests`）。TXT 重新分章的換算在搬移之後重跑會回假（位置已經不是它的起點），所以 4-2 接線時位移換算要等索引遷移 `complete()` 之後才跑 |
+| 4-0b | `LegacyOnlineText` 的對齊（Alignment／Cell）抽成共用，純重構 | 還沒做 |
+| 4-0c | 位置與書籤遷移泛化成「每章的舊字串來源」：線上、Markdown、TXT 各一個；`currentOffsetSpace` 每步擴一種 | 還沒做 |
+| 4-0d | 大檔基線（合成內容）：30,000 章與 20 MB TXT 開書到第一頁、翻章、捲動、記憶體；100 KB 單章；舊引擎對新引擎 | 還沒做 |
+| 4-1 | Markdown：`MarkdownChapterHTML`（逐章）＋轉接器＋評論模組；`LegacyMarkdownText`（暫時的黃金測試對 `MarkdownAttributedStringBuilder`）；切路由；`ChapterTextSource` | 還沒做 |
+| 4-2 | TXT：`TXTChapterHTML`（純字串）＋轉接器（預覽文字、記憶體映射）；青空文庫的 ruby；`LegacyTXTText`（黃金測試對 `TXTLazyAttributedStringBuilder`）；索引遷移照紀錄所在的座標換算；預覽和最終兩段都切；`ChapterTextSource`；量到的效能問題 | 還沒做 |
 
 ### 第五階段：刪除
 

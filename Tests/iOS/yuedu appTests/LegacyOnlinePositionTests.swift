@@ -97,6 +97,49 @@ struct LegacyOnlinePositionTests {
                                                         offsetSpace: Self.browserText)), "another place is saved by now")
     }
 
+    @Test("a TXT place's re-split and its move to the browser engine keep each other's stamp, in either order")
+    func conversionsKeepEachOthersStamp() throws {
+        let folder = try Folder()
+        func stamped(_ offset: Int, index: String) throws -> String {
+            let bookId = UUID().uuidString
+            let record = #"{"spineIndex":3,"charOffset":\#(offset),"countsPictures":true,"txtIndex":"\#(index)"}"#
+            try Data(record.utf8).write(to: folder.url.appendingPathComponent("\(bookId).json"))
+            return bookId
+        }
+
+        // Re-split first, then moved.
+        let first = try stamped(120, index: "index-a")
+        let before = try folder.record(first)
+        #expect(try folder.store.convertSavedPosition(for: first, from: Self.place(120), txtIndex: "index-a",
+                                                      to: Self.place(110), txtIndex: "index-b"))
+        #expect(try folder.store.convertSavedPosition(for: first, from: Self.place(120), txtIndex: "index-a",
+                                                      to: Self.place(110), txtIndex: "index-b"), "replayed")
+        #expect(folder.store.offsetSpace(for: first) == nil)
+        #expect(try folder.store.convertSavedPosition(for: first, from: Self.place(110), to: Self.place(97),
+                                                      offsetSpace: Self.browserText))
+        #expect(try folder.store.convertSavedPosition(for: first, from: Self.place(110), to: Self.place(97),
+                                                      offsetSpace: Self.browserText), "replayed")
+        #expect(folder.store.loadSync(for: first) == Self.place(97))
+        #expect(folder.store.txtIndexStamp(for: first) == "index-b", "the move keeps the re-split's index")
+        #expect(folder.store.offsetSpace(for: first) == Self.browserText)
+        #expect(try folder.record(first) == before)
+
+        // Moved first, then re-split in the browser engine's offsets.
+        let second = try stamped(120, index: "index-a")
+        #expect(try folder.store.convertSavedPosition(for: second, from: Self.place(120), to: Self.place(97),
+                                                      offsetSpace: Self.browserText))
+        #expect(folder.store.txtIndexStamp(for: second) == "index-a", "the move keeps the record's index")
+        #expect(try folder.store.convertSavedPosition(for: second, from: Self.place(97), txtIndex: "index-a",
+                                                      to: Self.place(90), txtIndex: "index-b"))
+        #expect(try folder.store.convertSavedPosition(for: second, from: Self.place(97), txtIndex: "index-a",
+                                                      to: Self.place(90), txtIndex: "index-b"), "replayed")
+        #expect(folder.store.loadSync(for: second) == Self.place(90))
+        #expect(folder.store.txtIndexStamp(for: second) == "index-b")
+        #expect(folder.store.offsetSpace(for: second) == Self.browserText, "the re-split keeps the move's stamp")
+        #expect(!(try folder.store.convertSavedPosition(for: second, from: Self.place(97), to: Self.place(80),
+                                                        offsetSpace: Self.browserText)), "moved once")
+    }
+
     @Test("a reader closed before its chapter came leaves the legacy place unstamped")
     func closedBeforeTheChapterCame() async throws {
         let folder = try Folder()

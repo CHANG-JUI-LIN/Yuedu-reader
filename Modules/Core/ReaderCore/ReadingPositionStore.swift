@@ -31,8 +31,8 @@ protocol ReadingPositionStore: AnyObject, Sendable {
     /// they read since (FB-296). False when another place is saved by now: it stays.
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
                               to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool
-    /// The browser engine moved an online book's saved place, unstamped at `original`, to
-    /// `position` in the text `offsetSpace` names. Read as that from here on and not saved
+    /// The browser engine moved a book's saved place, unstamped at `original`, to `position`
+    /// in the text `offsetSpace` names; a TXT place keeps its index stamp. Read as that from here on and not saved
     /// again, as a TXT conversion. False when another place is saved by now: it stays.
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition,
                               to position: CoreTextReadingPosition, offsetSpace: Int) throws -> Bool
@@ -262,9 +262,13 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     fileprivate struct LocalReading: Codable {
         let from: StoredPosition
         let position: CoreTextReadingPosition
-        /// The TXT chapter index the converted place counts in; nil for an online conversion.
+        /// The TXT chapter index the converted place counts in; nil for a book that is not a TXT.
         let txtIndex: String?
-        /// The text an online conversion's place counts in (`OffsetSpace`).
+        /// The text the converted place counts in (`OffsetSpace`); nil for the legacy engine's.
+        /// Each conversion keeps the other's stamp: a TXT book's place is re-split in the index
+        /// and moved to the browser engine's offsets, in either order, and a conversion that
+        /// dropped the other stamp would leave the place read through the wrong index or moved
+        /// a second time.
         var offsetSpace: Int?
     }
 
@@ -314,11 +318,12 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         let reading = localReading(of: data, bookId: bookId)
         let place = reading?.position ?? saved.position
         let space = reading.map(\.offsetSpace) ?? saved.offsetSpace
+        let stamp = reading.map(\.txtIndex) ?? saved.txtIndex
         if place == position, space == offsetSpace { return true }
         guard place == original, space == nil else { return false }
-        try encoder.encode(LocalReading(from: saved, position: position, txtIndex: nil, offsetSpace: offsetSpace))
+        try encoder.encode(LocalReading(from: saved, position: position, txtIndex: stamp, offsetSpace: offsetSpace))
             .write(to: localReadingURL(for: bookId), options: .atomic)
-        AppLogger.cache("[OnlineOffsets] saved position converted bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(original.charOffset)→\(position.charOffset)")
+        AppLogger.cache("[OffsetSpace] saved position converted bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(original.charOffset)→\(position.charOffset)")
         return true
     }
 
@@ -332,11 +337,12 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         let saved = try decoder.decode(StoredPosition.self, from: data)
         let reading = localReading(of: data, bookId: bookId)
         let place = reading?.position ?? saved.position
-        let stamp = reading?.txtIndex ?? saved.txtIndex
+        let stamp = reading.map(\.txtIndex) ?? saved.txtIndex
+        let space = reading.map(\.offsetSpace) ?? saved.offsetSpace
         // Converted already: a commit replayed after an interruption.
         if place == position, stamp == txtIndex { return true }
         guard place == original, stamp == originalStamp else { return false }
-        try encoder.encode(LocalReading(from: saved, position: position, txtIndex: txtIndex))
+        try encoder.encode(LocalReading(from: saved, position: position, txtIndex: txtIndex, offsetSpace: space))
             .write(to: localReadingURL(for: bookId), options: .atomic)
         AppLogger.cache("[TXTIndex] saved position converted bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(position.charOffset)")
         return true
