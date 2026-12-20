@@ -160,9 +160,19 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     /// axis until then, so none is shown, the offset is not read against them, and a chapter
     /// arriving for them is left for the reset to replace.
     private var awaitsAxisReset = false
+    /// A row's identity across geometry commits: its chapter, its place in the chapter, and
+    /// what stands there. A browser tile keeps its cell through new layout snapshots. A chapter
+    /// arriving onto its 載入中 placeholder replaces that row with another kind of cell: kept
+    /// under the same identity, the placeholder's cell stayed in the list under the painted
+    /// text, and VoiceOver read 載入中 over an online chapter in scroll mode.
     private struct ViewportItemID: Hashable {
+        enum Content: Hashable {
+            case loading, failed, legacy, browser
+            var isPlaceholder: Bool { self == .loading || self == .failed }
+        }
         let spine: Int
         let ordinal: Int
+        let content: Content
     }
     private struct ViewportAnchor {
         let spine: Int
@@ -178,7 +188,13 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         return engine.chunks.map { item in
             let ordinal = ordinals[item.chapterIndex, default: 0]
             ordinals[item.chapterIndex] = ordinal + 1
-            return ViewportItemID(spine: item.chapterIndex, ordinal: ordinal)
+            let content: ViewportItemID.Content
+            switch engine.placeholder(ofChapter: item.chapterIndex) {
+            case .loading: content = .loading
+            case .failed: content = .failed
+            case nil: content = item.legacyChunk == nil ? .browser : .legacy
+            }
+            return ViewportItemID(spine: item.chapterIndex, ordinal: ordinal, content: content)
         }
     }
     private var isResolvingViewport = false
@@ -1227,6 +1243,20 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         }
         if hasAppliedReadingPosition, scrollAxis == .vertical,
            let anchor = visibleVerticalAnchor() {
+            if let target = readingPosition, !collectionView.isTracking, !collectionView.isDecelerating,
+               displayedViewportIDs.contains(where: { $0.spine == target.spineIndex && $0.content.isPlaceholder }) {
+                // The reader's chapter stood on its 載入中 placeholder, which holds none of the
+                // chapter's places. Kept by the anchor, the chapter arriving left the reader at
+                // its top, and a neighbour arriving first put the neighbour on screen instead.
+                // The reading position still says where the reader asked to be (a saved place
+                // or a bookmark in a chapter not downloaded yet): put them there.
+                isResolvingViewport = true
+                commitViewportGeometry(cause: "placeholderReplaced")
+                isResolvingViewport = false
+                applyReadingPositionIfPossible(force: true, cause: .chunkInsertion)
+                resolveVisibleViewport()
+                return
+            }
             // A chapter arriving while the finger is moving must preserve the
             // live cell's source position, not the last scroll-end checkpoint.
             // Read the old cell itself: engine indices already include the insertion.

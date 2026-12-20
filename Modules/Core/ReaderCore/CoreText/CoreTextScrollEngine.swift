@@ -815,6 +815,15 @@ final class CoreTextScrollEngine: ObservableObject, ScrollReaderEngine {
 
     // MARK: - Loading placeholder
 
+    enum ChapterPlaceholder { case loading, failed }
+
+    /// What a chapter stands on while it has no content: its 載入中 placeholder, or its
+    /// 章節載入失敗 one. nil for a chapter with its content.
+    func placeholder(ofChapter chapterIndex: Int) -> ChapterPlaceholder? {
+        guard placeholderChapters.contains(chapterIndex) else { return nil }
+        return failedChapters.contains(chapterIndex) ? .failed : .loading
+    }
+
     /// Stands a chapter up as "title + 載入中" while its content is fetched, matching what
     /// paged mode already does with a placeholder page. Without this a chapter whose
     /// content has not arrived contributes zero chunks, so jumping into it — or scrolling
