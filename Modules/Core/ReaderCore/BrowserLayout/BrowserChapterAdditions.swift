@@ -33,6 +33,10 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
     var chapterCount: Int { base.chapterCount }
     var declaredLanguage: String? { base.declaredLanguage }
     var preparesChapterText: Bool { base.preparesChapterText }
+    /// A comment's bubble is drawn in the theme's text colour.
+    func drawsInThemeColors(forChapter index: Int) -> Bool {
+        pictures[index]?.isEmpty == false || base.drawsInThemeColors(forChapter: index)
+    }
     func chapterTitle(at index: Int) -> String { base.chapterTitle(at: index) }
     func chapterSourceHref(at index: Int) -> String? { base.chapterSourceHref(at: index) }
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment {

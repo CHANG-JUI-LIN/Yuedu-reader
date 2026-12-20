@@ -82,7 +82,7 @@ final class BrowserLayoutPageEngine {
     /// formula or svg drawn in the theme's text colour — asks for a layout instead.
     private var appearanceNeedsRelayout = false
     /// Chapters laid out with a picture drawn in the theme's text colour
-    /// (`BrowserExternalRenderRequest.usesThemeTextColor`).
+    /// (`BrowserExternalRenderRequest.usesThemeTextColor`, `drawsInThemeColors`).
     private var themedEmbedSpines: Set<Int> = []
     private var themeTextColor: PlatformColor
     private var themeBackgroundColor: PlatformColor
@@ -547,6 +547,7 @@ final class BrowserLayoutPageEngine {
                 forChapter: spineIndex, html: html, renderWidth: contentWidth
             ))
             guard isCurrentWork(generation) else { return }
+            if resource.drawsInThemeColors(forChapter: spineIndex) { themedEmbedSpines.insert(spineIndex) }
 
             // The configuration is made after the fonts are prepared so its resolver
             // sees them; its cascade inputs are the admission configuration's.

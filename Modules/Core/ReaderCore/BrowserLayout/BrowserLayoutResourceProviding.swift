@@ -67,11 +67,16 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     /// engine converts nothing again and sets the reader's title and defaults over the source's
     /// styling (`ReaderStyleSheet`, `readerChapters`). False for a publication's own chapters.
     var preparesChapterText: Bool { get }
+    /// True when a picture the chapter was last laid out with is drawn in the theme's colours
+    /// (a 段評 bubble, a review card): a theme change lays the chapter out again, where other
+    /// pictures keep the colours they were drawn in.
+    func drawsInThemeColors(forChapter index: Int) -> Bool
 }
 
 extension BrowserLayoutResourceProviding {
     var declaredLanguage: String? { nil }
     var preparesChapterText: Bool { false }
+    func drawsInThemeColors(forChapter index: Int) -> Bool { false }
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment { media }
     /// Providers without embedded fonts have no asynchronous resources to prepare.
     func prepareFonts(requests: Set<BrowserFontRequest>) async {}
