@@ -674,12 +674,12 @@ extension ReadingBook {
 
     /// The offset space this book's reading places and bookmarks are counted in now, stamped on
     /// each one saved or made (`OffsetSpace`): the browser engine's text, for a book whose places
-    /// the legacy engine saved before (an online book, a Markdown one; TXT as it moves, PLAN
+    /// the legacy engine saved before (an online book; a local TXT or Markdown one, PLAN 4-1,
     /// 4-2). Nil for every other book: its offsets never moved engines, or moved by a rule of
     /// their own (an EPUB's pictures, `PictureOffsetMigration`).
     var currentOffsetSpace: Int? {
         if isOnline { return resolvedPipelineKind == .html ? OffsetSpace.browserText : nil }
-        return isMarkdown ? OffsetSpace.browserText : nil
+        return resolvedPipelineKind == .txt ? OffsetSpace.browserText : nil
     }
 
     /// A local Markdown file: read as TXT's kind, laid out from its own sections.

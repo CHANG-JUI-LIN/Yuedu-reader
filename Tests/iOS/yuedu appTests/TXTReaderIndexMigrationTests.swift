@@ -17,6 +17,8 @@ struct TXTReaderIndexMigrationTests {
         var value: CoreTextReadingPosition?
         var failWrites = false
         var stamp: String?
+        /// The text the place counts in (`OffsetSpace`), kept by a TXT conversion.
+        var space: Int?
         var saves = 0
         init(_ position: CoreTextReadingPosition?, stamp: String? = nil) {
             value = position
@@ -31,6 +33,7 @@ struct TXTReaderIndexMigrationTests {
             }
         }
         func txtIndexStamp(for bookId: String) -> String? { lock.withLock { stamp } }
+        func offsetSpace(for bookId: String) -> Int? { lock.withLock { space } }
         func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
                                   to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool {
             try lock.withLock {
@@ -163,6 +166,272 @@ struct TXTReaderIndexMigrationTests {
     /// Places that fit no chapter of this device's index (another device's rules split the
     /// book otherwise) do not stop the book opening: it opens at its start, and they stay
     /// saved as they are, unread, with no index published for a later open to trust them by.
+    /// A place saved in the browser engine's text moves by that text (PLAN 4-2): its offsets
+    /// count no line break between paragraphs, where the legacy builder's string has one after
+    /// each. A place the legacy engine saved, beside it, moves by the legacy string, and each
+    /// keeps the text it counts in.
+    @Test func placesInTheEngineTextMoveByTheEngineText() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let text = "第1章 開始\n正文。\n第一篇：人仙篇！\n第二篇：地仙篇。\n前文。\n後文。\n第2章 繼續\n正文。"
+        let data = Data(text.utf8)
+        let file = directory.appendingPathComponent("book.txt")
+        try data.write(to: file)
+        var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let ns = text as NSString
+        let titles = ["第1章 開始", "第一篇：人仙篇！", "第二篇：地仙篇。", "第2章 繼續"]
+        func byteOffset(_ offset: Int) -> Int { ns.substring(to: offset).utf8.count }
+        let old = titles.enumerated().map { ordinal, title in
+            let range = ns.range(of: title)
+            let start = byteOffset(NSMaxRange(range) + 1)
+            let end = ordinal + 1 < titles.count ? byteOffset(ns.range(of: titles[ordinal + 1]).location) : data.count
+            return ["index": ordinal, "title": title, "lower": start, "upper": end] as [String: Any]
+        }
+        let cache = StorageLocations.txtChapterCache.appendingPathComponent("\(book.id.uuidString).json")
+        defer {
+            TXTIndexIdentities.shared.close(bookId: book.id.uuidString)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+        try JSONSerialization.data(withJSONObject: [
+            "version": 5, "fileSize": data.count, "fingerprint": TXTFileReader.fileFingerprint(data: data),
+            "encodingRawValue": String.Encoding.utf8.rawValue, "indexes": old
+        ]).write(to: cache)
+        let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        let oldIndexes = try #require(preparation.previousChapterIndexes)
+        let settings = EPUBTestFixtures.renderSettings()
+        let rules = ReplaceRuleStore.rules(for: "")
+        func engineText(_ index: Int, in indexes: [TXTMappedChapterIndex]) async throws -> NSString {
+            let chapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+            return try #require(try await TXTEngineChapterText.chapter(index, of: chapters, settings: settings, rules: rules))
+                .text as NSString
+        }
+        func legacyString(_ index: Int, in indexes: [TXTMappedChapterIndex]) async throws -> NSString {
+            try await TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+                .buildChapter(at: index, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
+                .attributedString.string as NSString
+        }
+        let oldEngine = try await engineText(2, in: oldIndexes)
+        let oldLegacy = try await legacyString(2, in: oldIndexes)
+        let later = oldEngine.range(of: "後文")
+        let positions = Positions(.init(spineIndex: 2, charOffset: later.location))
+        positions.space = OffsetSpace.browserText
+        let inHeading = oldEngine.range(of: "地仙")
+        let engineMark = Bookmark(chapterIndex: 2, chapterTitle: "第二篇：地仙篇。",
+                                  position: .init(spineIndex: 2, charOffset: inHeading.location),
+                                  length: inHeading.length, kind: .highlight, excerpt: "地仙",
+                                  offsetSpace: OffsetSpace.browserText)
+        let legacyLater = oldLegacy.range(of: "後文")
+        let legacyMark = Bookmark(chapterIndex: 2, chapterTitle: "第二篇：地仙篇。",
+                                  position: .init(spineIndex: 2, charOffset: legacyLater.location),
+                                  length: legacyLater.length, kind: .highlight, excerpt: "後文")
+        book.bookmarks = [engineMark, legacyMark]
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+
+        let result = try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions,
+                                                                       settings: settings)
+
+        #expect(result.indexes.map(\.title) == ["第1章 開始", "第2章 繼續"])
+        let newEngine = try await engineText(0, in: result.indexes)
+        let newLegacy = try await legacyString(0, in: result.indexes)
+        // The two texts put the words at other offsets, or this proves nothing.
+        #expect(newEngine.range(of: "後文").location != newLegacy.range(of: "後文").location)
+        #expect(result.restoredPosition == .init(spineIndex: 0, charOffset: newEngine.range(of: "後文").location))
+        #expect(positions.value == result.restoredPosition)
+        #expect(positions.space == OffsetSpace.browserText)
+        let moved = try #require(store.books.first?.bookmarks)
+        let engineMoved = try #require(moved.first { $0.id == engineMark.id })
+        #expect(engineMoved.position == .init(spineIndex: 0, charOffset: newEngine.range(of: "地仙").location))
+        #expect(engineMoved.length == inHeading.length)
+        #expect(engineMoved.offsetSpace == OffsetSpace.browserText)
+        let legacyMoved = try #require(moved.first { $0.id == legacyMark.id })
+        #expect(legacyMoved.position == .init(spineIndex: 0, charOffset: newLegacy.range(of: "後文").location))
+        #expect(legacyMoved.offsetSpace == nil)
+    }
+
+    /// A bookmark another device saved is its own where it fits the text it counts in: one in
+    /// the browser engine's text is read there, not in the legacy builder's string, whose
+    /// offsets stand elsewhere (PLAN 4-2).
+    @Test func bookmarksInTheEngineTextAreCheckedInTheEngineText() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("book.txt")
+        try Data("第1章 起\n內容一。\n第2章 承\n內容二。".utf8).write(to: file)
+        var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+        let settings = EPUBTestFixtures.renderSettings()
+        let id = book.id.uuidString
+        defer {
+            TXTIndexIdentities.shared.close(bookId: id)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+        func open() async throws -> TXTReaderIndexMigrationService.Result {
+            let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+            return try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: Positions(nil),
+                                                                     settings: settings)
+        }
+        let first = try await open()
+        let prepared = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        let chapters = TXTBookChapters(mappedTextFile: prepared.mappedTextFile, chapterIndexes: first.indexes)
+        let engine = try #require(try await TXTEngineChapterText.chapter(
+            1, of: chapters, settings: settings, rules: ReplaceRuleStore.rules(for: ""))).text as NSString
+        let legacy = try await TXTLazyAttributedStringBuilder(chapters: chapters)
+            .buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
+            .attributedString.string as NSString
+        let inEngine = engine.range(of: "內容二").location
+        let inLegacy = legacy.range(of: "內容二").location
+        #expect(inEngine != inLegacy)
+        let engineMark = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: inEngine),
+                                  excerpt: "內容二", txtIndex: "another-index", offsetSpace: OffsetSpace.browserText)
+        let misplaced = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: inLegacy),
+                                 excerpt: "內容二", txtIndex: "another-index", offsetSpace: OffsetSpace.browserText)
+        let legacyMark = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: inLegacy),
+                                  excerpt: "內容二", txtIndex: "another-index")
+        book.bookmarks = [engineMark, misplaced, legacyMark]
+        store.replaceBooksFromSync([book])
+        _ = try await open()
+        #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).map(\.id) == [engineMark.id, legacyMark.id])
+    }
+
+    /// A line of the body that a re-split makes a heading: a highlight saved in the engine's text
+    /// from that line's start moves to the new chapter's heading, whole, and so does a reading
+    /// position there. In the engine's text that start is also where the line before ends.
+    @Test func aPlaceStartingALineThatBecomesAHeadingMovesToIt() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let text = "第1章 開始\n正文。\n第2章 中間\n前文。\n第3章 結尾\n正文。"
+        let data = Data(text.utf8)
+        let file = directory.appendingPathComponent("book.txt")
+        try data.write(to: file)
+        var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let ns = text as NSString
+        func byteOffset(_ offset: Int) -> Int { ns.substring(to: offset).utf8.count }
+        // An index from before, which read 第2章 as a line of the first chapter.
+        let titles = ["第1章 開始", "第3章 結尾"]
+        let old = titles.enumerated().map { ordinal, title in
+            let range = ns.range(of: title)
+            let start = byteOffset(NSMaxRange(range) + 1)
+            let end = ordinal + 1 < titles.count ? byteOffset(ns.range(of: titles[ordinal + 1]).location) : data.count
+            return ["index": ordinal, "title": title, "lower": start, "upper": end] as [String: Any]
+        }
+        let cache = StorageLocations.txtChapterCache.appendingPathComponent("\(book.id.uuidString).json")
+        defer {
+            TXTIndexIdentities.shared.close(bookId: book.id.uuidString)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+        try JSONSerialization.data(withJSONObject: [
+            "version": 5, "fileSize": data.count, "fingerprint": TXTFileReader.fileFingerprint(data: data),
+            "encodingRawValue": String.Encoding.utf8.rawValue, "indexes": old
+        ]).write(to: cache)
+        let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        let oldIndexes = try #require(preparation.previousChapterIndexes)
+        let settings = EPUBTestFixtures.renderSettings()
+        let rules = ReplaceRuleStore.rules(for: "")
+        let oldChapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: oldIndexes)
+        let oldEngine = try #require(try await TXTEngineChapterText.chapter(0, of: oldChapters, settings: settings,
+                                                                             rules: rules)).text as NSString
+        let lineStart = oldEngine.range(of: "第2章").location
+        #expect(oldEngine.substring(to: lineStart).hasSuffix("正文。"), "the line before ends where it starts")
+        let positions = Positions(.init(spineIndex: 0, charOffset: lineStart))
+        positions.space = OffsetSpace.browserText
+        let mark = Bookmark(chapterIndex: 0, chapterTitle: "第1章 開始", position: .init(spineIndex: 0, charOffset: lineStart),
+                            length: 3, kind: .highlight, excerpt: "第2章", offsetSpace: OffsetSpace.browserText)
+        book.bookmarks = [mark]
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+
+        let result = try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: positions,
+                                                                       settings: settings)
+
+        #expect(result.indexes.map(\.title) == ["第1章 開始", "第2章 中間", "第3章 結尾"])
+        #expect(result.restoredPosition == .chapterStart(1))
+        let moved = try #require(store.books.first?.bookmarks.first)
+        #expect(moved.position == .chapterStart(1))
+        #expect(moved.length == 3)
+        #expect(moved.offsetSpace == OffsetSpace.browserText)
+    }
+
+    /// A bookmark another device's index stamped, found to fit this one, and moved into the
+    /// browser engine's text when its chapter is laid out here: it keeps its stamp, counts in the
+    /// engine's text, and is still this index's, as moved.
+    @Test func aFittingBookmarkOfAnotherIndexStaysOnceMovedIntoTheEngineText() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("book.txt")
+        try Data("第1章 起\n內容一。\n第2章 承\n內容二。\n更多的內容。".utf8).write(to: file)
+        var book = ReadingBook(title: "Test", author: "Test", contentFilename: "book.txt")
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        store.replaceBooksFromSync([book])
+        let settings = EPUBTestFixtures.renderSettings()
+        let id = book.id.uuidString
+        defer {
+            TXTIndexIdentities.shared.close(bookId: id)
+            TXTChapterParser.deleteCachedIndexes(bookId: book.id)
+        }
+        func open() async throws -> TXTReaderIndexMigrationService.Result {
+            let preparation = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+            return try await TXTReaderIndexMigrationService.complete(preparation, store: store, positions: Positions(nil),
+                                                                     settings: settings)
+        }
+        let first = try await open()
+        let prepared = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
+        let chapters = TXTBookChapters(mappedTextFile: prepared.mappedTextFile, chapterIndexes: first.indexes)
+        let legacy = try await TXTLazyAttributedStringBuilder(chapters: chapters)
+            .buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
+            .attributedString.string as NSString
+        let words = legacy.range(of: "更多")
+        let mark = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: words.location),
+                            length: words.length, kind: .highlight, excerpt: "更多", txtIndex: "another-index")
+        book.bookmarks = [mark]
+        store.replaceBooksFromSync([book])
+        _ = try await open()
+        #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).map(\.id) == [mark.id])
+        #expect(store.holdsLegacyBookmarks(bookId: book.id, spine: 1))
+
+        let apart = try #require(await EPUBPageRenderer().legacyTXTChapter(
+            chapters: chapters, bookIdentifier: id, renderSize: CGSize(width: 300, height: 400), settings: settings, spine: 1))
+        #expect(store.moveLegacyBookmarks(bookId: book.id, spine: 1, legacy: apart.legacy, engineText: apart.engineText))
+
+        let moved = try #require(store.books.first?.bookmarks.first)
+        #expect(moved.position.charOffset == (apart.engineText as NSString).range(of: "更多").location)
+        #expect(moved.position.charOffset != words.location)
+        #expect(moved.txtIndex == "another-index")
+        #expect(moved.offsetSpace == OffsetSpace.browserText)
+        #expect(store.books.first?.bookmarks.indexingReadText(of: book.id).map(\.id) == [mark.id])
+    }
+
+    /// A position a re-split moved and the browser engine then moved again, on the store the app
+    /// keeps: read back where both put it, with the new index's stamp and the engine's text; and a
+    /// later re-split keeps the text it counts in.
+    @Test func conversionsChainOnTheStore() async throws {
+        let folder = try LegacyOnlinePositionTests.Folder()
+        let store = folder.store
+        let bookId = UUID().uuidString
+        let saved = CoreTextReadingPosition(spineIndex: 2, charOffset: 40)
+        await store.save(saved, for: bookId)
+        #expect(store.loadSync(for: bookId) == saved)
+        #expect(store.offsetSpace(for: bookId) == nil)
+
+        let resplit = CoreTextReadingPosition(spineIndex: 0, charOffset: 140)
+        #expect(try store.convertSavedPosition(for: bookId, from: saved, txtIndex: nil, to: resplit, txtIndex: "index-a"))
+        let engine = CoreTextReadingPosition(spineIndex: 0, charOffset: 133)
+        #expect(try store.convertSavedPosition(for: bookId, from: resplit, to: engine, offsetSpace: OffsetSpace.browserText))
+        #expect(store.loadSync(for: bookId) == engine)
+        #expect(store.txtIndexStamp(for: bookId) == "index-a")
+        #expect(store.offsetSpace(for: bookId) == OffsetSpace.browserText)
+
+        let again = CoreTextReadingPosition(spineIndex: 1, charOffset: 20)
+        #expect(try store.convertSavedPosition(for: bookId, from: engine, txtIndex: "index-a", to: again, txtIndex: "index-b"))
+        #expect(store.loadSync(for: bookId) == again)
+        #expect(store.txtIndexStamp(for: bookId) == "index-b")
+        #expect(store.offsetSpace(for: bookId) == OffsetSpace.browserText)
+    }
+
     @Test func placesOfAnotherIndexAreKeptApart() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -173,7 +173,7 @@ extension ReaderView {
                 moveReaderSession(to: position, source: .jump)
                 requestScrollNavigation(to: position)
             }
-            // One the legacy engine saved in an online or Markdown chapter moves before the jump reads it.
+            // One the legacy engine saved in an online, Markdown or TXT chapter moves before the jump reads it.
             // Scroll mode lays out no pages for the chapter's layout to move it (below).
             if bookmark.offsetSpace == nil, store.holdsLegacyBookmarks(bookId: bookId, spine: position.spineIndex) {
                 Task {
@@ -186,8 +186,8 @@ extension ReaderView {
             return
         }
         // A chapter not laid out yet may hold bookmarks saved before pictures took up source
-        // text, or an online or Markdown one the legacy engine saved. Its layout moves them
-        // (`bindBrowserChapterPictures`, `bindLegacyChapterText`); the jump reads the moved one.
+        // text, or an online, Markdown or TXT one the legacy engine saved. Its layout moves them
+        // (`bindBrowserChapterPictures`, `legacyChapterTextMover`); the jump reads the moved one.
         if let engine = epubRenderer.engine as? BrowserLayoutPageEngine,
            engine.chapterPagination(forSpine: position.spineIndex, charOffset: 0) == nil {
             Task {

@@ -43,11 +43,24 @@ enum LegacyOnlineText {
         var aligned = LegacyText.Alignment(engine: engine, units: walk.units)
         try aligned.run()
         var cells = aligned.cells
-        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: aligned.bodyStart, settings: settings)
+        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: aligned.bodyStart, settings: settings,
+                                              curlsQuotes: true)
         for rule in lineRules(in: rules) {
             replay(rule, on: &cells, from: aligned.bodyStart)
         }
         return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
+    }
+
+    /// The legacy units of the reader's chapter title alone (`OnlineChapterHTML.titleHTML`),
+    /// walked as in an online chapter: a TXT chapter's title came from the same builder
+    /// (`ChapterTitleAttributedBuilder`). Ends with `.bodyStart` for a title shown; empty for
+    /// none.
+    static func titleUnits(titleHTML: String, style: ChapterTitleStyle) throws -> [LegacyText.Unit] {
+        guard !titleHTML.isEmpty else { return [] }
+        let document = try SwiftSoup.parseBodyFragment(titleHTML)
+        var walk = Walk(style: style)
+        if let body = document.body() { try walk.visit(children: body) }
+        return walk.units
     }
 
     // MARK: - The rules on the legacy string

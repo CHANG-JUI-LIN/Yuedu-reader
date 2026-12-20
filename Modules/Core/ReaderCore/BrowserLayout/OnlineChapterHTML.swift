@@ -206,6 +206,27 @@ enum OnlineChapterHTML {
     private static func placeTitle(_ title: String, art: ChapterTitleArt?, in root: Element,
                                    document: Document) throws -> Element? {
         guard !title.isEmpty else { return nil }
+        let heading = try makeHeading(title, art: art, document: document)
+        if let source = firstLeafBlock(in: root, depth: 0), titleKey(of: source) == titleKey(title) {
+            for picture in pictures(of: source) { try heading.appendChild(picture) }
+            try source.replaceWith(heading)
+        } else {
+            try root.prependChild(heading)
+        }
+        return heading
+    }
+
+    /// The reader's chapter title, as `prepared` places it, in HTML of its own: a TXT chapter,
+    /// whose text is no HTML, starts with it (`TXTChapterHTML`). Empty for an empty title.
+    /// `title` is the one shown: converted and trimmed.
+    nonisolated static func titleHTML(_ title: String, art: ChapterTitleArt?) throws -> String {
+        guard !title.isEmpty else { return "" }
+        let document = Document.createShell("")
+        document.outputSettings().prettyPrint(pretty: false)
+        return try makeHeading(title, art: art, document: document).outerHtml()
+    }
+
+    private static func makeHeading(_ title: String, art: ChapterTitleArt?, document: Document) throws -> Element {
         typealias Sheet = ReaderChapterTitleStyleSheet
         let heading: Element
         if case .template(let template) = art {
@@ -222,12 +243,6 @@ enum OnlineChapterHTML {
                 try picture.attr(BrowserAddedContent.attributeName, "")
                 try heading.prependChild(picture)
             }
-        }
-        if let source = firstLeafBlock(in: root, depth: 0), titleKey(of: source) == titleKey(title) {
-            for picture in pictures(of: source) { try heading.appendChild(picture) }
-            try source.replaceWith(heading)
-        } else {
-            try root.prependChild(heading)
         }
         return heading
     }

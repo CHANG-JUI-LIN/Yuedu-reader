@@ -71,6 +71,17 @@ final class TXTIndexIdentities: Sendable {
         }
     }
 
+    /// A bookmark found to fit this index (`fittingBookmarks`), moved by a conversion here into
+    /// the browser engine's text (`LegacyBookmarks`): it fits as moved, and is no other device's
+    /// move.
+    func bookmarkWasConverted(from original: Bookmark, to converted: Bookmark, bookId: String) {
+        entries.withLock {
+            guard let fitted = $0[bookId]?.fittingBookmarks[original.id], fitted.txtIndex == original.txtIndex,
+                  fitted.position == original.position, fitted.length == original.length else { return }
+            $0[bookId]?.fittingBookmarks[original.id] = converted
+        }
+    }
+
     /// Before a reader decides again: until it has, the saved places are read as stored.
     func close(bookId: String) {
         entries.withLock { $0[bookId] = nil }

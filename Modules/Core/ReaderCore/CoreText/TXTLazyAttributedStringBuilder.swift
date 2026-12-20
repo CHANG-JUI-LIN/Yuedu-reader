@@ -3,10 +3,7 @@ import UIKit
 import YueduCoreTextTypography
 
 struct TXTLazyAttributedStringBuilder: AttributedStringBuilding {
-    private let text: String?
-    private let chapterIndexes: [TXTChapterIndex]
-    private let mappedTextFile: TXTMappedTextFile?
-    private let mappedChapterIndexes: [TXTMappedChapterIndex]
+    private let chapters: TXTBookChapters
     private let parsesAozoraMarkup: Bool
     /// The column this book is laid out in, told by the engine (`RenderSizeAware…`). The chapter
     /// title and the dialogue bubbles are composed against it, so it is the reader's own window,
@@ -14,65 +11,29 @@ struct TXTLazyAttributedStringBuilder: AttributedStringBuilding {
     private let renderSize = BuilderRenderSize()
 
     init(text: String, chapterIndexes: [TXTChapterIndex], parsesAozoraMarkup: Bool = true) {
-        self.text = text
+        self.chapters = TXTBookChapters(text: text, chapterIndexes: chapterIndexes)
         self.parsesAozoraMarkup = parsesAozoraMarkup
-        self.chapterIndexes = chapterIndexes
-        self.mappedTextFile = nil
-        self.mappedChapterIndexes = []
     }
 
     init(mappedTextFile: TXTMappedTextFile, chapterIndexes: [TXTMappedChapterIndex], parsesAozoraMarkup: Bool = true) {
-        self.text = nil
+        self.chapters = TXTBookChapters(mappedTextFile: mappedTextFile, chapterIndexes: chapterIndexes)
         self.parsesAozoraMarkup = parsesAozoraMarkup
-        self.chapterIndexes = []
-        self.mappedTextFile = mappedTextFile
-        self.mappedChapterIndexes = chapterIndexes
     }
 
-    var chapterCount: Int {
-        if !mappedChapterIndexes.isEmpty {
-            return mappedChapterIndexes.count
-        }
-        return chapterIndexes.count
+    init(chapters: TXTBookChapters) {
+        self.chapters = chapters
+        self.parsesAozoraMarkup = true
     }
 
-    func chapterTitle(at index: Int) -> String {
-        if mappedChapterIndexes.indices.contains(index) {
-            return mappedChapterIndexes[index].title
-        }
-        guard chapterIndexes.indices.contains(index) else { return "" }
-        return chapterIndexes[index].title
-    }
+    var chapterCount: Int { chapters.count }
 
-    func chapterSourceHref(at index: Int) -> String? {
-        if mappedChapterIndexes.indices.contains(index) {
-            return mappedChapterIndexes[index].sourceHref
-        }
-        guard chapterIndexes.indices.contains(index) else { return nil }
-        return chapterIndexes[index].sourceHref
-    }
+    func chapterTitle(at index: Int) -> String { chapters.title(at: index) }
 
-    func chapterDataSize(at index: Int) async -> Int {
-        if mappedChapterIndexes.indices.contains(index) {
-            return mappedChapterIndexes[index].byteRange.count
-        }
-        guard let chapterText = chapterText(at: index) else { return 0 }
-        return chapterText.lengthOfBytes(using: .utf8)
-    }
+    func chapterSourceHref(at index: Int) -> String? { chapters.sourceHref(at: index) }
 
-    func chapterIndex(for href: String) -> Int? {
-        if let numericIndex = Int(href), numericIndex >= 0, numericIndex < chapterCount {
-            return numericIndex
-        }
-        let normalized = href.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let parsed = Int(normalized), parsed >= 0, parsed < chapterCount {
-            return parsed
-        }
-        if !mappedChapterIndexes.isEmpty {
-            return mappedChapterIndexes.firstIndex { $0.sourceHref == normalized }
-        }
-        return chapterIndexes.firstIndex { $0.sourceHref == normalized }
-    }
+    func chapterDataSize(at index: Int) async -> Int { chapters.dataSize(at: index) }
+
+    func chapterIndex(for href: String) -> Int? { chapters.index(forHref: href) }
 
     func buildChapter(
         at index: Int,
@@ -217,27 +178,8 @@ struct TXTLazyAttributedStringBuilder: AttributedStringBuilding {
         conversion: TextConversion = .original,
         applyingReplaceRules: Bool = true
     ) -> String? {
-        let rawText: String?
-        if mappedChapterIndexes.indices.contains(index), let mappedTextFile {
-            rawText = TXTChapterParser.chapterText(mappedTextFile, byteRange: mappedChapterIndexes[index].byteRange)
-        } else if chapterIndexes.indices.contains(index), let text {
-            rawText = TXTChapterParser.chapterText(text, range: chapterIndexes[index].contentRange)
-        } else {
-            rawText = nil
-        }
-
-        guard var result = rawText else { return nil }
-
-        // 繁簡轉換 runs before replace rules, as in legado's ContentProcessor: a rule made from
-        // a selection holds the characters the reader saw, which are the converted ones.
-        result = result.converted(to: conversion)
-
-        let globalRules = applyingReplaceRules ? ReplaceRuleStore.rules(for: "") : []
-        if !globalRules.isEmpty {
-            result = ReplaceRuleEngine.apply(globalRules, to: result)
-        }
-
-        return result
+        chapters.text(at: index, conversion: conversion,
+                      rules: applyingReplaceRules ? ReplaceRuleStore.rules(for: "") : [])
     }
 }
 

@@ -23,6 +23,10 @@ extension BookStore {
         else { return false }
         let count = zip(records[idx].bookmarks, moved)
             .filter { $0.position != $1.position || $0.length != $1.length }.count
+        // A TXT bookmark another device's index stamped, found to fit this one, fits as moved.
+        for (original, converted) in zip(records[idx].bookmarks, moved) where original != converted {
+            TXTIndexIdentities.shared.bookmarkWasConverted(from: original, to: converted, bookId: bookId.uuidString)
+        }
         records[idx].bookmarks = moved.sortedByStablePosition()
         saveMeta()
         AppLogger.cache("[LegacyBookmarks] bookId=\(bookId) spine=\(spine) moved=\(count)")

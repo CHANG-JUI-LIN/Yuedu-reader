@@ -225,17 +225,18 @@ struct LegacyMarkdownTextTests {
 
     // MARK: - The book
 
-    @Test("a Markdown book counts its places in the browser engine's text; a TXT one not yet")
+    @Test("a Markdown book and a TXT one count their places in the browser engine's text; an EPUB not")
     func offsetSpace() {
-        func book(_ filename: String) -> ReadingBook {
+        func book(_ filename: String, _ kind: BookPipelineKind = .txt) -> ReadingBook {
             var book = ReadingBook(title: "書", author: "作者", source: "local", contentFilename: filename)
-            book.contentPipelineKind = .txt
+            book.contentPipelineKind = kind
             return book
         }
         #expect(book("A.md").currentOffsetSpace == OffsetSpace.browserText)
         #expect(book("A.MARKDOWN").currentOffsetSpace == OffsetSpace.browserText)
         #expect(book("A.md").isMarkdown && !book("A.txt").isMarkdown)
-        #expect(book("A.txt").currentOffsetSpace == nil)
+        #expect(book("A.txt").currentOffsetSpace == OffsetSpace.browserText)
+        #expect(book("A.epub", .epub).currentOffsetSpace == nil)
     }
 
     @Test("the reader's renderer lays the book out with the browser engine, its text for search and AI from the blocks")
@@ -243,14 +244,18 @@ struct LegacyMarkdownTextTests {
         let builder = MarkdownAttributedStringBuilder(markdown: try #require(Self.documents["basic"]),
                                                       fallbackTitle: "書名", replaceRules: [])
         let renderer = EPUBPageRenderer()
+        var laidOut: [Int] = []
         renderer.loadMarkdown(builder: builder, bookIdentifier: UUID().uuidString,
-                              renderSize: CGSize(width: 300, height: 400), settings: Self.settings())
+                              renderSize: CGSize(width: 300, height: 400), settings: Self.settings(),
+                              movesLegacyText: { spine, _ in laidOut.append(spine) })
         let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
         defer { engine.cancelPendingWork() }
         #expect(renderer.loadedMarkdownBuilder != nil)
         for await ready in renderer.$isCoreTextReady.values where ready { break }
         let outcome = await engine.preloadChapter(at: 0)
         #expect(engine.choice(for: 0)?.isBrowser == true, "\(outcome)")
+        // Each chapter laid out is handed over to move the places the legacy engine saved in it.
+        #expect(laidOut.contains(0))
         let text = try #require(await renderer.localChapterText(at: 0).text)
         #expect(text.contains("• 第一項") && !text.contains("**") && !text.contains("# "))
 

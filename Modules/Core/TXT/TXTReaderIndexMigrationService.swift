@@ -114,6 +114,7 @@ enum TXTReaderIndexMigrationService {
         let bookId = preparation.bookId.uuidString
         let originalPosition = positions.loadSync(for: bookId)
         let originalStamp = positions.txtIndexStamp(for: bookId)
+        let originalSpace = positions.offsetSpace(for: bookId)
         let target = TXTIndexIdentity.stamp(of: indexes, version: TXTChapterParser.indexVersion)
         let previous = TXTIndexIdentity.stamp(of: old, version: preparation.previousIndexVersion ?? TXTChapterParser.indexVersion)
         /// Only a place read through the old index moves: an unstamped one (every build before
@@ -130,6 +131,25 @@ enum TXTReaderIndexMigrationService {
         let newBuilder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
         var oldStrings: [Int: String] = [:]
         var newStrings: [Int: String] = [:]
+        // A place saved in the browser engine's text (`OffsetSpace.browserText`) is read by that
+        // text, which has always read 青空文庫 markup.
+        let engineMapping = try TXTLocationMigration(file: preparation.mappedTextFile, oldIndexes: old,
+                                                     newIndexes: indexes, oldParsesAozoraMarkup: true)
+        let rules = ReplaceRuleStore.rules(for: "")
+        let oldChapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: old)
+        let newChapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+        var oldEngineTexts: [Int: TXTEngineChapterText] = [:]
+        var newEngineTexts: [Int: TXTEngineChapterText] = [:]
+
+        func engineText(_ index: Int, inNewIndex: Bool) async throws -> TXTEngineChapterText {
+            if let built = inNewIndex ? newEngineTexts[index] : oldEngineTexts[index] { return built }
+            guard let built = try await TXTEngineChapterText.chapter(
+                index, of: inNewIndex ? newChapters : oldChapters, settings: settings, rules: rules) else {
+                throw TXTLocationMigration.Failure.invalidPosition
+            }
+            if inNewIndex { newEngineTexts[index] = built } else { oldEngineTexts[index] = built }
+            return built
+        }
 
         func newString(_ index: Int) async throws -> String {
             if let built = newStrings[index] { return built }
@@ -140,16 +160,33 @@ enum TXTReaderIndexMigrationService {
             return built
         }
 
-        func remap(_ position: CoreTextReadingPosition) async throws -> CoreTextReadingPosition {
+        /// `inEngineText`: the place counts in the browser engine's text, not the legacy builder's,
+        /// where `side` says what stands at a paragraph's boundary (`TXTEngineChapterText.Side`).
+        func remap(_ position: CoreTextReadingPosition, inEngineText: Bool,
+                   side: TXTEngineChapterText.Side = .start) async throws -> CoreTextReadingPosition {
             // Source identity preserves offsets when the rendering is unchanged too: the
             // same builder, or no Aozora markup for the older one to have shown.
             if let same = mapping.identicalChapter(for: position.spineIndex),
-               oldParsesAozora || !AozoraMarkupParser.parse(
+               inEngineText || oldParsesAozora || !AozoraMarkupParser.parse(
                    preparation.mappedTextFile.string(in: old[position.spineIndex].byteRange)).hasChanges {
                 guard position.charOffset >= 0 else { throw TXTLocationMigration.Failure.invalidPosition }
                 return .init(spineIndex: same, charOffset: position.charOffset)
             }
             guard old.indices.contains(position.spineIndex) else { throw TXTLocationMigration.Failure.invalidPosition }
+            if inEngineText {
+                let source = try await engineText(position.spineIndex, inNewIndex: false)
+                guard position.charOffset >= 0, position.charOffset <= (source.text as NSString).length else {
+                    throw TXTLocationMigration.Failure.invalidPosition
+                }
+                let lined = CoreTextReadingPosition(spineIndex: position.spineIndex,
+                                                    charOffset: source.linedOffset(forEngineOffset: position.charOffset,
+                                                                                   side: side))
+                let anchor = try engineMapping.anchor(for: lined, oldRendered: source.lined)
+                let target = try engineMapping.destination(for: anchor)
+                let destination = try await engineText(target, inNewIndex: true)
+                let mapped = try engineMapping.position(for: anchor, in: target, newRendered: destination.lined)
+                return .init(spineIndex: target, charOffset: destination.engineOffset(forLinedOffset: mapped.charOffset))
+            }
             if oldStrings[position.spineIndex] == nil {
                 oldStrings[position.spineIndex] = try await oldBuilder.buildChapter(
                     at: position.spineIndex, settings: settings,
@@ -164,7 +201,7 @@ enum TXTReaderIndexMigrationService {
         let position: CoreTextReadingPosition?
         let movesPosition = originalPosition != nil && countsInOldIndex(originalStamp)
         if let originalPosition, movesPosition {
-            position = try await remap(originalPosition)
+            position = try await remap(originalPosition, inEngineText: originalSpace == OffsetSpace.browserText)
         } else {
             position = originalPosition
         }
@@ -174,14 +211,21 @@ enum TXTReaderIndexMigrationService {
                 bookmarks.append(bookmark)
                 continue
             }
-            let start = try await remap(bookmark.position)
+            let inEngineText = bookmark.offsetSpace == OffsetSpace.browserText
+            let start = try await remap(bookmark.position, inEngineText: inEngineText)
             let (endOffset, overflow) = bookmark.position.charOffset.addingReportingOverflow(bookmark.length)
             guard !overflow else { throw TXTLocationMigration.Failure.invalidPosition }
-            var end = try await remap(.init(spineIndex: bookmark.position.spineIndex, charOffset: endOffset))
+            // A bookmark of no length ends where it starts: in the engine's text its end, read as
+            // an end, would stand before a paragraph boundary its start stands after.
+            var end = bookmark.length == 0 ? start : try await remap(
+                .init(spineIndex: bookmark.position.spineIndex, charOffset: endOffset),
+                inEngineText: inEngineText, side: .end)
             if end.spineIndex != start.spineIndex {
                 // A new chapter boundary now falls inside the highlight: it keeps its start
                 // and ends with its chapter, as a highlight cannot span chapters.
-                let length = (try await newString(start.spineIndex) as NSString).length
+                let length = inEngineText
+                    ? (try await engineText(start.spineIndex, inNewIndex: true).text as NSString).length
+                    : (try await newString(start.spineIndex) as NSString).length
                 AppLogger.cache("TXT re-split cut a highlight at its chapter end bookId=\(preparation.bookId) bookmark=\(bookmark.id)")
                 end = .init(spineIndex: start.spineIndex, charOffset: length)
             }
@@ -201,6 +245,7 @@ enum TXTReaderIndexMigrationService {
                               rulesFingerprint: preparation.ruleSet.fingerprint,
                               originalStamp: originalStamp, convertsPosition: movesPosition)
         guard positions.loadSync(for: bookId) == originalPosition, positions.txtIndexStamp(for: bookId) == originalStamp,
+              positions.offsetSpace(for: bookId) == originalSpace,
               store.readingBook(id: preparation.bookId)?.bookmarks == book.bookmarks else {
             throw TXTLocationMigration.Failure.missingSourceIdentity
         }
@@ -228,7 +273,8 @@ enum TXTReaderIndexMigrationService {
         let target = TXTIndexIdentity.stamp(of: indexes, version: TXTChapterParser.indexVersion)
         let position = positions.loadSync(for: bookId)
         let apart = try await placesApart(from: indexes, target: target, position: position,
-                                          positionStamp: positions.txtIndexStamp(for: bookId), bookmarks: book.bookmarks,
+                                          positionStamp: positions.txtIndexStamp(for: bookId),
+                                          positionSpace: positions.offsetSpace(for: bookId), bookmarks: book.bookmarks,
                                           preparation: preparation, settings: settings, verifiesUnstamped: verifiesUnstamped)
         if verifiesUnstamped {
             if apart.unstamped {
@@ -269,9 +315,12 @@ enum TXTReaderIndexMigrationService {
     ///   and its excerpt is what stands at its offset.
     /// A position stamped with another index is apart without a look: that index is known to
     /// differ, and a position has no title or excerpt to tell which chapters still agree.
+    /// A place is read in the text it counts in: the browser engine's (`OffsetSpace.browserText`)
+    /// or the legacy builder's.
     private static func placesApart(
         from indexes: [TXTMappedChapterIndex], target: String, position: CoreTextReadingPosition?, positionStamp: String?,
-        bookmarks: [Bookmark], preparation: TXTReaderPreparation, settings: ReaderRenderSettings, verifiesUnstamped: Bool
+        positionSpace: Int?, bookmarks: [Bookmark], preparation: TXTReaderPreparation, settings: ReaderRenderSettings,
+        verifiesUnstamped: Bool
     ) async throws -> Apart {
         func isChecked(_ stamp: String?) -> Bool { stamp == nil ? verifiesUnstamped : stamp != target }
         var apart = Apart()
@@ -280,8 +329,17 @@ enum TXTReaderIndexMigrationService {
         }
         let builder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
         var rendered: [Int: String] = [:]
-        func chapter(_ index: Int) async throws -> String? {
+        let chapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+        let rules = ReplaceRuleStore.rules(for: "")
+        var engineTexts: [Int: String] = [:]
+        func chapter(_ index: Int, inEngineText: Bool) async throws -> String? {
             guard indexes.indices.contains(index) else { return nil }
+            if inEngineText {
+                if let built = engineTexts[index] { return built }
+                let built = try await TXTEngineChapterText.chapter(index, of: chapters, settings: settings, rules: rules)?.text
+                engineTexts[index] = built
+                return built
+            }
             if let built = rendered[index] { return built }
             let built = try await builder.buildChapter(
                 at: index, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground
@@ -289,8 +347,9 @@ enum TXTReaderIndexMigrationService {
             rendered[index] = built
             return built
         }
-        func fits(_ place: CoreTextReadingPosition, length: Int) async throws -> String? {
-            guard let text = try await chapter(place.spineIndex), place.charOffset >= 0, length >= 0 else { return nil }
+        func fits(_ place: CoreTextReadingPosition, length: Int, inEngineText: Bool) async throws -> String? {
+            guard let text = try await chapter(place.spineIndex, inEngineText: inEngineText),
+                  place.charOffset >= 0, length >= 0 else { return nil }
             let (end, overflow) = place.charOffset.addingReportingOverflow(length)
             return !overflow && end <= (text as NSString).length ? text : nil
         }
@@ -305,14 +364,16 @@ enum TXTReaderIndexMigrationService {
             if positionStamp != nil {
                 isApart = true
             } else {
-                isApart = try await fits(position, length: 0) == nil
+                isApart = try await fits(position, length: 0,
+                                         inEngineText: positionSpace == OffsetSpace.browserText) == nil
             }
             apart.position = isApart
             if isApart, positionStamp == nil { apart.unstamped = true }
         }
         for bookmark in bookmarks where isChecked(bookmark.txtIndex) {
             var agrees = false
-            if let text = try await fits(bookmark.position, length: bookmark.length),
+            if let text = try await fits(bookmark.position, length: bookmark.length,
+                                         inEngineText: bookmark.offsetSpace == OffsetSpace.browserText),
                indexes.indices.contains(bookmark.chapterIndex),
                comparable(indexes[bookmark.chapterIndex].title) == comparable(bookmark.chapterTitle) {
                 let excerpt = comparable(bookmark.excerpt)

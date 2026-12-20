@@ -316,13 +316,13 @@ extension ReaderView {
     /// bookmark. The legacy engine's offsets of an online book always counted every picture: its
     /// bookmarks take no picture move (`bindBrowserChapterPictures`), which is the EPUB's.
     ///
+    /// What the renderer runs as each chapter is laid out (`EPUBPageRenderer`'s `movesLegacyText`).
     /// Captures the store, not `self`, as `bindBrowserChapterPictures` does.
-    func bindLegacyChapterText() {
+    func legacyChapterTextMover() -> (_ spine: Int, _ sourceText: String) -> Void {
         let store = store
         let bookId = bookId
         let renderer = epubRenderer
-        renderer.onBrowserChapterPictures = nil
-        renderer.onBrowserChapterText = { [weak store, weak renderer] spine, sourceText in
+        return { [weak store, weak renderer] spine, sourceText in
             guard let store, let renderer, store.holdsLegacyBookmarks(bookId: bookId, spine: spine),
                   let legacy = renderer.legacyText(forSpine: spine, engineText: sourceText),
                   store.moveLegacyBookmarks(bookId: bookId, spine: spine, legacy: legacy, engineText: sourceText)
@@ -385,6 +385,23 @@ extension ReaderView {
         refreshInitialRestoreState()
     }
 
+    /// A TXT book's place the legacy engine saved, moved before the final engine restores it, once
+    /// the chapter index it counts in is settled (`TXTReaderIndexMigrationService.complete`),
+    /// which reads it afterwards (`refreshInitialRestoreState`). A place kept apart, another
+    /// device's index's, is read as none (`ReadingPositionStore.loadChecked`) and stays.
+    func moveSavedTXTPosition(book: ReadingBook, chapters: TXTBookChapters) async {
+        guard legacySavedPosition(of: book) != nil else { return }
+        let settings = readerRenderSettings(for: activeReaderDisplayMode)
+        let size = sourceCountingSize
+        let renderer = epubRenderer
+        _ = await LegacyPosition.convertSavedPosition(
+            bookId: book.id.uuidString, positions: dependencies.readingPositionStore
+        ) { spine in
+            await renderer.legacyTXTChapter(chapters: chapters, bookIdentifier: book.id.uuidString,
+                                            renderSize: size, settings: settings, spine: spine)?.legacy
+        }
+    }
+
     /// The legacy engine's saved place, moved (`openOnline`), then read again.
     func moveSavedOnlinePosition(book: ReadingBook, needsText: Bool, spine: Int) async {
         if needsText {
@@ -414,7 +431,7 @@ extension ReaderView {
     }
 
     /// The legacy engine's bookmarks of chapter `spine` moved by an engine of its own: for a
-    /// jump in scroll mode, which lays out no pages for `bindLegacyChapterText` to move them
+    /// jump in scroll mode, which lays out no pages for `legacyChapterTextMover` to move them
     /// before the jump reads its target.
     func moveLegacyBookmarksApart(spine: Int) async {
         guard let book, let chapter = await legacyChapterApart(of: book, spine: spine),
@@ -425,7 +442,7 @@ extension ReaderView {
     }
 
     /// Chapter `spine` of `book` laid out by an engine of its own, with the legacy string over
-    /// it (`EPUBPageRenderer.legacyOnlineChapter`, `legacyMarkdownChapter`).
+    /// it (`EPUBPageRenderer.legacyOnlineChapter`, `legacyMarkdownChapter`, `legacyTXTChapter`).
     private func legacyChapterApart(of book: ReadingBook, spine: Int) async -> (legacy: LegacyText, engineText: String)? {
         let settings = readerRenderSettings(for: activeReaderDisplayMode)
         if book.isMarkdown {
@@ -433,6 +450,11 @@ extension ReaderView {
             return await epubRenderer.legacyMarkdownChapter(builder: builder, bookIdentifier: book.id.uuidString,
                                                             renderSize: sourceCountingSize, settings: settings,
                                                             spine: spine)
+        }
+        if !book.isOnline {
+            guard let chapters = epubRenderer.loadedTXTChapters else { return nil }
+            return await epubRenderer.legacyTXTChapter(chapters: chapters, bookIdentifier: book.id.uuidString,
+                                                       renderSize: sourceCountingSize, settings: settings, spine: spine)
         }
         guard let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: store) else { return nil }
         return await epubRenderer.legacyOnlineChapter(
@@ -504,7 +526,6 @@ extension ReaderView {
         } ?? [:]
 
         attachTranslationSource()
-        bindLegacyChapterText()
         epubRenderer.loadWithProvider(
             contentProvider: bundle.provider,
             chapterSourceHrefs: bundle.chapterSourceHrefs,
@@ -516,7 +537,8 @@ extension ReaderView {
             imageHeaders: imageHeaders,
             // Illustrations offline download already fetched. Keyed by book id, not by the
             // provider's bookIdentifier, because that is what the downloader writes under.
-            imageCacheDirectory: OfflineStorageRoots.live.textImagesDirectory(bookId: book.id)
+            imageCacheDirectory: OfflineStorageRoots.live.textImagesDirectory(bookId: book.id),
+            movesLegacyText: legacyChapterTextMover()
         )
 
         currentPage = 0
@@ -569,7 +591,6 @@ extension ReaderView {
         
         if b.resolvedPipelineKind == .txt {
             let bookTitle = b.title
-            let settings = readerRenderSettings(for: activeReaderDisplayMode)
             let targetBook = b
             let targetBookID = targetBook.id
             let txtURL = StorageLocations.bookFile(targetBook.contentFilename)
@@ -630,7 +651,8 @@ extension ReaderView {
                             bookIdentifier: targetBook.id.uuidString,
                             renderSize: self.currentReaderRenderSize,
                             settings: self.readerRenderSettings(for: self.activeReaderDisplayMode),
-                            continuousScrolling: self.effectiveScrollMode
+                            continuousScrolling: self.effectiveScrollMode,
+                            movesLegacyText: self.legacyChapterTextMover()
                         )
 
                         if document.tableOfContents.count > 0 {
@@ -676,10 +698,6 @@ extension ReaderView {
                             preparation.previewText,
                             bookTitle: bookTitle
                         )
-                        let previewBuilder = TXTLazyAttributedStringBuilder(
-                            text: preparation.previewText,
-                            chapterIndexes: previewIndexes
-                        )
                         let previewDocument = BookDocumentFactory.makeTXTDocument(
                             book: targetBook,
                             chapterIndexes: previewIndexes,
@@ -689,20 +707,25 @@ extension ReaderView {
                             book: targetBook,
                             title: bookTitle,
                             document: previewDocument,
-                            builder: previewBuilder,
-                            settings: settings,
+                            textChapters: TXTBookChapters(text: preparation.previewText, chapterIndexes: previewIndexes),
                             completesPipeline: false
                         )
                     }
 
                     let completion = try await TXTReaderIndexMigrationService.complete(
                         preparation, store: store, positions: dependencies.readingPositionStore,
-                        settings: settings
+                        settings: self.readerRenderSettings(for: self.activeReaderDisplayMode)
                     )
                     let mappedChapterIndexes = completion.indexes
 
                     guard self.book?.id == targetBook.id else { return }
                     txtIndexReady = true
+                    let finalChapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile,
+                                                        chapterIndexes: mappedChapterIndexes)
+                    // A place the legacy engine saved moves into the engine's text, once it counts
+                    // in this index: a re-split reads a place in the text it was saved in.
+                    await self.moveSavedTXTPosition(book: targetBook, chapters: finalChapters)
+                    guard self.book?.id == targetBook.id else { return }
                     // Re-read the canonical migrated location before the final
                     // engine can restore/settle against the corrected index.
                     if completion.restoredPosition != nil {
@@ -712,10 +735,6 @@ extension ReaderView {
                         // restore target: it is another device's chapter index's (FB-296).
                         openAtBookStartKeepingSavedPosition()
                     }
-                    let finalBuilder = TXTLazyAttributedStringBuilder(
-                        mappedTextFile: preparation.mappedTextFile,
-                        chapterIndexes: mappedChapterIndexes
-                    )
                     let finalDocument = BookDocumentFactory.makeTXTDocument(
                         book: targetBook,
                         mappedChapterIndexes: mappedChapterIndexes,
@@ -725,8 +744,7 @@ extension ReaderView {
                         book: targetBook,
                         title: bookTitle,
                         document: finalDocument,
-                        builder: finalBuilder,
-                        settings: self.readerRenderSettings(for: self.activeReaderDisplayMode)
+                        textChapters: finalChapters
                     )
                 } catch {
                     guard self.book?.id == targetBook.id else { return }
@@ -764,21 +782,25 @@ extension ReaderView {
         loadLocalEPUB(b)
     }
 
+    /// Lays the TXT book's `textChapters` out with the settings as they stand now, not as the
+    /// open began: the safe area and the bars measured meanwhile reached no engine, and a page
+    /// laid out to the earlier insets ran under the footer.
     func applyTXTReaderPhase(
         book: ReadingBook,
         title: String,
         document: any BookDocument,
-        builder: any AttributedStringBuilding,
-        settings: ReaderRenderSettings,
+        textChapters: TXTBookChapters,
         completesPipeline: Bool = true
     ) {
         applyDocument(document)
         attachTranslationSource()
         epubRenderer.loadTXT(
-            attributedBuilder: builder,
+            chapters: textChapters,
             bookIdentifier: book.id.uuidString,
             renderSize: currentReaderRenderSize,
-            settings: settings
+            settings: readerRenderSettings(for: activeReaderDisplayMode),
+            continuousScrolling: effectiveScrollMode,
+            movesLegacyText: legacyChapterTextMover()
         )
 
         if document.tableOfContents.isEmpty {

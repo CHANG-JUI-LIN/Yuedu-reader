@@ -306,20 +306,24 @@ extension LegacyText {
 
     /// With 對話氣泡 on in horizontal text, the line break `ReaderDialogueBubbleMarker` put before
     /// every utterance of a paragraph but its first, into the legacy string from `bodyStart`.
-    /// Planned over the text with its quotes curled, as the legacy renderer's text had them
-    /// (`NodeAttributedStringRenderer`, which every legacy builder of a chapter went through).
-    static func insertDialogueBubbleBreaks(into cells: inout [Cell], from bodyStart: Int, settings: ReaderRenderSettings) {
+    /// `curlsQuotes`: planned over the text with its quotes curled, as the text of the legacy
+    /// renderer of an online chapter or a Markdown section had them (`NodeAttributedStringRenderer`);
+    /// the TXT builder planned over its text as written, where a straight quote opens nothing.
+    static func insertDialogueBubbleBreaks(into cells: inout [Cell], from bodyStart: Int, settings: ReaderRenderSettings,
+                                           curlsQuotes: Bool) {
         guard settings.dialogueBubbleStyle.isEnabled, settings.writingMode == .horizontal else { return }
-        for location in dialogueBubbleBreaks(in: cells, from: bodyStart, style: settings.dialogueBubbleStyle).reversed() {
+        for location in dialogueBubbleBreaks(in: cells, from: bodyStart, style: settings.dialogueBubbleStyle,
+                                             curlsQuotes: curlsQuotes).reversed() {
             cells.insert(Cell(unit: 0x0A, engine: nil), at: location)
         }
     }
 
-    private static func dialogueBubbleBreaks(in cells: [Cell], from bodyStart: Int, style: ReaderDialogueBubbleStyle) -> [Int] {
+    private static func dialogueBubbleBreaks(in cells: [Cell], from bodyStart: Int, style: ReaderDialogueBubbleStyle,
+                                             curlsQuotes: Bool) -> [Int] {
         guard bodyStart < cells.count else { return [] }
         let units = cells[bodyStart...].map(\.unit)
         let body = String(utf16CodeUnits: units, count: units.count)
-        let ns = CJKTypographyProcessor.normalizeEnglishPunctuation(body) as NSString
+        let ns = (curlsQuotes ? CJKTypographyProcessor.normalizeEnglishPunctuation(body) : body) as NSString
         let dialogueRanges = DialogueHighlighter.dialogueRanges(in: ns)
         guard !dialogueRanges.isEmpty else { return [] }
         var planner = ReaderDialogueBubblePlanner(style: style)

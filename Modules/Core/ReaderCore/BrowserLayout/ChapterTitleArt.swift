@@ -38,6 +38,27 @@ enum ChapterTitleArt: Equatable, Sendable {
         return .template(template)
     }
 
+    /// The title's 進階樣式 for a chapter titled `title`, as its text stage writes it. A design
+    /// that does not draw (an asset gone, a version this build does not read) leaves the title
+    /// plain, as the legacy engine set it (`ChapterTitleAttributedBuilder.append`): the design is
+    /// drawn when the chapter is laid out, and a heading that kept its text hidden would show
+    /// nothing.
+    @MainActor
+    static func drawn(forTitle title: String, settings: ReaderRenderSettings?) async -> ChapterTitleArt? {
+        guard let settings, let art = resolve(settings) else { return nil }
+        guard art == .design else { return art }
+        let converted = title.converted(to: settings.textConversion)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            _ = try await plan(title: converted, settings: settings, renderWidth: 1)
+            return art
+        } catch {
+            AppLogger.render("Chapter title design does not draw; the title is plain",
+                             context: ["error": String(describing: error), "title": converted])
+            return nil
+        }
+    }
+
     /// `template` with the title's number and name in it, escaped, as the legacy engine filled it.
     static func filled(_ template: String, title: String) -> String {
         let (number, name) = ChapterTitleSplitter.split(title)

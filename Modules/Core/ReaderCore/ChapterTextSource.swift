@@ -5,9 +5,8 @@ import Foundation
 ///
 /// Whole-book work cannot read the laid-out text: the layout cache holds a few chapters, so a
 /// reader 94% of the way through a novel was indexing five chapters of it. Kept apart from the
-/// layout engines, so it stays when the legacy engine goes. EPUB and online books read it here;
-/// TXT, Markdown and 青空文庫 text still read it from their builders (`BuilderChapterTextSource`)
-/// until they move to the browser engine.
+/// layout engines, so it stays when the legacy engine goes. Every format the browser engine
+/// lays out reads it here.
 @MainActor
 protocol ChapterTextSource: AnyObject {
     /// `applyingReplaceRules: false` is the text before 替換規則, for 全書搜尋's switch. A book
@@ -112,8 +111,28 @@ final class MarkdownChapterTextSource: ChapterTextSource {
     }
 }
 
-/// TXT and 青空文庫 text: their builders still hold the text extraction. Goes when those
-/// formats move to the browser engine (PLAN 4-2).
+/// A TXT chapter's text, 青空文庫 markup read as on screen (a note hidden, a ruby's base without
+/// its reading); 替換規則 run over the chapter's text as on screen (`TXTBookChapters`).
+@MainActor
+final class TXTChapterTextSource: ChapterTextSource {
+    private let chapters: TXTBookChapters
+    private let rules: () -> [ReplaceRule]
+
+    init(chapters: TXTBookChapters, rules: @escaping () -> [ReplaceRule] = { ReplaceRuleStore.rules(for: "") }) {
+        self.chapters = chapters
+        self.rules = rules
+    }
+
+    var appliesReplaceRules: Bool { true }
+
+    func localChapterText(at index: Int, applyingReplaceRules: Bool) async -> AILocalChapterText {
+        guard let text = chapters.text(at: index, conversion: .original, rules: applyingReplaceRules ? rules() : []),
+              !text.isEmpty else { return .extracted(nil) }
+        return .extracted(AozoraMarkupParser.parse(text).plainText)
+    }
+}
+
+/// The text a legacy builder extracts. Goes with the legacy engine (PLAN phase 5).
 @MainActor
 final class BuilderChapterTextSource: ChapterTextSource {
     private let builder: any AttributedStringBuilding

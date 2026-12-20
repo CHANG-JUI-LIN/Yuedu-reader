@@ -132,7 +132,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
         let inputs = PreparationInputs(
             payload: payload, conversion: current?.textConversion ?? .original,
             rules: rules.map(ReplaceRuleKey.init), bubbleWidthEm: BrowserAddedPicture.bubbleWidthEm,
-            titleArt: await titleArt(for: payload.title, settings: current)
+            titleArt: await ChapterTitleArt.drawn(forTitle: payload.title, settings: current)
         )
         if let cached = prepared[index], cached.inputs == inputs {
             remember(index)
@@ -161,25 +161,6 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
                 body, title: title, conversion: conversion, rules: rules, bubbleWidthEm: bubbleWidthEm,
                 titleArt: titleArt
             )
-        }
-    }
-
-    /// The title's 進階樣式 for the chapter titled `title`. A design that does not draw (an
-    /// asset gone, a version this build does not read) leaves the title plain, as the legacy
-    /// engine set it (`ChapterTitleAttributedBuilder.append`): the design is drawn when the
-    /// chapter is laid out, and a heading that kept its text hidden would show nothing.
-    private func titleArt(for title: String, settings: ReaderRenderSettings?) async -> ChapterTitleArt? {
-        guard let settings, let art = ChapterTitleArt.resolve(settings) else { return nil }
-        guard art == .design else { return art }
-        let converted = title.converted(to: settings.textConversion)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            _ = try await ChapterTitleArt.plan(title: converted, settings: settings, renderWidth: 1)
-            return art
-        } catch {
-            AppLogger.render("Chapter title design does not draw; the title is plain",
-                             context: ["error": String(describing: error), "title": converted])
-            return nil
         }
     }
 

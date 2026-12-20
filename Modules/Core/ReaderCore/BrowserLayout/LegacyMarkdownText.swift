@@ -35,7 +35,7 @@ enum LegacyMarkdownText {
         // after the walk's text lined up with the engine's straight ones: one for one.
         var cells = curled(aligned.cells)
         // The renderer planned the bubbles over the whole string, the title's line included.
-        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: 0, settings: settings)
+        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: 0, settings: settings, curlsQuotes: true)
         return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
     }
 
