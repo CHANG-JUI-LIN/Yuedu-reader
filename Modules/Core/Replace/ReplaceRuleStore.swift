@@ -199,13 +199,16 @@ final class ReplaceRuleStore: @MainActor ObservableObject {
 
     // MARK: - Presets
 
+    /// The presets, as a new install starts with them. Not `private` so the legacy online
+    /// text (`LegacyOnlineText`) can tell a preset the user left alone from one they edited.
+    ///
     /// Preset ids are fixed strings, never fresh UUIDs.
     ///
     /// iCloud merges rules by id. When every install minted new UUIDs for the same five
     /// presets, a reinstall (or a second device) produced five ids the cloud had never
     /// seen, so the merge kept both sets and the list grew by five every time. A stable
     /// id makes those the same record everywhere, and the merge collapses them.
-    private nonisolated static func presetRules() -> [ReplaceRule] {
+    nonisolated static func presetRules() -> [ReplaceRule] {
         let presets: [(id: String, name: String, pattern: String, replacement: String)] = [
             ("preset.ad-filter.leading", "廣告文字過濾（首行）", "^\\s*本章節.*?(?=\\n)", ""),
             ("preset.ad-filter.trailing", "廣告文字過濾（尾行）", "(?<=\\n).*?閱讀\\s*$", ""),
