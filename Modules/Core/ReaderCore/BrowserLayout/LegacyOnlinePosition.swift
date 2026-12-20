@@ -12,7 +12,7 @@ enum LegacyOnlinePosition {
     /// The place `position`, saved in the legacy string `legacy` rebuilds, is in the engine's
     /// text. A chapter's start and end stay so, and a place inside 整章翻譯 goes back to its
     /// paragraph in the book's own text.
-    static func moved(_ position: CoreTextReadingPosition, legacy: LegacyOnlineText) -> CoreTextReadingPosition {
+    static func moved(_ position: CoreTextReadingPosition, legacy: LegacyText) -> CoreTextReadingPosition {
         guard let offset = needsText(position) else { return position.withoutTranslation }
         return CoreTextReadingPosition(spineIndex: position.spineIndex,
                                        charOffset: offset == 0 ? 0 : legacy.offset(forLegacy: offset))
@@ -35,7 +35,7 @@ enum LegacyOnlinePosition {
     @MainActor
     static func convertSavedPosition(
         bookId: String, positions: any ReadingPositionStore,
-        legacy: @MainActor (_ spine: Int) async -> LegacyOnlineText?
+        legacy: @MainActor (_ spine: Int) async -> LegacyText?
     ) async -> Bool {
         guard let saved = positions.loadSync(for: bookId), positions.offsetSpace(for: bookId) == nil else { return false }
         let moved: CoreTextReadingPosition

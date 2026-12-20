@@ -215,7 +215,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
     /// module's comments were added to (`BrowserChapterAdditions`): the legacy engine laid those
     /// out beside the chapter's text, owning none of its characters, as the browser engine lays
     /// out every added picture. Nil when the chapter was not prepared here.
-    func legacyText(forChapter index: Int, engineText: String) throws -> LegacyOnlineText? {
+    func legacyText(forChapter index: Int, engineText: String) throws -> LegacyText? {
         guard let chapter = prepared[index], let settings = settings() else { return nil }
         return try SourcePerfTrace.span("reader.legacyOnline.text", "spine=\(index) chars=\(engineText.utf16.count)") {
             try LegacyOnlineText.rebuilt(html: chapter.html, engineText: engineText, settings: settings, rules: chapter.rules)

@@ -31,7 +31,7 @@ enum LegacyOnlineBookmarks {
     /// The book's bookmarks with the legacy engine's in `spine` moved and stamped, or nil when
     /// the chapter holds none.
     /// `indexesReadText` says which this device can show (`Bookmark.indexesReadText`).
-    static func moved(_ bookmarks: [Bookmark], spine: Int, legacy: LegacyOnlineText, engineText: String,
+    static func moved(_ bookmarks: [Bookmark], spine: Int, legacy: LegacyText, engineText: String,
                       indexesReadText: (Bookmark) -> Bool) -> [Bookmark]? {
         let engine = engineText as NSString
         guard engine.length == legacy.engineLength else {
@@ -66,7 +66,7 @@ enum LegacyOnlineBookmarks {
     /// How much of an excerpt is read: enough to tell one place from another.
     private static let readLength = 48
 
-    private static func moved(_ bookmark: Bookmark, legacy: LegacyOnlineText, texts: Texts) -> Bookmark? {
+    private static func moved(_ bookmark: Bookmark, legacy: LegacyText, texts: Texts) -> Bookmark? {
         let saved = bookmark.position.charOffset
         let length = bookmark.length
         guard saved >= 0 else { return nil }

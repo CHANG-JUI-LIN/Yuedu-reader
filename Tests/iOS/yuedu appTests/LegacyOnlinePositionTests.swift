@@ -38,7 +38,7 @@ struct LegacyOnlinePositionTests {
         CoreTextReadingPosition(spineIndex: spine, charOffset: offset)
     }
 
-    func plainBasic() async throws -> LegacyOnlineText {
+    func plainBasic() async throws -> LegacyText {
         let settings = Text.settings(.plain)
         let rules = Text.Rules.presets.list
         let laid = try await Text().layout(try await Text.chapterHTML("plain-basic"), settings: settings, rules: rules)
@@ -159,7 +159,7 @@ struct LegacyOnlinePositionTests {
         let bookId = UUID().uuidString
         await folder.store.save(Self.place(body), for: bookId)
         var laidOut = 0
-        let lay: @MainActor (Int) async -> LegacyOnlineText? = { spine in
+        let lay: @MainActor (Int) async -> LegacyText? = { spine in
             laidOut += 1
             return spine == 3 ? legacy : nil
         }

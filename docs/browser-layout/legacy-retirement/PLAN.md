@@ -221,7 +221,7 @@ advisor 補的：
 | 步驟 | 內容 | 狀態 |
 |---|---|---|
 | 4-0a | `LocalReading` 同時留 `txtIndex` 和 `offsetSpace`，每種換算保留另一欄 | **完成**（App）。兩種換算都從本機換算（沒有就從紀錄）帶著另一種標記：TXT 重新分章後再搬到新引擎、先搬再重新分章，兩種順序都留著兩個標記，各自重跑是同一個結果，搬過的不再搬（`LegacyOnlinePositionTests`）。TXT 重新分章的換算在搬移之後重跑會回假（位置已經不是它的起點），所以 4-2 接線時位移換算要等索引遷移 `complete()` 之後才跑 |
-| 4-0b | `LegacyOnlineText` 的對齊（Alignment／Cell）抽成共用，純重構 | 還沒做 |
+| 4-0b | `LegacyOnlineText` 的對齊（Alignment／Cell）抽成共用，純重構 | **完成**（App）。共用的是 `LegacyText`：重建的舊字串、和新引擎原文的對照（`runs`、`offset(forLegacy:)`、`endOffset(forLegacy:)`、`legacyOffset(for:)`）、走訪單位 `Unit` 和對齊 `Alignment`；`LegacyOnlineText` 只剩線上章節的走訪（HTML、對話氣泡斷行、預設規則重跑），`rebuilt` 回傳 `LegacyText`。書籤、位置、轉接器和書架入口改收 `LegacyText`。`LegacyOnlineTextTests` 的預期字串本來就是字面值，不叫活的建構器 |
 | 4-0c | 位置與書籤遷移泛化成「每章的舊字串來源」：線上、Markdown、TXT 各一個；`currentOffsetSpace` 每步擴一種 | 還沒做 |
 | 4-0d | 大檔基線（合成內容）：30,000 章與 20 MB TXT 開書到第一頁、翻章、捲動、記憶體；100 KB 單章；舊引擎對新引擎 | 還沒做 |
 | 4-1 | Markdown：`MarkdownChapterHTML`（逐章）＋轉接器＋評論模組；`LegacyMarkdownText`（暫時的黃金測試對 `MarkdownAttributedStringBuilder`）；切路由；`ChapterTextSource` | 還沒做 |

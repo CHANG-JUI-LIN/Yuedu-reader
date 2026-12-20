@@ -237,7 +237,7 @@ struct LegacyOnlineTextTests {
 
     /// Each character both have is the same character, offsets run forward both ways, and an
     /// offset of a character both have goes there and back.
-    static func expectMapsOnto(_ rebuilt: LegacyOnlineText, engineText: String,
+    static func expectMapsOnto(_ rebuilt: LegacyText, engineText: String,
                                sourceLocation: SourceLocation = #_sourceLocation) {
         let legacy = Array(spelledAlike(rebuilt.text).utf16)
         let engine = Array(spelledAlike(engineText).utf16)
@@ -351,7 +351,7 @@ struct LegacyOnlineTextTests {
         let html = "<html><body>" + (0..<60).map { "<p>\(chapter(walked).prefix(100 + $0))</p>" }.joined() + "</body></html>"
         let clock = ContinuousClock()
         let start = clock.now
-        #expect(throws: LegacyOnlineText.Failure.unrelatedText) {
+        #expect(throws: LegacyText.Failure.unrelatedText) {
             try LegacyOnlineText.rebuilt(html: html, engineText: String(chapter(other).prefix(6_000)),
                                          settings: Self.settings(), rules: [])
         }

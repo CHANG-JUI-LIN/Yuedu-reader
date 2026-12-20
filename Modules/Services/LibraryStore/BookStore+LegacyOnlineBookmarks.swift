@@ -15,7 +15,7 @@ extension BookStore {
     /// (`LegacyOnlineBookmarks`), once the chapter's browser layout exists.
     /// - Returns: whether any changed: moved, or stamped where it stays.
     @discardableResult
-    func moveLegacyOnlineBookmarks(bookId: UUID, spine: Int, legacy: LegacyOnlineText, engineText: String) -> Bool {
+    func moveLegacyOnlineBookmarks(bookId: UUID, spine: Int, legacy: LegacyText, engineText: String) -> Bool {
         guard let idx = records.firstIndex(where: { $0.id == bookId }),
               let moved = LegacyOnlineBookmarks.moved(records[idx].bookmarks, spine: spine, legacy: legacy,
                                                       engineText: engineText,

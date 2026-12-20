@@ -14,7 +14,7 @@ struct LegacyOnlineBookmarksTests {
     typealias Text = LegacyOnlineTextTests
 
     struct Chapter {
-        let legacy: LegacyOnlineText
+        let legacy: LegacyText
         let engine: String
     }
 
@@ -52,7 +52,7 @@ struct LegacyOnlineBookmarksTests {
     }
 
     /// Where the legacy text maps a range of the legacy string, as a bookmark keeps it.
-    static func mapped(_ range: NSRange, _ legacy: LegacyOnlineText) -> NSRange {
+    static func mapped(_ range: NSRange, _ legacy: LegacyText) -> NSRange {
         let start = range.location == 0 ? 0 : legacy.offset(forLegacy: range.location)
         guard range.length > 0 else { return NSRange(location: start, length: 0) }
         return NSRange(location: start, length: max(1, legacy.endOffset(forLegacy: NSMaxRange(range)) - start))

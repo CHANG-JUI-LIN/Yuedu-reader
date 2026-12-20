@@ -804,7 +804,7 @@ final class EPUBPageRenderer: ObservableObject {
     /// The legacy engine's string of the online chapter `spine`, which the browser engine laid
     /// out as `engineText` (`OnlineBrowserLayoutResourceAdapter.legacyText`); nil for any other
     /// book, or when it cannot be rebuilt (logged).
-    func legacyOnlineText(forSpine spine: Int, engineText: String) -> LegacyOnlineText? {
+    func legacyOnlineText(forSpine spine: Int, engineText: String) -> LegacyText? {
         guard let onlineBrowserAdapter else { return nil }
         do {
             return try onlineBrowserAdapter.legacyText(forChapter: spine, engineText: engineText)
@@ -822,7 +822,7 @@ final class EPUBPageRenderer: ObservableObject {
     func legacyOnlineChapter(
         contentProvider: any BookContentProvider, chapterSourceHrefs: [String?], bookIdentifier: String,
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
-    ) async -> (legacy: LegacyOnlineText, engineText: String)? {
+    ) async -> (legacy: LegacyText, engineText: String)? {
         guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         let builder = OnlineProviderAttributedStringBuilder(
             provider: contentProvider, renderSize: renderSize,
