@@ -126,9 +126,6 @@ enum TXTReaderIndexMigrationService {
         let oldParsesAozora = preparation.previousIndexVersion == TXTChapterParser.indexVersion
         let mapping = try TXTLocationMigration(file: preparation.mappedTextFile, oldIndexes: old, newIndexes: indexes,
                                                oldParsesAozoraMarkup: oldParsesAozora)
-        let oldBuilder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile,
-                                                       chapterIndexes: old, parsesAozoraMarkup: oldParsesAozora)
-        let newBuilder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
         var oldStrings: [Int: String] = [:]
         var newStrings: [Int: String] = [:]
         // A place saved in the browser engine's text (`OffsetSpace.browserText`) is read by that
@@ -138,6 +135,17 @@ enum TXTReaderIndexMigrationService {
         let rules = ReplaceRuleStore.rules(for: "")
         let oldChapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: old)
         let newChapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+        /// A legacy place's chapter as the legacy builder made it (`LegacyTXTText.unsizedString`).
+        func legacyString(_ index: Int, inNewIndex: Bool) async throws -> String {
+            if let built = inNewIndex ? newStrings[index] : oldStrings[index] { return built }
+            guard let built = try await LegacyTXTText.unsizedString(
+                index, of: inNewIndex ? newChapters : oldChapters,
+                parsesAozoraMarkup: inNewIndex || oldParsesAozora, settings: settings, rules: rules) else {
+                throw TXTLocationMigration.Failure.invalidPosition
+            }
+            if inNewIndex { newStrings[index] = built } else { oldStrings[index] = built }
+            return built
+        }
         var oldEngineTexts: [Int: TXTEngineChapterText] = [:]
         var newEngineTexts: [Int: TXTEngineChapterText] = [:]
 
@@ -148,15 +156,6 @@ enum TXTReaderIndexMigrationService {
                 throw TXTLocationMigration.Failure.invalidPosition
             }
             if inNewIndex { newEngineTexts[index] = built } else { oldEngineTexts[index] = built }
-            return built
-        }
-
-        func newString(_ index: Int) async throws -> String {
-            if let built = newStrings[index] { return built }
-            let built = try await newBuilder.buildChapter(
-                at: index, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground
-            ).attributedString.string
-            newStrings[index] = built
             return built
         }
 
@@ -187,15 +186,10 @@ enum TXTReaderIndexMigrationService {
                 let mapped = try engineMapping.position(for: anchor, in: target, newRendered: destination.lined)
                 return .init(spineIndex: target, charOffset: destination.engineOffset(forLinedOffset: mapped.charOffset))
             }
-            if oldStrings[position.spineIndex] == nil {
-                oldStrings[position.spineIndex] = try await oldBuilder.buildChapter(
-                    at: position.spineIndex, settings: settings,
-                    themeTextColor: .label, themeBackgroundColor: .systemBackground
-                ).attributedString.string
-            }
-            let anchor = try mapping.anchor(for: position, oldRendered: oldStrings[position.spineIndex]!)
+            let anchor = try mapping.anchor(for: position, oldRendered: try await legacyString(position.spineIndex,
+                                                                                               inNewIndex: false))
             let target = try mapping.destination(for: anchor)
-            return try mapping.position(for: anchor, in: target, newRendered: try await newString(target))
+            return try mapping.position(for: anchor, in: target, newRendered: try await legacyString(target, inNewIndex: true))
         }
 
         let position: CoreTextReadingPosition?
@@ -225,7 +219,7 @@ enum TXTReaderIndexMigrationService {
                 // and ends with its chapter, as a highlight cannot span chapters.
                 let length = inEngineText
                     ? (try await engineText(start.spineIndex, inNewIndex: true).text as NSString).length
-                    : (try await newString(start.spineIndex) as NSString).length
+                    : (try await legacyString(start.spineIndex, inNewIndex: true) as NSString).length
                 AppLogger.cache("TXT re-split cut a highlight at its chapter end bookId=\(preparation.bookId) bookmark=\(bookmark.id)")
                 end = .init(spineIndex: start.spineIndex, charOffset: length)
             }
@@ -327,7 +321,6 @@ enum TXTReaderIndexMigrationService {
         guard (position != nil && isChecked(positionStamp)) || bookmarks.contains(where: { isChecked($0.txtIndex) }) else {
             return apart
         }
-        let builder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
         var rendered: [Int: String] = [:]
         let chapters = TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
         let rules = ReplaceRuleStore.rules(for: "")
@@ -341,9 +334,8 @@ enum TXTReaderIndexMigrationService {
                 return built
             }
             if let built = rendered[index] { return built }
-            let built = try await builder.buildChapter(
-                at: index, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground
-            ).attributedString.string
+            let built = try await LegacyTXTText.unsizedString(index, of: chapters, parsesAozoraMarkup: true,
+                                                              settings: settings, rules: rules)
             rendered[index] = built
             return built
         }

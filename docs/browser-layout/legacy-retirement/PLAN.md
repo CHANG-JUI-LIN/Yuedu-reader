@@ -233,6 +233,22 @@ EPUB 啟動時不再建立舊引擎；`BrowserLayoutPageEngine` 自己持有版�
 
 進階標題的圖層設計稿在新引擎也用 `ChapterTitleDesignRenderer` 和 `ChapterTitleCanvasPainter`（現在在 `CoreText/`，3-4d 的 `ChapterTitleArtImage`），刪舊排版檔案時留下、搬出 `CoreText/`。
 
+**第五階段的做法（2026-12-21，我和 Gemini 各出一份後合併）。** 兩份一致的：先斷依賴、再刪檔、最後搬家改名，三種分開提交；舊位置的換算（`LegacyText` 一族、`LegacyBookmarks`、`offsetSpace`、`PictureOffsetMigration`）永久留著，而且不能再叫任何舊建構器；每步都過 iOS 相關測試和 Mac 建置。現在舊引擎沒有排任何一章，只剩這幾條線綁著：新引擎背後的 delegate（iOS 是整個 `CoreTextPageEngine`，實際只用到全書進度）、TXT 重新分章讀舊座標的位置時用舊建構器產生舊字串、捲動模式的宿主（`CoreTextScrollEngine` 建構時要建構器，「載入中／載入失敗」占位列是舊引擎切出來的 `CoreTextChunk`）、`EPUBPageRenderer` 每個載入都先建舊建構器和 `CoreTextPageEngine`、幾個舊檔裡混著新引擎在用的小型別。
+採納 Gemini 的：全書進度直接收進 `BrowserLayoutPageEngine`（章節大小和「線上書照章數算」由資源轉接器給），連 delegate 協定和 Mac 的 `MacBookProgressEngine` 一起刪，iOS 和 Mac 一條路（我原本要把 `MacBookProgressEngine` 搬成共用的 delegate，多留一層協定）；TXT 重新分章時舊座標的位置仍在舊座標上換算（4-0 的決定），舊字串改由純字串函式重建，刪建構器前先和活的建構器逐字對照；捲動占位列換成自己的輕量列；`CoreTextPagedView` 判斷頁還沒量好不再讀 `layouts`。
+自己補的：TXT 重新分章用的舊建構器從來沒設過版面大小（標題照 1pt 寬、氣泡那一步跳過），重建要照這個樣子，不是閱讀器裡的樣子；全書進度換到新引擎後，同一個位置的百分比要和舊引擎算的一樣（同步的進度才不會跳），刪舊引擎前用測試對照；主工作區有使用者還沒提交的 `ReaderView.swift`（用 `CoreTextPageEngineView`），改名不能碰它，那個型別等使用者提交後再改。
+不採納的：`CoreTextReadingPosition`、`CoreTextTextAnnotation` 這類值型別和通知不改名（遍布同步、儲存、Mac 和測試，只是名字）。
+盤點（2026-12-21，逐檔查 `CoreText/` 108 檔的使用者）補的：設定頁的三個預覽（章節標題樣式、對話氣泡、高亮規則）還用舊管線畫（`ChapterTitleAttributedBuilder`、`CoreTextChunkSlicer`、`CoreTextHorizontalLineDrawer`），要先改走新引擎才能刪；新引擎和捲動控制器還借用舊檔裡的小型別（`CoreTextPaginator.RenderedAttachment` 給看圖與行內即時視圖、`HTMLAttributedStringBuilder.ElementNode` 給 MathML、`linkHref` 屬性鍵、`NodeAttributedStringRenderer` 給評論模組的裝飾、`drawPageBackground`、`UIColor.yd_isDark`、標題畫布用的 `frameAttributes`／`makeFrame`、TXT 與 Markdown 用的 `RenderableNode`）；`MarkdownAttributedStringBuilder` 還被建出來拿 `.sections`；約 40 個測試檔只把 `CoreTextPageEngine` 當新引擎的 delegate，約 60 個測試檔直接測舊引擎（刪檔時一起刪，凍結成字面值的黃金測試不受影響）；DEBUG 的捲動手勢夾具（`-continuous-scroll-txt-test`）跑的是舊分塊。Mac 編的 16 個 `CoreText/` 檔都是共用的。
+
+| 步驟 | 內容 | 狀態 |
+|---|---|---|
+| 5-1 | TXT 重新分章不叫舊建構器：舊字串由 `LegacyTXTText` 重建（v5/v6 不解析青空標記、v7 解析），和沒設大小的舊建構器逐字對照後凍結 | **完成**（App）。`LegacyTXTText.unsizedString`：標題照 `LegacyOnlineText.titleUnits`、每段的字加一個換行，不插氣泡的換行（重新分章用的舊建構器從來沒設大小，氣泡那一步什麼都沒做）。暫時的對照測試（沒進版本庫）：5 份文件 × 青空標記解析與否 × 10 種設定（一般、氣泡、藏標題、上距 0、繁簡、直排、分行、樣板、設計稿、設計稿＋氣泡）共 200 章，和沒設大小的 `TXTLazyAttributedStringBuilder` 逐字相同；9 組凍結成 `LegacyTXTTextTests` 的字面值。`TXTReaderIndexMigrationService` 不再建舊建構器（舊索引、新索引、判斷別台裝置的位置合不合用三處） |
+| 5-2 | 全書進度收進 `BrowserLayoutPageEngine`（`BookContentUnits`、線上書照章數），拿掉 delegate、回退路徑、`BrowserFallbackEngine`、`MacBookProgressEngine`；百分比和舊引擎對照相同 | 還沒做 |
+| 5-3 | 捲動宿主不靠舊引擎：`CoreTextScrollEngine` 只收新引擎，占位列換成自己的列，舊分塊和建構器拿掉 | 還沒做 |
+| 5-4 | `EPUBPageRenderer` 只建資源轉接器和新引擎：刪舊建構器、`ChapterDocumentStore`、兩個舊 `loadTXT`；Markdown 改收章節；`CoreTextPagedView` 不讀 `layouts` | 還沒做 |
+| 5-5 | 設定頁三個預覽（章節標題樣式、對話氣泡、高亮規則）改走新引擎，畫面和現在一樣 | 還沒做 |
+| 5-6 | 拆出混在舊檔裡的共用型別，刪舊排版檔和只測它們的測試，`AttributedStringBuilding` 刪；捲動手勢夾具改走新引擎 | 還沒做 |
+| 5-7 | 留下的共用檔搬出 `CoreText/`，宿主改名（`CoreTextPageEngineView` 除外，見上）；文件和 AGENTS.md 跟著改 | 還沒做 |
+
 ## 進度
 
 | 日期 | 做了什麼 | 量測 |
@@ -278,3 +294,7 @@ EPUB 啟動時不再建立舊引擎；`BrowserLayoutPageEngine` 自己持有版�
 | 2026-12-20 | 3-5a–3-5c 線上書的位置遷移（App `24a5dbc0`、`2a1ad820`、`f0c94642`）：重建舊引擎的字串（`LegacyOnlineText`，不靠舊建構器；對真的舊建構器 1,203 種章節與設定組合 1,201 種相同，另 2 種是使用者改過的預設規則）；書籤與劃線照摘錄搬到新引擎的位移（`LegacyOnlineBookmarks`）；位置檔與書籤加標記（`OffsetSpace`），三種同步都帶著 | `LegacyOnlineTextTests`、`LegacyOnlineBookmarksTests`、`LegacyOnlinePositionTests` |
 | 2026-12-20 | 3-5d＋3-6 線上書改走新引擎（App `1dce889d`）：見上表 3-5、3-6 兩列。量測（暫時探針，iOS 27.2 模擬器，390×760、18pt，排一章各 3 次，兩輪）：600 段、每 3 段一個段評的章，分頁舊引擎 765–1,198 ms、新引擎 623–918 ms；同一章直排舊 1,143–1,614 ms、新 551–1,045 ms，直排捲動再加 416–709 ms（先排分頁再排捲動，GAPS 已記）；220 段、每段一個段評的章，橫排舊 342–553 ms、新 442–558 ms，直排舊 364–395 ms、新 334–345 ms。升級路徑（同一個探針，假書源的章節）：舊引擎存的位置、頁書籤和劃線，開書換算後落在同一段字上、書籤劃線排章時搬好並寫上標記，換算不寫檔、第一次存位置才寫標記；還沒下載的章照原樣讀。在模擬器裡裝舊版、讀、再裝新版的實際操作還沒做（模擬器面板的存取沒有人允許） | App 測試組 459 個（2 個是 09-19 起的舊失敗）、Mac 建置 |
 | 2026-12-21 | 3-6 模擬器驗證（App，見上表 3-6）：四種模式用本機假書源走一遍；捲動模式的占位列身分（VoiceOver 讀「載入中」）和占位換掉時的閱讀位置修好，`BrowserScrollPlaceholderSwapTests` 拿掉修法時 4 項失敗 | 捲動相關 22 組 140 個測試、暫時 UI 測試 4 個 |
+| 2026-12-21 | 第四階段做法（我和 Gemini 各一份後合併）；4-0a–4-0c（App `345d851e`、`a61787ca`、`627f3ebc`）：兩種換算互相保留標記，舊字串的對照抽成共用的 `LegacyText`，搬移只看每章的舊字串來源 | 見上表 4-0a–4-0c |
+| 2026-12-21 | 4-0d 大檔基線（App `b46b2646`）：新引擎每排一章重算整本頁碼表，30,000 章連排 40 章 1,020–1,081 → 404 ms；最佳化版兩邊打平，剩一章 100 KB 第一頁 舊 122–133／新 241–294 ms（引擎先排完整章，記成後續） | 見上表 4-0d |
+| 2026-12-21 | 4-1 Markdown 走新引擎（App `15a7cd9d`）：黃金測試 28 組逐字相同；模擬器四種操作（本機合成檔）；修最後一行壓頁腳 | `LegacyMarkdownTextTests` |
+| 2026-12-21 | 4-2 TXT 走新引擎（App `89cd14e6`）：黃金測試 100 組逐字相同、凍結 17 組；索引遷移照紀錄所在的座標換算，段落交界分起點和終點；補 4-1 漏的 Markdown 排章搬書籤。量測（除錯版，95 KB 章）第一頁 舊 229–251／新 403–447 ms，和 4-0d 的除錯版差距一致 | 相關 34 組 307 個、遷移與搬移 6 組 67 個、索引相關 6 組 57 個、暫時 UI 測試 3 個、Mac 建置 |

@@ -165,6 +165,33 @@ struct LegacyTXTTextTests {
         #expect(known?.text == text, "a re-split of the chapter index reads places by this text")
     }
 
+    /// What the TXT re-split's legacy builder, never sized, built: no 對話氣泡 break (its pass
+    /// plans against the column), the title as in a reader; v5/v6 showed 青空文庫 markup as text.
+    nonisolated static let unsizedGoldens: [(document: String, chapter: Int, variant: Variant, parsesAozoraMarkup: Bool,
+                                             expected: String)] = [
+        ("basic", 0, .plain, true, "\n第一章 出發\n" + basicBody),
+        ("basic", 0, .bubbles, true, "\n第一章 出發\n" + basicBody),
+        ("basic", 0, .split, true, "\n第一章\n出發\n" + basicBody),
+        ("basic", 0, .design, true, "\n第一章 出發\n" + basicBody),
+        ("basic", 0, .hidden, true, basicBody),
+        ("basic", 0, .plain, false, "\n第一章 出發\n" + basicBody),
+        ("aozora", 0, .plain, true, "\n第一章\u{3000}青空\n私は東京へ行った。\n\n\n字下げの段落。\n\n漢字が二つ、二つ。\n"),
+        ("aozora", 0, .plain, false, "\n第一章\u{3000}青空\n私《わたし》は｜東京《とうきょう》へ行った。\n［＃改ページ］\n"
+            + "［＃ここから２字下げ］\n字下げの段落。\n［＃ここで字下げ終わり］\n漢字《かんじ》が二つ、二《ふた》つ。\n"),
+        ("aozora", 1, .plain, false, "\n第二章\u{3000}終わり\nおわり。\n"),
+    ]
+
+    @Test("the legacy string a TXT re-split reads a legacy place in, as its unsized builder made it")
+    func rebuildsTheUnsizedLegacyString() async throws {
+        for golden in Self.unsizedGoldens {
+            let built = try await LegacyTXTText.unsizedString(
+                golden.chapter, of: try Self.chapters(golden.document), parsesAozoraMarkup: golden.parsesAozoraMarkup,
+                settings: Self.settings(golden.variant), rules: Self.rules)
+            #expect(built == golden.expected,
+                    "\(golden.document)#\(golden.chapter) \(golden.variant.rawValue) parses=\(golden.parsesAozoraMarkup)")
+        }
+    }
+
     // MARK: - The chapter
 
     @Test("a chapter's HTML: its title a heading, a paragraph per line, text escaped, a ruby with its reading")
