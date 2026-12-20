@@ -918,7 +918,25 @@ final class BrowserLayoutPageViewController: UIViewController,
 
     /// The comments a tapped bubble or card stands for, in the sheet a CoreText page shows them in
     /// (`CoreTextPageViewController.presentReviewSheet`).
+    ///
+    /// A source that builds its review URL in its own script (同人小说网 signs it with the user's
+    /// token) is asked first, through its runtime, as the CoreText page and the scroll view ask
+    /// it; a failure is shown, since a bubble that does nothing when tapped looks broken.
     func presentReview(_ target: ReaderHTMLUtilities.ReviewTarget) {
+        guard !target.requiresSourceJS else {
+            Task { @MainActor in
+                do {
+                    presentReview(try await LegadoReviewActionRunner.shared.resolve(target))
+                } catch {
+                    AppLogger.render("review target could not be resolved", context: ["error": String(describing: error)])
+                    let alert = UIAlertController(title: localized("段評"), message: error.localizedDescription,
+                                                  preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: localized("好"), style: .default))
+                    present(alert, animated: true)
+                }
+            }
+            return
+        }
         weak var weakHost: UIViewController?
         let host = UIHostingController(rootView: ReaderReviewSheetContent(target: target) { _ in
             weakHost?.dismiss(animated: true)
