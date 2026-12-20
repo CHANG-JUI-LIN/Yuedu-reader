@@ -418,7 +418,8 @@ extension ReaderView {
                 bookId: bookId,
                 origin: origin,
                 toc: tocPackage,
-                readingFrom: .init(chapterIndex: oldIndex, position: livePosition)
+                readingFrom: .init(chapterIndex: oldIndex, position: livePosition,
+                                   offsetSpace: readerSessionCoordinator?.navigator.offsetSpace)
             )
         }
         try Task.checkCancellation()
@@ -559,7 +560,11 @@ extension ReaderView {
         // chapter (`revalidateTOCOnceForFailures`), and that must already mean the new index.
         // The store has saved a mapped place before announcing; this one is the exact one.
         reopenOnStoredChapterList(at: moved)
-        Task { await dependencies.readingPositionStore.save(moved, for: bookId.uuidString) }
+        let offsetSpace = readerSessionCoordinator?.navigator.offsetSpace
+        Task {
+            await dependencies.readingPositionStore.save(moved, for: bookId.uuidString, arrival: .resting,
+                                                         offsetSpace: offsetSpace)
+        }
     }
 
     /// 換源 to a 來源配置 for a book read from elsewhere: the work's 來源配置 copy — the one kept

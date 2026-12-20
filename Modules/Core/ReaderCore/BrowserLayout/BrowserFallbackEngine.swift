@@ -46,13 +46,15 @@ protocol BrowserFallbackEngine: AnyObject {
     func chapterAnchorOffsets(forSpine spineIndex: Int) -> [String: Int]?
     func plainText(forPage page: Int) -> String
 
-    func totalProgress(forSpine spineIndex: Int, charOffset: Int) -> Double
+    /// `characterCount`: the chapter's, as the browser engine laid it out; nil where it did not.
+    func totalProgress(forSpine spineIndex: Int, charOffset: Int, characterCount: Int?) -> Double
     func contentMetrics(
         forSpine spineIndex: Int,
         charOffset: Int,
         currentChapterCharacterCount: Int?
     ) -> ReaderContentMetrics?
-    func position(forProgress progress: Double) -> (spineIndex: Int, charOffset: Int)
+    /// `characterCount`: each chapter's, as the browser engine laid it out; nil where it did not.
+    func position(forProgress progress: Double, characterCount: (Int) -> Int?) -> (spineIndex: Int, charOffset: Int)
 
     func prefetchPageImages(around globalPage: Int)
 }

@@ -45,7 +45,7 @@ struct LinkResolver {
             guard scheme == "http" || scheme == "https", let url = URL(string: href) else {
                 return .unresolvable(rawHref)
             }
-            return .external(url)
+            return webChapter(url) ?? .external(url)
         }
 
         var path = href
@@ -64,11 +64,41 @@ struct LinkResolver {
         let currentHref = chapterHrefs.indices.contains(spineIndex)
             ? (chapterHrefs[spineIndex] ?? "")
             : ""
+        // A chapter served from the web (an online book's) links by web addresses, resolved
+        // against its own as a browser does; a book's paths would join them into no address.
+        if let base = URL(string: currentHref), Self.webKey(base) != nil {
+            guard let url = URL(string: href, relativeTo: base)?.absoluteURL else { return .unresolvable(rawHref) }
+            return webChapter(url) ?? .external(url)
+        }
         let resolved = EPUBStyleResolver.resolveImageHref(path, chapterHref: currentHref)
         guard let target = spine(matching: resolved) else {
             return .unresolvable(rawHref)
         }
         return .internalTarget(spineIndex: target, fragment: fragment)
+    }
+
+    /// The chapter served from web address `url`, at its fragment, or nil when no chapter of
+    /// the book is: an online chapter's link to another chapter of the book opens that chapter.
+    private func webChapter(_ url: URL) -> ResolvedLink? {
+        guard let key = Self.webKey(url),
+              let target = chapterHrefs.firstIndex(where: { $0.flatMap(URL.init(string:)).flatMap(Self.webKey) == key })
+        else { return nil }
+        let fragment = url.fragment.flatMap { $0.isEmpty ? nil : $0 }
+        return .internalTarget(spineIndex: target, fragment: fragment)
+    }
+
+    /// A web address as it names a chapter: without its fragment, its scheme and host in
+    /// lower case, `http` as `https`, without a trailing slash. Nil for any other address.
+    private static func webKey(_ url: URL) -> String? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              components.host?.isEmpty == false else { return nil }
+        components.scheme = "https"
+        components.host = components.host?.lowercased()
+        components.fragment = nil
+        var key = components.string ?? ""
+        while key.hasSuffix("/") { key.removeLast() }
+        return key
     }
 
     /// The spine whose source href equals `path`.

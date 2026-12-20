@@ -230,6 +230,22 @@ final class ReaderViewModel: ObservableObject {
         inFlightRequests[chapterIndex] = InFlightRequest(token: token, priority: priority, task: task)
     }
 
+    /// Chapter `chapterIndex`'s state once its fetch has an outcome: fetched (or found cached),
+    /// failed, or cancelled, as by the reader closing (`cancelAll`). Starts the fetch when none
+    /// runs (`ensureChapterReady`); nil for a chapter the book does not have.
+    func chapterOutcome(book: ReadingBook, chapterIndex: Int, store: BookStore?) async -> ChapterLoadState? {
+        guard book.onlineChapters?.indices.contains(chapterIndex) == true else { return nil }
+        await ensureChapterReady(book: book, chapterIndex: chapterIndex, priority: .immediate, store: store)
+        // A request raised to `.jump` replaces its task under the same token: each task in turn
+        // is waited for, and every one ends by clearing its entry (`finishFetch`, `clearInFlight`).
+        var awaited: Task<Void, Never>?
+        while let task = inFlightRequests[chapterIndex]?.task, task != awaited {
+            awaited = task
+            await task.value
+        }
+        return chapterStates[chapterIndex]
+    }
+
     // MARK: - Chapter Cancellation
 
     /// Cancels the reader's in-flight chapter requests for the given book.

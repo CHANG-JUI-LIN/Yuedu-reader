@@ -53,6 +53,8 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
 
     private struct PreparedChapter {
         let inputs: PreparationInputs
+        /// The replace rules the HTML was made with (`inputs` keeps what tells them apart).
+        let rules: [ReplaceRule]
         let html: String
         /// Every picture an HTML of this chapter has named: names come from what a picture
         /// draws, so one HTML's names stay good while another is being laid out.
@@ -158,7 +160,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         )
         testPreparationCounts[index, default: 0] += 1
         let pictures = (prepared[index]?.pictures ?? [:]).merging(result.pictures) { _, new in new }
-        prepared[index] = PreparedChapter(inputs: inputs, html: result.html, pictures: pictures)
+        prepared[index] = PreparedChapter(inputs: inputs, rules: rules, html: result.html, pictures: pictures)
         remember(index)
         return result.html
     }
@@ -204,6 +206,19 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
             let dropped = preparedOrder.removeFirst()
             prepared[dropped] = nil
             cssInputs[dropped] = nil
+        }
+    }
+
+    /// The legacy engine's string of chapter `index` (`LegacyOnlineText`), from the HTML this
+    /// adapter prepared for it last, which the engine laid out as `engineText`: what moves a
+    /// place saved in the legacy engine's offsets. Built from this adapter's HTML, not the one a
+    /// module's comments were added to (`BrowserChapterAdditions`): the legacy engine laid those
+    /// out beside the chapter's text, owning none of its characters, as the browser engine lays
+    /// out every added picture. Nil when the chapter was not prepared here.
+    func legacyText(forChapter index: Int, engineText: String) throws -> LegacyOnlineText? {
+        guard let chapter = prepared[index], let settings = settings() else { return nil }
+        return try SourcePerfTrace.span("reader.legacyOnline.text", "spine=\(index) chars=\(engineText.utf16.count)") {
+            try LegacyOnlineText.rebuilt(html: chapter.html, engineText: engineText, settings: settings, rules: chapter.rules)
         }
     }
 

@@ -57,6 +57,11 @@ final class BrowserLayoutPageEngine {
     /// chapter's bookmarks saved before pictures took up source text. Only for a chapter
     /// that has pictures.
     var onBrowserChapterPictures: ((_ spine: Int, _ sourceText: String, _ pictures: BrowserPictureOffsets) -> Void)?
+    /// Every browser chapter's source text as it is laid out, on the main actor, before
+    /// `onBrowserChapterPictures` and `onChapterReady`: what moves an online chapter's bookmarks
+    /// saved in the legacy engine's offsets (`LegacyOnlineBookmarks`). Every layout, since such
+    /// a bookmark can arrive by sync after the chapter's first.
+    var onBrowserChapterText: ((_ spine: Int, _ sourceText: String) -> Void)?
     var onChapterLayoutUnresolved: ((Int, ChapterLayoutOutcome) -> Void)?
     var onNavigateToPage: ((Int) -> Void)?
     var onLinkNavigate: ((Int) -> Void)?
@@ -662,6 +667,7 @@ final class BrowserLayoutPageEngine {
             // `onChapterReady`, which finds the page on screen again by its position.
             releaseDistantChapters(keeping: spineIndex)
             rebuildOffsets()
+            onBrowserChapterText?(spineIndex, layout.sourceText)
             reportPictures(spineIndex, sourceText: layout.sourceText, pictures: layout.pictureOffsets)
             onChapterReady?(spineIndex)
 
@@ -1281,7 +1287,16 @@ final class BrowserLayoutPageEngine {
         ), metrics.totalUnitCount > 0 {
             return min(1.0, Double(metrics.currentUnitOffset) / Double(metrics.totalUnitCount))
         }
-        return delegate.totalProgress(forSpine: spineIndex, charOffset: charOffset)
+        // An online book's progress is by chapter (`prefersLazyByteScan`): its place in the
+        // chapter needs the chapter's own count.
+        return delegate.totalProgress(forSpine: spineIndex, charOffset: charOffset,
+                                      characterCount: characterCount(ofSpine: spineIndex))
+    }
+
+    /// The chapter's source text length as this engine laid it out; nil for one it did not.
+    private func characterCount(ofSpine spineIndex: Int) -> Int? {
+        scrollChapters[spineIndex].map { ($0.document.sourceText as NSString).length }
+            ?? browserChapters[spineIndex].map { ($0.sourceText as NSString).length }
     }
 
     /// The delegate owns the book-wide unit map; only the CURRENT chapter's
@@ -1291,9 +1306,7 @@ final class BrowserLayoutPageEngine {
         charOffset: Int,
         currentChapterCharacterCount: Int?
     ) -> ReaderContentMetrics? {
-        let characterCount = currentChapterCharacterCount
-            ?? scrollChapters[spineIndex].map { ($0.document.sourceText as NSString).length }
-            ?? browserChapters[spineIndex].map { ($0.sourceText as NSString).length }
+        let characterCount = currentChapterCharacterCount ?? characterCount(ofSpine: spineIndex)
         return delegate.contentMetrics(
             forSpine: spineIndex,
             charOffset: charOffset,
@@ -1302,7 +1315,7 @@ final class BrowserLayoutPageEngine {
     }
 
     func position(forProgress progress: Double) -> (spineIndex: Int, charOffset: Int) {
-        delegate.position(forProgress: progress)
+        delegate.position(forProgress: progress, characterCount: { self.characterCount(ofSpine: $0) })
     }
 
     // MARK: - InternalLinkResolving
@@ -1765,35 +1778,43 @@ final class BrowserLayoutPageEngine {
         onBrowserChapterPictures?(spine, sourceText, pictures)
     }
 
-    /// `spine`'s picture characters as this engine reads the chapter — the admission real
-    /// layout makes, then the box tree alone. Lays out, publishes and keeps nothing, so a
-    /// position saved before 0.11 can be moved before the reader restores it. Nil for a
-    /// chapter the legacy engine renders: its offsets have always counted every picture.
+    /// `spine`'s picture characters as this engine reads the chapter (`chapterSource`).
     func pictureOffsets(forSpine spine: Int, renderSize size: CGSize) async -> BrowserPictureOffsets? {
+        await chapterSource(forSpine: spine, renderSize: size)?.pictures
+    }
+
+    /// `spine`'s source text and picture characters as this engine reads the chapter — the
+    /// admission real layout makes, then the box tree alone. Lays out, publishes and keeps
+    /// nothing, so a position saved in other offsets (before 0.11, or by the legacy engine) can
+    /// be moved before the reader restores it. Nil for an online chapter not downloaded.
+    func chapterSource(forSpine spine: Int, renderSize size: CGSize) async
+        -> (text: String, pictures: BrowserPictureOffsets)? {
         if renderSize == .zero { renderSize = size }
         let generation = layoutGeneration
         let decided: ChapterAdmission?
         do {
             decided = try await decideEngine(for: spine, generation: generation)
         } catch {
-            // Only an online chapter not downloaded has no content, and the positions moved
-            // here are EPUB's (`EPUBPageRenderer`): nothing to count yet.
-            AppLogger.render("[PictureOffsets] no content yet spine=\(spine)", level: .notice)
+            // Only an online chapter not downloaded has no content: nothing to count yet.
+            AppLogger.render("[ChapterSource] no content yet spine=\(spine)", level: .notice)
             return nil
         }
         guard let admission = decided, isCurrentWork(generation), admission.choice.isBrowser else { return nil }
         guard let evaluation = admission.evaluation else {
             // Only a choice cached by an earlier layout comes without its evaluation, and
-            // that layout reported its pictures.
-            return browserChapters[spine]?.pictureOffsets ?? scrollChapters[spine]?.pictureOffsets
+            // that layout is kept.
+            if let layout = browserChapters[spine] { return (layout.sourceText, layout.pictureOffsets) }
+            if let chapter = scrollChapters[spine] { return (chapter.document.sourceText, chapter.pictureOffsets) }
+            return nil
         }
         do {
             // The same box tree as a layout, so it is built on a layout owner too.
             let owner = try Self.makePageLayoutOwner(evaluation, store: BrowserLayoutImageStore(),
                                                      generation: generation, spine: spine)
-            return try await owner.prepare().pictureOffsets
+            let facts = try await owner.prepare()
+            return (facts.sourceText, facts.pictureOffsets)
         } catch {
-            AppLogger.render("[PictureOffsets] box tree failed spine=\(spine): \(error)")
+            AppLogger.render("[ChapterSource] box tree failed spine=\(spine): \(error)")
             return nil
         }
     }
@@ -2041,6 +2062,7 @@ extension BrowserLayoutPageEngine {
                 self.scrollChapters[spine] = chapter
                 self.scrollPreparations.removeValue(forKey: spine)
                 if let chapter {
+                    self.onBrowserChapterText?(spine, chapter.document.sourceText)
                     self.reportPictures(spine, sourceText: chapter.document.sourceText, pictures: chapter.pictureOffsets)
                 }
             }

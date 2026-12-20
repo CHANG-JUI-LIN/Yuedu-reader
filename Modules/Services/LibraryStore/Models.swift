@@ -672,6 +672,14 @@ extension ReadingBook {
         return contentPipelineKind
     }
 
+    /// The offset space this book's reading places and bookmarks are counted in now, stamped on
+    /// each one saved or made (`OffsetSpace`): an online book's text is the browser engine's.
+    /// Nil for every other book: its offsets never moved engines, or moved by a rule of their
+    /// own (an EPUB's pictures, `PictureOffsetMigration`; a TXT's chapter index).
+    var currentOffsetSpace: Int? {
+        isOnline && resolvedPipelineKind == .html ? OffsetSpace.browserText : nil
+    }
+
     var allowsUserSelectedReaderFont: Bool {
         if resolvedPipelineKind == .manga || resolvedPipelineKind == .audio
             || resolvedPipelineKind == .video { return false }

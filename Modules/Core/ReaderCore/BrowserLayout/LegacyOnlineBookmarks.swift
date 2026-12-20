@@ -14,9 +14,10 @@ import Foundation
 /// - none, where it reads nowhere or is too short to tell.
 ///
 /// A moved bookmark takes the engine's text at its new place as its excerpt, as one made
-/// there does, and the stamp `OffsetSpace.browserText`; one whose place does not change is
-/// not written. An older build drops the stamp when it writes the record again: the excerpt
-/// then still reads at its place in the engine's text, and the bookmark stays. One whose new
+/// there does, and the stamp `OffsetSpace.browserText`; one whose place does not change takes
+/// only the stamp, so the chapter's legacy string is rebuilt for it once, not at every layout.
+/// An older build drops the stamp when it writes the record again: the excerpt then still
+/// reads at its place in the engine's text, and the bookmark stays. One whose new
 /// place has nothing but white space after it (the chapter's end, a 段評 card the engine has no
 /// character for) has only its stamp, and moves again once an older build drops it.
 ///
@@ -27,7 +28,8 @@ import Foundation
 /// bookmark unmoved. A merged highlight made on the engine, its excerpt not at its start, moves
 /// again once an older build drops its stamp.
 enum LegacyOnlineBookmarks {
-    /// The book's bookmarks with the legacy engine's in `spine` moved, or nil when none moves.
+    /// The book's bookmarks with the legacy engine's in `spine` moved and stamped, or nil when
+    /// the chapter holds none.
     /// `indexesReadText` says which this device can show (`Bookmark.indexesReadText`).
     static func moved(_ bookmarks: [Bookmark], spine: Int, legacy: LegacyOnlineText, engineText: String,
                       indexesReadText: (Bookmark) -> Bool) -> [Bookmark]? {
@@ -42,10 +44,13 @@ enum LegacyOnlineBookmarks {
         let texts = Texts(legacy: legacyText, legacyVisible: VisibleText(legacyText), engine: engine)
         var changed = false
         let result = bookmarks.map { bookmark -> Bookmark in
-            guard bookmark.position.spineIndex == spine, bookmark.offsetSpace == nil, indexesReadText(bookmark),
-                  let moved = moved(bookmark, legacy: legacy, texts: texts) else { return bookmark }
+            guard bookmark.position.spineIndex == spine, bookmark.offsetSpace == nil, indexesReadText(bookmark)
+            else { return bookmark }
             changed = true
-            return moved
+            if let moved = moved(bookmark, legacy: legacy, texts: texts) { return moved }
+            var stamped = bookmark
+            stamped.offsetSpace = OffsetSpace.browserText
+            return stamped
         }
         return changed ? result : nil
     }

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import YueduCoreText
 @testable import yuedu_app
 
 /// An online book's saved reading place moved from the legacy engine's offsets to the browser
@@ -247,5 +248,36 @@ struct LegacyOnlinePositionTests {
         let merged = try #require(store.readingBook(id: mine.id))
         #expect(merged.bookmarks[0].offsetSpace == Self.browserText)
         #expect(merged.currentPosition == 0.4)
+    }
+
+    @Test("the reader saves the places it comes to in the offset space it is given")
+    func navigatorStamps() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let positions = JSONFileReadingPositionStore(baseURL: directory)
+        func navigator(_ id: String, offsetSpace: Int?) -> ReaderNavigator {
+            let navigator = ReaderNavigator(
+                initialState: ReaderPresentationState(
+                    location: .chapterStart(0), direction: .ltr, spreadMode: .singlePage,
+                    viewportSize: CGSize(width: 320, height: 480),
+                    appearance: ReaderAppearance(theme: .sepia, fontSize: 17, lineHeightMultiple: 1.5,
+                        lineSpacing: 0, paragraphSpacing: 8, letterSpacing: 0, marginH: 0, marginV: 0,
+                        footerHeight: 0, writingMode: .horizontal),
+                    pagingStyle: .curl),
+                positionStore: positions, bookId: id)
+            navigator.offsetSpace = offsetSpace
+            return navigator
+        }
+        let place = CoreTextReadingPosition(spineIndex: 2, charOffset: 40)
+        let online = UUID().uuidString, epub = UUID().uuidString
+        for (id, offsetSpace) in [(online, OffsetSpace.browserText), (epub, nil)] {
+            let reader = navigator(id, offsetSpace: offsetSpace)
+            reader.jump(to: place)
+            await reader.flush()
+            #expect(positions.loadSync(for: id) == place)
+        }
+        #expect(positions.offsetSpace(for: online) == OffsetSpace.browserText)
+        #expect(positions.offsetSpace(for: epub) == nil)
     }
 }

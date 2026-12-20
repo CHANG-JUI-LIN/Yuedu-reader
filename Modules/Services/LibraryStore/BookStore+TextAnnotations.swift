@@ -76,7 +76,8 @@ extension BookStore {
             annotationStyle: annotation.style,
             annotationColor: annotation.color,
             textVersion: ConvertedTextVersions.shared.version(for: bookId.uuidString),
-            txtIndex: TXTIndexIdentities.shared.stamp(for: bookId.uuidString)
+            txtIndex: TXTIndexIdentities.shared.stamp(for: bookId.uuidString),
+            offsetSpace: records[idx].currentOffsetSpace
         ))
         records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
         saveMeta()

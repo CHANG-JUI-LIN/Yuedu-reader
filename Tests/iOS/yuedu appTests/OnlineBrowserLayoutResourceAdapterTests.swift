@@ -53,9 +53,10 @@ struct OnlineBrowserLayoutResourceAdapterTests {
     private static func scrambled(_ data: Data) -> Data { Data(data.map { $0 ^ 0x5A }) }
 
     private func makeEngine(
-        _ adapter: OnlineBrowserLayoutResourceAdapter, settings: ReaderRenderSettings = settings()
+        _ adapter: OnlineBrowserLayoutResourceAdapter, settings: ReaderRenderSettings = settings(),
+        comments: (any ReaderChapterDecorationSource)? = nil
     ) async -> BrowserLayoutPageEngine {
-        let additions = BrowserChapterAdditions(base: adapter, source: nil)
+        let additions = BrowserChapterAdditions(base: adapter, source: comments)
         let delegate = CoreTextPageEngine(
             attributedBuilder: MockAttributedStringBuilder(texts: ["Legacy must not build this"]),
             renderSettings: settings,
@@ -127,6 +128,115 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         let text = try #require(engine.chapterText(forSpine: 1))
         #expect(text.hasPrefix("第2章") && text.contains("第二章到了"), "\(text)")
         #expect(text.components(separatedBy: "回來").count == 2, "the title once: \(text)")
+    }
+
+    @Test("a volume separator lays out as a chapter of its title")
+    func volumeSeparator() async throws {
+        // What `OnlineChapterContentService` serves for a chapter that is a volume's heading.
+        let separator = """
+        <!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"></head>
+        <body><section class="yd-volume-separator"><h1>第一卷 起程</h1></section></body></html>
+        """
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: StubOnlineChapters(["第一卷 起程": separator]),
+                                                         rules: { _ in [] })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+        #expect(await engine.preloadChapter(at: 0) != .contentUnavailable)
+        let text = try #require(engine.chapterText(forSpine: 0))
+        #expect(text.contains("第一卷 起程"), "\(text)")
+        #expect(text.components(separatedBy: "起程").count == 2, "the title once: \(text)")
+    }
+
+    @Test("an online book's progress is by chapter, its place in the chapter as the engine laid it out")
+    func progressByChapter() async throws {
+        let chapters = StubOnlineChapters([
+            "第1章 出發": Self.cached("<p>\(String(repeating: "清晨的霧還沒散。", count: 60))</p>", title: "第1章 出發"),
+            "第2章 回來": Self.cached("<p>第二章。</p>", title: "第2章 回來"),
+        ])
+        let size = CGSize(width: 300, height: 400)
+        // The delegate a reader makes for an online book (`EPUBPageRenderer.loadWithProvider`).
+        let builder = OnlineProviderAttributedStringBuilder(
+            provider: chapters, renderSize: size,
+            resourceProvider: UniversalBookResourceAdapter(contentProvider: chapters, chapterSourceHrefs: [nil, nil]),
+            chapterSourceHrefs: [nil, nil])
+        let delegate = CoreTextPageEngine(
+            attributedBuilder: builder, renderSettings: Self.settings(),
+            chapterDocumentStore: ChapterDocumentStore(builder: builder),
+            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("online-progress-\(UUID().uuidString)")))
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
+        let engine = BrowserLayoutPageEngine(resource: adapter, delegate: delegate, settings: Self.settings(), mode: .browserAuto)
+        adapter.settings = { [weak engine] in engine?.renderSettings }
+        await engine.start(renderSize: size, bookId: UUID().uuidString)
+        defer { engine.cancelPendingWork() }
+
+        let length = try #require(engine.chapterText(forSpine: 0) as NSString?).length
+        #expect(abs(engine.totalProgress(forSpine: 0, charOffset: length / 2) - 0.25) < 0.01)
+        let place = engine.position(forProgress: 0.25)
+        #expect(place.spineIndex == 0 && abs(place.charOffset - length / 2) <= 1, "\(place) of \(length)")
+        #expect(engine.totalProgress(forSpine: 1, charOffset: 0) == 0.5)
+    }
+
+    // MARK: - What the legacy engine saved
+
+    /// A module that puts a 段評 bubble and a 熱評 card on the chapter's second paragraph.
+    private final class Comments: ReaderChapterDecorationSource {
+        private(set) var asked = 0
+        func placements(forSpine spineIndex: Int, title: String, paragraphs: [String]) -> ReaderCommentPlacements? {
+            asked += 1
+            guard let quoted = paragraphs.firstIndex(where: { $0.contains("你真的要走") }) else { return nil }
+            var placements = ReaderCommentPlacements()
+            placements.bubbles[quoted] = .init(count: 230, href: "ydreview://r?d=abc", title: "段評")
+            placements.cards[quoted] = [.init(content: ReviewCardContent.sample(for: .hotComment), href: "ydreview://r?d=hot")]
+            return placements
+        }
+    }
+
+    @Test("a module's comments take no character of the chapter; its legacy string is rebuilt without them")
+    func legacyTextWithoutComments() async throws {
+        let html = Self.cached("<p>清晨的霧還沒散。</p><p>“你真的要走？”她問。</p>", title: "第1章 出發")
+        let plainAdapter = OnlineBrowserLayoutResourceAdapter(provider: StubOnlineChapters(["第1章 出發": html]),
+                                                              rules: { _ in [] })
+        let plain = await makeEngine(plainAdapter)
+        defer { plain.cancelPendingWork() }
+        let comments = Comments()
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: StubOnlineChapters(["第1章 出發": html]), rules: { _ in [] })
+        let decorated = await makeEngine(adapter, comments: comments)
+        defer { decorated.cancelPendingWork() }
+
+        let layout = try #require(decorated.testLayout(for: 0))
+        #expect(BrowserLayoutTestSupport.allImageFragments(layout.pages).filter(\.isAddedContent).count == 2,
+                "the bubble and the card are drawn")
+        let text = try #require(plain.chapterText(forSpine: 0))
+        #expect(decorated.chapterText(forSpine: 0) == text)
+        let legacy = try #require(try plainAdapter.legacyText(forChapter: 0, engineText: text))
+        let rebuilt = try #require(try adapter.legacyText(forChapter: 0, engineText: text))
+        #expect(rebuilt.text == legacy.text, "the comments' pictures are no character of the legacy string either")
+        #expect(legacy.engineLength == (text as NSString).length)
+        #expect(legacy.text.contains("清晨的霧還沒散。"))
+        #expect(try adapter.legacyText(forChapter: 1, engineText: text) == nil, "a chapter never prepared")
+    }
+
+    @Test("an engine of its own gives a chapter's text and legacy string, the reader's engine untouched")
+    func legacyChapterApart() async throws {
+        let html = Self.cached("<p>清晨的霧還沒散。</p><p>“你真的要走？”她問。</p>", title: "第1章 出發")
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: StubOnlineChapters(["第1章 出發": html]), rules: { _ in [] })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+        let text = try #require(engine.chapterText(forSpine: 0))
+
+        let renderer = EPUBPageRenderer()
+        let apart = try #require(await renderer.legacyOnlineChapter(
+            contentProvider: StubOnlineChapters(["第1章 出發": html]), chapterSourceHrefs: [nil],
+            bookIdentifier: UUID().uuidString, renderSize: CGSize(width: 300, height: 400),
+            settings: Self.settings(), spine: 0))
+        #expect(apart.engineText == text)
+        #expect(apart.legacy.text == (try adapter.legacyText(forChapter: 0, engineText: text))?.text)
+        #expect(renderer.engine == nil, "nothing published")
+        #expect(await renderer.legacyOnlineChapter(
+            contentProvider: StubOnlineChapters(["第1章 出發": nil]), chapterSourceHrefs: [nil],
+            bookIdentifier: UUID().uuidString, renderSize: CGSize(width: 300, height: 400),
+            settings: Self.settings(), spine: 0) == nil, "a chapter not downloaded")
     }
 
     // MARK: - Pictures

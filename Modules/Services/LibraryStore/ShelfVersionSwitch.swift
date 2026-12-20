@@ -116,7 +116,10 @@ struct ShelfVersionSwitch {
         }
         let known = Set(taken.bookmarks.map(\.id))
         for bookmark in current.bookmarks where !known.contains(bookmark.id) {
-            let carried = VersionPlaceMapping.carried(bookmark, from: oldList, to: newList)
+            var carried = VersionPlaceMapping.carried(bookmark, from: oldList, to: newList)
+            // At its chapter's start, the same place in every engine's offsets: not one the
+            // legacy engine saved, for the target's reader to move (`LegacyOnlineBookmarks`).
+            carried.offsetSpace = taken.currentOffsetSpace
             if taken.bookmarks.contains(where: { $0.kind == carried.kind && $0.hasSameStableLocation(as: carried) }) { continue }
             taken.bookmarks.append(carried)
         }

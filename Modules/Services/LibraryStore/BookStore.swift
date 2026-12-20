@@ -777,6 +777,9 @@ class BookStore: @MainActor ObservableObject {
         if bookmark.txtIndex == nil {
             bookmark.txtIndex = TXTIndexIdentities.shared.stamp(for: bookId.uuidString)
         }
+        if bookmark.offsetSpace == nil {
+            bookmark.offsetSpace = records[idx].currentOffsetSpace
+        }
         // Prevent duplicate bookmarks at the same stable position.
         // Top-bar bookmarks write chapter-start positions, so they share one per chapter.
         // One of another text version or chapter index stands at other words: no duplicate of it.
@@ -818,7 +821,8 @@ class BookStore: @MainActor ObservableObject {
                 position: range.bookmarkPosition,
                 excerpt: excerpt,
                 textVersion: ConvertedTextVersions.shared.version(for: bookId.uuidString),
-                txtIndex: TXTIndexIdentities.shared.stamp(for: bookId.uuidString)
+                txtIndex: TXTIndexIdentities.shared.stamp(for: bookId.uuidString),
+                offsetSpace: records[idx].currentOffsetSpace
             ))
             records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
             saveMeta()

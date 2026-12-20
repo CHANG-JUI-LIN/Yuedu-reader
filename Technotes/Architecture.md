@@ -54,7 +54,7 @@ BookSourceFetcher.searchBooks()
   → WebFetcher (HTTP request)
   → ModernRuleEngine (CSS/XPath/Regex/JSON extraction)
   → OnlineReadingPipeline (chapter fetch + content extraction)
-  → CoreText layout
+  → OnlineBrowserLayoutResourceAdapter → BrowserLayoutPageEngine (YueduCoreText layout)
 ```
 
 ## RSS Pipeline

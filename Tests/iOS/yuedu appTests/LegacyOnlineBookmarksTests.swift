@@ -80,6 +80,14 @@ struct LegacyOnlineBookmarksTests {
         return found == NSNotFound ? legacy.length : found
     }
 
+    /// `moved`, where any place changes; nil where every one stays (stamped all the same).
+    static func placesMoved(_ bookmarks: [Bookmark], _ chapter: Chapter) -> [Bookmark]? {
+        guard let moved = moved(bookmarks, chapter) else { return nil }
+        #expect(moved.allSatisfy { $0.offsetSpace == OffsetSpace.browserText })
+        let changed = zip(bookmarks, moved).contains { $0.position != $1.position || $0.length != $1.length }
+        return changed ? moved : nil
+    }
+
     static func stripped(_ bookmarks: [Bookmark]) -> [Bookmark] {
         bookmarks.map { bookmark in
             var copy = bookmark
@@ -125,7 +133,8 @@ struct LegacyOnlineBookmarksTests {
         // unless nothing but white space follows its new place.
         #expect(Self.moved(moved, chapter) == nil)
         let again = Self.moved(Self.stripped(moved), chapter) ?? Self.stripped(moved)
-        for (before, after) in zip(Self.stripped(moved), again) where before != after {
+        for (before, after) in zip(Self.stripped(moved), again)
+        where before.position != after.position || before.length != after.length {
             let blank = before.excerpt.allSatisfy { $0.isWhitespace }
             #expect(blank, "\(before.excerpt.debugDescription)")
         }
@@ -229,7 +238,7 @@ struct LegacyOnlineBookmarksTests {
         #expect(moved.position.charOffset == (Self.engine as NSString).range(of: "乙").location)
         // The engine's text at its new place, so an older build that drops the stamp cannot move it again.
         #expect(moved.excerpt.hasPrefix("乙段落的文字。"))
-        #expect(Self.moved(Self.stripped([moved]), chapter) == nil)
+        #expect(Self.placesMoved(Self.stripped([moved]), chapter) == nil)
     }
 
     @Test("a place inside a translation goes back to its paragraph")
@@ -260,7 +269,7 @@ struct LegacyOnlineBookmarksTests {
     @Test("a chapter's opening stays its opening")
     func chapterOpening() throws {
         let chapter = try walked()
-        #expect(Self.moved([Self.page(at: 0, in: Text.walkedLegacy)], chapter) == nil)
+        #expect(Self.placesMoved([Self.page(at: 0, in: Text.walkedLegacy)], chapter) == nil)
     }
 
     // MARK: - The record
@@ -296,5 +305,56 @@ struct LegacyOnlineBookmarksTests {
         #expect(saved.offsetSpace == OffsetSpace.browserText)
         #expect(!store.moveLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
                                                  engineText: Self.engine))
+    }
+
+    @Test("an online chapter holds a legacy bookmark until it is moved, or stamped where it stays")
+    func holdsUntilStamped() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        var book = ReadingBook(title: "Online", author: "Test", contentFilename: "")
+        book.isOnline = true
+        book.bookmarks = [Self.page(at: 0, in: Text.walkedLegacy)]
+        store.saveReadingBook(book)
+        var epub = ReadingBook(title: "EPUB", author: "Test", contentFilename: "book_epub.json")
+        epub.bookmarks = book.bookmarks
+        store.saveReadingBook(epub)
+        let chapter = try walked()
+
+        #expect(store.holdsLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine))
+        #expect(!store.holdsLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine + 1))
+        #expect(!store.holdsLegacyOnlineBookmarks(bookId: epub.id, spine: Self.spine), "an EPUB's never moved engines")
+        #expect(store.moveLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine, legacy: chapter.legacy,
+                                                engineText: Self.engine))
+        let saved = try #require(store.readingBook(id: book.id)?.bookmarks.first)
+        #expect(saved.position.charOffset == 0, "a chapter's opening stays its opening")
+        #expect(saved.offsetSpace == OffsetSpace.browserText)
+        #expect(!store.holdsLegacyOnlineBookmarks(bookId: book.id, spine: Self.spine), "its legacy string is not rebuilt again")
+    }
+
+    @Test("a bookmark made in an online book is counted in the engine's text; one in an EPUB keeps no stamp")
+    func newBookmarksStamped() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books.json"))
+        var online = ReadingBook(title: "Online", author: "Test", contentFilename: "")
+        online.isOnline = true
+        let epub = ReadingBook(title: "EPUB", author: "Test", contentFilename: "book_epub.json")
+        store.saveReadingBook(online)
+        store.saveReadingBook(epub)
+        for book in [online, epub] {
+            store.addBookmark(bookId: book.id, bookmark: Bookmark(
+                chapterIndex: 0, chapterTitle: "一", position: .init(spineIndex: 0, charOffset: 3), excerpt: "甲乙丙丁"))
+            #expect(store.togglePageBookmark(bookId: book.id, chapterIndex: 1, chapterTitle: "二",
+                                             range: ReaderPageBookmarkRange(spineIndex: 1, startOffset: 5), excerpt: "戊己庚辛"))
+            store.addTextAnnotation(bookId: book.id, chapterIndex: 2, chapterTitle: "三",
+                                    position: .init(spineIndex: 2, charOffset: 7), length: 4, excerpt: "壬癸子丑",
+                                    style: .highlight)
+        }
+        let stamps = { (id: UUID) in store.readingBook(id: id)?.bookmarks.map(\.offsetSpace) ?? [] }
+        #expect(stamps(online.id) == [OffsetSpace.browserText, OffsetSpace.browserText, OffsetSpace.browserText])
+        #expect(stamps(epub.id) == [nil, nil, nil])
     }
 }

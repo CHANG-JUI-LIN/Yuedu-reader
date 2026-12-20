@@ -127,6 +127,26 @@ struct BrowserLayoutLinkInteractionTests {
                 == .unresolvable("mailto:a@b.c"))
     }
 
+    /// An online book's chapters are web addresses: a link resolves against its chapter's
+    /// address, and one naming another chapter of the book opens that chapter.
+    @Test func webChaptersLinkByAddress() {
+        let resolver = LinkResolver(chapterHrefs: [
+            "https://plates.invalid/book/7/12.html", "https://plates.invalid/book/7/13.html", nil,
+            "https://plates.invalid/book/7/index.php?ch=14&p=1",
+        ])
+        #expect(resolver.resolve(href: "13.html", fromSpine: 0) == .internalTarget(spineIndex: 1, fragment: nil))
+        #expect(resolver.resolve(href: "./13.html#p2", fromSpine: 0) == .internalTarget(spineIndex: 1, fragment: "p2"))
+        #expect(resolver.resolve(href: "/book/7/12.html", fromSpine: 1) == .internalTarget(spineIndex: 0, fragment: nil))
+        #expect(resolver.resolve(href: "HTTP://Plates.invalid/book/7/13.html/", fromSpine: 0)
+            == .internalTarget(spineIndex: 1, fragment: nil), "scheme, host and a trailing slash name no other chapter")
+        #expect(resolver.resolve(href: "index.php?ch=14&p=1", fromSpine: 1) == .internalTarget(spineIndex: 3, fragment: nil))
+        #expect(resolver.resolve(href: "#note", fromSpine: 1) == .internalTarget(spineIndex: 1, fragment: "note"))
+        #expect(resolver.resolve(href: "../8/1.html", fromSpine: 0)
+            == .external(URL(string: "https://plates.invalid/book/8/1.html")!), "another book on the site")
+        #expect(resolver.resolve(href: "https://example.com/x", fromSpine: 0) == .external(URL(string: "https://example.com/x")!))
+        #expect(resolver.resolve(href: "mailto:a@example.com", fromSpine: 0) == .unresolvable("mailto:a@example.com"))
+    }
+
     @Test func crossSpineLinkRegionCarriesTheAuthoredHref() async throws {
         let html = "<html><body><p><a href=\"chapter2.xhtml#target\">Next chapter note</a></p></body></html>"
         let (pages, doc) = try await Self.layout(html)

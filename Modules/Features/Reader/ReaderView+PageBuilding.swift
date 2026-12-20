@@ -275,11 +275,7 @@ extension ReaderView {
     /// migration does. Once per book: every save stamps the file as 0.11's.
     func moveSavedPositionForPictures(book: ReadingBook, session: PublicationSession) async {
         let settings = readerRenderSettings(for: activeReaderDisplayMode)
-        // The box tree a position counts in does not depend on the page's size, but the
-        // chapter's admission needs some size. Guards a book opened before the reader's viewport
-        // is measured (`readerViewportSize` still zero); delete once opening waits for it.
-        let measured = currentReaderRenderSize
-        let size = measured.width > 0 && measured.height > 0 ? measured : CGSize(width: 390, height: 844)
+        let size = sourceCountingSize
         let renderer = epubRenderer
         let identifier = book.remoteEPUBRenderIdentifier ?? session.sourceURL.standardizedFileURL.path
         let moved = await PictureOffsetMigration.migrateSavedPosition(
@@ -301,6 +297,7 @@ extension ReaderView {
         let store = store
         let bookId = bookId
         let renderer = epubRenderer
+        renderer.onBrowserChapterText = nil
         renderer.onBrowserChapterPictures = { [weak store, weak renderer] spine, sourceText, pictures in
             guard let store, let renderer,
                   store.movePictureOffsets(bookId: bookId, spine: spine, sourceText: sourceText, pictures: pictures)
@@ -313,10 +310,113 @@ extension ReaderView {
         }
     }
 
+    /// Moves an online chapter's bookmarks the legacy engine saved the moment the browser engine
+    /// lays it out, before any of them is drawn or jumped to: `jumpToBookmark` reads the moved
+    /// one after its preload. The chapter's legacy string is rebuilt only for a chapter holding
+    /// such a bookmark. An online book's offsets always counted every picture: its bookmarks
+    /// take no picture move (`bindBrowserChapterPictures`).
+    ///
+    /// Captures the store, not `self`, as `bindBrowserChapterPictures` does.
+    func bindOnlineChapterText() {
+        let store = store
+        let bookId = bookId
+        let renderer = epubRenderer
+        renderer.onBrowserChapterPictures = nil
+        renderer.onBrowserChapterText = { [weak store, weak renderer] spine, sourceText in
+            guard let store, let renderer, store.holdsLegacyOnlineBookmarks(bookId: bookId, spine: spine),
+                  let legacy = renderer.legacyOnlineText(forSpine: spine, engineText: sourceText),
+                  store.moveLegacyOnlineBookmarks(bookId: bookId, spine: spine, legacy: legacy, engineText: sourceText)
+            else { return }
+            // What `syncCoreTextTextAnnotations` hands both engines.
+            let annotations = (store.readingBook(id: bookId)?.bookmarks ?? []).indexingReadText(of: bookId)
+                .compactMap(\.coreTextTextAnnotation)
+            renderer.engine?.setTextAnnotations(annotations)
+            renderer.scrollEngine?.textAnnotations = annotations
+        }
+    }
+
+    /// Opens an online book. A reading place the legacy engine saved moves to the browser
+    /// engine's offsets first (`LegacyOnlinePosition`), once its chapter's fetch has an outcome,
+    /// before the engine that restores it exists; every other open goes straight on.
+    func openOnline(_ book: ReadingBook) {
+        let positions = dependencies.readingPositionStore
+        let key = book.id.uuidString
+        guard book.currentOffsetSpace != nil, positions.offsetSpace(for: key) == nil,
+              let saved = positions.loadSync(for: key),
+              LegacyOnlinePosition.needsText(saved) != nil || saved.translationOffset != nil else {
+            loadOnlineCoreText(book)
+            return
+        }
+        // `isLoadingPipeline` stays set meanwhile: a chapter turning ready with no engine asks
+        // for `rebuildPages`, and only the flag keeps that from opening the book a second time.
+        Task { @MainActor in
+            await self.moveSavedOnlinePosition(book: book, needsText: LegacyOnlinePosition.needsText(saved) != nil,
+                                               spine: saved.spineIndex)
+            guard self.book?.id == book.id else {
+                self.isLoadingPipeline = false
+                self.isRestoringPosition = false
+                return
+            }
+            self.loadOnlineCoreText(book)
+        }
+    }
+
+    /// The legacy engine's saved place, moved (`openOnline`), then read again.
+    func moveSavedOnlinePosition(book: ReadingBook, needsText: Bool, spine: Int) async {
+        if needsText {
+            let outcome = await readerViewModel.chapterOutcome(book: book, chapterIndex: spine, store: store)
+            guard self.book?.id == book.id else { return }
+            if outcome != .ready {
+                // Opened as it is: it lands a little past its place once, and the places read
+                // from there are the engine's. Moved at the next open the chapter is in hand.
+                AppLogger.render("LegacyOnlinePosition chapter not in hand; the place opens as saved",
+                                 context: ["bookId": book.id.uuidString, "spine": spine,
+                                           "state": outcome.map { "\($0)" } ?? "none"])
+            }
+        }
+        guard let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: store) else { return }
+        let settings = readerRenderSettings(for: activeReaderDisplayMode)
+        let size = sourceCountingSize
+        let renderer = epubRenderer
+        let moved = await LegacyOnlinePosition.convertSavedPosition(
+            bookId: book.id.uuidString, positions: dependencies.readingPositionStore
+        ) { spine in
+            await renderer.legacyOnlineChapter(
+                contentProvider: bundle.provider, chapterSourceHrefs: bundle.chapterSourceHrefs,
+                bookIdentifier: bundle.bookIdentifier, renderSize: size, settings: settings, spine: spine)?.legacy
+        }
+        guard moved, self.book?.id == book.id else { return }
+        refreshInitialRestoreState()
+    }
+
+    /// The legacy engine's bookmarks of online chapter `spine` moved by an engine of its own:
+    /// for a jump in scroll mode, which lays out no pages for `bindOnlineChapterText` to move
+    /// them before the jump reads its target.
+    func moveLegacyOnlineBookmarksApart(spine: Int) async {
+        guard let book, let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: store),
+              let chapter = await epubRenderer.legacyOnlineChapter(
+                  contentProvider: bundle.provider, chapterSourceHrefs: bundle.chapterSourceHrefs,
+                  bookIdentifier: bundle.bookIdentifier, renderSize: sourceCountingSize,
+                  settings: readerRenderSettings(for: activeReaderDisplayMode), spine: spine),
+              store.moveLegacyOnlineBookmarks(bookId: book.id, spine: spine, legacy: chapter.legacy,
+                                              engineText: chapter.engineText)
+        else { return }
+        syncCoreTextTextAnnotations()
+    }
+
+    /// The size an engine of its own lays a chapter out in to count its source text. The box
+    /// tree a position counts in does not depend on the page's size, but the chapter's admission
+    /// needs some size. Guards a book opened before the reader's viewport is measured
+    /// (`readerViewportSize` still zero); delete once opening waits for it.
+    var sourceCountingSize: CGSize {
+        let measured = currentReaderRenderSize
+        return measured.width > 0 && measured.height > 0 ? measured : CGSize(width: 390, height: 844)
+    }
+
     func loadOnlineCoreText(_ book: ReadingBook) {
         #if DEBUG
         AppLogger.render("onlinePipeline route", context: [
-            "builder": "OnlineProviderAttributedStringBuilder",
+            "engine": "BrowserLayoutPageEngine",
             "bookId": book.id.uuidString,
             "chapters": book.onlineChapters?.count ?? -1
         ])
@@ -368,12 +468,14 @@ extension ReaderView {
         } ?? [:]
 
         attachTranslationSource()
+        bindOnlineChapterText()
         epubRenderer.loadWithProvider(
             contentProvider: bundle.provider,
             chapterSourceHrefs: bundle.chapterSourceHrefs,
             bookIdentifier: bundle.bookIdentifier,
             renderSize: currentReaderRenderSize,
             settings: settings,
+            continuousScrolling: effectiveScrollMode,
             imageDecode: imageDecode,
             imageHeaders: imageHeaders,
             // Illustrations offline download already fetched. Keyed by book id, not by the
@@ -415,6 +517,7 @@ extension ReaderView {
         bookOpenFailure = nil
         isRestoringPosition = true
         refreshInitialRestoreState()
+        readerSessionCoordinator?.navigator.offsetSpace = book?.currentOffsetSpace
 
         guard let b = book else {
             applyDocument(nil)
@@ -424,7 +527,7 @@ extension ReaderView {
         }
 
         if b.isOnline {
-            loadOnlineCoreText(b)
+            openOnline(b)
             return
         }
         

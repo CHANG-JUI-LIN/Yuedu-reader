@@ -76,6 +76,9 @@ final class ReaderNavigator: ObservableObject {
 
     // In-flight transition tracking
     private(set) var externalTargetPosition: CoreTextReadingPosition?
+    /// The offset space every place saved for this book is stamped with
+    /// (`ReadingBook.currentOffsetSpace`), set once the reader knows how the book is laid out.
+    var offsetSpace: Int?
     private(set) var inFlightToken: TransitionToken?
     private var pendingTarget: CoreTextReadingPosition?
 
@@ -314,7 +317,7 @@ final class ReaderNavigator: ObservableObject {
     private func save(_ position: CoreTextReadingPosition, to positionStore: any ReadingPositionStore) async {
         let arrival = unsavedArrival
         unsavedArrival = .resting
-        await positionStore.save(position, for: bookId, arrival: arrival)
+        await positionStore.save(position, for: bookId, arrival: arrival, offsetSpace: offsetSpace)
     }
 
     private func location(

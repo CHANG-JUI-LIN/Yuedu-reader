@@ -87,9 +87,9 @@ final class MacBookProgressEngine: BrowserFallbackEngine {
 
     // MARK: Progress
 
-    func totalProgress(forSpine spineIndex: Int, charOffset: Int) -> Double {
+    func totalProgress(forSpine spineIndex: Int, charOffset: Int, characterCount: Int?) -> Double {
         contentUnits.progress(spineIndex: spineIndex, charOffset: charOffset,
-                              chapterCount: chapterCount, characterCount: nil).fraction
+                              chapterCount: chapterCount, characterCount: characterCount).fraction
     }
 
     func contentMetrics(
@@ -101,7 +101,7 @@ final class MacBookProgressEngine: BrowserFallbackEngine {
                              currentChapterCharacterCount: currentChapterCharacterCount)
     }
 
-    func position(forProgress progress: Double) -> (spineIndex: Int, charOffset: Int) {
-        contentUnits.place(forProgress: progress, chapterCount: chapterCount, characterCount: { _ in nil })
+    func position(forProgress progress: Double, characterCount: (Int) -> Int?) -> (spineIndex: Int, charOffset: Int) {
+        contentUnits.place(forProgress: progress, chapterCount: chapterCount, characterCount: characterCount)
     }
 }

@@ -373,12 +373,17 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
     ///   (e.g. chapter 4 shows 80% initially, then drops to 7% as more chapters are fetched). Chapter-index-based progress stays stable.
     /// - EPUB / TXT: all chapter byte sizes are known at open time, byte-based summation is more accurate (longer chapters have higher weight).
     func totalProgress(forSpine spineIndex: Int, charOffset: Int) -> Double {
+        totalProgress(forSpine: spineIndex, charOffset: charOffset, characterCount: nil)
+    }
+
+    /// `totalProgress(forSpine:charOffset:)` with the chapter's character count from the engine
+    /// that laid it out (`BrowserFallbackEngine`); this engine's own layout's where nil.
+    func totalProgress(forSpine spineIndex: Int, charOffset: Int, characterCount: Int?) -> Double {
         let totalChapters = max(chapterCount, 1)
         let clampedSpine = min(max(spineIndex, 0), totalChapters - 1)
 
         if attributedBuilder.prefersLazyByteScan {
-            let layout = _layouts[clampedSpine]
-            let charLen = layout?.sourceLength ?? 0
+            let charLen = (spineIndex == clampedSpine ? characterCount : nil) ?? _layouts[clampedSpine]?.sourceLength ?? 0
             let chapterFraction: Double
             if charLen > 0 {
                 chapterFraction = min(1.0, max(0.0, Double(charOffset) / Double(charLen)))
@@ -390,7 +395,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
 
         let progress = contentUnits.progress(
             spineIndex: clampedSpine, charOffset: charOffset, chapterCount: totalChapters,
-            characterCount: _layouts[clampedSpine]?.sourceLength
+            characterCount: (spineIndex == clampedSpine ? characterCount : nil) ?? _layouts[clampedSpine]?.sourceLength
         )
         switch progress.basis {
         case .chapters where !didLogProgressFallback:
@@ -424,6 +429,13 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
 
     /// Maps global progress (0.0 ~ 1.0) to (spineIndex, charOffset)
     func position(forProgress progress: Double) -> (spineIndex: Int, charOffset: Int) {
+        position(forProgress: progress, characterCount: { _ in nil })
+    }
+
+    /// `position(forProgress:)` with each chapter's character count from the engine that laid
+    /// it out (`BrowserFallbackEngine`); this engine's own layout's where nil.
+    func position(forProgress progress: Double, characterCount: (Int) -> Int?) -> (spineIndex: Int, charOffset: Int) {
+        func count(_ spine: Int) -> Int? { characterCount(spine) ?? _layouts[spine]?.sourceLength }
         let totalChapters = chapterCount
         guard totalChapters > 0 else { return (0, 0) }
 
@@ -432,14 +444,12 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
             let scaled = progress * Double(totalChapters)
             let idx = max(0, min(Int(scaled), totalChapters - 1))
             let chapterFraction = max(0.0, min(1.0, scaled - Double(idx)))
-            let charLen = layouts[idx]?.sourceLength ?? 0
+            let charLen = count(idx) ?? 0
             let charOffset = charLen > 0 ? Int(chapterFraction * Double(charLen)) : 0
             return (idx, charOffset)
         }
 
-        return contentUnits.place(
-            forProgress: progress, chapterCount: totalChapters, characterCount: { self._layouts[$0]?.sourceLength }
-        )
+        return contentUnits.place(forProgress: progress, chapterCount: totalChapters, characterCount: count)
     }
 
     func updateReadingPosition(_ position: CoreTextReadingPosition) {
