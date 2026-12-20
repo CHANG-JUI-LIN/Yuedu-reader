@@ -76,6 +76,22 @@ struct ReaderDialogueBubbleEngineTests {
         #expect((on.sourceText as NSString).range(of: "\"Hello.\"").location != NSNotFound)
     }
 
+    @Test func speechWithRubyOrAPictureBecomesBubbles() async throws {
+        let html = "<html><body><p>「<ruby>漢字<rt>かんじ</rt></ruby>好。」張三道。「看<img src=\"a.png\"/>這。」李四道。</p></body></html>"
+        let off = try await layout(ReaderDialogueBubbleStyle(), html: html)
+        let on = try await layout(ReaderDialogueBubbleStyle(isEnabled: true), html: html)
+        #expect(on.sourceText == off.sourceText)
+        let bubbles = Self.bubbles(on)
+        #expect(bubbles.map(\.paint.side) == [.right, .left])
+        // The reading stays over its base, inside the first bubble.
+        let reading = try #require(BrowserLayoutTestSupport.allTextFragments(on.pages).first {
+            if case .linear = $0.sourceMapping { return false }
+            return true
+        })
+        let right = try #require(bubbles.first).fill.rect.rawValue
+        #expect(right.insetBy(dx: -0.5, dy: -0.5).contains(reading.rect.rawValue), "\(reading.rect.rawValue) \(right)")
+    }
+
     @Test func quoteMarksAreHiddenNotRemoved() async throws {
         let layout = try await layout(ReaderDialogueBubbleStyle(isEnabled: true))
         let text = layout.sourceText as NSString

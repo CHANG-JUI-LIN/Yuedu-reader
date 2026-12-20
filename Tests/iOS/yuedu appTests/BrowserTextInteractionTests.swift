@@ -2,6 +2,7 @@
 import CoreText
 import Testing
 import UIKit
+import YueduCoreTextTypography
 @testable import yuedu_app
 
 @Suite(.serialized)
@@ -150,6 +151,49 @@ struct BrowserTextInteractionTests {
         let anchor = try #require(BrowserTextGeometry.rects(in: page.displayList, range: range).first)
         let note = try #require(page.subviews.compactMap { $0 as? NoteMarkerOverlayView }.first)
         #expect(note.markers.map(\.badgeRect) == [NoteMarkerGeometry.badgeRect(anchoredTo: anchor, isVertical: true)])
+    }
+
+    /// A 縦中横 cell stands in its column: a note on it underlines the column and puts its
+    /// badge beside the column, and a page whose only text is a cell is a vertical page.
+    @Test func noteOnACombinedUprightCellMarksItsColumn() async throws {
+        var config = BrowserLayoutConfig()
+        config.writingMode = .verticalRTL
+        config.renderWidth = 300
+        config.renderHeight = 400
+        config.rootFontSize = 24
+        config.cjkTypographyStyle = .traditional
+        let document = HTMLLayoutDocument(html: "<p>慶応<span style='text-combine-upright:all'>3</span>年</p>",
+                                          css: ["p{margin:0}"], configuration: config)
+        let session = try document.makePageSession()
+        try await session.finish()
+        let first = try #require(session.completedPages.first)
+        let text = session.sourceText
+        let list = DisplayListBuilder.build(for: first, sourceText: text)
+        let cell = try #require(list.items.compactMap { item -> DisplayTextItem? in
+            if case .text(let text) = item, text.isCombinedUpright { return text }
+            return nil
+        }.first)
+        let column = try #require(BrowserTextGeometry.rects(in: list, range: cell.sourceRange).first)
+        #expect(column.width > cell.rect.rawValue.width + 1)
+
+        let page = BrowserLayoutPageView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        page.pageSourceText = text
+        page.pageSourceRange = NSRange(location: 0, length: (text as NSString).length)
+        page.displayList = list
+        page.configureTextInteraction(sourceText: text, spineIndex: 2, annotations: [])
+        let note = CoreTextTextAnnotation(spineIndex: 2, range: cell.sourceRange, note: "日付")
+        page.textInteraction?.annotations = [note]
+        func underline() throws -> InteractionOverlayView {
+            try #require(page.subviews.compactMap { $0 as? InteractionOverlayView }
+                .first { !$0.showsHandles && !$0.underlineRects.isEmpty })
+        }
+        #expect(try underline().drawsVerticalUnderlines)
+        let markers = try #require(page.subviews.compactMap { $0 as? NoteMarkerOverlayView }.first).markers
+        #expect(markers.map(\.badgeRect) == [NoteMarkerGeometry.badgeRect(anchoredTo: column, isVertical: true)])
+
+        page.displayList = DisplayList(items: [.text(cell)])
+        page.textInteraction?.annotations = [note]
+        #expect(try underline().drawsVerticalUnderlines)
     }
 
     @Test func annotationContinuationDoesNotDuplicateNoteMarker() throws {

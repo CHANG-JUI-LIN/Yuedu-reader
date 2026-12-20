@@ -128,10 +128,10 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
         guard let page else { return }
         // A vertical page's underline runs down the right of its column and a note's badge
         // sits beside the column, as on the CoreText page. A page of a vertical chapter is one
-        // with any vertical text on it: a 縦中横 cell is a horizontal item inside its column, and
-        // a page can begin with one.
+        // with any vertical text on it, a 縦中横 cell included: a horizontal item standing in
+        // its column, which a page can begin with or hold alone.
         let isVertical = page.displayList.items.contains { item in
-            if case .text(let text) = item { return text.writingMode.isVertical }
+            if case .text(let text) = item { return text.writingMode.isVertical || text.isCombinedUpright }
             return false
         }
         var layers: [LayerKey: [CGRect]] = [:]
