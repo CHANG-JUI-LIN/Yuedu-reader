@@ -53,7 +53,7 @@ struct BrowserChapterAdditionsTests {
     func injects() throws {
         let added = try #require(BrowserChapterAdditions.inject(into: Self.chapter, spine: 3, placements: placements))
         #expect(added.html.components(separatedBy: BrowserAddedContent.attributeName).count - 1 == 4, "a bubble and three cards")
-        #expect(added.pictures["yd-added:bubble/230/--"] == .bubble(count: 230, traits: .plain),
+        #expect(added.pictures["yd-added:bubble/230/--"] == .bubble(count: "230", traits: .plain),
                 "one picture for every bubble of a count and the same traits")
         #expect(added.pictures.count == 4)
         for href in ["ydreview://r?d=abc", "ydreview://r?d=hot", "ydreview://r?d=say", "ydreview://r?d=all"] {
@@ -196,7 +196,7 @@ struct BrowserChapterAdditionsTests {
 
     @Test("a bubble's picture leaves room under the bubble, so it sits at the middle of its line")
     func bubblePicture() throws {
-        let image = try #require(BrowserChapterAdditions.bubbleImage(count: 12, pointSize: 20, textColor: .black,
+        let image = try #require(BrowserAddedPicture.bubbleImage(count: "12", pointSize: 20, textColor: .black,
                                                                             pageBackground: .white))
         let bare = try #require(CommentBubbleSVGRecognizer.commentBadgeImage(count: "12", pointSize: 20, themeTextColor: .black,
                                                                                    pageBackground: .white))

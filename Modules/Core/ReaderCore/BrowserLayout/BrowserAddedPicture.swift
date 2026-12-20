@@ -1,0 +1,139 @@
+import Foundation
+import UIKit
+import YueduCoreText
+
+/// A picture the reader adds to a chapter the browser engine lays out: a 段評 bubble or a
+/// comment card, from a module (`BrowserChapterAdditions`) or the chapter's source
+/// (`OnlineChapterHTML`). Written into the chapter as an `<img>` the package gives no character
+/// of the source text (`BrowserAddedContent`), named by a source of `scheme`, and drawn here,
+/// one way for both.
+enum BrowserAddedPicture: Equatable {
+    /// The reader's own bubble with `count` in it, as a module's or a source's `<comment>` count
+    /// marker gives it.
+    case bubble(count: String, traits: CommentBubbleTraits)
+    /// A module's comment card.
+    case card(ReviewCardContent)
+    /// A source's picture drawn at the text's size (Legado `style:"text"`), `widthEm` wide: a
+    /// bubble the reader recognises is drawn by its 段評氣泡 settings, any other picture as it is.
+    case sourceBubble(source: String, widthEm: CGFloat)
+
+    /// Sources of added pictures: no publication resource has this scheme.
+    nonisolated static let scheme = "yd-added"
+
+    /// The name a bubble is drawn under: two paragraphs share one only when they would draw the same.
+    nonisolated static func bubbleName(count: String, traits: CommentBubbleTraits) -> String {
+        "\(scheme):bubble/\(count.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? count)/\(traits.signature)"
+    }
+
+    /// The name a source's `style:"text"` picture is drawn under: its source and width, digested,
+    /// so the same picture at the same size is drawn once, in any chapter.
+    nonisolated static func sourceBubbleName(source: String, widthEm: CGFloat) -> String {
+        // FNV-1a, 64 bits: stable across launches, unlike `Hasher`.
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in (em(widthEm) + "|" + source).utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        }
+        return "\(scheme):text-picture/\(String(hash, radix: 16))"
+    }
+
+    // MARK: - Markup
+
+    /// `value` in CSS, locale-independent.
+    nonisolated static func em(_ value: CGFloat) -> String {
+        String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), Double(value))
+    }
+
+    /// A bubble at the end of its paragraph's text, opening `href`: `widthEm` wide, a full-width
+    /// character by 氣泡大小 (`bubbleWidthEm`) unless said otherwise.
+    nonisolated static func bubbleMarkup(name: String, href: String?, widthEm: CGFloat = bubbleWidthEm) -> String {
+        let image = "<img src=\"\(escaped(name))\" \(BrowserAddedContent.attributeName)"
+            + " style=\"width:\(em(widthEm))em;margin-left:0.15em\">"
+        guard let href else { return image }
+        return "<a href=\"\(escaped(href))\">\(image)</a>"
+    }
+
+    /// A card on a block of its own, as wide as the column, its height following the picture's shape.
+    nonisolated static func cardMarkup(name: String, href: String?) -> String {
+        let image = "<img src=\"\(escaped(name))\" \(BrowserAddedContent.attributeName) style=\"display:block;width:100%\">"
+        guard let href else { return "<div style=\"margin:0.5em 0\">\(image)</div>" }
+        return "<a href=\"\(escaped(href))\" style=\"display:block;margin:0.5em 0\">\(image)</a>"
+    }
+
+    nonisolated static func escaped(_ value: String) -> String {
+        value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+    }
+
+    // MARK: - Drawing
+
+    /// The picture at the reader's `settings`. `load` reads a source's own picture. On the main
+    /// actor, as both resources that draw added pictures are.
+    @MainActor
+    func image(settings: ReaderRenderSettings, renderWidth: CGFloat,
+               load: (String) async -> UIImage?) async -> UIImage? {
+        switch self {
+        case .bubble(let count, let traits):
+            // As the legacy engine drew a count marker: the text colour, faded.
+            return Self.bubbleImage(count: count, traits: traits, pointSize: settings.fontSize,
+                                    textColor: settings.textColor.withAlphaComponent(0.55),
+                                    pageBackground: settings.backgroundColor)
+        case .card(let content):
+            let font = UIFont(name: UserReaderFontResolver.selectedPostScriptName ?? "", size: settings.fontSize)
+                ?? .systemFont(ofSize: settings.fontSize)
+            return await ReviewCardRaster.image(card: content, columnWidth: max(1, renderWidth),
+                                                reader: .init(font: font, textColor: settings.textColor,
+                                                              pageBackground: settings.backgroundColor))
+        case .sourceBubble(let source, let widthEm):
+            let drawn: UIImage?
+            if let recognized = CommentBubbleSVGRecognizer.recognize(src: source, svgContent: nil) {
+                drawn = CommentBubbleSVGRecognizer.resolvedBubbleImage(
+                    src: source, svgContent: nil, pointSize: settings.fontSize, themeTextColor: settings.textColor,
+                    pageBackground: settings.backgroundColor, recognizedBubble: recognized)
+                    ?? CommentBubbleSVGRecognizer.draw(svg: recognized, pointSize: settings.fontSize,
+                                                       themeTextColor: settings.textColor)
+            } else {
+                drawn = await load(source)
+            }
+            return drawn.flatMap { Self.centredOnText($0, widthEm: widthEm) }
+        }
+    }
+
+    /// How far above the baseline the middle of a line's text is, in ems: where a 段評 bubble is
+    /// centred in a chapter document (`CoreTextPaginator.textSizedImageBottom`).
+    nonisolated static let textMiddle: CGFloat = 0.38
+
+    /// A wide `style:"TEXT"` bubble against a narrow one (`ChapterProvider.reviewCharWidth`).
+    nonisolated static let wideFactor: CGFloat = 1.5556
+
+    /// The app's own bubble with `count` in it, on a canvas that sets it on the line as a
+    /// chapter document does.
+    static func bubbleImage(count: String, traits: CommentBubbleTraits = .plain, pointSize: CGFloat,
+                            textColor: UIColor, pageBackground: UIColor) -> UIImage? {
+        guard let bubble = CommentBubbleSVGRecognizer.commentBadgeImage(
+            count: count, traits: traits, pointSize: pointSize, themeTextColor: textColor,
+            pageBackground: pageBackground) else { return nil }
+        return centredOnText(bubble, widthEm: bubbleWidthEm)
+    }
+
+    /// `bubble` on a canvas with room under it, so drawn `widthEm` wide its middle is at the
+    /// text's. The package sets an inline picture's bottom on the baseline and has no
+    /// `vertical-align` for one, so the room under the bubble is part of the picture.
+    static func centredOnText(_ bubble: UIImage, widthEm: CGFloat) -> UIImage? {
+        guard bubble.size.width > 0, bubble.size.height > 0, widthEm > 0 else { return nil }
+        // The picture is drawn `widthEm` wide, so one em is this many of its points.
+        let em = bubble.size.width / widthEm
+        let under = max(0, textMiddle * em - bubble.size.height / 2)
+        let canvas = CGSize(width: bubble.size.width, height: bubble.size.height + under)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = bubble.scale
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: canvas, format: format).image { _ in bubble.draw(at: .zero) }
+    }
+
+    /// A bubble's width in ems: a full-width character's, by the reader's 氣泡大小, as in a
+    /// chapter document (`NodeAttributedStringRenderer.textSizedImageWidth`).
+    nonisolated static var bubbleWidthEm: CGFloat {
+        let settings = GlobalSettingsSnapshot.current
+        return settings.commentBubbleFollowsSourceSVG ? 1 : min(max(CGFloat(settings.commentBubbleScale), 0.5), 2)
+    }
+}
