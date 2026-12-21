@@ -37,11 +37,6 @@ final class BrowserLayoutPageEngine {
 
     private(set) var totalPages: Int = 0
     private(set) var currentPage: Int = 0
-    #if canImport(UIKit)
-    /// The legacy engine's chapter layouts, which the paged view still asks of every engine:
-    /// this one has none.
-    var layouts: [Int: CoreTextPaginator.ChapterLayout] { [:] }
-    #endif
     private(set) var renderSize: CGSize = .zero
 
     var onChapterReady: ((Int?) -> Void)?
@@ -338,9 +333,7 @@ final class BrowserLayoutPageEngine {
         return chapterLayoutStates[spineIndex]?.diagnosticPage != nil ? .buildFailed : .contentUnavailable
     }
 
-    /// Whether this chapter has a layout. Not `layouts[spine] != nil`, which this engine leaves
-    /// empty: a chapter then reported `.contentUnavailable` no matter how well it had laid out,
-    /// and every caller that branches on `ChapterLayoutOutcome.isReady` acted on that.
+    /// Whether this chapter has a layout: what `ChapterLayoutOutcome.isReady` reports for it.
     private func isLaidOut(_ spineIndex: Int) -> Bool {
         chapterPagination(forSpine: spineIndex, charOffset: 0) != nil
     }

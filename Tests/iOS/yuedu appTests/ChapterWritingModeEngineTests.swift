@@ -34,13 +34,11 @@ struct ChapterWritingModeEngineTests {
         }
     }
 
-    /// The mode spine `spine` was laid out in, by whichever engine owns it.
+    /// The mode spine `spine` was laid out in by the browser engine; nil when it laid none out.
     private static func layoutMode(_ engine: BrowserLayoutPageEngine, spine: Int) -> ReaderWritingMode? {
-        if engine.choice(for: spine)?.isBrowser == true {
-            let modes = Set(engine.testLayout(for: spine)?.pages.flatMap { textModes($0.fragments) } ?? [])
-            return modes.count == 1 ? modes.first : nil
-        }
-        return engine.layouts[spine]?.writingMode
+        guard engine.choice(for: spine)?.isBrowser == true else { return nil }
+        let modes = Set(engine.testLayout(for: spine)?.pages.flatMap { textModes($0.fragments) } ?? [])
+        return modes.count == 1 ? modes.first : nil
     }
 
     @Test("the legacy engine alone lays each chapter of the converted book out in its own mode")

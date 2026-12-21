@@ -20,7 +20,6 @@ protocol CoreTextReadingPositionProviding: AnyObject {
 protocol LayoutLifecycle: AnyObject {
     var totalPages: Int { get }
     var currentPage: Int { get }
-    var layouts: [Int: CoreTextPaginator.ChapterLayout] { get }
     var renderSize: CGSize { get }
 
     func start(renderSize: CGSize, bookId: String) async
@@ -78,9 +77,8 @@ protocol StablePositionResolving: AnyObject {
     /// Where `charOffset` sits in its chapter's pages — and, by returning nil,
     /// the single honest answer to "is this chapter laid out yet".
     ///
-    /// Ask this instead of testing `layouts[spineIndex] != nil`: an engine is
-    /// free to keep its layouts somewhere other than the legacy paginator's
-    /// dictionary, and the browser engine does.
+    /// Every caller that asks "is this chapter laid out" asks this: an engine
+    /// keeps its layouts where it likes.
     func chapterPagination(forSpine spineIndex: Int, charOffset: Int) -> ChapterPagination?
 
     /// The chapter's plain text in the same offset space as `charOffset`, or
@@ -109,10 +107,14 @@ extension StablePositionResolving {
     func charOffset(forSpine spineIndex: Int, fragment: String) -> Int? { nil }
 }
 
-extension StablePositionResolving where Self: LayoutLifecycle {
-    /// Default for every engine whose page space IS `layouts` — the CoreText
-    /// paged, TXT and fixed-layout engines. `BrowserLayoutPageEngine` overrides
-    /// all three, because its chapters live outside that dictionary.
+/// The legacy engines' chapter layouts (`CoreTextPageEngine`, `TXTPageEngine`): their page space.
+@MainActor
+protocol LegacyChapterLayouts: AnyObject {
+    var layouts: [Int: CoreTextPaginator.ChapterLayout] { get }
+}
+
+extension StablePositionResolving where Self: LegacyChapterLayouts {
+    /// Default for the engines whose page space IS `layouts`.
     func chapterPagination(forSpine spineIndex: Int, charOffset: Int) -> ChapterPagination? {
         guard let layout = layouts[spineIndex], !layout.pageRanges.isEmpty else { return nil }
         return ChapterPagination(

@@ -3,7 +3,7 @@ import CoreText
 import ReadiumShared
 
 @MainActor
-final class TXTPageEngine: PageRenderingProvider {
+final class TXTPageEngine: PageRenderingProvider, LegacyChapterLayouts {
     private(set) var totalPages: Int = 0
     private(set) var currentPage: Int = 0
 

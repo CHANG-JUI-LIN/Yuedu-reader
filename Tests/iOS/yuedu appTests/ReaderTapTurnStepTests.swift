@@ -59,7 +59,7 @@ struct ReaderTapTurnStepTests {
     func tapsIntoLoadingChapterCurl() async throws {
         let gate = ChapterLoadGate()
         let reader = try await TapTurnReader.open(builder: TapTurnBuilder(loading: (1, gate)), preloading: [0]) {
-            $0.layouts[0].map { $0.pageRanges.count - 1 }
+            $0.chapterPagination(forSpine: 0, charOffset: 0).map { $0.displayPageCount - 1 }
         }
         defer { gate.open(); reader.close() }
         let lastPage = try #require(reader.shownPage())
@@ -118,7 +118,7 @@ struct ReaderTapTurnStepTests {
             builder: TapTurnBuilder(chapterCount: 5, loading: ([1, 2], gate), unsized: [1, 2]),
             preloading: [0]
         ) {
-            $0.layouts[0].map { $0.pageRanges.count - 1 }
+            $0.chapterPagination(forSpine: 0, charOffset: 0).map { $0.displayPageCount - 1 }
         }
         defer { gate.open(); reader.close() }
         let lastPage = try #require(reader.shownPage())
@@ -184,7 +184,7 @@ struct ReaderTapTurnStepTests {
             builder: TapTurnBuilder(chapterCount: 4, loading: ([1], gate), unsized: [1]),
             preloading: [0, 2]
         ) {
-            $0.layouts[0].map { $0.pageRanges.count - 1 }
+            $0.chapterPagination(forSpine: 0, charOffset: 0).map { $0.displayPageCount - 1 }
         }
         defer { gate.open(); reader.close() }
         let lastPage = try #require(reader.shownPage())
@@ -329,7 +329,7 @@ private final class TapTurnReader {
 
     /// Waits for the chapter to lay out; returns its first page.
     func waitForLayout(of chapter: Int) async throws -> Int {
-        try await waitUntil { engine.layouts[chapter] != nil }
+        try await waitUntil { engine.chapterPagination(forSpine: chapter, charOffset: 0) != nil }
         return try #require(engine.pageIndex(for: .chapterStart(chapter)))
     }
 

@@ -19,7 +19,7 @@ final class ReaderRenderedPage {
 }
 
 @MainActor
-final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, PageBarsProviding {
+final class CoreTextPageEngine: PageRenderingProvider, LegacyChapterLayouts, LinkNavigationProviding, PageBarsProviding {
 
     private(set) var totalPages: Int = 0
     private(set) var currentPage: Int = 0

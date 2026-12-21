@@ -131,19 +131,3 @@ final class TXTChapterTextSource: ChapterTextSource {
         return .extracted(AozoraMarkupParser.parse(text).plainText)
     }
 }
-
-/// The text a legacy builder extracts. Goes with the legacy engine (PLAN phase 5).
-@MainActor
-final class BuilderChapterTextSource: ChapterTextSource {
-    private let builder: any AttributedStringBuilding
-
-    init(builder: any AttributedStringBuilding) {
-        self.builder = builder
-    }
-
-    var appliesReplaceRules: Bool { builder.appliesReplaceRules }
-
-    func localChapterText(at index: Int, applyingReplaceRules: Bool) async -> AILocalChapterText {
-        await builder.localChapterText(at: index, applyingReplaceRules: applyingReplaceRules)
-    }
-}

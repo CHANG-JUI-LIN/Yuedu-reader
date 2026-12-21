@@ -369,7 +369,7 @@ extension ReaderView {
 
     /// A Markdown book's saved place the legacy engine saved, moved before the reader restores it,
     /// as `moveSavedOnlinePosition` moves an online book's; the sections are in hand.
-    func moveSavedMarkdownPosition(book: ReadingBook, builder: MarkdownAttributedStringBuilder) async {
+    func moveSavedMarkdownPosition(book: ReadingBook, sections: [MarkdownSection]) async {
         guard legacySavedPosition(of: book) != nil else { return }
         let settings = readerRenderSettings(for: activeReaderDisplayMode)
         let size = sourceCountingSize
@@ -377,7 +377,7 @@ extension ReaderView {
         let moved = await LegacyPosition.convertSavedPosition(
             bookId: book.id.uuidString, positions: dependencies.readingPositionStore
         ) { spine in
-            await renderer.legacyMarkdownChapter(builder: builder, renderSize: size, settings: settings, spine: spine)?.legacy
+            await renderer.legacyMarkdownChapter(sections: sections, renderSize: size, settings: settings, spine: spine)?.legacy
         }
         guard moved, self.book?.id == book.id else { return }
         refreshInitialRestoreState()
@@ -443,8 +443,8 @@ extension ReaderView {
     private func legacyChapterApart(of book: ReadingBook, spine: Int) async -> (legacy: LegacyText, engineText: String)? {
         let settings = readerRenderSettings(for: activeReaderDisplayMode)
         if book.isMarkdown {
-            guard let builder = epubRenderer.loadedMarkdownBuilder else { return nil }
-            return await epubRenderer.legacyMarkdownChapter(builder: builder, renderSize: sourceCountingSize, settings: settings,
+            guard let sections = epubRenderer.loadedMarkdownSections else { return nil }
+            return await epubRenderer.legacyMarkdownChapter(sections: sections, renderSize: sourceCountingSize, settings: settings,
                                                             spine: spine)
         }
         if !book.isOnline {
@@ -607,11 +607,9 @@ extension ReaderView {
                         return
                     }
 
-                    let markdownBuilder = MarkdownAttributedStringBuilder(
-                        markdown: markdownText,
-                        fallbackTitle: bookTitle
-                    )
-                    let markdownChapters = markdownBuilder.unifiedChapters
+                    let markdownSections = MarkdownSectionParser.sections(from: markdownText, fallbackTitle: bookTitle)
+                    let markdownChapters = MarkdownRenderableNodeConverter.unifiedChapters(
+                        markdownSections, rules: ReplaceRuleStore.rules(for: ""))
 
                     Task { @MainActor in
                         guard self.book?.id == targetBook.id else {
@@ -632,7 +630,7 @@ extension ReaderView {
                         self.attachTranslationSource()
                         // A place the legacy engine saved moves first, before the engine that
                         // restores it exists (`isLoadingPipeline` stays set meanwhile).
-                        await self.moveSavedMarkdownPosition(book: targetBook, builder: markdownBuilder)
+                        await self.moveSavedMarkdownPosition(book: targetBook, sections: markdownSections)
                         guard self.book?.id == targetBook.id else {
                             self.isLoadingPipeline = false
                             self.isRestoringPosition = false
@@ -642,7 +640,7 @@ extension ReaderView {
                         // and the bars measured meanwhile reached no engine (a refresh needs
                         // one), and a page laid out to the earlier insets ran under the footer.
                         self.epubRenderer.loadMarkdown(
-                            builder: markdownBuilder,
+                            sections: markdownSections,
                             bookIdentifier: targetBook.id.uuidString,
                             renderSize: self.currentReaderRenderSize,
                             settings: self.readerRenderSettings(for: self.activeReaderDisplayMode),

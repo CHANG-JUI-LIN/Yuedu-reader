@@ -235,16 +235,15 @@ struct LegacyMarkdownTextTests {
 
     @Test("the reader's renderer lays the book out with the browser engine, its text for search and AI from the blocks")
     func loadedOnTheBrowserEngine() async throws {
-        let builder = MarkdownAttributedStringBuilder(markdown: try #require(Self.documents["basic"]),
-                                                      fallbackTitle: "書名", replaceRules: [])
+        let sections = MarkdownSectionParser.sections(from: try #require(Self.documents["basic"]), fallbackTitle: "書名")
         let renderer = EPUBPageRenderer()
         var laidOut: [Int] = []
-        renderer.loadMarkdown(builder: builder, bookIdentifier: UUID().uuidString,
+        renderer.loadMarkdown(sections: sections, bookIdentifier: UUID().uuidString,
                               renderSize: CGSize(width: 300, height: 400), settings: Self.settings(),
                               movesLegacyText: { spine, _ in laidOut.append(spine) })
         let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
         defer { engine.cancelPendingWork() }
-        #expect(renderer.loadedMarkdownBuilder != nil)
+        #expect(renderer.loadedMarkdownSections?.count == sections.count)
         for await ready in renderer.$isCoreTextReady.values where ready { break }
         let outcome = await engine.preloadChapter(at: 0)
         #expect(engine.choice(for: 0)?.isBrowser == true, "\(outcome)")
@@ -253,7 +252,7 @@ struct LegacyMarkdownTextTests {
         let text = try #require(await renderer.localChapterText(at: 0).text)
         #expect(text.contains("• 第一項") && !text.contains("**") && !text.contains("# "))
 
-        let source = MarkdownChapterTextSource(sections: builder.sections, rules: { [] })
+        let source = MarkdownChapterTextSource(sections: sections, rules: { [] })
         #expect(await source.localChapterText(at: 0, applyingReplaceRules: true).text == "清晨的霧還沒散，他已經站在渡口。 \"你真的要走？\"她問。\n他點頭：\"船快來了。\"他把行李放下，又說，\"別送了。\"\n小標題\n• 第一項\n• 第二項 code 在中間\n• 星號項\n1. 甲\n2. 乙\n10. 癸\n引用一段， 第二行。\n程式碼 第一行\n    縮排第二行\n最後一行有連結，  中間兩個空格。 !圖說 後面的字 <b>不是標籤</b> & 符號")
     }
 
@@ -261,17 +260,16 @@ struct LegacyMarkdownTextTests {
 
     @Test("an engine of its own gives a section's text and legacy string, the reader's engine untouched")
     func legacyChapterApart() async throws {
-        let builder = MarkdownAttributedStringBuilder(markdown: try #require(Self.documents["basic"]),
-                                                      fallbackTitle: "書名", replaceRules: [])
+        let sections = MarkdownSectionParser.sections(from: try #require(Self.documents["basic"]), fallbackTitle: "書名")
         // The store's rules, as the reader's own adapter reads them.
-        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: builder.sections)
+        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: sections)
         let engine = await engine(adapter, settings: Self.settings())
         defer { engine.cancelPendingWork() }
         let text = try #require(engine.chapterText(forSpine: 0))
 
         let renderer = EPUBPageRenderer()
         let apart = try #require(await renderer.legacyMarkdownChapter(
-            builder: builder, renderSize: CGSize(width: 300, height: 400),
+            sections: sections, renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0))
         #expect(apart.engineText == text)
         #expect(apart.legacy.text == (try adapter.legacyText(forChapter: 0, engineText: text))?.text)
@@ -280,8 +278,7 @@ struct LegacyMarkdownTextTests {
 
     @Test("a saved place moves to the same words in the engine's text before the reader restores it")
     func savedPlaceMoves() async throws {
-        let builder = MarkdownAttributedStringBuilder(markdown: try #require(Self.documents["basic"]),
-                                                      fallbackTitle: "書名", replaceRules: [])
+        let sections = MarkdownSectionParser.sections(from: try #require(Self.documents["basic"]), fallbackTitle: "書名")
         let folder = try LegacyOnlinePositionTests.Folder()
         let bookId = UUID().uuidString
         let legacy = try #require(Self.goldens.first { $0.document == "basic" && $0.variant == .plain }).expected
@@ -290,13 +287,13 @@ struct LegacyMarkdownTextTests {
 
         let renderer = EPUBPageRenderer()
         let moved = await LegacyPosition.convertSavedPosition(bookId: bookId, positions: folder.store) { spine in
-            await renderer.legacyMarkdownChapter(builder: builder, renderSize: CGSize(width: 300, height: 400),
+            await renderer.legacyMarkdownChapter(sections: sections, renderSize: CGSize(width: 300, height: 400),
                                                  settings: Self.settings(), spine: spine)?.legacy
         }
         #expect(moved)
         let place = try #require(folder.store.loadSync(for: bookId))
         let apart = try #require(await renderer.legacyMarkdownChapter(
-            builder: builder, renderSize: CGSize(width: 300, height: 400),
+            sections: sections, renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0))
         #expect(place.charOffset == (apart.engineText as NSString).range(of: "引用一段").location)
         #expect(folder.store.offsetSpace(for: bookId) == OffsetSpace.browserText)

@@ -1570,33 +1570,6 @@ extension ReaderView {
         guard spineChapters.indices.contains(chapterIndex) else {
             return TTSNarrationUnit(text: "")
         }
-        // The legacy delegate may retain chapter zero from its startup even
-        // after the browser owns that chapter. Its offsets are not browser offsets.
-        let browserOwnsChapter = (epubRenderer.engine as? BrowserLayoutPageEngine)?
-            .choice(for: chapterIndex)?.isBrowser == true
-        // A translated layout reads its source text through `chapterText` below: narration
-        // stays on the book's own words and in the offsets every position uses.
-        if let engine = epubRenderer.engine,
-           usesCoreTextEPUB,
-           !browserOwnsChapter,
-           let layout = engine.layouts[chapterIndex],
-           layout.translation == nil,
-           layout.attributedString.length > 0 {
-            let hints = TTSPronunciationAnnotator.hints(
-                in: layout.attributedString,
-                lexicons: activePublicationSession?.pronunciationLexicons ?? [],
-                bookLanguage: activePublicationSession?.language
-            )
-            let source = layout.attributedString.string
-            let narration = Self.narratableText(from: source)
-            return TTSNarrationUnit(
-                text: narration,
-                pronunciationHints: hints,
-                // This is the text the reader actually laid out, so the cleanup the
-                // narration went through is exactly what the highlight has to undo.
-                sourceOffsets: TTSNarrationOffsetMap(narration: narration, source: source)
-            )
-        }
         // Browser semantics carry their own source ranges. Keep this text in
         // chapter UTF-16 coordinates; the speech chunker trims spoken chunks.
         if let engine = epubRenderer.engine,

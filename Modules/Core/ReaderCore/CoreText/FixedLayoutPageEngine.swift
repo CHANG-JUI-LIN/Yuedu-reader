@@ -37,7 +37,11 @@ final class FixedLayoutPageEngine: PageRenderingProvider, FixedLayoutSpreadPairi
 
     // MARK: - PagedReaderEngine
 
-    var layouts: [Int : CoreTextPaginator.ChapterLayout] { [:] }
+    /// A fixed-layout book's pages are its spine items, drawn whole: no chapter is laid out as
+    /// text, so none has a pagination, a text or anchors.
+    func chapterPagination(forSpine spineIndex: Int, charOffset: Int) -> ChapterPagination? { nil }
+    func chapterText(forSpine spineIndex: Int) -> String? { nil }
+    func chapterAnchorOffsets(forSpine spineIndex: Int) -> [String: Int]? { nil }
 
     func pageIndex(forSpine spineIndex: Int, charOffset: Int) -> Int {
         spineIndex

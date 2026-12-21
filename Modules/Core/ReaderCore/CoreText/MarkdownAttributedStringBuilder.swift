@@ -26,16 +26,7 @@ struct MarkdownAttributedStringBuilder: AttributedStringBuilding {
     var chapterCount: Int { sections.count }
 
     var unifiedChapters: [UnifiedChapter] {
-        sections.enumerated().map { index, section in
-            let bodyNodes = MarkdownRenderableNodeConverter.convertBody(section.body, rules: replaceRules)
-            let paragraphs = MarkdownRenderableNodeConverter.plainParagraphs(from: bodyNodes)
-            return UnifiedChapter(
-                index: index,
-                title: section.title,
-                paragraphs: paragraphs,
-                sourceHref: String(index)
-            )
-        }
+        MarkdownRenderableNodeConverter.unifiedChapters(sections, rules: replaceRules)
     }
 
     func chapterTitle(at index: Int) -> String {
@@ -120,6 +111,19 @@ extension MarkdownAttributedStringBuilder: RenderSizeAwareAttributedStringBuildi
 }
 
 enum MarkdownRenderableNodeConverter {
+    /// The book's table of contents and plain paragraphs, one entry per section: what the
+    /// reader's document is made of. 替換規則 run on each block's text, never on the syntax.
+    static func unifiedChapters(_ sections: [MarkdownSection], rules: [ReplaceRule]) -> [UnifiedChapter] {
+        sections.enumerated().map { index, section in
+            UnifiedChapter(
+                index: index,
+                title: section.title,
+                paragraphs: plainParagraphs(from: convertBody(section.body, rules: rules)),
+                sourceHref: String(index)
+            )
+        }
+    }
+
     /// The section title is not rule input, as in the TXT and online readers: the title drawn
     /// stays the one the table of contents lists.
     static func convert(section: MarkdownSection, rules: [ReplaceRule]) -> [RenderableNode] {

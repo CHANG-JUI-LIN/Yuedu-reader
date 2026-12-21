@@ -799,7 +799,8 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             }
             if let walked { return walked }
             let spine = position.spineIndex
-            guard currentEngine.layouts[spine] == nil, hasChapterFailedToLoad(spine) else { return nil }
+            guard currentEngine.chapterPagination(forSpine: spine, charOffset: 0) == nil,
+                  hasChapterFailedToLoad(spine) else { return nil }
             let neighbour: CoreTextReadingPosition = switch step {
             case .forward: .chapterStart(spine + 1)
             case .backward: .chapterEnd(spine - 1)
@@ -828,7 +829,9 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
 
         /// Whether a turn would start from a page with nothing laid out to step through.
         fileprivate func isUnmeasured(_ base: ReaderPageTurnTarget) -> Bool {
-            turnsByPosition && base.position.map { currentEngine.layouts[$0.spineIndex] == nil } ?? true
+            turnsByPosition && base.position.map {
+                currentEngine.chapterPagination(forSpine: $0.spineIndex, charOffset: 0) == nil
+            } ?? true
         }
 
         /// The page a turn lands on, built from its position when it has one.
@@ -1559,7 +1562,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                     "chapter=\(position.spineIndex)",
                     "charOffset=\(position.charOffset)",
                     "outcome=\(outcome.rawValue)",
-                    "laidOutChapters=\(currentEngine.layouts.keys.sorted())",
+                    "laidOut=\(currentEngine.chapterPagination(forSpine: position.spineIndex, charOffset: 0) != nil)",
                     "totalPages=\(currentEngine.totalPages)",
                 ].joined(separator: "\n")
             )

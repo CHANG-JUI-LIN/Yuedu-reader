@@ -2,13 +2,13 @@ import YueduCoreText
 import Combine
 import UIKit
 
-/// Native EPUB reader adapter. Reflowable BrowserAuto chapters use the YueduCoreText
-/// package through BrowserLayoutPageEngine for pagination and continuous scrolling.
-/// CoreTextPageEngine remains the legacy delegate; fixed-layout EPUB has its own route.
+/// The reader's renderer for every reflowable book (EPUB, TXT, Markdown, online): a resource
+/// adapter and the YueduCoreText package through `BrowserLayoutPageEngine` for pagination, and a
+/// `CoreTextScrollEngine` on it for continuous scrolling. Fixed-layout EPUB has its own route.
 @MainActor
 final class EPUBPageRenderer: ObservableObject {
 
-    // MARK: - CoreText engine
+    // MARK: - Engine
 
     private(set) var engine: (any PageRenderingProvider)? {
         didSet { bindPageBarsToEngine() }
@@ -46,15 +46,7 @@ final class EPUBPageRenderer: ObservableObject {
     /// engine so the chapters the resolver read are not ingested again.
     private var writingModes: (session: PublicationSession, modes: BookWritingModes,
                                resource: EPUBBrowserLayoutResourceAdapter)?
-    /// Holds the EPUB builder so notifyViewportSize can update renderSize.
-    private var epubBuilder: EPUBAttributedStringBuilder?
-    private var onlineBuilder: OnlineProviderAttributedStringBuilder?
     private var publicationSession: PublicationSession?
-    /// Whichever builder the current book loaded, kept only so whole-book text can be read
-    /// without the layout engine. The three typed properties above serve layout; this one
-    /// answers "what does chapter N say", which the layout cache cannot — it holds five
-    /// chapters, and the AI features need the book.
-    private var contentBuilder: (any AttributedStringBuilding)?
     /// Where 全書搜尋 and AI read a chapter's text: the book's own content, never a layout.
     private var textSource: (any ChapterTextSource)?
     /// 整章翻譯's translations for the book being read, which the engine lays its chapters out with.
@@ -86,9 +78,9 @@ final class EPUBPageRenderer: ObservableObject {
     /// book whose places the legacy engine saved (`ReadingBook.currentOffsetSpace`); nil for any
     /// other book.
     private var legacyTextSource: (any LegacyTextRebuilding)?
-    /// The Markdown book `loadMarkdown` opened, for a place of it moved apart
+    /// The sections of the Markdown book `loadMarkdown` opened, for a place of it moved apart
     /// (`legacyMarkdownChapter`); nil for any other book.
-    var loadedMarkdownBuilder: MarkdownAttributedStringBuilder? { contentBuilder as? MarkdownAttributedStringBuilder }
+    private(set) var loadedMarkdownSections: [MarkdownSection]?
     /// The TXT chapters `loadTXT(chapters:)` opened, for a place of them moved apart
     /// (`legacyTXTChapter`); nil for any other book.
     var loadedTXTChapters: TXTBookChapters? { (legacyTextSource as? TXTBrowserLayoutResourceAdapter)?.chapters }
@@ -555,14 +547,8 @@ final class EPUBPageRenderer: ObservableObject {
             return
         }
 
-        self.onlineBuilder = nil
         self.legacyTextSource = nil
-        let builder = EPUBAttributedStringBuilder(
-            session: session,
-            renderSize: effectiveSize
-        )
-        self.epubBuilder = builder
-        self.contentBuilder = builder
+        self.loadedMarkdownSections = nil
         self.textSource = EPUBChapterTextSource(session: session)
 
         let bookResource: any BrowserLayoutResourceProviding = resolved?.resource ?? EPUBBrowserLayoutResourceAdapter(session: session)
@@ -610,27 +596,25 @@ final class EPUBPageRenderer: ObservableObject {
     }
 
     /// A Markdown book's sections, laid out by the browser engine
-    /// (`MarkdownBrowserLayoutResourceAdapter`). `builder`, which holds them, is the CoreText
-    /// engine's the browser engine is made with: it lays out no section.
+    /// (`MarkdownBrowserLayoutResourceAdapter`).
     func loadMarkdown(
-        builder: MarkdownAttributedStringBuilder,
+        sections: [MarkdownSection],
         bookIdentifier: String,
         renderSize: CGSize,
         settings: ReaderRenderSettings,
         continuousScrolling: Bool = false,
         movesLegacyText: @escaping (_ spine: Int, _ sourceText: String) -> Void
     ) {
-        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: builder.sections)
+        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: sections)
         loadReaderChapters(
-            builder: builder, resource: adapter, textSource: MarkdownChapterTextSource(sections: builder.sections),
+            resource: adapter, textSource: MarkdownChapterTextSource(sections: sections),
             bookIdentifier: bookIdentifier, renderSize: renderSize, settings: settings,
             continuousScrolling: continuousScrolling, movesLegacyText: movesLegacyText
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
+        loadedMarkdownSections = sections
     }
 
     /// A TXT book's chapters, laid out by the browser engine (`TXTBrowserLayoutResourceAdapter`).
-    /// The legacy builder over them is the CoreText engine's the browser engine is made with: it
-    /// lays out no chapter.
     func loadTXT(
         chapters: TXTBookChapters,
         bookIdentifier: String,
@@ -641,8 +625,7 @@ final class EPUBPageRenderer: ObservableObject {
     ) {
         let adapter = TXTBrowserLayoutResourceAdapter(chapters: chapters)
         loadReaderChapters(
-            builder: TXTLazyAttributedStringBuilder(chapters: chapters), resource: adapter,
-            textSource: TXTChapterTextSource(chapters: chapters),
+            resource: adapter, textSource: TXTChapterTextSource(chapters: chapters),
             bookIdentifier: bookIdentifier, renderSize: renderSize, settings: settings,
             continuousScrolling: continuousScrolling, movesLegacyText: movesLegacyText
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
@@ -654,7 +637,6 @@ final class EPUBPageRenderer: ObservableObject {
     /// saved in it (`onBrowserChapterText`); every book that has them passes it, so none opens
     /// without.
     private func loadReaderChapters(
-        builder: any AttributedStringBuilding,
         resource: any BrowserLayoutResourceProviding & LegacyTextRebuilding,
         textSource: any ChapterTextSource,
         bookIdentifier: String,
@@ -676,9 +658,7 @@ final class EPUBPageRenderer: ObservableObject {
         writingModes = nil
         bookDirection = nil
         scrollSegmentMode = nil
-        self.epubBuilder = nil
-        self.onlineBuilder = nil
-        self.contentBuilder = builder
+        loadedMarkdownSections = nil
         self.textSource = textSource
 
         legacyTextSource = resource
@@ -697,7 +677,6 @@ final class EPUBPageRenderer: ObservableObject {
 
         let effectiveSize = renderSize.width > 0 ? renderSize : lastViewportSize
         if effectiveSize.width > 0 {
-            (builder as? RenderSizeAwareAttributedStringBuilding)?.updateRenderSize(effectiveSize)
             Task {
                 await browserEngine.start(renderSize: effectiveSize, bookId: bookIdentifier)
                 guard self.engine === browserEngine else { return }
@@ -728,23 +707,7 @@ final class EPUBPageRenderer: ObservableObject {
         writingModes = nil
         bookDirection = nil
         scrollSegmentMode = nil
-        let resourceAdapter = UniversalBookResourceAdapter(
-            contentProvider: contentProvider,
-            chapterSourceHrefs: chapterSourceHrefs,
-            customScheme: customScheme
-        )
-        let effectiveSizeForBuilder = renderSize.width > 0 ? renderSize : lastViewportSize
-        let onlineBuilder = OnlineProviderAttributedStringBuilder(
-            provider: contentProvider,
-            renderSize: effectiveSizeForBuilder,
-            resourceProvider: resourceAdapter,
-            chapterSourceHrefs: chapterSourceHrefs,
-            imageDecode: imageDecode,
-            imageHeaders: imageHeaders,
-            imageCacheDirectory: imageCacheDirectory
-        )
-        self.onlineBuilder = onlineBuilder
-        self.contentBuilder = onlineBuilder
+        loadedMarkdownSections = nil
         self.textSource = OnlineChapterTextSource(provider: contentProvider)
 
         let adapter = OnlineBrowserLayoutResourceAdapter(
@@ -822,14 +785,14 @@ final class EPUBPageRenderer: ObservableObject {
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
     }
 
-    /// Markdown section `spine` of `builder`'s book as an engine of its own lays it out, as
+    /// Markdown section `spine` of a book of `sections` as an engine of its own lays it out, as
     /// `legacyOnlineChapter` does an online chapter.
     func legacyMarkdownChapter(
-        builder: MarkdownAttributedStringBuilder,
+        sections: [MarkdownSection],
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
     ) async -> (legacy: LegacyText, engineText: String)? {
         guard renderSize.width > 0, renderSize.height > 0 else { return nil }
-        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: builder.sections)
+        let adapter = MarkdownBrowserLayoutResourceAdapter(sections: sections)
         return await legacyChapterApart(
             resource: adapter, rebuilder: adapter, renderSize: renderSize, settings: settings, spine: spine
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
@@ -883,9 +846,6 @@ final class EPUBPageRenderer: ObservableObject {
     func notifyViewportSize(_ size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
         lastViewportSize = size
-        // Every builder that composes against the column learns it here, before the deferred
-        // start builds anything (EPUB, online and TXT alike — one path).
-        (contentBuilder as? RenderSizeAwareAttributedStringBuilding)?.updateRenderSize(size)
         guard let bookId = pendingStartBookId, let eng = engine else { return }
         pendingStartBookId = nil
         Task {
