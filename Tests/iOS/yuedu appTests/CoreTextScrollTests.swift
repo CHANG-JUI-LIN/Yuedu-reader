@@ -128,54 +128,6 @@ struct CoreTextScrollTests {
         #expect(cell.drawView.layer.contents == nil)
     }
 
-    @Test("vertical RTL scroll cover fits viewport width instead of text extent")
-    @MainActor
-    func verticalRTLScrollCoverFitsViewportWidthInsteadOfTextExtent() async throws {
-        let cover = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 900)).image { context in
-            UIColor.systemRed.setFill()
-            context.cgContext.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
-        }
-        let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
-        let engine = CoreTextScrollEngine(
-            builder: ImagePageScrollTestBuilder(image: cover),
-            renderSettings: settings
-        )
-        let controller = CoreTextCollectionScrollViewController(
-            engine: engine,
-            axis: .horizontalRTL,
-            sideInsets: .init(left: 24, right: 24),
-            verticalInset: 60,
-            backgroundColor: .white
-        )
-        controller.bottomMargin = 32
-        controller.setInitialPosition(chapter: 0, charOffset: 0)
-
-        let scene = try #require(
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        )
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        controller.view.setNeedsLayout()
-        controller.view.layoutIfNeeded()
-
-        for _ in 0..<50 where !engine.isReady {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        try await Task.sleep(nanoseconds: 50_000_000)
-        controller.view.layoutIfNeeded()
-
-        let chunk = try #require(engine.chunks.first)
-        let attachment = try #require(chunk.attachments.first)
-        #expect(chunk.isImageOnly)
-        #expect(abs(chunk.width - 342) < 1)
-        #expect(abs(chunk.height - 752) < 1)
-        #expect(attachment.rect.width <= chunk.width)
-        #expect(attachment.rect.height <= chunk.height)
-        window.isHidden = true
-    }
-
     @Test("vertical RTL scroll keeps a visible chapter boundary gap")
     @MainActor
     func verticalRTLScrollKeepsVisibleChapterBoundaryGap() async throws {
@@ -633,24 +585,6 @@ struct CoreTextScrollTests {
         #expect(!engine.chunks.isEmpty)
     }
 
-    @Test("scroll engine warms chunks around a row without prewarming everything")
-    @MainActor
-    func scrollEngineWarmsNearbyChunks() async {
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: [Self.longChapter]),
-            renderSettings: Self.renderSettings
-        )
-        await engine.start(initialChapter: 0, contentWidth: 220)
-        let chunks = engine.chunks
-        #expect(chunks.count >= 4)
-        chunks.forEach { $0.evictFrame() }
-
-        engine.warmChunks(around: 2, radius: 1)
-
-        let materialized = chunks.enumerated().filter { $0.element.isMaterialized }.map(\.offset)
-        #expect(materialized == [1, 2, 3])
-    }
-
     @Test("scroll engine keeps old chunks visible while reslicing")
     @MainActor
     func scrollEngineKeepsOldChunksVisibleWhileReslicing() async throws {
@@ -747,28 +681,6 @@ struct CoreTextScrollTests {
         }
     }
 
-    @Test("scroll engine carries the chapter backdrop into sliced chunks")
-    @MainActor
-    func scrollEngineCarriesChapterBackdropIntoSlicedChunks() async throws {
-        let authoredColor = UIColor(red: 0x35 / 255, green: 0x2D / 255, blue: 0x2D / 255, alpha: 1)
-        let authoredImage = UIGraphicsImageRenderer(size: CGSize(width: 12, height: 24)).image { _ in }
-        let engine = CoreTextScrollEngine(
-            builder: PageBackdropScrollTestBuilder(color: authoredColor, image: authoredImage),
-            renderSettings: Self.renderSettings
-        )
-
-        await engine.start(initialChapter: 0, contentWidth: 220)
-
-        let chunk = try #require(engine.chunks.first)
-        let color = try #require(chunk.pageBackgroundColor)
-        #expect(Self.bytes(of: color) == [53, 45, 45, 255])
-        #expect(chunk.pageBackgroundImage === authoredImage)
-    }
-
-    /// 《红楼梦》回目扉页: a title and two footnotes over a full-bleed `background-image` on
-    /// `<body>`. The backdrop is painted into the chunk's own box, so before the padding the
-    /// chapter's chunk was only as tall as those few lines and the artwork was cropped to the
-    /// top third — paged mode paints the same image across a whole page.
     @Test("a short chapter carrying a backdrop image is padded to one viewport")
     func shortBackdropChapterFillsOneViewport() throws {
         let backdrop = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 48)).image { _ in }
@@ -876,22 +788,6 @@ struct CoreTextScrollTests {
         let filled = try #require(padded.chunks.first)
         #expect(filled.width >= 390)
         #expect(filled.charRange.length == narrow.charRange.length)
-    }
-
-    @Test("the scroll engine hands its viewport extent to the slicer")
-    @MainActor
-    func scrollEngineAppliesViewportExtentToBackdropChapter() async throws {
-        let engine = CoreTextScrollEngine(
-            builder: PageBackdropScrollTestBuilder(color: .darkGray, image: UIGraphicsImageRenderer(
-                size: CGSize(width: 12, height: 24)
-            ).image { _ in }),
-            renderSettings: Self.renderSettings
-        )
-
-        await engine.start(initialChapter: 0, contentWidth: 220, viewportExtent: 800)
-
-        let chunk = try #require(engine.chunks.first)
-        #expect(chunk.height >= 800)
     }
 
     @Test("scroll backdrop repeats at viewport-sized intervals without stretching a tall chapter")
@@ -1292,176 +1188,4 @@ struct CoreTextScrollTests {
     private static let longTXT = (0..<160)
         .map { "TXT paragraph \($0). First scroll switch should slice and display this text without relying on an already attached collection view." }
         .joined(separator: "\n")
-}
-
-private struct StaticScrollTestBuilder: AttributedStringBuilding {
-    let chapters: [String]
-
-    var chapterCount: Int { chapters.count }
-
-    func chapterTitle(at index: Int) -> String { "Chapter \(index)" }
-    func chapterSourceHref(at index: Int) -> String? { "chapter-\(index).xhtml" }
-    func chapterDataSize(at index: Int) async -> Int { chapters[index].utf8.count }
-    func chapterIndex(for href: String) -> Int? { nil }
-    func cssResourceHrefs() -> [String] { [] }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        AttributedChapterBuildResult(
-            attributedString: NSAttributedString(
-                string: chapters[index],
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: settings.fontSize),
-                    .foregroundColor: themeTextColor,
-                ]
-            ),
-            imagePage: nil,
-            pageBackgroundImage: nil,
-            anchorOffsets: [:]
-        )
-    }
-}
-
-private struct HTMLScrollTestBuilder: AttributedStringBuilding {
-    let html: String
-    let renderWidth: CGFloat
-
-    var chapterCount: Int { 1 }
-
-    func chapterTitle(at index: Int) -> String { "HTML" }
-    func chapterSourceHref(at index: Int) -> String? { "chapter.xhtml" }
-    func chapterDataSize(at index: Int) async -> Int { html.utf8.count }
-    func chapterIndex(for href: String) -> Int? { nil }
-    func cssResourceHrefs() -> [String] { [] }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        let builder = HTMLAttributedStringBuilder()
-        let result = await builder.build(
-            html: html,
-            config: HTMLAttributedStringBuilder.Config(
-                fontSize: settings.fontSize,
-                lineHeightMultiple: settings.lineHeightMultiple,
-                lineSpacing: settings.lineSpacing,
-                paragraphSpacing: settings.paragraphSpacing,
-                firstLineIndent: 0,
-                textColor: themeTextColor,
-                backgroundColor: themeBackgroundColor,
-                renderWidth: renderWidth,
-                writingMode: settings.writingMode
-            )
-        )
-        return AttributedChapterBuildResult(
-            attributedString: result.attributedString,
-            imagePage: result.imagePage,
-            pageBackgroundImage: result.pageBackgroundImage,
-            anchorOffsets: result.anchorOffsets
-        )
-    }
-}
-
-private struct DelayedScrollTestBuilder: AttributedStringBuilding {
-    let chapters: [String]
-    let delayNanoseconds: UInt64
-
-    var chapterCount: Int { chapters.count }
-
-    func chapterTitle(at index: Int) -> String { "Chapter \(index)" }
-    func chapterSourceHref(at index: Int) -> String? { "chapter-\(index).xhtml" }
-    func chapterDataSize(at index: Int) async -> Int { chapters[index].utf8.count }
-    func chapterIndex(for href: String) -> Int? { nil }
-    func cssResourceHrefs() -> [String] { [] }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        try? await Task.sleep(nanoseconds: delayNanoseconds)
-        return AttributedChapterBuildResult(
-            attributedString: NSAttributedString(
-                string: chapters[index],
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: settings.fontSize),
-                    .foregroundColor: themeTextColor,
-                ]
-            ),
-            imagePage: nil,
-            pageBackgroundImage: nil,
-            anchorOffsets: [:]
-        )
-    }
-}
-
-private struct ImagePageScrollTestBuilder: AttributedStringBuilding {
-    let image: UIImage
-
-    var chapterCount: Int { 1 }
-
-    func chapterTitle(at index: Int) -> String { "Cover" }
-    func chapterSourceHref(at index: Int) -> String? { "cover.xhtml" }
-    func chapterDataSize(at index: Int) async -> Int { 1 }
-    func chapterIndex(for href: String) -> Int? { nil }
-    func cssResourceHrefs() -> [String] { [] }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        AttributedChapterBuildResult(
-            attributedString: NSAttributedString(
-                string: "\u{FFFC}",
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: settings.fontSize),
-                    .foregroundColor: themeTextColor,
-                ]
-            ),
-            imagePage: HTMLAttributedStringBuilder.ImagePage(source: "cover.jpg", image: image),
-            pageBackgroundImage: nil,
-            anchorOffsets: [:]
-        )
-    }
-}
-
-private struct PageBackdropScrollTestBuilder: AttributedStringBuilding {
-    let color: UIColor
-    let image: UIImage
-
-    var chapterCount: Int { 1 }
-
-    func chapterTitle(at index: Int) -> String { "Backdrop" }
-    func chapterSourceHref(at index: Int) -> String? { "backdrop.xhtml" }
-    func chapterDataSize(at index: Int) async -> Int { 1 }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        AttributedChapterBuildResult(
-            attributedString: NSAttributedString(
-                string: "Backdrop chapter",
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: settings.fontSize),
-                    .foregroundColor: themeTextColor,
-                ]
-            ),
-            imagePage: nil,
-            pageBackgroundImage: image,
-            pageBackgroundColor: color,
-            anchorOffsets: [:]
-        )
-    }
 }

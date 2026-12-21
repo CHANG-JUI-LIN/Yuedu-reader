@@ -100,8 +100,7 @@ struct BrowserChapterRetentionTests {
         let pages = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         await pages.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
         defer { pages.cancelPendingWork() }
-        let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        scroll.browserAutoEngine = pages
+        let scroll = CoreTextScrollEngine(pages: pages, renderSettings: settings)
         await scroll.start(initialChapter: 0, contentWidth: 400, viewportExtent: 300, loadAdjacentChapters: false)
         for spine in 1...6 {
             // As the reader scrolls on: the place settles, the next chapter is appended.

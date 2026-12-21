@@ -142,7 +142,7 @@ struct BrowserExternalEmbedTests {
         let pagedText = try #require(engine.chapterText(forSpine: 0))
         #expect(engine.spokenText(forPage: 0).contains("pi r squared"))
 
-        let chapter = try #require(try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size))
+        let chapter = try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size)
         #expect(chapter.document.sourceText == pagedText)
         let alternatives = chapter.document.displayList.pictureAlternatives
         #expect(alternatives.count == 1)

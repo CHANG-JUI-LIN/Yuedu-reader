@@ -19,6 +19,13 @@ struct BrowserChapterContentPending: Error, Equatable {
     let spineIndex: Int
 }
 
+/// A chapter the scroll host cannot lay out: its content could not be read, or its layout failed.
+/// Reported once where it was caught (`preloadChapterInternal`); the scroll host stands the
+/// chapter on its 章節載入失敗 row.
+struct BrowserScrollChapterUnavailable: Error, Equatable {
+    let spineIndex: Int
+}
+
 /// What the browser-layout engine needs from a book. Implemented by an EPUB
 /// adapter (Core layer); the engine never touches Readium or UI types.
 ///

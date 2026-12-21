@@ -85,7 +85,6 @@ struct BrowserLayoutReportedTitlePageTests {
         #expect(scroll.chunkIndex(forChapter: 4, charOffset: 0) == 0)
         for item in scroll.chunks {
             #expect(item.height <= 2000)
-            #expect(item.legacyChunk == nil)
         }
         let cell = BrowserScrollTileCell(frame: CGRect(x: 0, y: 0, width: Fixture.viewport.width, height: 2000))
         cell.configure(tile: tile, horizontalInset: Fixture.settings.contentInsets.left, leadingSpacing: 0)

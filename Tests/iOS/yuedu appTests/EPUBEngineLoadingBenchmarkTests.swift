@@ -56,9 +56,10 @@ struct EPUBEngineLoadingBenchmarkTests {
         var observations: [Observation] = []
         for repetition in 0..<6 {
             for book in books {
+                // Scroll mode has one engine: every chapter is the browser engine's.
                 let routes = repetition.isMultiple(of: 2)
-                    ? ["legacy-paged", "auto-paged", "legacy-scroll", "auto-scroll"]
-                    : ["auto-scroll", "legacy-scroll", "auto-paged", "legacy-paged"]
+                    ? ["legacy-paged", "auto-paged", "auto-scroll"]
+                    : ["auto-scroll", "auto-paged", "legacy-paged"]
                 for route in routes {
                     let value = try await observe(book, route: route, repetition: repetition)
                     observations.append(value)
@@ -156,12 +157,10 @@ struct EPUBEngineLoadingBenchmarkTests {
             auto?.onChapterReady = nil
             legacy.onChapterReady = nil
         } else {
-            let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-            if let auto {
-                auto.usesViewportScrolling = true
-                await auto.start(renderSize: size, bookId: UUID().uuidString)
-                scroll.browserAutoEngine = auto
-            }
+            let auto = try #require(auto)
+            auto.usesViewportScrolling = true
+            await auto.start(renderSize: size, bookId: UUID().uuidString)
+            let scroll = CoreTextScrollEngine(pages: auto, renderSettings: settings)
             let targetStart = SourcePerfTrace.now
             await scroll.start(initialChapter: book.spine, contentWidth: size.width - 24,
                 viewportExtent: size.height - 24, loadAdjacentChapters: false)
@@ -172,9 +171,8 @@ struct EPUBEngineLoadingBenchmarkTests {
             #expect(scroll.isReady)
             #expect(!scroll.chunks.isEmpty)
             #expect(scroll.chunkIndex(forChapter: book.spine, charOffset: 0) != nil)
-            if let auto { effective = auto.choice(for: book.spine)?.debugLabel ?? "unknown" }
-            units = scroll.browserChapter(at: book.spine).map { ($0.document.sourceText as NSString).length }
-                ?? scroll.chunks.count
+            effective = auto.choice(for: book.spine)?.debugLabel ?? "unknown"
+            units = scroll.browserChapter(at: book.spine).map { ($0.document.sourceText as NSString).length } ?? 0
             let cachedStart = SourcePerfTrace.now
             await scroll.start(initialChapter: book.spine, contentWidth: size.width - 24,
                 viewportExtent: size.height - 24, loadAdjacentChapters: false)

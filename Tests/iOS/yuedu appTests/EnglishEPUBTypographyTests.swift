@@ -52,7 +52,7 @@ struct EnglishEPUBTypographyTests {
             #expect(texts.contains { $0.font.pointSize == 20 })
         }
         let scroll = try #require(renderer.scrollEngine)
-        #expect(scroll.browserAutoEngine === engine)
+        #expect(scroll.pages === engine)
         await scroll.start(initialChapter:index,contentWidth:354,viewportExtent:680,loadAdjacentChapters:false)
         #expect(!scroll.chunks.isEmpty)
         #expect(scroll.chunks.allSatisfy { if case .browser = $0 { return true }; return false })

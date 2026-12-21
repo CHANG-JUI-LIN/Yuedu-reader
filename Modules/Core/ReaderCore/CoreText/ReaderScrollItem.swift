@@ -9,37 +9,57 @@ protocol ScrollFragmentMeasuring {
 
 extension CoreTextChunk: ScrollFragmentMeasuring {}
 
-/// A Browser paint tile and a Legacy layout chunk remain distinct owners.
-/// The collection's ordering/geometry contract does not depend on either layout engine.
+/// A row of the scroll host: a paint tile of a laid-out chapter, or a chapter's placeholder.
 enum ReaderScrollItem: ScrollFragmentMeasuring {
-    case legacy(CoreTextChunk)
     case browser(BrowserScrollTile)
+    /// A chapter standing on its 載入中 or 章節載入失敗 row. Takes no character: every offset
+    /// query answers with the chapter's start, and no point in it is a string index.
+    case placeholder(ScrollChapterPlaceholder)
 
-    var legacyChunk: CoreTextChunk? { if case .legacy(let chunk) = self { return chunk }; return nil }
-    var chapterIndex: Int { switch self { case .legacy(let c): c.chapterIndex; case .browser(let t): t.chapter.spineIndex } }
-    var charRange: CFRange { switch self { case .legacy(let c): c.charRange; case .browser(let t): t.charRange } }
-    var height: CGFloat { switch self { case .legacy(let c): c.height; case .browser(let t): t.documentRect.height } }
-    var width: CGFloat { switch self { case .legacy(let c): c.width; case .browser(let t): t.documentRect.width } }
-    var attributedString: NSAttributedString { switch self { case .legacy(let c): c.attributedString; case .browser(let t): t.chapter.attributedString } }
-    var writingMode: ReaderWritingMode {
-        switch self { case .legacy(let c): c.writingMode; case .browser(let t): t.chapter.writingMode }
+    var chapterIndex: Int {
+        switch self {
+        case .browser(let t): t.chapter.spineIndex
+        case .placeholder(let p): p.chapterIndex
+        }
     }
-    var isMaterialized: Bool { legacyChunk?.isMaterialized ?? true }
-    var isImageOnly: Bool { legacyChunk?.isImageOnly ?? false }
-    var frame: CTFrame? { legacyChunk?.frame }
-    var attachments: [CoreTextPaginator.RenderedAttachment] { legacyChunk?.attachments ?? [] }
-    var blockRenderables: [CoreTextPaginator.RenderedBlockRenderable] { legacyChunk?.blockRenderables ?? [] }
-    var pageBackgroundColor: UIColor? { legacyChunk?.pageBackgroundColor }
-    var pageBackgroundImage: UIImage? { legacyChunk?.pageBackgroundImage }
-    func materializeFrameIfNeeded() { legacyChunk?.materializeFrameIfNeeded() }
-    func applyBuiltFrame(_ frame: CoreTextChunk.BuiltFrame) { legacyChunk?.applyBuiltFrame(frame) }
-    func evictFrame() { legacyChunk?.evictFrame() }
+    var charRange: CFRange {
+        switch self {
+        case .browser(let t): t.charRange
+        case .placeholder: CFRange(location: 0, length: 0)
+        }
+    }
+    var height: CGFloat {
+        switch self {
+        case .browser(let t): t.documentRect.height
+        case .placeholder(let p): p.size.height
+        }
+    }
+    var width: CGFloat {
+        switch self {
+        case .browser(let t): t.documentRect.width
+        case .placeholder(let p): p.size.width
+        }
+    }
+    /// The text the row draws. A placeholder's is its title and message, never the chapter's:
+    /// `CoreTextScrollEngine.chapterText(forSpine:)` reads no placeholder.
+    var attributedString: NSAttributedString {
+        switch self {
+        case .browser(let t): t.chapter.attributedString
+        case .placeholder(let p): p.text
+        }
+    }
+    var writingMode: ReaderWritingMode {
+        switch self {
+        case .browser(let t): t.chapter.writingMode
+        case .placeholder(let p): p.writingMode
+        }
+    }
     func topOffset(forCharacterIndex offset: Int) -> CGFloat? {
         switch self {
-        case .legacy(let c): return c.topOffset(forCharacterIndex: offset)
         case .browser(let t):
             guard !t.chapter.writingMode.isVertical else { return nil }
             return offset <= 0 ? 0 : max(0, t.chapter.documentY(for: offset) - t.documentRect.minY)
+        case .placeholder(let p): return p.writingMode.isVertical ? nil : 0
         }
     }
     /// Where the line showing `offset` starts, from this item's top: what a viewport anchor
@@ -50,50 +70,47 @@ enum ReaderScrollItem: ScrollFragmentMeasuring {
     /// page, or just past a chapter's start — moved the reader by the line's margin.
     func anchorTop(forCharacterIndex offset: Int) -> CGFloat? {
         switch self {
-        case .legacy(let c): return c.topOffset(forCharacterIndex: offset)
         case .browser(let t):
             guard !t.chapter.writingMode.isVertical else { return nil }
             return t.chapter.documentY(for: offset) - t.documentRect.minY
+        case .placeholder(let p): return p.writingMode.isVertical ? nil : 0
         }
     }
-    /// `CoreTextChunk.rightOffset(forCharacterIndex:)` for either engine: how far left of this
-    /// item's right edge the column showing `offset` starts. `nil` puts it at the right edge.
+    /// How far left of this item's right edge the column showing `offset` starts. `nil` puts it
+    /// at the right edge.
     ///
     /// A browser tile is a paint window cut every screen width, not a unit of layout, so only the
     /// chapter's start belongs at its edge; any other offset's column can stand anywhere in the
     /// tile, or start in the one before it (a negative distance).
     func rightOffset(forCharacterIndex offset: Int) -> CGFloat? {
         switch self {
-        case .legacy(let c): return c.rightOffset(forCharacterIndex: offset)
         case .browser(let t):
             guard t.chapter.writingMode.isVertical, offset > 0,
                   let edge = t.chapter.document.columnRightEdge(forCharOffset: offset) else { return nil }
             return t.documentRect.maxX - edge
+        case .placeholder: return nil
         }
     }
-    /// `CoreTextChunk.readingOffset(atHorizontalOffset:)` for either engine: the first character
-    /// of the vertical-writing column at item-local `x`, found by `x` alone.
+    /// The first character of the vertical-writing column at item-local `x`, found by `x` alone.
     func readingOffset(atHorizontalOffset x: CGFloat) -> Int? {
         switch self {
-        case .legacy(let c): return c.readingOffset(atHorizontalOffset: x)
         case .browser(let t):
             guard t.chapter.writingMode.isVertical else { return nil }
             return t.chapter.document.columnStart(atDocumentX: x + t.documentRect.minX)
+        case .placeholder(let p): return p.writingMode.isVertical ? 0 : nil
         }
     }
-    /// `CoreTextChunk.readingOffset(atVerticalOffset:)` for either engine: the first character
-    /// of the line at item-local `y`, found by `y` alone.
+    /// The first character of the line at item-local `y`, found by `y` alone.
     func readingOffset(atVerticalOffset y: CGFloat) -> Int? {
         switch self {
-        case .legacy(let c): return c.readingOffset(atVerticalOffset: y)
         case .browser(let t):
             guard !t.chapter.writingMode.isVertical else { return nil }
             return t.chapter.sourceOffset(at: y + t.documentRect.minY)
+        case .placeholder(let p): return p.writingMode.isVertical ? nil : 0
         }
     }
     func stringIndex(atLocalPoint point: CGPoint) -> Int? {
         switch self {
-        case .legacy(let c): return c.stringIndex(atLocalPoint: point)
         case .browser(let t):
             let documentPoint = CGPoint(x: point.x + t.documentRect.minX, y: point.y + t.documentRect.minY)
             if t.chapter.document.sourceText.isEmpty { return 0 }
@@ -103,6 +120,7 @@ enum ReaderScrollItem: ScrollFragmentMeasuring {
             }
             return BrowserTextGeometry.range(at: documentPoint,
                 in: t.chapter.document.displayList, source: t.chapter.document.sourceText as NSString, nearest: true)?.location
+        case .placeholder: return nil
         }
     }
 }

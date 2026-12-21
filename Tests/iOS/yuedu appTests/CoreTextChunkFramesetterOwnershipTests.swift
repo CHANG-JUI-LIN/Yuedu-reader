@@ -53,26 +53,6 @@ struct CoreTextChunkFramesetterOwnershipTests {
         }
     }
 
-    /// The engine's off-main warm and main-thread materialization of the same
-    /// chapter's chunks, at the same time: the warm lays out with a framesetter its
-    /// executor owns, never the chapter's shared one.
-    @Test func engineWarmNeverSharesTheChaptersFramesetter() async throws {
-        let engine = CoreTextScrollEngine(builder: OwnershipTestBuilder(), renderSettings: Self.renderSettings)
-        await engine.start(initialChapter: 0, contentWidth: 220)
-        let chunks = engine.chunks.compactMap(\.legacyChunk).filter { $0.chapterIndex == 0 }
-        #expect(chunks.count >= 6)
-        let shared = ObjectIdentifier(try #require(chunks.first).framesetter)
-        #expect(chunks.allSatisfy { ObjectIdentifier($0.framesetter) == shared })
-        chunks.forEach { $0.evictFrame() }
-        let warm = try #require(engine.warmChunksAhead(around: 1, radius: 1))
-        // Meanwhile the main thread lays out other chunks with the shared framesetter.
-        for chunk in chunks.suffix(3) { chunk.materializeFrameIfNeeded() }
-        await warm.value
-        #expect(chunks.prefix(3).allSatisfy { $0.isMaterialized })
-        let owned = try #require(await engine.frameWarmer.framesetterIdentity(for: chunks[0].attributedString))
-        #expect(owned != shared, "the off-main warm must not lay out with the chapter's shared framesetter")
-    }
-
     /// Frames from the warm executor's own framesetter and from the shared one are
     /// the slicer's frames: same line ranges, origins and pixels.
     @Test func warmedAndMaterializedFramesMatchTheSlicersLinesAndPixels() async throws {
@@ -116,25 +96,6 @@ struct CoreTextChunkFramesetterOwnershipTests {
         let bounds = CGRect(x: 0, y: 0, width: chunk.width, height: chunk.height)
         return UIGraphicsImageRenderer(size: bounds.size, format: format).pngData { _ in
             CoreTextChunkDrawView.draw(chunk, bounds: bounds)
-        }
-    }
-
-    private static let renderSettings = ReaderRenderSettings(
-        theme: "test", textColor: .black, backgroundColor: .white, fontSize: 18,
-        lineHeightMultiple: 1.0, lineSpacing: 0, paragraphSpacing: 0, letterSpacing: 0,
-        marginH: 0, marginV: 0, footerHeight: 0, contentInsets: .zero)
-
-    private struct OwnershipTestBuilder: AttributedStringBuilding {
-        var chapterCount: Int { 1 }
-        func chapterTitle(at index: Int) -> String { "Chapter \(index)" }
-        func chapterSourceHref(at index: Int) -> String? { "chapter-\(index).xhtml" }
-        func chapterDataSize(at index: Int) async -> Int { 0 }
-        func chapterIndex(for href: String) -> Int? { nil }
-        func cssResourceHrefs() -> [String] { [] }
-        func buildChapter(at index: Int, settings: ReaderRenderSettings, themeTextColor: UIColor,
-                          themeBackgroundColor: UIColor) async throws -> AttributedChapterBuildResult {
-            AttributedChapterBuildResult(attributedString: CoreTextChunkFramesetterOwnershipTests.txtChapter(),
-                imagePage: nil, pageBackgroundImage: nil, anchorOffsets: [:])
         }
     }
 

@@ -85,9 +85,8 @@ struct BrowserFontDemandTests {
             mode: .browserAuto, showDebugOverlay: false)
         defer { engine.cancelPendingWork() }
         if scroll {
-            let result = try await engine.makeScrollChapter(at: 0, settings: settings,
+            _ = try await engine.makeScrollChapter(at: 0, settings: settings,
                 contentSize: CGSize(width: 320, height: 480))
-            #expect(result != nil)
         } else {
             await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
             #expect(engine.choice(for: 0)?.isBrowser == true)
@@ -107,9 +106,8 @@ struct BrowserFontDemandTests {
         defer { engine.cancelPendingWork() }
         for bold in [false, true, false] {
             settings.isBold = bold
-            let chapter = try await engine.makeScrollChapter(at: 0, settings: settings,
+            _ = try await engine.makeScrollChapter(at: 0, settings: settings,
                 contentSize: CGSize(width: 320, height: 480))
-            _ = try #require(chapter)
             #expect(resource.preparedFontRequests.last?.contains(BrowserFontRequest(
                 family: "primary", weight: bold ? 700 : 400, italic: false)) == true)
         }

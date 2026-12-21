@@ -5,11 +5,11 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// UICollectionView-backed CoreText continuous reader.
+/// UICollectionView-backed continuous reader.
 /// Horizontal books scroll vertically; vertical-rl books scroll horizontally right-to-left.
-final class CoreTextCollectionScrollViewController: UIViewController, @MainActor UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate {
-    private static let emphasisEditMenuIdentifier = NSString(string: "CoreTextCollectionScrollViewController.emphasis")
+final class CoreTextCollectionScrollViewController: UIViewController, UIGestureRecognizerDelegate {
 
+    private static let emptyCellIdentifier = "ReaderScrollEmptyCell"
     static let chapterGap: CGFloat = 24
     static let verticalRTLChapterGap: CGFloat = 72
 
@@ -167,7 +167,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     /// text, and VoiceOver read 載入中 over an online chapter in scroll mode.
     private struct ViewportItemID: Hashable {
         enum Content: Hashable {
-            case loading, failed, legacy, browser
+            case loading, failed, browser
             var isPlaceholder: Bool { self == .loading || self == .failed }
         }
         let spine: Int
@@ -192,7 +192,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             switch engine.placeholder(ofChapter: item.chapterIndex) {
             case .loading: content = .loading
             case .failed: content = .failed
-            case nil: content = item.legacyChunk == nil ? .browser : .legacy
+            case nil: content = .browser
             }
             return ViewportItemID(spine: item.chapterIndex, ordinal: ordinal, content: content)
         }
@@ -210,15 +210,9 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     var onViewportDiagnostics: ((ViewportCommitDiagnostics) -> Void)?
     var onDeceleratingScroll: (() -> Void)?
     #endif
-    private var lastWarmRow: Int?
-    private var lastWarmUptime: TimeInterval = 0
     private var resliceTask: Task<Void, Never>?
     private var pendingVisibleRefreshCompletion: ((Bool) -> Void)?
 
-    private var selectionChapter: Int?
-    private var selectedText: String?
-    private var latestEditMenuSourcePoint: CGPoint?
-    private let interactor = TextSelectionInteractor()
     private var playbackHighlight: ReaderPlaybackHighlight?
     /// True while a TTS-follow auto-scroll animation is in flight, so it isn't
     /// mistaken for the user manually scrolling away from the narration.
@@ -281,13 +275,8 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private lazy var editMenuInteraction: UIEditMenuInteraction = {
-        UIEditMenuInteraction(delegate: self)
-    }()
-
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.addInteraction(editMenuInteraction)
 
         // Leaving and returning is a structural change like any other: chapters may be
         // re-sliced, cells rebuilt, the viewport re-laid-out. The reader must come back to
@@ -342,8 +331,10 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             collectionView.topEdgeEffect.isHidden = true
         }
         #endif
-        collectionView.register(CoreTextChunkCollectionCell.self, forCellWithReuseIdentifier: CoreTextChunkCollectionCell.reuseIdentifier)
+        collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: Self.emptyCellIdentifier)
         collectionView.register(BrowserScrollTileCell.self, forCellWithReuseIdentifier: BrowserScrollTileCell.reuseIdentifier)
+        collectionView.register(ScrollChapterPlaceholderCell.self,
+                                forCellWithReuseIdentifier: ScrollChapterPlaceholderCell.reuseIdentifier)
         collectionView.contentInset = contentInset
 
         collectionView.translatesAutoresizingMaskIntoConstraints = false
@@ -369,16 +360,10 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
 
         collectionView.addGestureRecognizer(tapGesture)
 
-        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-        longPress.delegate = self
-        longPress.minimumPressDuration = 0.4
-        longPress.cancelsTouchesInView = false
-        collectionView.addGestureRecognizer(longPress)
-
         configureTapPriority()
         pageTouchProbe = ReaderPageTouchProbe(
             page: collectionView,
-            answering: [collectionView.panGestureRecognizer, tapGesture, longPress],
+            answering: [collectionView.panGestureRecognizer, tapGesture],
             owner: self
         ) { [weak self] in
             self?.pageTouchProbeState ?? "gone"
@@ -404,7 +389,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             + " decelerating=\(collectionView.isDecelerating) resolving=\(isResolvingViewport)"
             + " applying=\(isApplyingReadingPosition) applied=\(hasAppliedReadingPosition)"
             + " awaitsAxisReset=\(awaitsAxisReset) segmentCross=\(segmentCrossStart != nil)"
-            + " selection=\(interactor.hasSelection) \(geometrySnapshot)"
+            + " \(geometrySnapshot)"
     }
 
     // MARK: - Gesture priority
@@ -427,332 +412,11 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let point = touch.location(in: collectionView)
-        if let index = collectionView.indexPathForItem(at: point),
+        if gestureRecognizer === tapGesture, let index = collectionView.indexPathForItem(at: point),
            let cell = collectionView.cellForItem(at: index) as? BrowserScrollTileCell {
-            if gestureRecognizer is UILongPressGestureRecognizer { return false }
-            if gestureRecognizer === tapGesture {
-                return !cell.ownsTap(at: touch.location(in: cell))
-            }
+            return !cell.ownsTap(at: touch.location(in: cell))
         }
         return true
-    }
-
-    override var canBecomeFirstResponder: Bool { return true }
-
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        guard selectedText?.isEmpty == false else { return false }
-        return action == #selector(copy(_:))
-            || (action == #selector(underlineSelection(_:)) && !selectionTouchesTranslation)
-    }
-
-    /// Whether the selection covers any of 整章翻譯's translated text.
-    private var selectionTouchesTranslation: Bool {
-        guard let chapter = selectionChapter, let range = currentSelectionRange else { return false }
-        return engine.isTranslation(chapter: chapter, range: range)
-    }
-
-    /// The chunk text of a chapter — its own text, or with translations spliced in.
-    private func displayedChapterText(_ chapter: Int) -> String? {
-        engine.chunks.first(where: { $0.chapterIndex == chapter })?.attributedString.string
-    }
-
-    func editMenuInteraction(
-        _ interaction: UIEditMenuInteraction,
-        menuFor configuration: UIEditMenuConfiguration,
-        suggestedActions: [UIMenuElement]
-    ) -> UIMenu? {
-        guard selectedText?.isEmpty == false else { return nil }
-        let selectionHasNote = annotationCoveringSelection()
-            .flatMap(\.note)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty == false
-        let colorActions = AnnotationColor.allCases.map { color in
-            UIAction(
-                title: emphasisColorName(for: color),
-                image: emphasisColorImage(for: color),
-                handler: { [weak self] _ in
-                    self?.requestUnderline(style: .highlight, color: color)
-                }
-            )
-        }
-        let underlineAction = UIAction(
-            title: localized("下劃線"),
-            image: UIImage(systemName: "underline"),
-            handler: { [weak self] _ in
-                self?.requestUnderline(style: .underline, color: .yellow)
-            }
-        )
-
-        if configuration.identifier as? NSString == Self.emphasisEditMenuIdentifier {
-            return UIMenu(children: colorActions + [underlineAction])
-        }
-
-        // AI items only with Pro (`ReaderPremiumVisibilityPolicy.showsAISelectionActions`).
-        let premium = ReaderPremiumVisibilityPolicy(isProActive: SubscriptionStore.shared.isProActive)
-        // A translation is not the book's text: nothing to highlight, note or replace there,
-        // and nothing the assistant could cite.
-        if selectionTouchesTranslation {
-            let lookup = premium.showsAISelectionActions && AIWordLookup.isCandidate(selectedText ?? "")
-            return UIMenu(children: suggestedActions + dictionaryActions(for: selectedText)
-                + (lookup ? [aiSelectionAction(.lookup)] : []))
-        }
-
-        var actions = suggestedActions + dictionaryActions(for: selectedText)
-        actions.append(UIAction(
-            title: localized("替換"),
-            image: UIImage(systemName: "eraser"),
-            handler: { [weak self] _ in
-                self?.requestReplaceRule()
-            }
-        ))
-        actions.append(UIAction(
-            title: localized("重點"),
-            image: UIImage(systemName: "highlighter"),
-            handler: { [weak self] _ in
-                self?.presentEmphasisEditMenu()
-            }
-        ))
-        // 同分頁模式：沒訂閱時換鎖頭，實際分流在 ReaderView。
-        let canEditNote = premium.allowsParagraphNoteEditing
-        actions.append(UIAction(
-            title: localized(selectionHasNote ? "編輯筆記" : "筆記"),
-            image: UIImage(systemName: canEditNote ? "note.text" : "lock.fill"),
-            handler: { [weak self] _ in
-                self?.requestNoteEdit()
-            }
-        ))
-        if premium.showsAISelectionActions {
-            for action in AIReadingAction.selectionMenu(for: selectedText ?? "") {
-                actions.append(aiSelectionAction(action))
-            }
-        }
-        return UIMenu(children: actions)
-    }
-
-    private func aiSelectionAction(_ action: AIReadingAction) -> UIAction {
-        UIAction(title: action.title, image: UIImage(systemName: "sparkles")) { [weak self] _ in
-            guard let self, let spine = selectionChapter, let range = currentSelectionRange,
-                  let text = selectedText, range.length == text.utf16.count else { return }
-            let stored = engine.bookRange(chapter: spine, range: range)
-            pendingAISelection = .init(spineIndex: spine, range: stored ?? range, text: text, action: action,
-                                       context: displayedChapterText(spine).map { AIWordLookup.context(in: $0, range: range) },
-                                       isTranslation: stored == nil)
-            editMenuInteraction.dismissMenu()
-        }
-    }
-
-    /// 查字典 for a word or short phrase; free, unlike the AI items.
-    private func dictionaryActions(for text: String?) -> [UIMenuElement] {
-        guard let text, ReaderDictionaryLookup.isCandidate(text) else { return [] }
-        return [ReaderDictionaryLookup.menuAction { [weak self] in
-            guard let self else { return }
-            pendingDictionaryTerm = text
-            editMenuInteraction.dismissMenu()
-        }]
-    }
-
-    private var pendingAISelection: CoreTextAISelectionRequest?
-    /// 查字典's term, presented once the selection menu has gone (`willDismissMenuFor`).
-    private var pendingDictionaryTerm: String?
-    /// Where 重點's colour menu opens once the selection menu it replaces has gone.
-    private var pendingEmphasisSourcePoint: CGPoint?
-    private var isEditMenuVisible = false
-
-    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willPresentMenuFor configuration: UIEditMenuConfiguration,
-                             animator: any UIEditMenuInteractionAnimating) {
-        isEditMenuVisible = true
-    }
-
-    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
-                             animator: any UIEditMenuInteractionAnimating) {
-        animator.addCompletion { [weak self] in
-            guard let self else { return }
-            isEditMenuVisible = false
-            if let sourcePoint = pendingEmphasisSourcePoint {
-                pendingEmphasisSourcePoint = nil
-                presentEmphasisEditMenu(at: sourcePoint)
-                return
-            }
-            if let term = pendingDictionaryTerm {
-                pendingDictionaryTerm = nil
-                clearSelection()
-                ReaderDictionaryLookup.request(term)
-                return
-            }
-            guard let request = pendingAISelection else { return }
-            pendingAISelection = nil
-            clearSelection()
-            NotificationCenter.default.post(name: .coreTextAISelectionRequested, object: self, userInfo: ["request": request])
-        }
-    }
-
-    private func presentSelectionEditMenu(at sourcePoint: CGPoint) {
-        latestEditMenuSourcePoint = sourcePoint
-        editMenuInteraction.presentEditMenu(with: UIEditMenuConfiguration(
-            identifier: nil,
-            sourcePoint: sourcePoint
-        ))
-    }
-
-    /// The colour menu replaces the selection menu once that one has gone: UIKit's dismissal
-    /// completion opens it (`willDismissMenuFor`), not a timed delay.
-    private func presentEmphasisEditMenu() {
-        let sourcePoint = latestEditMenuSourcePoint ?? CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-        guard isEditMenuVisible else {
-            presentEmphasisEditMenu(at: sourcePoint)
-            return
-        }
-        pendingEmphasisSourcePoint = sourcePoint
-        editMenuInteraction.dismissMenu()
-    }
-
-    private func presentEmphasisEditMenu(at sourcePoint: CGPoint) {
-        editMenuInteraction.presentEditMenu(with: UIEditMenuConfiguration(
-            identifier: Self.emphasisEditMenuIdentifier,
-            sourcePoint: sourcePoint
-        ))
-    }
-
-    private func emphasisColorName(for color: AnnotationColor) -> String {
-        switch color {
-        case .yellow: return localized("黃色")
-        case .green: return localized("綠色")
-        case .blue: return localized("藍色")
-        case .pink: return localized("粉色")
-        case .orange: return localized("橙色")
-        }
-    }
-
-    private func emphasisColorImage(for color: AnnotationColor) -> UIImage? {
-        let size = CGSize(width: 22, height: 22)
-        let swatchRect = CGRect(x: 3, y: 3, width: 16, height: 16)
-        return UIGraphicsImageRenderer(size: size).image { _ in
-            let path = UIBezierPath(roundedRect: swatchRect, cornerRadius: 3)
-            color.uiColor.setFill()
-            path.fill()
-            UIColor.separator.withAlphaComponent(0.6).setStroke()
-            path.lineWidth = 1
-            path.stroke()
-        }.withRenderingMode(.alwaysOriginal)
-    }
-
-    @objc private func underlineSelection(_ sender: Any?) {
-        requestUnderline(style: .underline, color: .yellow)
-    }
-
-    private func requestReplaceRule() {
-        guard let selectedText, !selectedText.isEmpty else { return }
-        NotificationCenter.default.post(
-            name: .coreTextReplaceSelectionRequested,
-            object: self,
-            userInfo: ["request": CoreTextReplaceSelectionRequest(selectedText: selectedText)]
-        )
-        clearSelection()
-    }
-
-    private func requestUnderline(style: AnnotationStyle, color: AnnotationColor) {
-        guard let chapter = selectionChapter,
-              let range = currentSelectionRange,
-              range.length > 0,
-              let stored = engine.bookRange(chapter: chapter, range: range)
-        else { return }
-        NotificationCenter.default.post(
-            name: .coreTextUnderlineSelectionRequested,
-            object: self,
-            userInfo: [
-                "request": CoreTextUnderlineSelectionRequest(
-                    position: CoreTextReadingPosition(spineIndex: chapter, charOffset: stored.location),
-                    length: stored.length,
-                    excerpt: selectedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-                    removesExistingUnderline: false,
-                    style: style,
-                    color: color
-                )
-            ]
-        )
-        clearSelection()
-    }
-
-    // MARK: - 筆記
-
-    private func annotationCoveringSelection() -> CoreTextTextAnnotation? {
-        guard let chapter = selectionChapter,
-              let range = currentSelectionRange,
-              range.length > 0
-        else { return nil }
-        return AnnotationStore.annotationFullyContaining(
-            spineIndex: chapter,
-            range: range,
-            in: textAnnotations
-        )
-    }
-
-    /// 選字選單的「筆記」。已有標註就編輯它的筆記；純選取則把選取範圍送出去，
-    /// 由閱讀器補上預設標註後再開編輯頁。
-    private func requestNoteEdit() {
-        if let annotation = annotationCoveringSelection() {
-            postNoteEditRequest(for: annotation)
-            clearSelection()
-            return
-        }
-        guard let chapter = selectionChapter,
-              let range = currentSelectionRange,
-              range.length > 0,
-              let stored = engine.bookRange(chapter: chapter, range: range)
-        else { return }
-        NotificationCenter.default.post(
-            name: .coreTextNoteEditRequested,
-            object: self,
-            userInfo: [
-                "request": CoreTextNoteEditRequest(
-                    position: CoreTextReadingPosition(spineIndex: chapter, charOffset: stored.location),
-                    length: stored.length,
-                    excerpt: selectedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                )
-            ]
-        )
-        clearSelection()
-    }
-
-    private func postNoteEditRequest(for annotation: CoreTextTextAnnotation) {
-        guard let stored = engine.bookRange(chapter: annotation.spineIndex, range: annotation.range, annotationID: annotation.id)
-        else { return }
-        NotificationCenter.default.post(
-            name: .coreTextNoteEditRequested,
-            object: self,
-            userInfo: [
-                "request": CoreTextNoteEditRequest(
-                    position: CoreTextReadingPosition(
-                        spineIndex: annotation.spineIndex,
-                        charOffset: stored.location
-                    ),
-                    length: stored.length,
-                    excerpt: annotationExcerpt(annotation),
-                    existingNote: annotation.note ?? "",
-                    style: annotation.style,
-                    color: annotation.color
-                )
-            ]
-        )
-    }
-
-    private func annotationExcerpt(_ annotation: CoreTextTextAnnotation) -> String {
-        guard let chunk = engine.chunks.first(where: { $0.chapterIndex == annotation.spineIndex })
-        else { return "" }
-        let clamped = NSIntersectionRange(
-            annotation.range,
-            NSRange(location: 0, length: chunk.attributedString.length)
-        )
-        guard clamped.length > 0 else { return "" }
-        return chunk.attributedString
-            .attributedSubstring(from: clamped)
-            .string
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    @objc override func copy(_ sender: Any?) {
-        guard let text = selectedText, !text.isEmpty else { return }
-        UIPasteboard.general.string = text
     }
 
     override func viewDidLayoutSubviews() {
@@ -816,7 +480,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             return
         }
         let oldExtent = currentContentExtent
-        let oldImageExtent = currentImageContentWidth
+        let oldTileExtent = currentTileExtent
         let restoreChapter = visibleProgressChapter()
         let axisChanged = axis != scrollAxis
         scrollAxis = axis
@@ -852,7 +516,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         }
 
         let newExtent = currentContentExtent
-        let newImageExtent = currentImageContentWidth
+        let newTileExtent = currentTileExtent
         if axisChanged {
             // Only a change of writing mode turns the axis (排版方向, or entering another segment), and
             // the reader's refresh for that change reslices at the reading position. Reslicing here
@@ -870,11 +534,10 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
                 source: .restore,
                 detail: "axisChange"
             )
-        } else if abs(newExtent - oldExtent) > 0.5 || abs(newImageExtent - oldImageExtent) > 0.5 {
+        } else if abs(newExtent - oldExtent) > 0.5 || abs(newTileExtent - oldTileExtent) > 0.5 {
             requestReslice(at: restoreChapter)
         } else if !awaitsAxisReset {
             displayedCount = engine.chunks.count
-            warmChunks(around: visibleProgressRow(), force: true)
             collectionView.reloadData()
             reconcileInlineLiveViews()
         }
@@ -888,26 +551,16 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         collectionView.isOpaque = !isTransparent
     }
 
-    func setTextAnnotations(_ stored: [CoreTextTextAnnotation]) {
-        // Drawn and hit-tested in chunk text, which 整章翻譯 may have spliced translations into.
-        let annotations = engine.displayed(stored)
+    func setTextAnnotations(_ annotations: [CoreTextTextAnnotation]) {
         textAnnotations = annotations
-        // Refresh visible cells
-        for indexPath in collectionView.indexPathsForVisibleItems {
-            if let cell = collectionView.cellForItem(at: indexPath) as? CoreTextChunkCollectionCell {
-                cell.applyAnnotations(annotations)
-            } else if let cell = collectionView.cellForItem(at: indexPath) as? BrowserScrollTileCell {
-                cell.applyAnnotations(annotations)
-            }
+        for cell in collectionView.visibleCells.compactMap({ $0 as? BrowserScrollTileCell }) {
+            cell.applyAnnotations(annotations)
         }
     }
 
     func setPlaybackHighlight(_ highlight: ReaderPlaybackHighlight?) {
         let changed = highlight != playbackHighlight
-        playbackHighlight = highlight.map(engine.displayed)
-        for cell in collectionView.visibleCells.compactMap({ $0 as? CoreTextChunkCollectionCell }) {
-            cell.applyPlaybackHighlight(playbackHighlight)
-        }
+        playbackHighlight = highlight
         for cell in collectionView.visibleCells.compactMap({ $0 as? BrowserScrollTileCell }) {
             cell.applyPlaybackHighlight(playbackHighlight)
         }
@@ -927,17 +580,9 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
               !isAutoScrollingPlayback
         else { return }
 
-        var highlightRect: CGRect?
-        for cell in collectionView.visibleCells.compactMap({ $0 as? CoreTextChunkCollectionCell }) {
-            if let rect = cell.playbackHighlightBounds(in: collectionView) {
-                highlightRect = rect
-                break
-            }
-        }
-        if highlightRect == nil {
-            highlightRect = collectionView.visibleCells.compactMap { ($0 as? BrowserScrollTileCell)?.playbackHighlightBounds(in: collectionView) }.first
-        }
-        guard let rect = highlightRect else { return }
+        guard let rect = collectionView.visibleCells.lazy
+            .compactMap({ ($0 as? BrowserScrollTileCell)?.playbackHighlightBounds(in: self.collectionView) }).first
+        else { return }
 
         let topInset = collectionView.adjustedContentInset.top
         let viewportTop = collectionView.contentOffset.y + topInset
@@ -981,7 +626,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     ) {
         let chapter = position.spineIndex
         let extent = currentContentExtent
-        let imageExtent = currentImageContentWidth
         let viewportExtent = currentViewportExtent
         guard extent > 0 else { return }
         resliceTask?.cancel()
@@ -993,7 +637,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             let succeeded = await self.engine.reslice(
                 restoreAt: chapter,
                 contentWidth: extent,
-                imageContentWidth: imageExtent,
                 viewportExtent: viewportExtent
             )
             guard !Task.isCancelled else { return }
@@ -1066,19 +709,12 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         }
     }
 
-    private var currentImageContentWidth: CGFloat {
-        switch scrollAxis {
-        case .vertical:
-            return currentContentExtent
-        case .horizontalRTL:
-            return max(0, view.bounds.width - sideInsets.left - sideInsets.right)
-        }
+    /// The other size the engine lays a chapter out by: in vertical writing its tiles are one
+    /// screen wide (`CoreTextScrollEngine.loadChapter`), so a new width lays it out again.
+    private var currentTileExtent: CGFloat {
+        scrollAxis == .horizontalRTL ? currentViewportExtent : 0
     }
 
-    /// One screen along the scroll axis — the floor a chapter with a publication-authored
-    /// backdrop image is padded to. Deliberately the full viewport, not the inset content
-    /// box: paged mode paints that backdrop across the entire page including its margins
-    /// (`CoreTextPageView.drawContent`), and the padding exists to match it.
     /// What one "page" is worth in 捲動 mode: the visible band between the bars,
     /// which is what the reader actually sees move.
     var autoScrollViewportHeight: CGFloat {
@@ -1141,6 +777,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         view.setNeedsLayout()
     }
 
+    /// One screen along the scroll axis: what the engine lays a chapter out against.
     private var currentViewportExtent: CGFloat {
         switch scrollAxis {
         case .vertical:
@@ -1153,7 +790,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     private func kickoffEngineIfNeeded() {
         guard !hasKickedOffEngine else { return }
         let extent = currentContentExtent
-        let imageExtent = currentImageContentWidth
         let viewportExtent = currentViewportExtent
         guard extent > 0 else { return }
         hasKickedOffEngine = true
@@ -1162,7 +798,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             await self.engine.start(
                 initialChapter: self.pendingInitialChapter,
                 contentWidth: extent,
-                imageContentWidth: imageExtent,
                 viewportExtent: viewportExtent
             )
         }
@@ -1184,18 +819,9 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             viewportSnapshotArrived(spine: spine, install: install)
         }
 
-        engine.$displayedTextAnnotations
+        engine.$textAnnotations
             .receive(on: RunLoop.main)
-            .sink { [weak self] annotations in
-                self?.textAnnotations = annotations
-                for indexPath in self?.collectionView.indexPathsForVisibleItems ?? [] {
-                    if let cell = self?.collectionView.cellForItem(at: indexPath) as? CoreTextChunkCollectionCell {
-                        cell.applyAnnotations(annotations)
-                    } else if let cell = self?.collectionView.cellForItem(at: indexPath) as? BrowserScrollTileCell {
-                        cell.applyAnnotations(annotations)
-                    }
-                }
-            }
+            .sink { [weak self] annotations in self?.setTextAnnotations(annotations) }
             .store(in: &cancellables)
 
         displayedCount = engine.chunks.count
@@ -1224,7 +850,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             hasAppliedReadingPosition = false
             awaitsAxisReset = false
             displayedCount = engine.chunks.count
-            lastWarmRow = nil
             collectionView.reloadData()
             applyReadingPositionIfPossible(force: true, cause: .reload)
         case .chunksInserted(let range, _):
@@ -1295,7 +920,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         }
 
         displayedCount = total
-        lastWarmRow = nil
         collectionView.reloadData()
         collectionView.layoutIfNeeded()
         applyReadingPositionIfPossible(force: true, cause: .chunkInsertion)
@@ -1330,8 +954,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
             restoreAwaitingLayout = laidOut ? nil : target
             engine.requestViewport(chapter: target.spineIndex, bounds: bounds, anchorOffset: target.charOffset)
         }
-        // Chunk text offset: the same as the position's unless translations are spliced in.
-        let targetOffset = engine.displayOffset(for: target)
+        let targetOffset = target.charOffset
         guard let row = engine.chunkIndex(
             forChapter: target.spineIndex,
             charOffset: targetOffset
@@ -1364,7 +987,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         } else {
             guard scrollToRow(row, charOffset: targetOffset) else { return false }
         }
-        warmChunks(around: row, force: true)
         // The whole contract of this method is that the reader ends up where they were.
         // Checking it here rather than at each caller is deliberate: every structural
         // change funnels through this one call, so a new one cannot be added without
@@ -1428,9 +1050,8 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     /// This is where "switching from paged to scroll runs away" came from. The handover position is
     /// character-granular, but the restore was `scrollToItem(at: .top)`, which can only express
     /// *rows*: it pinned the chunk's upper edge to the viewport top and silently discarded
-    /// `charOffset - chunk.charRange.location`. Chunks are capped at
-    /// `CoreTextChunkSlicer.defaultHeightCap` (2000pt) against a viewport nearer 800pt, so the
-    /// discard was worth up to roughly two and a half screens. The quantity was already being
+    /// `charOffset - chunk.charRange.location`. Rows were up to 2000pt tall against a viewport
+    /// nearer 800pt, so the discard was worth up to roughly two and a half screens. The quantity was already being
     /// logged, as `restore.resolve`'s `lostWithinChunk`.
     @discardableResult
     private func scrollToRow(_ row: Int, charOffset: Int) -> Bool {
@@ -1521,95 +1142,10 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         return true
     }
 
+    /// A tap the tile under it did not take (a link, a picture, a note: `BrowserScrollTileCell.ownsTap`).
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }
-        if interactor.hasSelection {
-            clearSelection()
-            return
-        }
-
-        let point = gesture.location(in: collectionView)
-
-        // 筆記圓圈畫在正文之上，落在它上面的點擊就是要開筆記，先於連結／圖片處理。
-        if let (cell, _, localPoint) = hitTestChunk(at: point),
-           let annotationID = cell.noteMarkerAnnotationID(atLocalPoint: localPoint),
-           let annotation = textAnnotations.first(where: { $0.id == annotationID }) {
-            postNoteEditRequest(for: annotation)
-            return
-        }
-
-        if let (_, chunk, localPoint) = hitTestChunk(at: point),
-           let href = attachmentLinkTarget(in: chunk, at: localPoint)?.href {
-            if let note = FootnoteStore.text(spineIndex: chunk.chapterIndex, href: href),
-               let anchor = footnoteAnchor(at: point) {
-                FootnotePopoverHost.present(
-                    text: note,
-                    from: self,
-                    sourceView: anchor.sourceView,
-                    sourceRect: anchor.sourceRect
-                )
-                return
-            }
-            onInternalLinkTap?(href)
-            return
-        }
-        if let attachment = liveOrMediaAttachment(at: point) {
-            if let content = InlineLiveContent(attachment) {
-                startInline(content)
-            } else if let media = attachment.mediaAttachment {
-                presentEPUBMedia(media)
-            }
-            return
-        }
-
-        if let (_, chunk, localPoint) = hitTestChunk(at: point),
-           let idx = chunk.stringIndex(atLocalPoint: localPoint, snapsToNearestLine: false),
-           let href = HTMLAttributedStringBuilder.linkHref(at: idx, in: chunk.attributedString) {
-            if let note = FootnoteStore.text(spineIndex: chunk.chapterIndex, href: href),
-               let anchor = footnoteAnchor(at: point) {
-                FootnotePopoverHost.present(
-                    text: note,
-                    from: self,
-                    sourceView: anchor.sourceView,
-                    sourceRect: anchor.sourceRect
-                )
-                return
-            }
-            onInternalLinkTap?(href)
-            return
-        }
-
         onTap?()
-    }
-
-    private func liveOrMediaAttachment(at point: CGPoint) -> CoreTextPaginator.RenderedAttachment? {
-        guard let (_, chunk, localPoint) = hitTestChunk(at: point) else { return nil }
-        let attachments = chunk.attachments + chunk.blockRenderables.compactMap(\.imageAttachment)
-        return attachments.first { attachment in
-            (attachment.mediaAttachment != nil || attachment.webEmbed != nil)
-                && attachment.rect.insetBy(dx: -8, dy: -8).contains(localPoint)
-        }
-    }
-
-    private func attachmentLinkTarget(
-        in chunk: CoreTextChunk,
-        at point: CGPoint
-    ) -> CoreTextPaginator.RenderedAttachment.LinkTarget? {
-        let attachments = chunk.attachments + chunk.blockRenderables.compactMap(\.imageAttachment)
-        return attachments.lazy.compactMap { $0.linkTarget(at: point) }.first
-    }
-
-    private func footnoteAnchor(at pointInCollection: CGPoint) -> (sourceView: UIView, sourceRect: CGRect)? {
-        guard let (cell, _, localPoint) = hitTestChunk(at: pointInCollection) else { return nil }
-        let anchorSize: CGFloat = 12
-        let origin = CGPoint(
-            x: localPoint.x - anchorSize / 2,
-            y: localPoint.y - anchorSize / 2
-        )
-        return (
-            sourceView: cell.drawView,
-            sourceRect: CGRect(origin: origin, size: CGSize(width: anchorSize, height: anchorSize))
-        )
     }
 
     private func presentEPUBMedia(_ media: EPUBMediaAttachment) {
@@ -1648,92 +1184,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
                     return (content: content, frame: frame)
                 }
             }
-        return browserCards + collectionView.visibleCells.compactMap { $0 as? CoreTextChunkCollectionCell }
-            .flatMap { cell -> [(content: InlineLiveContent, frame: CGRect)] in
-                guard let chunk = cell.currentChunk else { return [] }
-                let attachments = chunk.attachments + chunk.blockRenderables.compactMap(\.imageAttachment)
-                return attachments.compactMap { attachment -> (content: InlineLiveContent, frame: CGRect)? in
-                    guard let content = InlineLiveContent(attachment) else { return nil }
-                    let frame = cell.drawView.convert(attachment.rect, to: view)
-                    guard frame.intersects(view.bounds.insetBy(dx: -32, dy: -32)) else { return nil }
-                    return (content: content, frame: frame)
-                }
-            }
-    }
-
-    @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-        let point = gesture.location(in: collectionView)
-        switch gesture.state {
-        case .began:
-            guard let (_, chunk, localPoint) = hitTestChunk(at: point),
-                  let idx = chunk.stringIndex(atLocalPoint: localPoint) else {
-                clearSelection()
-                return
-            }
-            selectionChapter = chunk.chapterIndex
-            interactor.textAnnotations = textAnnotations
-            interactor.beginSelection(
-                at: idx,
-                in: chunk.attributedString,
-                spineIndex: selectionChapter!,
-                maxLength: chunk.attributedString.length
-            )
-            refreshSelectionOverlays()
-        case .changed:
-            guard let chapter = selectionChapter,
-                  let (_, chunk, localPoint) = hitTestChunk(at: point),
-                  chunk.chapterIndex == chapter,
-                  let idx = chunk.stringIndex(atLocalPoint: localPoint) else { return }
-            interactor.updateSelection(to: idx, maxLength: chunk.attributedString.length)
-            refreshSelectionOverlays()
-        case .ended:
-            guard let chapter = selectionChapter,
-                  let chunk = engine.chunks.first(where: { $0.chapterIndex == chapter })
-            else { clearSelection(); return }
-            interactor.finalizeSelection(in: chunk.attributedString)
-            selectedText = interactor.selectedTextForCopy
-            guard let text = selectedText, !text.isEmpty else { clearSelection(); return }
-            becomeFirstResponder()
-            let viewPoint = collectionView.convert(point, to: view)
-            presentSelectionEditMenu(at: viewPoint)
-            _ = text
-        case .cancelled, .failed:
-            clearSelection()
-        default:
-            break
-        }
-    }
-
-    private func hitTestChunk(at pointInCollection: CGPoint) -> (cell: CoreTextChunkCollectionCell, chunk: CoreTextChunk, localPoint: CGPoint)? {
-        guard let path = collectionView.indexPathForItem(at: pointInCollection),
-              let cell = collectionView.cellForItem(at: path) as? CoreTextChunkCollectionCell,
-              let chunk = cell.currentChunk else { return nil }
-        let local = collectionView.convert(pointInCollection, to: cell.drawView)
-        return (cell, chunk, local)
-    }
-
-    private var currentSelectionRange: NSRange? {
-        interactor.selectedRange
-    }
-
-    private func refreshSelectionOverlays() {
-        let chapter = selectionChapter
-        let range = currentSelectionRange
-        for cell in collectionView.visibleCells.compactMap({ $0 as? CoreTextChunkCollectionCell }) {
-            if let chapter = chapter {
-                cell.applySelection(chapterIndex: chapter, chapterRange: range)
-            } else {
-                cell.applySelection(chapterIndex: -1, chapterRange: nil)
-            }
-        }
-    }
-
-    private func clearSelection() {
-        selectionChapter = nil
-        interactor.clear()
-        selectedText = nil
-        refreshSelectionOverlays()
-        editMenuInteraction.dismissMenu()
+        return browserCards
     }
 
     private func visibleProgressRow() -> Int {
@@ -1942,13 +1393,6 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
     }
 
     private func visibleVerticalAnchor() -> ViewportAnchor? {
-        if let (cell, chunk, local) = hitTestChunk(at: visibleAnchorPoint),
-           let offset = chunk.readingOffset(atVerticalOffset: local.y) {
-            let lineY = chunk.topOffset(forCharacterIndex: offset) ?? 0
-            let point = cell.drawView.convert(CGPoint(x: 0, y: lineY), to: collectionView)
-            return ViewportAnchor(spine: chunk.chapterIndex, offset: offset,
-                                  screenY: point.y - collectionView.contentOffset.y)
-        }
         if let painted = fragmentHost.textAnchor(in: collectionView, visible: collectionView.bounds) {
             return ViewportAnchor(spine: painted.spine, offset: painted.offset,
                                   screenY: painted.lineY - collectionView.contentOffset.y)
@@ -2055,15 +1499,12 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
         #endif
         for path in collectionView.indexPathsForVisibleItems {
             guard engine.chunks.indices.contains(path.item) else { continue }
-            if let chunk = engine.chunks[path.item].legacyChunk,
-               let cell = collectionView.cellForItem(at: path) as? CoreTextChunkCollectionCell {
-                // The first retained chapter gains its inter-chapter gap when
-                // its predecessor arrives. Update its local paint origin in the
-                // same transaction, without invalidating unchanged glyph paint.
-                cell.bind(chunk: chunk, axis: scrollAxis, horizontalInset: sideInsets.left,
-                          verticalInset: verticalInset, leadingSpacing: chapterGap(for: path.item),
-                          viewportSize: collectionView.bounds.size, bottomInset: bottomMargin)
-                cell.layoutIfNeeded()
+            if case .placeholder(let placeholder) = engine.chunks[path.item],
+               let cell = collectionView.cellForItem(at: path) as? ScrollChapterPlaceholderCell {
+                // The first retained chapter gains its inter-chapter gap when its predecessor
+                // arrives: its paint origin moves in the same transaction.
+                cell.configure(placeholder, horizontalInset: sideInsets.left,
+                               leadingSpacing: chapterGap(for: path.item), verticalInset: verticalInset)
                 continue
             }
             guard case .browser(let tile) = engine.chunks[path.item],
@@ -2198,17 +1639,9 @@ final class CoreTextCollectionScrollViewController: UIViewController, @MainActor
                          height: chapter.document.contentHeight).intersects(retained) else { return nil }
             return .init(chapter: chapter, origin: CGPoint(x: sideInsets.left, y: origin), width: engine.contentWidth)
         }
-        let attributes = collectionView.collectionViewLayout.layoutAttributesForElements(in: retained) ?? []
-        let coreText = attributes.compactMap { attr -> ReaderViewportFragmentHost.CoreTextInput? in
-            guard engine.chunks.indices.contains(attr.indexPath.item),
-                  let chunk = engine.chunks[attr.indexPath.item].legacyChunk,
-                  !chunk.writingMode.isVertical else { return nil }
-            return .init(chunk: chunk, origin: CGPoint(x: sideInsets.left,
-                y: attr.frame.minY + chapterGap(for: attr.indexPath.item)))
-        }
         fragmentHost.frame = CGRect(origin: .zero, size: collectionView.contentSize)
         collectionView.sendSubviewToBack(fragmentHost)
-        fragmentHost.update(inputs, coreText: coreText, viewport: collectionView.bounds, scale: collectionView.window?.screen.scale ?? collectionView.traitCollection.displayScale)
+        fragmentHost.update(inputs, viewport: collectionView.bounds, scale: collectionView.window?.screen.scale ?? collectionView.traitCollection.displayScale)
     }
 
     private func chapterGap(for row: Int) -> CGFloat {
@@ -2225,7 +1658,19 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        if indexPath.item < engine.chunks.count, case .browser(let tile) = engine.chunks[indexPath.item] {
+        guard engine.chunks.indices.contains(indexPath.item) else {
+            // Asked past the engine's rows, between a change to them and its commit.
+            return collectionView.dequeueReusableCell(withReuseIdentifier: Self.emptyCellIdentifier, for: indexPath)
+        }
+        switch engine.chunks[indexPath.item] {
+        case .placeholder(let placeholder):
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ScrollChapterPlaceholderCell.reuseIdentifier,
+                                                         for: indexPath) as! ScrollChapterPlaceholderCell
+            cell.onAccessibilityMenu = { [weak self] in self?.onTap?() }
+            cell.configure(placeholder, horizontalInset: sideInsets.left,
+                           leadingSpacing: chapterGap(for: indexPath.item), verticalInset: verticalInset)
+            return cell
+        case .browser(let tile):
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: BrowserScrollTileCell.reuseIdentifier,
                                                          for: indexPath) as! BrowserScrollTileCell
             cell.onAccessibilityMenu = { [weak self] in self?.onTap?() }
@@ -2254,28 +1699,6 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
                            rendersContentExternally: scrollAxis == .vertical && tile.chapter.isViewportDriven)
             return cell
         }
-        let cell = collectionView.dequeueReusableCell(
-            withReuseIdentifier: CoreTextChunkCollectionCell.reuseIdentifier,
-            for: indexPath
-        )
-        if let chunkCell = cell as? CoreTextChunkCollectionCell,
-           indexPath.item < engine.chunks.count,
-           let chunk = engine.chunks[indexPath.item].legacyChunk {
-            // Same sink as the centre tap, so VoiceOver reaches the reader toolbar.
-            chunkCell.onAccessibilityMenu = { [weak self] in self?.onTap?() }
-            chunkCell.onStartLiveContent = { [weak self] content in self?.startInline(content) }
-            chunkCell.rendersContentExternally = scrollAxis == .vertical && !chunk.writingMode.isVertical
-            chunkCell.bind(
-                chunk: chunk,
-                axis: scrollAxis,
-                horizontalInset: sideInsets.left,
-                verticalInset: verticalInset,
-                leadingSpacing: chapterGap(for: indexPath.item),
-                viewportSize: collectionView.bounds.size,
-                bottomInset: bottomMargin
-            )
-        }
-        return cell
     }
 
     func collectionView(
@@ -2296,18 +1719,7 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard indexPath.item < engine.chunks.count else { return }
-        if !engine.chunks[indexPath.item].isMaterialized {
-            engine.chunks[indexPath.item].materializeFrameIfNeeded()
-        }
-        if let chunkCell = cell as? CoreTextChunkCollectionCell {
-            chunkCell.syncReviewCardGlass()
-            if let chapter = selectionChapter {
-                chunkCell.applySelection(chapterIndex: chapter, chapterRange: currentSelectionRange)
-            }
-            chunkCell.applyPlaybackHighlight(playbackHighlight)
-            chunkCell.applyAnnotations(textAnnotations)
-            reconcileInlineLiveViews()
-        } else if let tileCell = cell as? BrowserScrollTileCell {
+        if let tileCell = cell as? BrowserScrollTileCell {
             // UIKit can prefetch this cell before a viewport commit changes
             // measured heights or restores drawing resources. Offscreen cells
             // are deliberately absent from commitViewportGeometry's refresh.
@@ -2370,12 +1782,6 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
         }
 
         reconcileInlineLiveViews()
-
-        guard let path = visibleProgressIndexPath(), path.item < chunks.count else { return }
-
-        if lastWarmRow != path.item {
-            warmChunks(around: path.item)
-        }
     }
 
     /// Scrolling forward to the segment's end opens the next segment at its first chapter's start;
@@ -2512,29 +1918,9 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
         Self.viewportSignposter.endInterval("viewport.progressApply", apply)
     }
 
-    private func warmChunks(around row: Int, force: Bool = false) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard force || row != lastWarmRow else { return }
-        guard force || now - lastWarmUptime >= 0.08 else { return }
-        lastWarmRow = row
-        lastWarmUptime = now
-        if force {
-            // Immediate, on-main: the visible region must be ready before reload.
-            engine.warmChunks(around: row, radius: 2)
-        } else {
-            // During scrolling: build frames off-main to avoid hitching.
-            engine.warmChunksAhead(around: row, radius: 2)
-        }
-        // The visible window moved, so this is also where frames that fell far behind
-        // are released. Bounding materialized frames by distance replaces the eviction
-        // that used to ride on cell reuse.
-        engine.trimMaterializedChunks(around: row)
-    }
-
-
     /// The scroll offset measured from each end of the row holding `position`.
     private func viewportDistances(fromRowHolding position: CoreTextReadingPosition) -> (head: CGFloat, tail: CGFloat)? {
-        guard let row = engine.chunkIndex(forChapter: position.spineIndex, charOffset: engine.displayOffset(for: position)),
+        guard let row = engine.chunkIndex(forChapter: position.spineIndex, charOffset: position.charOffset),
               row < collectionView.numberOfItems(inSection: 0),
               let frame = collectionView.layoutAttributesForItem(at: IndexPath(item: row, section: 0))?.frame
         else { return nil }
@@ -2567,7 +1953,7 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
                 fromRenderingPoint: collectionView.convert(visibleAnchorPoint, to: cell.interactiveView)
             )
             // The line (or, in vertical writing, the column) at the leading edge, by y (or x)
-            // alone, as the legacy branch below does. A hit test at the anchor's x saved the
+            // alone. A hit test at the anchor's x saved the
             // character in the middle of that line, and where the anchor fell in a paragraph's
             // margin, the nearest character was the previous paragraph's: each save then
             // restored a line higher (2026-10-27).
@@ -2578,14 +1964,6 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
                 return CoreTextReadingPosition(spineIndex: item.chapterIndex, charOffset: char)
             }
         }
-        if let (_, chunk, localPoint) = hitTestChunk(at: visibleAnchorPoint) {
-            let offset = scrollAxis == .vertical
-                ? chunk.readingOffset(atVerticalOffset: localPoint.y)
-                : chunk.readingOffset(atHorizontalOffset: localPoint.x)
-            guard let char = offset else { return nil }
-            return engine.readingPosition(chapter: chunk.chapterIndex, displayOffset: char)
-        }
-
         // Deliberately no chunk-start fallback. Returning the chunk's first character when the
         // hit test fails looks harmless and is not: it is a *fabricated* position that then gets
         // saved over the real one, which is how the reader's progress walked backwards to the

@@ -19,13 +19,13 @@ struct BrowserContinuousHandoffTests {
                                             settings: settings, mode: .browserForced)
         let size = CGSize(width: 320, height: 600)
         await engine.start(renderSize: size, bookId: "vertical-handoff")
-        let chapter = try #require(await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size))
+        let chapter = try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size)
         #expect(chapter.document.sourceText.contains(text))
         #expect(chapter.document.anchorOffsets["body"] != nil)
         #expect(!chapter.document.displayList.items.isEmpty)
         #expect(chapter.document.contentSize.width > 0)
         #expect(chapter.document.contentSize.height > 0)
-        let cached = try #require(await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size))
+        let cached = try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size)
         #expect(cached === chapter)
     }
 }

@@ -31,8 +31,7 @@ struct BrowserViewportAsyncLayoutTests {
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "async-layout-\(UUID().uuidString)")
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 0, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let chapter = try #require(engine.browserChapter(at: 0))

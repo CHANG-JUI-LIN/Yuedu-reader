@@ -20,8 +20,7 @@ struct BrowserViewportHostTests {
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "small-scroll-geometry")
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 0, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let chapter = try #require(engine.browserChapter(at: 0))
@@ -110,8 +109,7 @@ struct BrowserViewportHostTests {
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "small-scroll-geometry")
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 0, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let chapter = try #require(engine.browserChapter(at: 0))
@@ -207,8 +205,7 @@ struct BrowserViewportHostTests {
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "tracking-arrival")
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
@@ -302,8 +299,7 @@ struct BrowserViewportHostTests {
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "viewport-test")
         #expect(browser.chapterPagination(forSpine: 1, charOffset: 0) == nil, "continuous cold start must not run paged layout")
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let initialChapter = try #require(engine.browserChapter(at: 1))
@@ -445,19 +441,19 @@ struct BrowserViewportHostTests {
         let size = CGSize(width: 320, height: 600)
         await engine.start(renderSize: size, bookId: "stale")
         // Only whether it returns is checked; the chapter itself is not Sendable.
-        let old = Task { try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size) != nil }
+        let old = Task { _ = try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size) }
         await resource.waitUntilSuspended()
         engine.cancelPendingWork()
-        let replacement = try #require(await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size))
+        let replacement = try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size)
         resource.release()
-        do { _ = try await old.value; Issue.record("retired task should not return a chapter") }
+        do { try await old.value; Issue.record("retired task should not return a chapter") }
         catch is CancellationError {} catch { Issue.record("unexpected error \(error)") }
-        let cached = try #require(await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size))
+        let cached = try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size)
         #expect(cached === replacement)
         #expect(cached.document.sourceText.contains("new content"))
         let changed = EPUBTestFixtures.renderSettings(fontSize: settings.fontSize + 3)
         engine.updateRenderSettings(changed)
-        let updated = try #require(await engine.makeScrollChapter(at: 0, settings: changed, contentSize: size))
+        let updated = try await engine.makeScrollChapter(at: 0, settings: changed, contentSize: size)
         #expect(updated !== replacement)
     }
 }

@@ -5,35 +5,22 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct ReaderScrollPresentationTests {
-    @Test(arguments: [false, true])
-    func screenPagesAndExcerptsFollowTheScrollChapter(browserRoute: Bool) async throws {
+    @Test func screenPagesAndExcerptsFollowTheScrollChapter() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let size = scene.coordinateSpace.bounds.size
         let texts = (0..<3).map { chapter in
             (0..<150).map { "Chapter \(chapter) paragraph \($0) 中文👩🏽‍💻 reading content." }.joined(separator: "\n")
         }
-        let builder = MockAttributedStringBuilder(texts: texts)
         let settings = EPUBTestFixtures.renderSettings()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let paged = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: directory))
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        let displayedEngine: any PagedReaderEngine
-        if browserRoute {
-            let chapters = texts.enumerated().map { index, text in
-                MockBrowserLayoutResource.Chapter(title: "Chapter \(index)", href: "\(index).xhtml",
-                    html: "<body><p>" + text.replacingOccurrences(of: "\n", with: "</p><p>") + "</p></body>", css: [])
-            }
-            let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
-            browser.usesViewportScrolling = true
-            await browser.start(renderSize: size, bookId: UUID().uuidString)
-            engine.browserAutoEngine = browser
-            displayedEngine = browser
-        } else {
-            await paged.start(renderSize: size, bookId: UUID().uuidString)
-            displayedEngine = paged
+        let chapters = texts.enumerated().map { index, text in
+            MockBrowserLayoutResource.Chapter(title: "Chapter \(index)", href: "\(index).xhtml",
+                html: "<body><p>" + text.replacingOccurrences(of: "\n", with: "</p><p>") + "</p></body>", css: [])
         }
+        let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
+        browser.usesViewportScrolling = true
+        await browser.start(renderSize: size, bookId: UUID().uuidString)
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let displayedEngine: any PagedReaderEngine = browser
         // Start in chapter one: its text and geometry belong to the scroll
         // engine, independently of the paged engine still showing chapter zero.
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,

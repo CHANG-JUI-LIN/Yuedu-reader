@@ -25,37 +25,6 @@ struct ChapterDocumentStoreTests {
         #expect(page.attributedString.string == "chapter-2")
     }
 
-    @Test("Paged and scroll engines consume the same chapter document")
-    @MainActor
-    func readerEnginesShareTheInjectedStore() async throws {
-        let probe = ChapterDocumentBuildProbe()
-        let builder = ChapterDocumentTestBuilder(probe: probe, chapterCount: 1)
-        let store = ChapterDocumentStore(builder: builder)
-        let settings = makeRequest().settings
-        let offsetDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ChapterDocumentStoreTests-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: offsetDirectory) }
-        let pageEngine = CoreTextPageEngine(
-            attributedBuilder: builder,
-            renderSettings: settings,
-            chapterDocumentStore: store,
-            offsetStore: CharOffsetStore(directoryURL: offsetDirectory)
-        )
-        let scrollEngine = CoreTextScrollEngine(
-            builder: builder,
-            renderSettings: settings,
-            chapterDocumentStore: store
-        )
-
-        await pageEngine.start(
-            renderSize: CGSize(width: 320, height: 480),
-            bookId: "chapter-document-store-test"
-        )
-        await scrollEngine.start(initialChapter: 0, contentWidth: 288)
-
-        #expect(await probe.buildCount == 1)
-    }
-
     @Test("Paged chapter data change rebuilds the chapter document")
     @MainActor
     func pagedChapterDataChangeRebuildsDocument() async throws {
@@ -87,35 +56,6 @@ struct ChapterDocumentStoreTests {
 
         #expect(await probe.buildCount == 2)
         #expect(engine.layouts[0]?.attributedString.string == "New chapter body")
-    }
-
-    @Test("Scroll chapter refresh rebuilds the chapter document during reslice")
-    @MainActor
-    func scrollChapterRefreshRebuildsDocument() async throws {
-        let probe = ChapterDocumentBuildProbe()
-        let builder = MutableChapterDocumentTestBuilder(
-            probe: probe,
-            body: "Old chapter body"
-        )
-        let store = ChapterDocumentStore(builder: builder)
-        let engine = CoreTextScrollEngine(
-            builder: builder,
-            renderSettings: makeRequest().settings,
-            chapterDocumentStore: store
-        )
-
-        await engine.start(initialChapter: 0, contentWidth: 288)
-        #expect(await probe.buildCount == 1)
-        #expect(renderedText(in: engine).contains("Old chapter body"))
-
-        builder.body = "New chapter body"
-        engine.invalidateChapterDocument(at: 0)
-        await engine.reslice(restoreAt: 0, contentWidth: 288)
-
-        #expect(await probe.buildCount == 2)
-        let refreshedText = renderedText(in: engine)
-        #expect(refreshedText.contains("New chapter body"))
-        #expect(!refreshedText.contains("Old chapter body"))
     }
 
     @Test("Layout-affecting settings create a distinct chapter document")
@@ -212,13 +152,6 @@ struct ChapterDocumentStoreTests {
             themeTextColor: settings.textColor,
             themeBackgroundColor: settings.backgroundColor
         )
-    }
-
-    @MainActor
-    private func renderedText(in engine: CoreTextScrollEngine) -> String {
-        engine.chunks
-            .map(\.attributedString.string)
-            .joined(separator: "\n")
     }
 }
 

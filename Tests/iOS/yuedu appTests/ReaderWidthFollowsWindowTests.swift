@@ -42,26 +42,6 @@ struct ReaderWidthFollowsWindowTests {
         }
     }
 
-    // MARK: Scroll engine — a full-page image is capped by the viewport
-
-    @Test(.timeLimit(.minutes(1))) @MainActor
-    func scrollImagePageIsCappedByTheViewportNotTheScreen() async throws {
-        let tall = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 1200)).image { context in
-            UIColor.systemTeal.setFill()
-            context.cgContext.fill(CGRect(x: 0, y: 0, width: 300, height: 1200))
-        }
-        let engine = CoreTextScrollEngine(builder: TallImageBuilder(image: tall),
-                                          renderSettings: EPUBTestFixtures.renderSettings())
-
-        // A window 400 pt tall — shorter than every device's screen.
-        await engine.start(initialChapter: 0, contentWidth: 300, viewportExtent: 400,
-                           loadAdjacentChapters: false)
-
-        let chunk = try #require(engine.chunks.first)
-        #expect(abs(chunk.height - 320) < 1,
-                "the page may be as tall as the viewport less its 80pt of chrome, not as tall as the screen (got \(chunk.height))")
-    }
-
     // MARK: Fixed-page reader — the decode width follows the view
 
     @Test(.timeLimit(.minutes(1))) @MainActor
@@ -91,30 +71,5 @@ struct ReaderWidthFollowsWindowTests {
         reader.view.layoutIfNeeded()
         #expect(reader.targetWidth == 700,
                 "the images are still being decoded for the width the reader had when it was installed")
-    }
-}
-
-private struct TallImageBuilder: AttributedStringBuilding {
-    let image: UIImage
-
-    var chapterCount: Int { 1 }
-    func chapterTitle(at index: Int) -> String { "Image" }
-    func chapterSourceHref(at index: Int) -> String? { "image.xhtml" }
-    func chapterDataSize(at index: Int) async -> Int { 1 }
-    func chapterIndex(for href: String) -> Int? { nil }
-    func cssResourceHrefs() -> [String] { [] }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        AttributedChapterBuildResult(
-            attributedString: NSAttributedString(string: "\u{FFFC}"),
-            imagePage: HTMLAttributedStringBuilder.ImagePage(source: "tall.png", image: image),
-            pageBackgroundImage: nil,
-            anchorOffsets: [:]
-        )
     }
 }

@@ -82,10 +82,9 @@ struct BrowserViewportTextlessChapterTests {
         let browser = BrowserLayoutPageEngine(resource: EPUBBrowserLayoutResourceAdapter(session: session), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: "textless-\(UUID().uuidString)")
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: initialChapter, contentWidth: size.width - 24,
-                           imageContentWidth: size.width - 24, viewportExtent: size.height)
+                           viewportExtent: size.height)
         await engine.waitForViewportIdle()
         let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)

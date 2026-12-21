@@ -583,9 +583,7 @@ extension ReaderView {
         let text: String?
         if effectiveScrollMode {
             position = readerSessionCoordinator?.state.location.coreTextPosition
-            text = position.flatMap { location in
-                epubRenderer.scrollEngine?.chunks.first { $0.chapterIndex == location.spineIndex }?.attributedString.string
-            }
+            text = position.flatMap { epubRenderer.scrollEngine?.chapterText(forSpine: $0.spineIndex) }
         } else if let engine = epubRenderer.engine {
             position = coreTextPositionIfLayoutReady(engine: engine,
                 page: currentPage == 0 && engine.currentPage > 0 ? engine.currentPage : currentPage)

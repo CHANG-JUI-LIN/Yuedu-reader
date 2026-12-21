@@ -44,7 +44,7 @@ struct JapaneseVerticalRubyTests {
         #expect(texts.allSatisfy { $0.writingMode == .verticalRTL })
         #expect(texts.contains { $0.renderedTextOverride != nil })
         let scroll = try #require(renderer.scrollEngine)
-        #expect(scroll.browserAutoEngine === engine)
+        #expect(scroll.pages === engine)
         await scroll.start(initialChapter: 1, contentWidth: 400, viewportExtent: 320, loadAdjacentChapters: false)
         #expect(!scroll.chunks.isEmpty)
         #expect(scroll.chunks.allSatisfy { if case .browser = $0 { return $0.writingMode == .verticalRTL }; return false })

@@ -3,11 +3,11 @@ import UIKit
 import YueduCoreText
 @testable import yuedu_app
 
-/// An online chapter not downloaded yet stands in scroll mode on its 載入中 placeholder, a
-/// legacy chunk. When its content arrives the browser engine's tiles take its place. Their first
-/// row had the placeholder's identity (chapter, row 0), so the geometry commit kept the
-/// placeholder's cell: the text was painted over it, and VoiceOver read 載入中. And the reader,
-/// sent to a place inside the chapter, was left at the top of the chapter that arrived first.
+/// An online chapter not downloaded yet stands in scroll mode on its 載入中 placeholder row.
+/// When its content arrives the browser engine's tiles take its place. Their first row had the
+/// placeholder's identity (chapter, row 0), so the geometry commit kept the placeholder's cell:
+/// the text was painted over it, and VoiceOver read 載入中. And the reader, sent to a place
+/// inside the chapter, was left at the top of the chapter that arrived first.
 @Suite(.serialized)
 @MainActor
 struct BrowserScrollPlaceholderSwapTests {
@@ -36,9 +36,8 @@ struct BrowserScrollPlaceholderSwapTests {
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: UUID().uuidString)
         defer { browser.cancelPendingWork() }
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
-        await engine.start(initialChapter: 1, contentWidth: size.width - 24, imageContentWidth: size.width - 24,
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         #expect(engine.placeholder(ofChapter: 1) == .loading)
 
@@ -55,7 +54,7 @@ struct BrowserScrollPlaceholderSwapTests {
         controller.view.layoutIfNeeded()
         let collection = try #require(controller.view.subviews.compactMap { $0 as? UICollectionView }.first)
         collection.layoutIfNeeded()
-        #expect(collection.visibleCells.contains { $0 is CoreTextChunkCollectionCell }, "the placeholder is on screen")
+        #expect(collection.visibleCells.contains { $0 is ScrollChapterPlaceholderCell }, "the placeholder is on screen")
 
         resource.pendingChapterHTML = []
         #expect(await engine.retryChapterIfNeeded(1))
@@ -65,7 +64,7 @@ struct BrowserScrollPlaceholderSwapTests {
 
         #expect(engine.placeholder(ofChapter: 1) == nil)
         let cells = collection.visibleCells
-        #expect(!cells.contains { $0 is CoreTextChunkCollectionCell },
+        #expect(!cells.contains { $0 is ScrollChapterPlaceholderCell },
                 "no placeholder cell is left: \(cells.map { String(describing: type(of: $0)) })")
         let tiles = cells.compactMap { $0 as? BrowserScrollTileCell }
         #expect(!tiles.isEmpty)

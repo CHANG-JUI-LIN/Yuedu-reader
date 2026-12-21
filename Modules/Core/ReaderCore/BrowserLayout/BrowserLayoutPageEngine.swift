@@ -289,14 +289,9 @@ final class BrowserLayoutPageEngine {
         guard !Task.isCancelled else { return .cancelled }
         if usesViewportScrolling, settings.writingMode == .horizontal {
             do {
-                if try await makeScrollChapter(at: spineIndex, settings: settings,
-                    contentSize: CGSize(width: contentWidth, height: contentHeight)) != nil {
-                    return Task.isCancelled ? .cancelled : .laidOut
-                }
-                // Not reached: a horizontal chapter is always admitted, and one that cannot be
-                // read or laid out throws (`prepareScrollChapter`).
-                AppLogger.render("[Viewport] chapter not admitted spine=\(spineIndex)", level: .anomaly)
-                return .buildFailed
+                _ = try await makeScrollChapter(at: spineIndex, settings: settings,
+                    contentSize: CGSize(width: contentWidth, height: contentHeight))
+                return Task.isCancelled ? .cancelled : .laidOut
             } catch is BrowserChapterContentPending {
                 return .contentUnavailable
             } catch {
@@ -1842,10 +1837,16 @@ extension BrowserLayoutPageEngine {
 
 
 extension BrowserLayoutPageEngine {
-    /// Both hosts consult this engine's chapter decision. A rejected chapter
-    /// keeps the existing Legacy route; supported chapters use continuous flow.
+    /// The book's chapters, as its resource lists them.
+    var chapterCount: Int { resource.chapterCount }
+
+    func chapterTitle(at index: Int) -> String { resource.chapterTitle(at: index) }
+
+    /// A chapter laid out as one continuous column for the scroll host. Throws
+    /// `BrowserChapterContentPending` for content not fetched yet, `CancellationError` for
+    /// retired work, and any other error for a chapter that cannot be read or laid out.
     func makeScrollChapter(at spine: Int, settings: ReaderRenderSettings,
-                           contentSize: CGSize) async throws -> BrowserScrollChapter? {
+                           contentSize: CGSize) async throws -> BrowserScrollChapter {
         if self.settings != settings { updateRenderSettings(settings) }
         if let chapter = scrollChapters[spine], scrollSizes[spine] == contentSize { return chapter }
         // The preparation installs its own chapter, on the main actor, and its task
@@ -1870,18 +1871,18 @@ extension BrowserLayoutPageEngine {
                 }
                 self.scrollChapters[spine] = chapter
                 self.scrollPreparations.removeValue(forKey: spine)
-                if let chapter {
-                    self.onBrowserChapterText?(spine, chapter.document.sourceText)
-                    self.reportPictures(spine, sourceText: chapter.document.sourceText, pictures: chapter.pictureOffsets)
-                }
+                self.onBrowserChapterText?(spine, chapter.document.sourceText)
+                self.reportPictures(spine, sourceText: chapter.document.sourceText, pictures: chapter.pictureOffsets)
             }
             scrollPreparations[spine] = task
         }
         do {
             try await task.value
             try Task.checkCancellation()
-            guard generation == layoutGeneration, scrollPreparationIDs[spine] == owner else { throw CancellationError() }
-            return scrollChapters[spine]
+            // The preparation that installed it also discards it, by a new generation or owner.
+            guard generation == layoutGeneration, scrollPreparationIDs[spine] == owner,
+                  let chapter = scrollChapters[spine] else { throw CancellationError() }
+            return chapter
         } catch {
             if scrollPreparationIDs[spine] == owner { scrollPreparations.removeValue(forKey: spine) }
             throw error
@@ -1889,15 +1890,22 @@ extension BrowserLayoutPageEngine {
     }
 
     private func prepareScrollChapter(at spine: Int, settings: ReaderRenderSettings,
-                           contentSize: CGSize) async throws -> BrowserScrollChapter? {
+                           contentSize: CGSize) async throws -> BrowserScrollChapter {
         let trace = ReaderPerfTrace.begin(.chapterLoad, metadata: ReaderPerfMetadata(
             resourceID: "continuous", spineIndex: spine, executor: "main", generation: layoutGeneration))
         defer { ReaderPerfTrace.end(trace) }
         let admitted: BrowserChapterEvaluation?
         if settings.writingMode.isVertical {
-            await preloadChapter(at: spine)
+            let outcome = await preloadChapter(at: spine)
             // The scroll engine stands the chapter on its 載入中 placeholder and asks for it.
             if contentPendingSpines.contains(spine) { throw BrowserChapterContentPending(spineIndex: spine) }
+            switch outcome {
+            case .cancelled, .supersededByGeneration:
+                // Retired work, not a chapter that failed: nothing stands in its place.
+                throw CancellationError()
+            case .alreadyLaidOut, .laidOut, .contentUnavailable, .buildFailed, .outOfRange:
+                break
+            }
             admitted = nil
         } else {
             guard let admission = try await decideEngine(for: spine, generation: layoutGeneration) else { throw CancellationError() }
@@ -1905,8 +1913,9 @@ extension BrowserLayoutPageEngine {
             admitted = admission.evaluation
         }
         // A vertical chapter that could not be read or laid out stands on its failure page,
-        // decided nothing (`preloadChapterInternal`).
-        guard choice(for: spine) != nil else { return nil }
+        // decided nothing (`preloadChapterInternal`); the scroll engine stands it on its
+        // 章節載入失敗 row.
+        guard choice(for: spine) != nil else { throw BrowserScrollChapterUnavailable(spineIndex: spine) }
         let html = try await resource.chapterHTML(at: spine)
         let input = await styleInput(forChapter: spine, html: html)
         await prepareBrowserFonts(at: spine)

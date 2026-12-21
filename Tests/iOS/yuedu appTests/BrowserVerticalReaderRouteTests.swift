@@ -58,8 +58,7 @@ struct BrowserVerticalReaderRouteTests {
         #expect(!texts.isEmpty)
         #expect(texts.allSatisfy { $0.writingMode == .verticalRTL })
         #expect(texts.contains { $0.renderedTextOverride == "やまみち" })
-        let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        scroll.browserAutoEngine = engine
+        let scroll = CoreTextScrollEngine(pages: engine, renderSettings: settings)
         await scroll.start(initialChapter: 0, contentWidth: 400, viewportExtent: 320, loadAdjacentChapters: false)
         #expect(scroll.chunks.count > 1)
         let tiles = try scroll.chunks.map { item in
@@ -111,8 +110,7 @@ struct BrowserVerticalReaderRouteTests {
         let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         defer { engine.cancelPendingWork() }
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
-        let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        scroll.browserAutoEngine = engine
+        let scroll = CoreTextScrollEngine(pages: engine, renderSettings: settings)
         await scroll.start(initialChapter: 0, contentWidth: 400, viewportExtent: 320, loadAdjacentChapters: false)
         guard case .browser(let tile) = try #require(scroll.chunks.first) else { throw RouteError.legacy }
         let open = (tile.chapter.document.sourceText as NSString).range(of: "「").location
@@ -206,8 +204,7 @@ struct BrowserVerticalReaderRouteTests {
         let builder = MockAttributedStringBuilder(texts: ["Legacy must not render this"])
         let pages = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await pages.start(renderSize: CGSize(width: 402, height: 874), bookId: UUID().uuidString)
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = pages
+        let engine = CoreTextScrollEngine(pages: pages, renderSettings: settings)
         let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .horizontalRTL,
             sideInsets: .init(left: inset, right: inset), verticalInset: 72, backgroundColor: .white)
         controller.bottomMargin = 32

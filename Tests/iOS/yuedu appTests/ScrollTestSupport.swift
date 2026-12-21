@@ -16,9 +16,7 @@ enum ScrollTestSupport {
         let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = !settings.writingMode.isVertical
         await browser.start(renderSize: renderSize, bookId: UUID().uuidString)
-        let titles = (0..<resource.chapterCount).map { resource.chapterTitle(at: $0) }
-        let scroll = CoreTextScrollEngine(builder: UnbuiltLegacyBuilder(titles: titles), renderSettings: settings)
-        scroll.browserAutoEngine = browser
+        let scroll = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         return (scroll, browser)
     }
 
@@ -69,21 +67,6 @@ extension EPUBPageRenderer {
             ?? TXTChapterParser.parseChapterIndexes(text, bookTitle: title))
         loadTXT(chapters: chapters, bookIdentifier: bookIdentifier, renderSize: renderSize, settings: settings,
                 continuousScrolling: continuousScrolling, movesLegacyText: { _, _ in })
-    }
-}
-
-/// Stands where the scroll engine still asks for a legacy builder: it holds no chapter, so a
-/// chapter the browser engine did not lay out fails instead of being laid out by the legacy engine.
-final class UnbuiltLegacyBuilder: AttributedStringBuilding {
-    let titles: [String]
-    init(titles: [String]) { self.titles = titles }
-    var chapterCount: Int { titles.count }
-    func chapterTitle(at index: Int) -> String { titles.indices.contains(index) ? titles[index] : "" }
-    func chapterDataSize(at index: Int) async -> Int { 0 }
-    func buildChapter(at index: Int, settings: ReaderRenderSettings, themeTextColor: UIColor,
-                      themeBackgroundColor: UIColor) async throws -> AttributedChapterBuildResult {
-        Issue.record("the legacy engine was asked to build chapter \(index)")
-        throw AttributedStringBuildingError.chapterOutOfRange(index)
     }
 }
 

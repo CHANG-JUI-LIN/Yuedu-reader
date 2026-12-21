@@ -51,11 +51,13 @@ struct CoreTextScrollOnlineCacheTests {
         #expect(ScrollTestSupport.renderedText(in: engine).contains("Previous chapter body"))
     }
 
-    @Test("a chapter whose build throws stands on a failure block and is not built again on every scroll")
-    func failedChapterShowsFailureBlockOnce() async throws {
+    /// Vertical text reaches the failure by the layout outcome, horizontal by the thrown read.
+    @Test("a chapter whose build throws stands on a failure block and is not built again on every scroll",
+          arguments: [ReaderWritingMode.horizontal, .verticalRTL])
+    func failedChapterShowsFailureBlockOnce(writingMode: ReaderWritingMode) async throws {
         let resource = resource([0: "First chapter body", 1: "Second chapter body"], count: 2)
         resource.failChapterHTML = [1]
-        let (engine, browser) = await ScrollTestSupport.engines(resource, settings: makeSettings())
+        let (engine, browser) = await ScrollTestSupport.engines(resource, settings: makeSettings(writingMode))
         defer { browser.cancelPendingWork() }
 
         await engine.start(initialChapter: 0, contentWidth: 320, viewportExtent: 480)
@@ -190,7 +192,7 @@ struct CoreTextScrollOnlineCacheTests {
         #expect(restoredPosition == expectedPosition)
     }
 
-    private func makeSettings() -> ReaderRenderSettings {
+    private func makeSettings(_ writingMode: ReaderWritingMode = .horizontal) -> ReaderRenderSettings {
         ReaderRenderSettings(
             theme: "test",
             textColor: .label,
@@ -204,7 +206,7 @@ struct CoreTextScrollOnlineCacheTests {
             marginV: 20,
             footerHeight: 0,
             contentInsets: .zero,
-            writingMode: .horizontal
+            writingMode: writingMode
         )
     }
 

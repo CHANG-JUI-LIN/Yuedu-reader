@@ -97,17 +97,6 @@ struct ReaderArchitectureBenchmarkTests {
                 #expect(covered == document.attributedString.length)
                 report("page.full", fixture: fixture.id, iteration: iteration,
                        start: fullStart, count: full.pageRanges.count)
-                let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings, chapterDocumentStore: store)
-                let scrollStart = ProcessInfo.processInfo.systemUptime
-                await SourcePerfTrace.spanAsync("benchmark.scroll.ready", thresholdMs: 0) {
-                    await scroll.start(initialChapter: 0,
-                        contentWidth: size.width - settings.contentInsets.left - settings.contentInsets.right,
-                        viewportExtent: size.height, loadAdjacentChapters: false)
-                }
-                #expect(scroll.isReady)
-                #expect(scroll.chunks.reduce(0) { $0 + $1.charRange.length } == document.attributedString.length)
-                report("scroll.ready", fixture: fixture.id, iteration: iteration,
-                       start: scrollStart, count: scroll.chunks.count)
             }
         }
     }

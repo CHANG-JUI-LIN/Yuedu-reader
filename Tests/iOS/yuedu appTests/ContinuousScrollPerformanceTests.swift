@@ -115,8 +115,7 @@ struct ContinuousScrollPerformanceTests {
         }
         let builder = MockAttributedStringBuilder(texts: chapters.map(\.html))
         let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
-        let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        engine.browserAutoEngine = browser
+        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "continuous-scroll-test")
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,

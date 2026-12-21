@@ -57,23 +57,16 @@ final class EPUBPageRenderer: ObservableObject {
     private var contentBuilder: (any AttributedStringBuilding)?
     /// Where 全書搜尋 and AI read a chapter's text: the book's own content, never a layout.
     private var textSource: (any ChapterTextSource)?
-    /// The one document store the paged and scroll engines share for the current book.
-    private var chapterDocumentStore: ChapterDocumentStore?
-    /// 整章翻譯's translations for the book being read. Handed to every document store, so
-    /// both engines lay out the same translated chapters.
+    /// 整章翻譯's translations for the book being read, which the engine lays its chapters out with.
     var translationSource: (any ReaderTranslationSource)? {
         didSet {
-            chapterDocumentStore?.translationSource = translationSource
             (engine as? BrowserLayoutPageEngine)?.translationSource = translationSource
         }
     }
-    /// What is added to the book's chapters beside their text (a module's comments). Handed to
-    /// every document store: the chapters the CoreText path lays out (TXT, online, a module's,
-    /// and an EPUB chapter the browser engine does not take). A chapter the browser engine lays
-    /// out reads no document: it gets them through `BrowserChapterAdditions`.
+    /// What is added to the book's chapters beside their text (a module's comments): the engine
+    /// gets them through `BrowserChapterAdditions`.
     var decorationSource: (any ReaderChapterDecorationSource)? {
         didSet {
-            chapterDocumentStore?.decorationSource = decorationSource
             browserAdditions?.source = decorationSource
         }
     }
@@ -100,7 +93,7 @@ final class EPUBPageRenderer: ObservableObject {
     /// (`legacyTXTChapter`); nil for any other book.
     var loadedTXTChapters: TXTBookChapters? { (legacyTextSource as? TXTBrowserLayoutResourceAdapter)?.chapters }
 
-    /// Scroll-mode-specific engine (alongside the page engine). Created automatically when builder is available.
+    /// Scroll mode's host data, made on each load's browser engine (alongside it, never instead).
     @Published private(set) var scrollEngine: CoreTextScrollEngine? {
         didSet {
             // Bridge the nested engine's isReady into a property the view observes
@@ -568,18 +561,9 @@ final class EPUBPageRenderer: ObservableObject {
             session: session,
             renderSize: effectiveSize
         )
-        let chapterDocumentStore = ChapterDocumentStore(builder: builder)
-        chapterDocumentStore.translationSource = translationSource
-        chapterDocumentStore.decorationSource = decorationSource
-        self.chapterDocumentStore = chapterDocumentStore
         self.epubBuilder = builder
         self.contentBuilder = builder
         self.textSource = EPUBChapterTextSource(session: session)
-        self.scrollEngine = CoreTextScrollEngine(
-            builder: builder,
-            renderSettings: settings,
-            chapterDocumentStore: chapterDocumentStore
-        )
 
         let bookResource: any BrowserLayoutResourceProviding = resolved?.resource ?? EPUBBrowserLayoutResourceAdapter(session: session)
         let additions = BrowserChapterAdditions(base: bookResource, source: decorationSource)
@@ -588,12 +572,13 @@ final class EPUBPageRenderer: ObservableObject {
         additions.settings = { [weak browserEngine] in browserEngine?.renderSettings }
         browserEngine.writingModes = resolved?.modes
         browserEngine.translationSource = translationSource
-        scrollEngine?.writingModes = resolved?.modes
         browserEngine.onBrowserChapterPictures = onBrowserChapterPictures
         browserEngine.onBrowserChapterText = onBrowserChapterText
         self.engine = browserEngine
         browserEngine.usesViewportScrolling = continuousScrolling && !settings.writingMode.isVertical
-        self.scrollEngine?.browserAutoEngine = self.engine as? BrowserLayoutPageEngine
+        let scrollEngine = CoreTextScrollEngine(pages: browserEngine, renderSettings: settings)
+        scrollEngine.writingModes = resolved?.modes
+        self.scrollEngine = scrollEngine
         isCoreTextReady = false
 
         if effectiveSize.width > 0 {
@@ -624,86 +609,9 @@ final class EPUBPageRenderer: ObservableObject {
         return await engine.pictureOffsets(forSpine: spine, renderSize: renderSize)
     }
 
-    func loadTXT(
-        text: String,
-        title: String,
-        bookIdentifier: String,
-        renderSize: CGSize,
-        settings: ReaderRenderSettings,
-        preparedChapters: [UnifiedChapter]? = nil
-    ) {
-        let chapters = preparedChapters ?? TXTChapterParser.parseUnifiedChapters(text, bookTitle: title)
-        let builder = NodeAttributedStringBuilder(chapters: chapters)
-        loadTXT(
-            attributedBuilder: builder,
-            bookIdentifier: bookIdentifier,
-            renderSize: renderSize,
-            settings: settings
-        )
-    }
-
-    func loadTXT(
-        attributedBuilder: any AttributedStringBuilding,
-        bookIdentifier: String,
-        renderSize: CGSize,
-        settings: ReaderRenderSettings
-    ) {
-        mediaOverlaysByChapter = [:]
-        fixedLayoutViewport = nil
-        fixedLayoutSpread = .auto
-        fixedLayoutOrientation = .auto
-        pageProgressionDirection = .default
-        layoutMode = .reflowable
-        publicationSession = nil
-        writingModes = nil
-        bookDirection = nil
-        scrollSegmentMode = nil
-        let progressDir = StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier)
-        let store = CharOffsetStore(directoryURL: progressDir)
-        let chapterDocumentStore = ChapterDocumentStore(builder: attributedBuilder)
-        chapterDocumentStore.translationSource = translationSource
-        chapterDocumentStore.decorationSource = decorationSource
-        self.chapterDocumentStore = chapterDocumentStore
-        let newEngine = CoreTextPageEngine(
-            attributedBuilder: attributedBuilder,
-            renderSettings: settings,
-            chapterDocumentStore: chapterDocumentStore,
-            offsetStore: store
-        )
-        newEngine.applyThemeChange(textColor: settings.textColor, backgroundColor: settings.backgroundColor)
-        self.engine = newEngine
-        self.epubBuilder = nil
-        self.onlineBuilder = nil
-        self.legacyTextSource = nil
-        self.contentBuilder = attributedBuilder
-        self.textSource = BuilderChapterTextSource(builder: attributedBuilder)
-        self.scrollEngine = CoreTextScrollEngine(
-            builder: attributedBuilder,
-            renderSettings: settings,
-            chapterDocumentStore: chapterDocumentStore
-        )
-        isCoreTextReady = false
-
-        let effectiveSize = renderSize.width > 0 ? renderSize : lastViewportSize
-
-        if effectiveSize.width > 0 {
-            // The scroll engine can build a chapter before the page engine's start tells the
-            // builder its column, so the builder is told here too.
-            (attributedBuilder as? RenderSizeAwareAttributedStringBuilding)?.updateRenderSize(effectiveSize)
-            Task {
-                await newEngine.start(renderSize: effectiveSize, bookId: bookIdentifier)
-                guard self.engine === newEngine else { return }
-                self.isCoreTextReady = true
-            }
-        } else {
-            pendingStartBookId = bookIdentifier
-        }
-    }
-
     /// A Markdown book's sections, laid out by the browser engine
     /// (`MarkdownBrowserLayoutResourceAdapter`). `builder`, which holds them, is the CoreText
-    /// engine's the browser engine is made with: it lays out no section, and the scroll engine is
-    /// made on it.
+    /// engine's the browser engine is made with: it lays out no section.
     func loadMarkdown(
         builder: MarkdownAttributedStringBuilder,
         bookIdentifier: String,
@@ -722,7 +630,7 @@ final class EPUBPageRenderer: ObservableObject {
 
     /// A TXT book's chapters, laid out by the browser engine (`TXTBrowserLayoutResourceAdapter`).
     /// The legacy builder over them is the CoreText engine's the browser engine is made with: it
-    /// lays out no chapter, and the scroll engine is made on it.
+    /// lays out no chapter.
     func loadTXT(
         chapters: TXTBookChapters,
         bookIdentifier: String,
@@ -768,17 +676,10 @@ final class EPUBPageRenderer: ObservableObject {
         writingModes = nil
         bookDirection = nil
         scrollSegmentMode = nil
-        let chapterDocumentStore = ChapterDocumentStore(builder: builder)
-        chapterDocumentStore.translationSource = translationSource
-        chapterDocumentStore.decorationSource = decorationSource
-        self.chapterDocumentStore = chapterDocumentStore
         self.epubBuilder = nil
         self.onlineBuilder = nil
         self.contentBuilder = builder
         self.textSource = textSource
-        self.scrollEngine = CoreTextScrollEngine(
-            builder: builder, renderSettings: settings, chapterDocumentStore: chapterDocumentStore
-        )
 
         legacyTextSource = resource
         let additions = BrowserChapterAdditions(base: resource, source: decorationSource)
@@ -791,7 +692,7 @@ final class EPUBPageRenderer: ObservableObject {
         browserEngine.onBrowserChapterText = onBrowserChapterText
         self.engine = browserEngine
         browserEngine.usesViewportScrolling = continuousScrolling && !settings.writingMode.isVertical
-        self.scrollEngine?.browserAutoEngine = browserEngine
+        self.scrollEngine = CoreTextScrollEngine(pages: browserEngine, renderSettings: settings)
         isCoreTextReady = false
 
         let effectiveSize = renderSize.width > 0 ? renderSize : lastViewportSize
@@ -833,8 +734,6 @@ final class EPUBPageRenderer: ObservableObject {
             customScheme: customScheme
         )
         let effectiveSizeForBuilder = renderSize.width > 0 ? renderSize : lastViewportSize
-        // The scroll engine is made on the legacy builder; it lays out no chapter (every one is
-        // the browser engine's).
         let onlineBuilder = OnlineProviderAttributedStringBuilder(
             provider: contentProvider,
             renderSize: effectiveSizeForBuilder,
@@ -844,18 +743,9 @@ final class EPUBPageRenderer: ObservableObject {
             imageHeaders: imageHeaders,
             imageCacheDirectory: imageCacheDirectory
         )
-        let chapterDocumentStore = ChapterDocumentStore(builder: onlineBuilder)
-        chapterDocumentStore.translationSource = translationSource
-        chapterDocumentStore.decorationSource = decorationSource
-        self.chapterDocumentStore = chapterDocumentStore
         self.onlineBuilder = onlineBuilder
         self.contentBuilder = onlineBuilder
         self.textSource = OnlineChapterTextSource(provider: contentProvider)
-        self.scrollEngine = CoreTextScrollEngine(
-            builder: onlineBuilder,
-            renderSettings: settings,
-            chapterDocumentStore: chapterDocumentStore
-        )
 
         let adapter = OnlineBrowserLayoutResourceAdapter(
             provider: contentProvider, chapterSourceHrefs: chapterSourceHrefs, customScheme: customScheme,
@@ -872,7 +762,7 @@ final class EPUBPageRenderer: ObservableObject {
         browserEngine.onBrowserChapterText = onBrowserChapterText
         self.engine = browserEngine
         browserEngine.usesViewportScrolling = continuousScrolling && !settings.writingMode.isVertical
-        self.scrollEngine?.browserAutoEngine = browserEngine
+        self.scrollEngine = CoreTextScrollEngine(pages: browserEngine, renderSettings: settings)
         isCoreTextReady = false
 
         let effectiveSize = renderSize.width > 0 ? renderSize : lastViewportSize
@@ -1150,10 +1040,8 @@ final class EPUBPageRenderer: ObservableObject {
 
         switch request.intent {
         case .documentStyle:
-            // Both modes share this store. Styles outside ReaderRenderSettings must
-            // rebuild documents, including cached neighbours, and mark the inactive
-            // mode's layout stale even though the settings snapshot is unchanged.
-            scrollEngine?.invalidateChapterDocuments()
+            // Styles outside ReaderRenderSettings mark the inactive mode's layout stale even
+            // though the settings snapshot is unchanged.
             layoutRevision &+= 1
         case .layout:
             if latestLayoutRenderSettings != request.settings {

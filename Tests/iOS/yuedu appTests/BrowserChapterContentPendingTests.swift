@@ -105,8 +105,7 @@ struct BrowserChapterContentPendingTests {
         let settings = settings()
         let (browser, builder) = await makeEngine(resource: resource, settings: settings, viewport: true)
         defer { browser.cancelPendingWork() }
-        let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        scroll.browserAutoEngine = browser
+        let scroll = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         var required: [Int] = []
         scroll.onChapterContentRequired = { required.append($0) }
 
@@ -130,8 +129,7 @@ struct BrowserChapterContentPendingTests {
         let settings = settings(vertical: true)
         let (pages, builder) = await makeEngine(resource: resource, settings: settings)
         defer { pages.cancelPendingWork() }
-        let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
-        scroll.browserAutoEngine = pages
+        let scroll = CoreTextScrollEngine(pages: pages, renderSettings: settings)
         var required: [Int] = []
         scroll.onChapterContentRequired = { required.append($0) }
 
