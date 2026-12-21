@@ -1102,6 +1102,42 @@ final class BrowserLayoutPageEngine {
         return base + count - 1
     }
 
+    // MARK: - Position walking
+
+    /// One page on. A chapter still laying out the rest of its pages counts only the pages
+    /// published so far, so the index after its last one is the next chapter's start: a tap
+    /// in that window skipped the rest of the chapter (回饋中心 #140's shape). The first
+    /// character not laid out yet is where the next page starts; it shows as 載入中 until
+    /// that page lands. Only when it is ahead of `position`: handed back to a reader standing
+    /// on it, the next page would be the page on screen. With text left and no such place,
+    /// the turn waits for the chapter (nil), as the legacy engine's walker did. A chapter whose
+    /// text is all laid out goes on to the next one.
+    func positionAfter(_ position: CoreTextReadingPosition) -> CoreTextReadingPosition? {
+        guard let page = pageIndex(for: position) else { return nil }
+        let spine = position.spineIndex
+        if browserSessions[spine] != nil, page == lastPageIndex(ofChapter: spine), let layout = browserChapters[spine] {
+            let coveredEnd = layout.pageSourceRanges.last.map { $0.location + $0.length } ?? 0
+            if coveredEnd < layout.sourceText.utf16.count {
+                return coveredEnd > position.charOffset ? CoreTextReadingPosition(spineIndex: spine, charOffset: coveredEnd) : nil
+            }
+        }
+        guard page + 1 < totalPages else { return nil }
+        return readingPosition(forPage: page + 1)
+    }
+
+    /// One page back. Into a chapter not laid out to its end, the page before is that
+    /// chapter's end: a chapter not laid out counts as one page, which names its start, and
+    /// one still laying out counts only its first pages. `.chapterEnd` resolves once the
+    /// chapter lands; until then the turn shows its 載入中 page.
+    func positionBefore(_ position: CoreTextReadingPosition) -> CoreTextReadingPosition? {
+        guard let page = pageIndex(for: position), page > 0 else { return nil }
+        let previous = localPosition(for: page - 1).spineIndex
+        if previous != position.spineIndex, !layoutReaches(.chapterEnd(previous)) {
+            return .chapterEnd(previous)
+        }
+        return readingPosition(forPage: page - 1)
+    }
+
     /// From `browserChapters`. The protocol default reads `layouts[spineIndex]`, which this
     /// engine leaves empty: inheriting it would report every chapter as "not laid out".
     func chapterPagination(forSpine spineIndex: Int, charOffset: Int) -> ChapterPagination? {

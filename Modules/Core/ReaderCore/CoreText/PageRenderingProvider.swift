@@ -136,8 +136,9 @@ extension StablePositionResolving where Self: LegacyChapterLayouts {
 
 extension PagePositionWalking where Self: StablePositionResolving & LayoutLifecycle {
     /// Index-derived fallback for engines whose page space is not driven by
-    /// `ChapterLayout.pageRanges` — today the fixed-layout and browser-layout
-    /// engines. Fixed layout never renumbers, so the derivation is exact there.
+    /// `ChapterLayout.pageRanges` — today the fixed-layout engine, which never
+    /// renumbers, so the derivation is exact there. The browser-layout engine walks
+    /// its own: a chapter counts only its first page until the rest are laid out.
     /// The result is still converted straight back to a position, so nothing
     /// outside this method ever holds an index.
     func positionAfter(_ position: CoreTextReadingPosition) -> CoreTextReadingPosition? {

@@ -502,6 +502,56 @@ struct BrowserLayoutPageEngineTests {
         #expect(second.readingOffset == ("First paragraph.\n" as NSString).length)
     }
 
+    /// A chapter publishes its first page before the rest are laid out, and counts only that
+    /// page until they are, so the page numbering puts the next chapter right after it. A turn
+    /// from it goes on in the chapter, to the first character not laid out yet.
+    @Test func turnFromAChapterLaidOutInPartGoesOnInIt() async throws {
+        let long = MockBrowserLayoutResource.Chapter(
+            title: "Long", href: "long.xhtml",
+            html: "<html><body>" + String(repeating: "<p>Reading page, line after line.</p>", count: 120)
+                + "</body></html>", css: [])
+        let (engine, _) = await makeEngine(chapters: [plainChapter("First chapter text.", index: 0), long,
+                                                      plainChapter("Third chapter text.", index: 2)])
+        var stepsInPart: [CoreTextReadingPosition?] = []
+        engine.onChapterReady = { spine in
+            guard spine == 1, !engine.chapterIsLaidOut(1), stepsInPart.isEmpty else { return }
+            stepsInPart.append(engine.positionAfter(.chapterStart(1)))
+        }
+        _ = await engine.preloadChapter(at: 1)
+        let step = try #require(stepsInPart.first ?? nil, "no turn was offered from the first page published")
+        #expect(step.spineIndex == 1)
+        #expect(step.charOffset > 0)
+        // Laid out in full, that place is the chapter's second page.
+        #expect(engine.pageIndex(for: step) == engine.pageIndex(for: .chapterStart(1)).map { $0 + 1 })
+    }
+
+    /// A chapter whose text all fits on its first page has nothing left to lay out: a turn from
+    /// it in that window goes on to the next chapter, not to a place on the page on screen.
+    @Test func turnFromAOnePageChapterLaidOutInPartGoesOnToTheNext() async throws {
+        let (engine, _) = await makeEngine(chapters: (0..<3).map { plainChapter("Chapter text \($0).", index: $0) })
+        var stepsInPart: [CoreTextReadingPosition?] = []
+        engine.onChapterReady = { spine in
+            guard spine == 1, !engine.chapterIsLaidOut(1), stepsInPart.isEmpty else { return }
+            stepsInPart.append(engine.positionAfter(.chapterStart(1)))
+        }
+        _ = await engine.preloadChapter(at: 1)
+        try #require(!stepsInPart.isEmpty, "the first page was not published before the rest")
+        #expect(stepsInPart.first == .some(.chapterStart(2)))
+    }
+
+    /// Back from a chapter's first page into one not laid out yet, the turn lands on that
+    /// chapter's end. It counts as one page until it is laid out, which named its start.
+    @Test func turnBackIntoAChapterNotLaidOutLandsOnItsEnd() async throws {
+        let (engine, _) = await makeEngine(chapters: (0..<3).map { plainChapter("Chapter text \($0).", index: $0) })
+        _ = await engine.preloadChapter(at: 2)
+        try #require(!engine.chapterIsLaidOut(1))
+        #expect(engine.positionBefore(.chapterStart(2)) == .chapterEnd(1))
+
+        _ = await engine.preloadChapter(at: 1)
+        let lastPage = try #require(engine.lastPageIndex(ofChapter: 1))
+        #expect(engine.positionBefore(.chapterStart(2)) == engine.readingPosition(forPage: lastPage))
+    }
+
     /// The Mac draws pages itself from `pageContent(at:)`: a laid-out page with its start, a
     /// chapter not laid out yet as loading (its layout started), a failed chapter as its message.
     @Test func pageContentNamesPagesLoadingChaptersAndFailures() async throws {
