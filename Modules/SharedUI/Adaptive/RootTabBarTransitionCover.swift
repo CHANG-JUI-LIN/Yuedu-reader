@@ -15,8 +15,14 @@ import UIKit
 /// SwiftUI stays the one owner of the bar and of whether it is hidden
 /// (`RootTabBarVisibility`). For the length of a push or pop between a page that shows the bar
 /// and one that hides it, this puts a picture of the bar in the page that shows it, where it
-/// moves with that page and the other page covers it. A picture, because the pages are moved
-/// by the render server: a mask over the real bar, moved from here, ran up to 130pt behind
+/// moves with that page and the other page covers it. That holds for a custom animator too:
+/// the reader's card (`ReaderCardTransitionAnimator`) leaves the shelf in place under its
+/// backdrop and grows over it, so the bar fades out with the shelf as a book opens and comes
+/// back with it as the book closes, by the back button or the edge swipe (FB-355; the
+/// reader's driver also keeps the navigation delegate after its first push, so stepping
+/// aside for any delegate's animator had turned the cover off for that whole stack).
+///
+/// A picture, because the pages are moved by the render server: a mask over the real bar, moved from here, ran up to 130pt behind
 /// the page on a push, whether animated alongside the transition or set frame by frame.
 ///
 /// iOS 27 only. On iOS 26.5 a picture loses the bar's glass: taken of the bar's own views it
@@ -66,7 +72,6 @@ final class RootTabBarTransitionCover {
         let toHides = hidesTabBar(to)
         let tabBar = tabBarController.tabBar
         guard fromHides != toHides,
-              !Self.suppliesAnimator(navigation),
               let window = tabBar.window,
               tabBar.convert(tabBar.bounds, to: window).midY > window.bounds.midY,
               let barPage = (toHides ? from : to).viewIfLoaded
@@ -166,14 +171,6 @@ final class RootTabBarTransitionCover {
             return nil
         }
         return container
-    }
-
-    /// A navigation controller whose delegate animates the transition itself (the reader's
-    /// card) is not sliding a page over the bar.
-    private static func suppliesAnimator(_ navigation: UINavigationController) -> Bool {
-        navigation.delegate?.responds(
-            to: #selector(UINavigationControllerDelegate.navigationController(_:animationControllerFor:from:to:))
-        ) == true
     }
 }
 
