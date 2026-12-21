@@ -94,11 +94,13 @@ struct ReaderStylePreview {
         return preview
     }
 
-    /// The layout itself, off the main actor, as every chapter's is.
+    /// The layout itself, on a layout thread, as every chapter's is.
     private nonisolated static func lay(_ evaluation: sending BrowserChapterEvaluation,
                                         store: BrowserLayoutImageStore) async throws -> sending ReaderStylePreview {
-        let document = try HTMLLayoutDocument(evaluation: evaluation, imageLoader: { store.image(for: $0) })
-        let column = try document.prepareContinuous(validateCapabilities: false).makeDocument(paintsPageBackground: false)
+        let column = try await LayoutStack.run(evaluation) { evaluation in
+            try HTMLLayoutDocument(evaluation: evaluation, imageLoader: { store.image(for: $0) })
+                .prepareContinuous(validateCapabilities: false).makeDocument(paintsPageBackground: false)
+        }
         var bottom: CGFloat = 0
         var ink = CGRect.null
         for item in column.displayList.items {

@@ -2003,28 +2003,33 @@ extension BrowserLayoutPageEngine {
                                    generation: generation, diagnosticSpine: spine)
     }
 
-    // The package's layout results are not Sendable. Each stage below runs on the global
-    // concurrent executor (a nonisolated async function) and takes its input as `sending`,
-    // so the compiler checks that the main actor no longer holds what it hands over.
-    // Image loaders are formed here, not on the main actor: a closure formed in this
-    // class's methods would belong to the main actor and bind the document to it.
+    // The package's layout results are not Sendable. Each stage below runs on a layout
+    // thread (`LayoutStack`: its stack holds a chapter nested as deeply as markup may reach,
+    // a Swift concurrency thread's does not) and takes its input as `sending`, so the
+    // compiler checks that the main actor no longer holds what it hands over. Image loaders
+    // are formed here, not on the main actor: a closure formed in this class's methods
+    // would belong to the main actor and bind the document to it.
 
     /// Creates the chapter's layout owner: session creation (CSS cascade, box tree).
     private nonisolated static func makeViewportLayoutOwner(
         _ evaluation: sending BrowserChapterEvaluation, store: BrowserLayoutImageStore
     ) async throws -> BrowserViewportLayoutOwner {
-        let document = try HTMLLayoutDocument(evaluation: evaluation, imageLoader: { store.image(for: $0) })
-        return try BrowserViewportLayoutOwner(document: document, validateCapabilities: false)
+        try await LayoutStack.run(evaluation) { evaluation in
+            let document = try HTMLLayoutDocument(evaluation: evaluation, imageLoader: { store.image(for: $0) })
+            return try BrowserViewportLayoutOwner(document: document, validateCapabilities: false)
+        }
     }
 
     /// Lays out a vertical chapter in full.
     private nonisolated static func prepareContinuousLayout(
         _ evaluation: sending BrowserChapterEvaluation, store: BrowserLayoutImageStore, spine: Int
     ) async throws -> sending BrowserContinuousLayout {
-        let document = try HTMLLayoutDocument(evaluation: evaluation, imageLoader: { store.image(for: $0) })
-        return try ReaderPerfTrace.span(.layoutPageRanges, metadata: ReaderPerfMetadata(
-            resourceID: "continuous", spineIndex: spine, executor: "background")) {
-            try document.prepareContinuous(validateCapabilities: false)
+        try await LayoutStack.run(evaluation) { evaluation in
+            let document = try HTMLLayoutDocument(evaluation: evaluation, imageLoader: { store.image(for: $0) })
+            return try ReaderPerfTrace.span(.layoutPageRanges, metadata: ReaderPerfMetadata(
+                resourceID: "continuous", spineIndex: spine, executor: "background")) {
+                try document.prepareContinuous(validateCapabilities: false)
+            }
         }
     }
 
@@ -2032,9 +2037,11 @@ extension BrowserLayoutPageEngine {
     private nonisolated static func makeScrollDocument(
         _ prepared: sending BrowserContinuousLayout, spine: Int
     ) async -> sending BrowserScrollDocument {
-        ReaderPerfTrace.span(.layoutDisplayList, metadata: ReaderPerfMetadata(
-            resourceID: "continuous", spineIndex: spine, executor: "background")) {
-            prepared.makeDocument()
+        await LayoutStack.perform(prepared) { prepared in
+            ReaderPerfTrace.span(.layoutDisplayList, metadata: ReaderPerfMetadata(
+                resourceID: "continuous", spineIndex: spine, executor: "background")) {
+                prepared.makeDocument()
+            }
         }
     }
 }
