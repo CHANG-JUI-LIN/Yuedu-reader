@@ -20,6 +20,9 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
     var pendingChapterHTML: Set<Int> = []
     /// Called after each read is counted, before it answers: a test changes what later reads see.
     var onChapterHTMLRead: ((Int) -> Void)?
+    /// Awaited after `onChapterHTMLRead`, before the read answers: a test holds a read in flight.
+    /// The held read answers with what the resource had when it started.
+    var holdChapterHTMLRead: ((Int) async -> Void)?
     /// Every `chapterHTML` call, by chapter: a settled failure must not be read again.
     var chapterHTMLReads: [Int: Int] = [:]
     var failChapterCSS: Set<Int> = []
@@ -39,9 +42,13 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
     func chapterHTML(at index: Int) async throws -> String {
         chapterHTMLReads[index, default: 0] += 1
         onChapterHTMLRead?(index)
-        if failChapterHTML.contains(index) { throw MockError.failed }
-        if pendingChapterHTML.contains(index) { throw BrowserChapterContentPending(spineIndex: index) }
-        return chapters[safe: index]?.html ?? ""
+        // What the read sees is taken when it starts: a held read answers with it.
+        let fails = failChapterHTML.contains(index), pending = pendingChapterHTML.contains(index)
+        let html = chapters[safe: index]?.html ?? ""
+        await holdChapterHTMLRead?(index)
+        if fails { throw MockError.failed }
+        if pending { throw BrowserChapterContentPending(spineIndex: index) }
+        return html
     }
     func cssFrontendInput(forChapter index: Int, html: String) async -> CSSFrontendInput {
         let css = failChapterCSS.contains(index) ? [] : (chapters[safe: index]?.css ?? [])

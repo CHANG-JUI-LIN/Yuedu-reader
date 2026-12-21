@@ -20,25 +20,27 @@ struct ReaderStatusBarTapTests {
     }
 
     @Test(arguments: [CoreTextScrollAxis.vertical, .horizontalRTL])
-    func aScrollingBookIgnoresAStatusBarTap(axis: CoreTextScrollAxis) {
-        let engine = CoreTextScrollEngine(
-            builder: StatusBarTestBuilder(chapters: ["第一章", "第二章"]),
-            renderSettings: ReaderRenderSettings(
-                theme: "test",
-                textColor: .black,
-                backgroundColor: .white,
-                fontSize: 18,
-                lineHeightMultiple: 1.0,
-                lineSpacing: 0,
-                paragraphSpacing: 0,
-                letterSpacing: 0,
-                marginH: 0,
-                marginV: 0,
-                footerHeight: 0,
-                contentInsets: .zero,
-                writingMode: axis == .vertical ? .horizontal : .verticalRTL
-            )
+    func aScrollingBookIgnoresAStatusBarTap(axis: CoreTextScrollAxis) async {
+        let settings = ReaderRenderSettings(
+            theme: "test",
+            textColor: .black,
+            backgroundColor: .white,
+            fontSize: 18,
+            lineHeightMultiple: 1.0,
+            lineSpacing: 0,
+            paragraphSpacing: 0,
+            letterSpacing: 0,
+            marginH: 0,
+            marginV: 0,
+            footerHeight: 0,
+            contentInsets: .zero,
+            writingMode: axis == .vertical ? .horizontal : .verticalRTL
         )
+        let resource = MockBrowserLayoutResource(chapters: [
+            ScrollTestSupport.chapter("Chapter 0", ["第一章"]), ScrollTestSupport.chapter("Chapter 1", ["第二章"]),
+        ])
+        let (engine, browser) = await ScrollTestSupport.engines(resource, settings: settings)
+        defer { browser.cancelPendingWork() }
         let reader = CoreTextCollectionScrollViewController(
             engine: engine,
             axis: axis,
@@ -60,37 +62,5 @@ struct ReaderStatusBarTapTests {
             found += scrollViewsTakingStatusBarTaps(in: subview)
         }
         return found
-    }
-}
-
-private struct StatusBarTestBuilder: AttributedStringBuilding {
-    let chapters: [String]
-
-    var chapterCount: Int { chapters.count }
-
-    func chapterTitle(at index: Int) -> String { "Chapter \(index)" }
-    func chapterSourceHref(at index: Int) -> String? { "chapter-\(index).xhtml" }
-    func chapterDataSize(at index: Int) async -> Int { chapters[index].utf8.count }
-    func chapterIndex(for href: String) -> Int? { nil }
-    func cssResourceHrefs() -> [String] { [] }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        AttributedChapterBuildResult(
-            attributedString: NSAttributedString(
-                string: chapters[index],
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: settings.fontSize),
-                    .foregroundColor: themeTextColor,
-                ]
-            ),
-            imagePage: nil,
-            pageBackgroundImage: nil,
-            anchorOffsets: [:]
-        )
     }
 }

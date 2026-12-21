@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import Testing
 import UIKit
+@testable import YueduCoreText
 @testable import yuedu_app
 
 /// Three places still took a width or height from `UIScreen` instead of from the reader's own
@@ -16,30 +17,29 @@ struct ReaderWidthFollowsWindowTests {
     @Test(.timeLimit(.minutes(1))) @MainActor
     func txtDialogueBubbleColumnIsTheRenderSizeNotTheScreen() async throws {
         let body = "敘述。\n「你好。」\n結尾。"
-        let builder = TXTLazyAttributedStringBuilder(text: body, chapterIndexes: [
-            TXTChapterIndex(index: 0, title: "",
-                            contentRange: NSRange(location: 0, length: (body as NSString).length))
-        ])
         var settings = EPUBTestFixtures.renderSettings()
         settings.dialogueBubbleStyle = ReaderDialogueBubbleStyle(isEnabled: true)
 
         // A window that is not the screen: narrower than any device's width.
         let window = CGSize(width: 300, height: 600)
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(attributedBuilder: builder, bookIdentifier: UUID().uuidString,
-                         renderSize: window, settings: settings)
+        renderer.loadTXTBook(text: body, renderSize: window, settings: settings)
         for await ready in renderer.$isCoreTextReady.values where ready { break }
 
-        let engine = try #require(renderer.engine as? CoreTextPageEngine)
-        let layout = try #require(engine.layouts[0])
-        let quote = (layout.attributedString.string as NSString).range(of: "你好")
-        try #require(quote.location != NSNotFound)
-        let mark = try #require(layout.attributedString.attribute(
-            ReaderDialogueBubbleMarker.attributeKey, at: quote.location, effectiveRange: nil
-        ) as? ReaderDialogueBubbleMark)
-        // The fixture has no content insets, so the column is the whole render width.
-        #expect(mark.metrics.columnWidth == window.width,
-                "the bubble was composed for a \(mark.metrics.columnWidth)pt column in a \(window.width)pt window")
+        let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
+        defer { engine.cancelPendingWork() }
+        let layout = try #require(engine.testLayout(for: 0))
+        let bubbles = layout.displayList(forPage: 0, themeTextColor: .black, oldThemeColor: .black).items
+            .compactMap { item -> CGRect? in
+                guard case .fill(let fill) = item, fill.hostDecoration?.value is ReaderDialogueBubblePaint else { return nil }
+                return fill.rect.rawValue
+            }
+        try #require(!bubbles.isEmpty, "the speech is drawn in a bubble")
+        // The bubble is composed in the window's column, not the screen's.
+        for bubble in bubbles {
+            #expect(bubble.minX >= 0 && bubble.maxX <= window.width,
+                    "a bubble at \(bubble) in a \(window.width)pt window")
+        }
     }
 
     // MARK: Scroll engine — a full-page image is capped by the viewport

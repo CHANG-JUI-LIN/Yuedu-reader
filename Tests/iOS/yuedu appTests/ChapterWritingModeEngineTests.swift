@@ -140,8 +140,8 @@ struct ChapterWritingModeEngineTests {
         #expect(renderer.bookDirection == nil)
         #expect((renderer.engine as? BrowserLayoutPageEngine)?.writingModes == nil)
         await renderer.resolveWritingModes(for: first)
-        renderer.loadTXT(text: "第一章\n一\n", title: "TXT", bookIdentifier: UUID().uuidString,
-                         renderSize: Self.size, settings: EPUBTestFixtures.renderSettings())
+        renderer.loadTXTBook(text: "第一章\n一\n", title: "TXT", renderSize: Self.size,
+                             settings: EPUBTestFixtures.renderSettings())
         #expect(renderer.bookDirection == nil)
     }
 

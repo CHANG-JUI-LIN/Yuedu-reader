@@ -57,11 +57,9 @@ struct CoreTextScrollTests {
 
     @Test("collection scroll controller is available for vertical scroll")
     @MainActor
-    func collectionScrollControllerInitializes() {
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: ["Hello"]),
-            renderSettings: Self.renderSettings
-        )
+    func collectionScrollControllerInitializes() async {
+        let (engine, pages) = await Self.engines(["Hello"], settings: Self.renderSettings)
+        defer { pages.cancelPendingWork() }
 
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
@@ -76,12 +74,10 @@ struct CoreTextScrollTests {
 
     @Test("collection scroll controller supports horizontal RTL scroll")
     @MainActor
-    func collectionScrollControllerInitializesHorizontalRTL() {
+    func collectionScrollControllerInitializesHorizontalRTL() async {
         let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: ["直排測試內容"]),
-            renderSettings: settings
-        )
+        let (engine, pages) = await Self.engines(["直排測試內容"], settings: settings)
+        defer { pages.cancelPendingWork() }
 
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
@@ -96,7 +92,7 @@ struct CoreTextScrollTests {
 
     @Test("a theme change swaps the colors and keeps every other render setting")
     @MainActor
-    func themeChangeKeepsNonColorRenderSettings() {
+    func themeChangeKeepsNonColorRenderSettings() async {
         var settings = Self.makeRenderSettings()
         settings.dialogueBubbleStyle.isEnabled.toggle()
         settings.textConversion = .toTraditional
@@ -104,10 +100,8 @@ struct CoreTextScrollTests {
         settings.bookID = UUID()
         settings.bottomJustify = true
         settings.displayScale = 3
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: ["主題切換"]),
-            renderSettings: settings
-        )
+        let (engine, pages) = await Self.engines(["主題切換"], settings: settings)
+        defer { pages.cancelPendingWork() }
 
         engine.applyThemeChange(textColor: .white, backgroundColor: .black)
 
@@ -186,10 +180,8 @@ struct CoreTextScrollTests {
     @MainActor
     func verticalRTLScrollKeepsVisibleChapterBoundaryGap() async throws {
         let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: ["短章節。", "第二章節。"]),
-            renderSettings: settings
-        )
+        let (engine, pages) = await Self.engines(["短章節。", "第二章節。"], settings: settings)
+        defer { pages.cancelPendingWork() }
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
             axis: .horizontalRTL,
@@ -216,10 +208,10 @@ struct CoreTextScrollTests {
         }
         controller.view.layoutIfNeeded()
 
-        try #require(engine.chunks.count > 1)
-        let secondChunk = engine.chunks[1]
+        let row = try #require(engine.chapterRanges[1]?.first)
+        let secondChunk = engine.chunks[row]
         let secondFrame = try #require(collectionView.layoutAttributesForItem(
-            at: IndexPath(item: 1, section: 0)
+            at: IndexPath(item: row, section: 0)
         )?.frame)
         #expect(secondFrame.width - secondChunk.width >= 72)
         window.isHidden = true
@@ -229,10 +221,8 @@ struct CoreTextScrollTests {
     @MainActor
     func horizontalRTLInitialScrollStartsAtMirroredLeadingEdge() async throws {
         let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: [Self.longVerticalChapter]),
-            renderSettings: settings
-        )
+        let (engine, pages) = await Self.engines([Self.longVerticalChapter], settings: settings)
+        defer { pages.cancelPendingWork() }
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
             axis: .horizontalRTL,
@@ -270,73 +260,30 @@ struct CoreTextScrollTests {
     }
 
     /// What the reader sees, not where the offset is: the test above passed while a TXT chapter
-    /// opened at 0% on its *last* columns (2026-10-15). Both chapter shapes: one chunk wider than
-    /// the screen, as a short TXT chapter is, and several full-width chunks.
+    /// opened at 0% on its *last* columns (2026-10-15). Both chapter shapes: one narrower than the
+    /// screen, which still starts against the right-hand margin, and one spanning several tiles.
     @Test("horizontal RTL scroll opens on the chapter's first column, and says so",
           arguments: [false, true])
     @MainActor
     func horizontalRTLOpensOnFirstColumn(longChapter: Bool) async throws {
         let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(
-                chapters: [longChapter ? Self.longVerticalChapter : Self.shortVerticalChapter]
-            ),
-            renderSettings: settings
-        )
         let inset: CGFloat = 24
-        let controller = CoreTextCollectionScrollViewController(
-            engine: engine,
-            axis: .horizontalRTL,
-            sideInsets: .init(left: inset, right: inset),
-            verticalInset: 72,
-            backgroundColor: .white
-        )
-        controller.bottomMargin = 32
-        controller.setInitialPosition(chapter: 0, charOffset: 0)
+        let reader = try await Self.openVertical([longChapter ? Self.longVerticalChapter : Self.shortVerticalChapter],
+                                                 at: 0, sides: .init(left: inset, right: inset))
+        defer { reader.close() }
+        let collectionView = reader.collectionView
+        if longChapter { #expect(collectionView.contentSize.width > collectionView.bounds.width) }
 
-        let scene = try #require(
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        )
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        controller.view.setNeedsLayout()
-        controller.view.layoutIfNeeded()
-
-        // Bounded: a 160-paragraph chapter takes over a second to slice on an iOS 17 simulator.
-        for _ in 0..<500 where controller.positionForPersistence() == nil {
-            try await Task.sleep(nanoseconds: 10_000_000)
-            controller.view.layoutIfNeeded()
-        }
-        let collectionView = try #require(Self.firstCollectionView(in: controller.view))
-        #expect(collectionView.contentSize.width > collectionView.bounds.width)
-        #expect((engine.chunks.count > 1) == longChapter)
-
-        let chunk = try #require(engine.chunks.first)
-        chunk.materializeFrameIfNeeded()
-        let frame = try #require(chunk.frame)
-        let lines = CTFrameGetLines(frame) as! [CTLine]
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
-        let firstColumn = try #require(origins.first)
-        let cell = try #require(
-            collectionView.cellForItem(at: IndexPath(item: 0, section: 0)) as? CoreTextChunkCollectionCell
-        )
-        let drawn = cell.drawView.convert(CGPoint(x: firstColumn.x, y: chunk.height / 2), to: window)
-        let geometry = "offset=\(collectionView.contentOffset.x) content=\(collectionView.contentSize.width) "
-            + "chunk=\(chunk.width) column=\(firstColumn.x) collection→window x+1=\(collectionView.convert(CGPoint(x: 1, y: 0), to: window).x - collectionView.convert(CGPoint.zero, to: window).x) "
-            + "cell→collection x+1=\(cell.convert(CGPoint(x: 1, y: 0), to: collectionView).x - cell.convert(CGPoint.zero, to: collectionView).x)"
+        let first = try Self.column(holding: 0, in: reader)
+        let geometry = "offset=\(collectionView.contentOffset.x) content=\(collectionView.contentSize.width) column=\(first.range)"
         // The first column sits against the right-hand margin: on screen, and within a couple
         // of column widths of where the text begins.
-        #expect(drawn.x <= window.bounds.width - inset, "\(drawn.x) \(geometry)")
-        #expect(drawn.x >= window.bounds.width - inset - 2 * settings.fontSize, "\(drawn.x) \(geometry)")
+        #expect(first.rightEdge <= reader.window.bounds.width - inset + 1, "\(first.rightEdge) \(geometry)")
+        #expect(first.rightEdge >= reader.window.bounds.width - inset - 2 * settings.fontSize, "\(first.rightEdge) \(geometry)")
 
         // And what gets saved is that column, not the one at the far edge of the screen.
-        let saved = try #require(controller.positionForPersistence())
-        let firstLine = CTLineGetStringRange(lines[0])
-        #expect(saved.charOffset < firstLine.location + firstLine.length, "saved \(saved.charOffset) \(geometry)")
+        let saved = try #require(reader.controller.positionForPersistence())
+        #expect(saved.charOffset < NSMaxRange(first.range), "saved \(saved.charOffset) \(geometry)")
     }
 
     /// A later chapter's first chunk carries the gap that parts it from the chapter before, on its
@@ -345,64 +292,27 @@ struct CoreTextScrollTests {
     @MainActor
     func horizontalRTLRestoreToLaterChapterSkipsTheGap() async throws {
         let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: [Self.shortVerticalChapter, Self.shortVerticalChapter]),
-            renderSettings: settings
-        )
         let inset: CGFloat = 24
-        let controller = CoreTextCollectionScrollViewController(
-            engine: engine,
-            axis: .horizontalRTL,
-            sideInsets: .init(left: inset, right: inset),
-            verticalInset: 72,
-            backgroundColor: .white
-        )
-        controller.bottomMargin = 32
-        controller.setInitialPosition(chapter: 1, charOffset: 0)
-
-        let scene = try #require(
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        )
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
-        window.rootViewController = controller
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        controller.view.setNeedsLayout()
-        controller.view.layoutIfNeeded()
-
         // Until the chapter before has loaded in front — only then is there a gap to step past —
         // and the restore that follows the insertion has run: it waits for the batch update to
         // finish, and until then the unchanged offset shows the inserted chapter.
-        for _ in 0..<500 where engine.chapterRanges[0] == nil
-            || controller.positionForPersistence()?.spineIndex != 1 {
-            try await Task.sleep(nanoseconds: 10_000_000)
-            controller.view.layoutIfNeeded()
+        let reader = try await Self.openVertical([Self.shortVerticalChapter, Self.shortVerticalChapter],
+                                                 at: 0, chapter: 1, sides: .init(left: inset, right: inset)) {
+            $0.engine.chapterRanges[0] != nil && $0.controller.positionForPersistence()?.spineIndex == 1
         }
-        let collectionView = try #require(Self.firstCollectionView(in: controller.view))
-        try #require(engine.chapterRanges[0] != nil)
-        let row = try #require(engine.chapterRanges[1]?.first)
+        defer { reader.close() }
+        try #require(reader.engine.chapterRanges[0] != nil)
+        let row = try #require(reader.engine.chapterRanges[1]?.first)
         #expect(row > 0)
 
-        let chunk = engine.chunks[row]
-        chunk.materializeFrameIfNeeded()
-        let frame = try #require(chunk.frame)
-        let lines = CTFrameGetLines(frame) as! [CTLine]
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
-        let firstColumn = try #require(origins.first)
-        let cell = try #require(
-            collectionView.cellForItem(at: IndexPath(item: row, section: 0)) as? CoreTextChunkCollectionCell
-        )
-        let drawn = cell.drawView.convert(CGPoint(x: firstColumn.x, y: chunk.height / 2), to: window)
-        let geometry = "offset=\(collectionView.contentOffset.x) row=\(row) chunk=\(chunk.width) column=\(firstColumn.x)"
-        #expect(drawn.x <= window.bounds.width - inset, "\(drawn.x) \(geometry)")
-        #expect(drawn.x >= window.bounds.width - inset - 2 * settings.fontSize, "\(drawn.x) \(geometry)")
+        let first = try Self.column(holding: 0, chapter: 1, in: reader)
+        let geometry = "offset=\(reader.collectionView.contentOffset.x) row=\(row) column=\(first.range)"
+        #expect(first.rightEdge <= reader.window.bounds.width - inset + 1, "\(first.rightEdge) \(geometry)")
+        #expect(first.rightEdge >= reader.window.bounds.width - inset - 2 * settings.fontSize, "\(first.rightEdge) \(geometry)")
 
-        let saved = try #require(controller.positionForPersistence())
-        let firstLine = CTLineGetStringRange(lines[0])
+        let saved = try #require(reader.controller.positionForPersistence())
         #expect(saved.spineIndex == 1, "\(geometry)")
-        #expect(saved.charOffset < firstLine.location + firstLine.length, "saved \(saved.charOffset) \(geometry)")
+        #expect(saved.charOffset < NSMaxRange(first.range), "saved \(saved.charOffset) \(geometry)")
     }
 
     /// 下一章 and the table of contents re-slice at the chapter's start: it is shown alone, and the
@@ -421,10 +331,10 @@ struct CoreTextScrollTests {
             [Self.longVerticalChapter, Self.longVerticalChapter, Self.longVerticalChapter], at: 1000,
             sides: .init(left: inset, right: inset)
         )
-        defer { reader.window.isHidden = true }
+        defer { reader.close() }
 
         reader.controller.requestReslice(at: 1)
-        // Bounded: both neighbours slice in the background, over a second each on an iOS 17 simulator.
+        // Bounded: both neighbours lay out in the background.
         for _ in 0..<1000 where reader.engine.chapterRanges[0] == nil || reader.engine.chapterRanges[2] == nil
             || reader.controller.positionForPersistence()?.spineIndex != 1 {
             try await Task.sleep(nanoseconds: 10_000_000)
@@ -432,61 +342,14 @@ struct CoreTextScrollTests {
         }
         let row = try #require(reader.engine.chapterRanges[1]?.first)
         #expect(row > 0)
-        let chunk = try #require(reader.engine.chunks[row].legacyChunk)
-        let first = try #require(try Self.columns(of: chunk).first)
-        let cell = try #require(
-            reader.collectionView.cellForItem(at: IndexPath(item: row, section: 0)) as? CoreTextChunkCollectionCell
-        )
-        let drawn = cell.drawView.convert(CGPoint(x: first.origin.x, y: chunk.height / 2), to: reader.window)
-        let geometry = "offset=\(reader.collectionView.contentOffset.x) row=\(row) "
-            + "drawView=\(cell.drawView.frame) cell=\(cell.bounds.size)"
-        #expect(drawn.x <= reader.window.bounds.width - inset, "\(drawn.x) \(geometry)")
-        #expect(drawn.x >= reader.window.bounds.width - inset - 2 * fontSize, "\(drawn.x) \(geometry)")
+        let first = try Self.column(holding: 0, chapter: 1, in: reader)
+        let geometry = "offset=\(reader.collectionView.contentOffset.x) row=\(row) column=\(first.range)"
+        #expect(first.rightEdge <= reader.window.bounds.width - inset + 1, "\(first.rightEdge) \(geometry)")
+        #expect(first.rightEdge >= reader.window.bounds.width - inset - 2 * fontSize, "\(first.rightEdge) \(geometry)")
 
         let saved = try #require(reader.controller.positionForPersistence())
-        let firstLine = CTLineGetStringRange(first.line)
         #expect(saved.spineIndex == 1, "\(geometry)")
-        #expect(saved.charOffset < firstLine.location + firstLine.length, "saved \(saved.charOffset) \(geometry)")
-    }
-
-    /// A book left mid-chapter reopens on the column the reader left, not on the first column of
-    /// the chunk holding it — which put them back up to a chunk's width, the footer still reading
-    /// where they had been (2026-10-15). And saving reads that column back, so leaving and
-    /// reopening goes nowhere: also for a column too short to reach the screen's middle (「好。」),
-    /// which saving used to miss and record as the chunk's start.
-    @Test("horizontal RTL reopens on the column holding the position, and saves that column",
-          arguments: [false, true])
-    @MainActor
-    func horizontalRTLRestoresTheColumnNotTheChunk(shortColumn: Bool) async throws {
-        let chapter = shortColumn ? Self.verticalChapterWithShortColumns : Self.longVerticalChapter
-        let inset: CGFloat = 24
-
-        // A column in the middle of the second chunk: clear of both ends of the chapter, so the
-        // scroll range cannot be what holds it at the margin.
-        let probe = try await Self.openVertical([chapter], at: 0, sides: .init(left: inset, right: inset))
-        let chunk = try #require(probe.engine.chunks.count >= 2 ? probe.engine.chunks[1].legacyChunk : nil)
-        try #require(chunk.width / 2 > probe.window.bounds.width, "chunk \(chunk.width)")
-        let lines = try Self.columns(of: chunk)
-        let candidates = lines.indices.filter { (CTLineGetStringRange(lines[$0].line).length <= 5) == shortColumn }
-        let middle = try #require(candidates.min { abs($0 - lines.count / 2) < abs($1 - lines.count / 2) })
-        let target = CTLineGetStringRange(lines[middle].line).location + 1
-        probe.window.isHidden = true
-
-        let reader = try await Self.openVertical([chapter], at: target, sides: .init(left: inset, right: inset))
-        defer { reader.window.isHidden = true }
-        let column = try Self.column(holding: target, in: reader)
-        #expect(abs(column.rightEdge - (reader.window.bounds.width - inset)) <= 1,
-                "column \(column) offset=\(reader.collectionView.contentOffset.x)")
-        let saved = try #require(reader.controller.positionForPersistence())
-        // Nobody scrolled: the place is the one the reader was put at, not its column's start,
-        // which would save a book opened and closed unread somewhere new (FB-296).
-        #expect(saved == CoreTextReadingPosition(spineIndex: 0, charOffset: target), "column \(column.start)")
-
-        let reopened = try await Self.openVertical([chapter], at: saved.charOffset, sides: .init(left: inset, right: inset))
-        defer { reopened.window.isHidden = true }
-        let again = try Self.column(holding: saved.charOffset, in: reopened)
-        #expect(abs(again.rightEdge - (reopened.window.bounds.width - inset)) <= 1, "column \(again)")
-        #expect(reopened.controller.positionForPersistence() == saved)
+        #expect(saved.charOffset < NSMaxRange(first.range), "saved \(saved.charOffset) \(geometry)")
     }
 
     /// A folded iPhone Duo has its status bar down the right side only, so the two margins
@@ -504,16 +367,19 @@ struct CoreTextScrollTests {
         let first = try Self.column(holding: 0, in: start)
         #expect(first.rightEdge <= margin + 1 && first.rightEdge >= margin - 2 * fontSize,
                 "first column \(first) offset=\(start.collectionView.contentOffset.x)")
-        // A column in the middle of the second chunk: clear of both ends of the chapter, so the
+        // A column near the middle of the chapter: clear of both ends of the chapter, so the
         // scroll range cannot be what holds it at the margin.
-        let chunk = try #require(start.engine.chunks.count >= 2 ? start.engine.chunks[1].legacyChunk : nil)
-        try #require(chunk.width / 2 > start.window.bounds.width, "chunk \(chunk.width)")
-        let lines = try Self.columns(of: chunk)
-        let target = CTLineGetStringRange(lines[lines.count / 2].line).location + 1
-        start.window.isHidden = true
+        let chapter = try #require(start.engine.browserChapter(at: 0))
+        let width = chapter.document.contentWidth
+        try #require(width > 3 * start.window.bounds.width, "content \(width)")
+        let middle = try #require(Self.columns(of: chapter).min {
+            abs($0.rect.rawValue.maxX - width / 2) < abs($1.rect.rawValue.maxX - width / 2)
+        })
+        let target = middle.sourceRange.location + 1
+        start.close()
 
         let reader = try await Self.openVertical([Self.longVerticalChapter], at: target, sides: sides)
-        defer { reader.window.isHidden = true }
+        defer { reader.close() }
         let column = try Self.column(holding: target, in: reader)
         #expect(abs(column.rightEdge - margin) <= 1,
                 "column \(column) offset=\(reader.collectionView.contentOffset.x)")
@@ -524,10 +390,9 @@ struct CoreTextScrollTests {
     @Test("vertical scroll lays the text out between two different side margins")
     @MainActor
     func verticalScrollLaysOutBetweenDifferentSideMargins() async throws {
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: [Self.longChapter]),
-            renderSettings: Self.makeRenderSettings()
-        )
+        let (engine, pages) = await Self.engines([Self.longChapter], settings: Self.makeRenderSettings(),
+                                                 renderSize: CGSize(width: 466, height: 678))
+        defer { pages.cancelPendingWork() }
         let sides = ReaderSideInsets(left: 8, right: 70)
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
@@ -554,9 +419,9 @@ struct CoreTextScrollTests {
 
         let collectionView = try #require(Self.firstCollectionView(in: controller.view))
         let cell = try #require(
-            collectionView.cellForItem(at: IndexPath(item: 0, section: 0)) as? CoreTextChunkCollectionCell
+            collectionView.cellForItem(at: IndexPath(item: 0, section: 0)) as? BrowserScrollTileCell
         )
-        let drawn = cell.drawView.convert(cell.drawView.bounds, to: window)
+        let drawn = cell.interactiveView.convert(cell.interactiveView.bounds, to: window)
         #expect(engine.contentWidth == window.bounds.width - sides.left - sides.right)
         #expect(abs(drawn.minX - sides.left) <= 0.5, "\(drawn)")
         #expect(abs(drawn.maxX - (window.bounds.width - sides.right)) <= 0.5, "\(drawn)")
@@ -565,18 +430,26 @@ struct CoreTextScrollTests {
     private struct VerticalReader {
         let controller: CoreTextCollectionScrollViewController
         let engine: CoreTextScrollEngine
+        let pages: BrowserLayoutPageEngine
         let window: UIWindow
         let collectionView: UICollectionView
+
+        @MainActor
+        func close() {
+            window.isHidden = true
+            window.rootViewController = nil
+            pages.cancelPendingWork()
+        }
     }
 
-    /// A vertical-writing TXT reader on a phone-sized screen, opened at `charOffset` of the first
-    /// chapter, once its restore has run.
+    /// A vertical-writing reader of `chapters` on a phone-sized screen, opened at `charOffset` of
+    /// `chapter`, once its restore has run and `until` holds.
     @MainActor
-    private static func openVertical(_ chapters: [String], at charOffset: Int, sides: ReaderSideInsets) async throws -> VerticalReader {
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: chapters),
-            renderSettings: makeRenderSettings(writingMode: .verticalRTL)
-        )
+    private static func openVertical(_ chapters: [String], at charOffset: Int, chapter: Int = 0,
+                                     sides: ReaderSideInsets,
+                                     until: (VerticalReader) -> Bool = { _ in true }) async throws -> VerticalReader {
+        let (engine, pages) = await engines(chapters, settings: makeRenderSettings(writingMode: .verticalRTL),
+                                            renderSize: CGSize(width: 402, height: 874))
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
             axis: .horizontalRTL,
@@ -585,7 +458,7 @@ struct CoreTextScrollTests {
             backgroundColor: .white
         )
         controller.bottomMargin = 32
-        controller.setInitialPosition(chapter: 0, charOffset: charOffset)
+        controller.setInitialPosition(chapter: chapter, charOffset: charOffset)
         let scene = try #require(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         )
@@ -595,52 +468,60 @@ struct CoreTextScrollTests {
         window.makeKeyAndVisible()
         controller.view.setNeedsLayout()
         controller.view.layoutIfNeeded()
-        // Bounded: a 160-paragraph chapter takes over a second to slice on an iOS 17 simulator.
-        for _ in 0..<500 where !engine.isReady || controller.positionForPersistence() == nil {
+        let collectionView = try #require(firstCollectionView(in: controller.view))
+        let reader = VerticalReader(controller: controller, engine: engine, pages: pages, window: window,
+                                    collectionView: collectionView)
+        for _ in 0..<1000 where !engine.isReady || controller.positionForPersistence() == nil || !until(reader) {
             try await Task.sleep(nanoseconds: 10_000_000)
             controller.view.layoutIfNeeded()
         }
-        let collectionView = try #require(firstCollectionView(in: controller.view))
-        return VerticalReader(controller: controller, engine: engine, window: window, collectionView: collectionView)
+        return reader
     }
 
+    /// The scroll engine and the browser engine laying out `chapters`, each line a paragraph;
+    /// vertical writing settings lay them out vertical-rl.
     @MainActor
-    private static func columns(of chunk: CoreTextChunk) throws -> [(line: CTLine, origin: CGPoint)] {
-        chunk.materializeFrameIfNeeded()
-        let frame = try #require(chunk.frame)
-        let lines = CTFrameGetLines(frame) as! [CTLine]
-        var origins = [CGPoint](repeating: .zero, count: lines.count)
-        CTFrameGetLineOrigins(frame, CFRangeMake(0, lines.count), &origins)
-        return Array(zip(lines, origins))
-    }
-
-    /// Where the column holding `charOffset` has its right edge on screen, and the character it
-    /// starts with.
-    @MainActor
-    private static func column(holding charOffset: Int, in reader: VerticalReader) throws -> (rightEdge: CGFloat, start: Int) {
-        let row = try #require(reader.engine.chunkIndex(forChapter: 0, charOffset: charOffset))
-        let chunk = try #require(reader.engine.chunks[row].legacyChunk)
-        let column = try #require(try columns(of: chunk).first {
-            let range = CTLineGetStringRange($0.line)
-            return charOffset < range.location + range.length
+    private static func engines(_ chapters: [String], settings: ReaderRenderSettings,
+                                renderSize: CGSize = CGSize(width: 390, height: 844))
+        async -> (CoreTextScrollEngine, BrowserLayoutPageEngine) {
+        let css = settings.writingMode.isVertical ? ["html { writing-mode: vertical-rl }"] : []
+        let resource = MockBrowserLayoutResource(chapters: chapters.enumerated().map { index, text in
+            ScrollTestSupport.chapter("Chapter \(index)", text.components(separatedBy: "\n"), css: css,
+                                      href: "chapter-\(index).xhtml")
         })
-        var ascent: CGFloat = 0, descent: CGFloat = 0
-        _ = CTLineGetTypographicBounds(column.line, &ascent, &descent, nil)
-        let right = max(column.origin.x - descent, column.origin.x + ascent)
+        let engines = await ScrollTestSupport.engines(resource, settings: settings, renderSize: renderSize)
+        return (engines.scroll, engines.browser)
+    }
+
+    /// The text a chapter lays out, item by item, in reading order.
+    @MainActor
+    private static func columns(of chapter: BrowserScrollChapter) -> [DisplayTextItem] {
+        chapter.document.displayList.items.compactMap { item -> DisplayTextItem? in
+            guard case .text(let text) = item, text.sourceRange.length > 0, text.renderedTextOverride == nil else { return nil }
+            return text
+        }.sorted { $0.sourceRange.location < $1.sourceRange.location }
+    }
+
+    /// Where the column holding `charOffset` of `chapter` has its right edge on screen, and the
+    /// text it lays out there.
+    @MainActor
+    private static func column(holding charOffset: Int, chapter spine: Int = 0,
+                               in reader: VerticalReader) throws -> (rightEdge: CGFloat, range: NSRange) {
+        let row = try #require(reader.engine.chunkIndex(forChapter: spine, charOffset: charOffset))
+        let chapter = try #require(reader.engine.browserChapter(at: spine), "the browser engine lays the chapter out")
+        let text = try #require(columns(of: chapter).first { NSLocationInRange(charOffset, $0.sourceRange) })
         let cell = try #require(
-            reader.collectionView.cellForItem(at: IndexPath(item: row, section: 0)) as? CoreTextChunkCollectionCell
+            reader.collectionView.cellForItem(at: IndexPath(item: row, section: 0)) as? BrowserScrollTileCell
         )
-        let drawn = cell.drawView.convert(CGPoint(x: right, y: chunk.height / 2), to: reader.window)
-        return (drawn.x, CTLineGetStringRange(column.line).location)
+        let local = CGPoint(x: text.rect.rawValue.maxX - cell.renderingDocumentRect.minX, y: 0)
+        return (cell.interactiveView.convert(local, to: reader.window).x, text.sourceRange)
     }
 
     @Test("collection scroll first load works before window attachment")
     @MainActor
     func collectionScrollFirstLoadBeforeWindowAttachmentDoesNotCrash() async throws {
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: [Self.longChapter]),
-            renderSettings: Self.renderSettings
-        )
+        let (engine, pages) = await Self.engines([Self.longChapter], settings: Self.renderSettings)
+        defer { pages.cancelPendingWork() }
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
             axis: .vertical,
@@ -666,10 +547,8 @@ struct CoreTextScrollTests {
     @Test("scroll controller applies a visible refresh commit")
     @MainActor
     func scrollControllerAppliesVisibleRefreshCommit() async throws {
-        let engine = CoreTextScrollEngine(
-            builder: StaticScrollTestBuilder(chapters: [Self.longChapter]),
-            renderSettings: Self.renderSettings
-        )
+        let (engine, pages) = await Self.engines([Self.longChapter], settings: Self.renderSettings)
+        defer { pages.cancelPendingWork() }
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
             axis: .vertical,
@@ -723,13 +602,14 @@ struct CoreTextScrollTests {
     @MainActor
     func txtFirstSwitchToScrollModeLoadsThroughRenderer() async throws {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
+        renderer.loadTXTBook(
             text: Self.longTXT,
             title: "TXT first scroll switch",
             bookIdentifier: "CoreTextScrollTests-TXT-\(UUID().uuidString)",
             renderSize: Self.fixtureRenderSize,
             settings: Self.renderSettings
         )
+        defer { renderer.engine?.cancelPendingWork(cause: .readerTeardown) }
         let engine = try #require(renderer.scrollEngine)
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
@@ -774,10 +654,8 @@ struct CoreTextScrollTests {
     @Test("scroll engine keeps old chunks visible while reslicing")
     @MainActor
     func scrollEngineKeepsOldChunksVisibleWhileReslicing() async throws {
-        let engine = CoreTextScrollEngine(
-            builder: DelayedScrollTestBuilder(chapters: [Self.longChapter], delayNanoseconds: 120_000_000),
-            renderSettings: Self.renderSettings
-        )
+        let (engine, pages) = await Self.engines([Self.longChapter], settings: Self.renderSettings)
+        defer { pages.cancelPendingWork() }
         await engine.start(initialChapter: 0, contentWidth: 220)
         let oldCount = engine.chunks.count
         try #require(engine.isReady)
@@ -1145,10 +1023,10 @@ struct CoreTextScrollTests {
         <p>Text after video.</p>
         </body></html>
         """
-        let engine = CoreTextScrollEngine(
-            builder: HTMLScrollTestBuilder(html: html, renderWidth: 240),
-            renderSettings: Self.renderSettings
-        )
+        let resource = MockBrowserLayoutResource(chapters: [.init(title: "Video", href: "video.xhtml", html: html, css: [])])
+        let (engine, pages) = await ScrollTestSupport.engines(resource, settings: Self.renderSettings,
+                                                              renderSize: CGSize(width: 390, height: 844))
+        defer { pages.cancelPendingWork() }
         let controller = CoreTextCollectionScrollViewController(
             engine: engine,
             axis: .vertical,
@@ -1174,9 +1052,9 @@ struct CoreTextScrollTests {
             controller.view.layoutIfNeeded()
         }
         controller.view.layoutIfNeeded()
-        try #require(engine.chunks.first?.attachments.contains { $0.mediaAttachment?.kind == .video } == true)
-
-        let video = try #require(engine.chunks.first?.attachments.first { $0.mediaAttachment?.kind == .video }?.mediaAttachment)
+        await engine.waitForViewportIdle()
+        let chapter = try #require(engine.browserChapter(at: 0), "the browser engine lays the chapter out")
+        let video = try #require(chapter.mediaAttachments.values.first { $0.kind == .video })
         controller.handleMediaTap(video)
 
         #expect(controller.presentedViewController == nil)

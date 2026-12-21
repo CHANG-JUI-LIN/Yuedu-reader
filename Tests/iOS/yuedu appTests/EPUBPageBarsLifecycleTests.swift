@@ -76,19 +76,19 @@ struct EPUBPageBarsLifecycleTests {
         let first = bars(title: "First style")
         renderer.pageBarsProvider = { _ in first }
         loadText(into: renderer, title: "First source")
-        let original = try #require(renderer.engine as? CoreTextPageEngine)
-        #expect(original.pageBars(forGlobalPage: 0) == first)
+        let original = try #require(renderer.engine as? BrowserLayoutPageEngine)
+        #expect(original.pageBarsProvider?(0) == first)
 
         loadText(into: renderer, title: "Replacement source")
-        let replacement = try #require(renderer.engine as? CoreTextPageEngine)
+        let replacement = try #require(renderer.engine as? BrowserLayoutPageEngine)
         #expect(replacement !== original)
-        #expect(replacement.pageBars(forGlobalPage: 0) == first)
+        #expect(replacement.pageBarsProvider?(0) == first)
 
         let updated = bars(title: "Changed style")
         renderer.pageBarsProvider = { _ in updated }
-        #expect(replacement.pageBars(forGlobalPage: 0) == updated)
+        #expect(replacement.pageBarsProvider?(0) == updated)
         renderer.pageBarsProvider = nil
-        #expect(replacement.pageBars(forGlobalPage: 0) == nil)
+        #expect(replacement.pageBarsProvider?(0) == nil)
     }
 
     @Test @MainActor func imageOnlyEPUBPagesPaintBothConfiguredBars() async throws {
@@ -120,10 +120,9 @@ struct EPUBPageBarsLifecycleTests {
     }
 
     @MainActor private func loadText(into renderer: EPUBPageRenderer, title: String) {
-        renderer.loadTXT(text: "A short chapter.", title: title,
-                         bookIdentifier: UUID().uuidString,
-                         renderSize: CGSize(width: 360, height: 800),
-                         settings: EPUBTestFixtures.renderSettings())
+        renderer.loadTXTBook(text: "A short chapter.", title: title,
+                             renderSize: CGSize(width: 360, height: 800),
+                             settings: EPUBTestFixtures.renderSettings())
     }
 
     private func bars(title: String) -> ReaderPageBars {

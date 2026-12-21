@@ -19,10 +19,9 @@ struct ReaderViewportFollowsWindowTests {
     @Test(.timeLimit(.minutes(1))) @MainActor
     func reflowableStartWaitsForTheViewToReportItsSize() async throws {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
+        renderer.loadTXTBook(
             text: "第1章 一\n" + String(repeating: "窗口尺寸測試。", count: 200),
             title: "Viewport",
-            bookIdentifier: UUID().uuidString,
             renderSize: .zero,
             settings: EPUBTestFixtures.renderSettings()
         )
@@ -42,10 +41,9 @@ struct ReaderViewportFollowsWindowTests {
     func layoutRefreshBeforeTheViewHasASizeLeavesTheEngineForTheDeferredStart() async throws {
         let renderer = EPUBPageRenderer()
         let settings = EPUBTestFixtures.renderSettings()
-        renderer.loadTXT(
+        renderer.loadTXTBook(
             text: "第1章 一\n" + String(repeating: "窗口尺寸測試。", count: 200),
             title: "Viewport",
-            bookIdentifier: UUID().uuidString,
             renderSize: .zero,
             settings: settings
         )

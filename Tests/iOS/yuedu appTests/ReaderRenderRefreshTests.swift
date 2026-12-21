@@ -4,6 +4,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 @Suite("Reader render refresh", .serialized)
@@ -56,12 +57,7 @@ struct ReaderRenderRefreshTests {
     @Test("newer layout refresh supersedes older transaction")
     func newerRefreshSupersedesOlderTransaction() async {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(body: "Body"),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: "Body")
         await waitUntilPagedReady(renderer)
 
         let first = Task {
@@ -82,30 +78,26 @@ struct ReaderRenderRefreshTests {
 
         #expect(await first.value == .superseded(transactionID: 1))
         #expect(await second.value == .completed(transactionID: 2))
-        #expect((renderer.engine as? CoreTextPageEngine)?.renderSettings.fontSize == 22)
+        #expect((renderer.engine as? BrowserLayoutPageEngine)?.renderSettings.fontSize == 22)
         #expect(renderer.scrollEngine?.renderSettings.fontSize == 22)
     }
 
     @Test("chapter refresh invalidates shared document once")
     func chapterRefreshInvalidatesSharedDocumentOnce() async {
-        let builder = MutableReaderRefreshBuilder(body: "Body")
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: builder,
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        let book = Self.load(renderer, body: "Body")
         await waitUntilPagedReady(renderer)
-        #expect(builder.buildCount == 1)
+        let readsBefore = book.reads(0)
+        #expect(readsBefore > 0)
 
         // Match ReaderView.submitChapterContentRefresh: content supply is
         // outside the latest-wins visible refresh transaction, so a later
         // chapter notification cannot cancel this chapter's rebuild.
-        builder.body = "Updated body"
+        book.bodies[0] = "Updated body"
         await renderer.engine?.notifyChapterDataChanged(at: 0)
-        #expect(builder.buildCount == 2)
-        #expect(renderer.engine?.chapterText(forSpine: 0) == "Updated body")
+        let readsAfterSupply = book.reads(0)
+        #expect(readsAfterSupply > readsBefore)
+        #expect(renderer.engine?.chapterText(forSpine: 0)?.contains("Updated body") == true)
 
         let task = Task {
             await renderer.refresh(
@@ -125,48 +117,43 @@ struct ReaderRenderRefreshTests {
         )
 
         #expect(await task.value == .completed(transactionID: 1))
-        #expect(builder.buildCount == 2)
-        #expect(renderer.engine?.chapterText(forSpine: 0) == "Updated body")
+        #expect(book.reads(0) == readsAfterSupply, "the refresh read the chapter again")
+        #expect(renderer.engine?.chapterText(forSpine: 0)?.contains("Updated body") == true)
     }
 
     @Test("newer layout refresh rebuilds target while older prepare is in flight")
     func newerRefreshRebuildsTargetDuringOlderPrepare() async {
-        let builder = MutableReaderRefreshBuilder(body: "Body")
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: builder,
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        let book = Self.load(renderer, body: "Body")
         await waitUntilPagedReady(renderer)
-        let engine = renderer.engine as? CoreTextPageEngine
+        let engine = renderer.engine as? BrowserLayoutPageEngine
         let callbackProbe = ReaderRefreshCallbackProbe()
         engine?.onChapterReady = { _ in callbackProbe.chapterReadyCount += 1 }
         engine?.onNavigateToPage = { _ in callbackProbe.navigateCount += 1 }
 
-        builder.gateBuild(fontSize: 19)
+        book.holdNextRead()
         let firstResultProbe = ReaderRefreshResultProbe()
         let first = Task {
             let result = await renderer.refresh(Self.request(fontSize: 19))
             firstResultProbe.result = result
             return result
         }
-        await builder.waitUntilGatedBuildStarts()
+        await book.waitUntilHeldReadStarts()
+        let readsWhileHeld = book.reads(0)
         #expect(renderer.pendingVisibleRefreshCommit == nil)
 
         let second = Task {
             await renderer.refresh(Self.request(fontSize: 22))
         }
-        await builder.waitUntilBuildStarts(fontSize: 22)
+        await waitUntilReads(book, exceed: readsWhileHeld)
         await Task.yield()
         #expect(renderer.activeRefreshPreparationCount == 1)
 
         let firstReturnedBeforeGateRelease = firstResultProbe.result != nil
         #expect(firstResultProbe.result == .superseded(transactionID: 1))
-        #expect(builder.hasPendingGatedBuild)
+        #expect(book.hasHeldRead)
         if !firstReturnedBeforeGateRelease {
-            builder.releaseGatedBuild()
+            book.releaseHeldRead()
         }
 
         let firstResult = await first.value
@@ -180,14 +167,12 @@ struct ReaderRenderRefreshTests {
         let readyCountAfterSecond = callbackProbe.chapterReadyCount
         let navigateCountAfterSecond = callbackProbe.navigateCount
         let pageAfterSecond = engine?.currentPage
-        let wasRelayingAfterSecond = engine?.isRelaying
         let completionCountAfterSecond =
             renderer.refreshPreparationCompletionCount
 
-        if builder.hasPendingGatedBuild {
-            builder.releaseGatedBuild()
+        if book.hasHeldRead {
+            book.releaseHeldRead()
         }
-        await builder.waitUntilGatedBuildReturns()
         while renderer.refreshPreparationCompletionCount
                 == completionCountAfterSecond {
             await Task.yield()
@@ -196,13 +181,12 @@ struct ReaderRenderRefreshTests {
         #expect(firstResult == .superseded(transactionID: 1))
         #expect(secondResult == .completed(transactionID: 2))
         #expect(secondCommit.transactionID == 2)
-        #expect(engine?.layouts[0] != nil)
+        #expect((engine?.totalPages ?? 0) > 0)
         #expect(engine?.renderSettings.fontSize == 22)
+        #expect(Self.pagedLayoutFontSize(renderer) == 22)
         #expect(callbackProbe.chapterReadyCount == readyCountAfterSecond)
         #expect(callbackProbe.navigateCount == navigateCountAfterSecond)
         #expect(engine?.currentPage == pageAfterSecond)
-        #expect(wasRelayingAfterSecond == false)
-        #expect(engine?.isRelaying == false)
         #expect(
             renderer.refreshPreparationCompletionCount
                 == completionCountAfterSecond + 1
@@ -211,16 +195,10 @@ struct ReaderRenderRefreshTests {
 
     @Test("paged appearance does not mark stale content revision applied")
     func pagedAppearancePreservesStaleContentRevision() async {
-        let builder = MutableReaderRefreshBuilder(body: "Old body")
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: builder,
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        let book = Self.load(renderer, body: "Old body")
         await waitUntilPagedReady(renderer)
-        builder.body = "New body"
+        book.bodies[0] = "New body"
 
         let scrollContent = Task {
             await renderer.refresh(
@@ -261,10 +239,7 @@ struct ReaderRenderRefreshTests {
             outcome: .applied
         )
         #expect(await appearance.value == .completed(transactionID: 2))
-        #expect(
-            (renderer.engine as? CoreTextPageEngine)?
-                .layouts[0]?.attributedString.string == "Old body"
-        )
+        #expect(Self.pagedText(renderer).contains("Old body"))
 
         let activation = Task {
             await renderer.refresh(
@@ -279,10 +254,7 @@ struct ReaderRenderRefreshTests {
             renderer,
             after: appearanceCommit.transactionID
         )
-        #expect(
-            (renderer.engine as? CoreTextPageEngine)?
-                .layouts[0]?.attributedString.string == "New body"
-        )
+        #expect(Self.pagedText(renderer).contains("New body"))
         renderer.finishVisibleRefresh(
             transactionID: activationCommit.transactionID,
             outcome: .applied
@@ -293,12 +265,7 @@ struct ReaderRenderRefreshTests {
     @Test("paged appearance does not consume stale layout revision")
     func pagedAppearancePreservesStaleLayoutRevision() async {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(body: "Body"),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: "Body")
         await waitUntilPagedReady(renderer)
         #expect(Self.pagedLayoutFontSize(renderer) == 18)
 
@@ -373,12 +340,7 @@ struct ReaderRenderRefreshTests {
     @Test("fresh scroll mode activation completes without visible commit")
     func freshScrollActivationCompletesImmediately() async {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(body: "Body"),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: "Body")
         await waitUntilPagedReady(renderer)
         let request = Self.request(
             intent: .modeActivation,
@@ -427,12 +389,7 @@ struct ReaderRenderRefreshTests {
     @Test("a superseding refresh keeps an unacknowledged visible commit alive")
     func supersedingRefreshKeepsOutstandingVisibleCommit() async {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(body: "Body"),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: "Body")
         await waitUntilPagedReady(renderer)
 
         let activation = Task {
@@ -479,12 +436,7 @@ struct ReaderRenderRefreshTests {
     @Test("paged host applies a visible refresh commit")
     func pagedHostAppliesVisibleRefreshCommit() async throws {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(body: "Paged host body"),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: "Paged host body")
         await waitUntilPagedReady(renderer)
         let engine = try #require(renderer.engine)
         var currentPage = 0
@@ -558,12 +510,7 @@ struct ReaderRenderRefreshTests {
     @Test("paged host holds a visible refresh until the swipe ends")
     func pagedHostHoldsVisibleRefreshDuringSwipe() async throws {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(body: "Paged host body"),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: "Paged host body")
         await waitUntilPagedReady(renderer)
         let engine = try #require(renderer.engine)
         let coordinator = CoreTextPageEngineView.Coordinator(
@@ -621,14 +568,7 @@ struct ReaderRenderRefreshTests {
     @Test("a refresh held through a completed swipe keeps the page the swipe landed on")
     func heldRefreshKeepsLandedPage() async throws {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(
-                body: String(repeating: "Paged host body sentence. ", count: 400)
-            ),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: String(repeating: "Paged host body sentence. ", count: 400), renderSize: CGSize(width: 320, height: 480))
         await waitUntilPagedReady(renderer)
         let engine = try #require(renderer.engine)
         try #require(engine.totalPages > 2)
@@ -689,14 +629,7 @@ struct ReaderRenderRefreshTests {
     @Test("a write held through overlapping turns waits for the last, and the position is the page left showing")
     func overlappingTurnsSettleOnTheLast() async throws {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(
-                body: String(repeating: "Paged host body sentence. ", count: 400)
-            ),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: String(repeating: "Paged host body sentence. ", count: 400), renderSize: CGSize(width: 320, height: 480))
         await waitUntilPagedReady(renderer)
         let engine = try #require(renderer.engine)
         try #require(engine.totalPages > 3)
@@ -779,12 +712,7 @@ struct ReaderRenderRefreshTests {
     @Test("paged host redraws a theme change only after the swipe ends")
     func pagedHostHoldsThemeChangeDuringSwipe() async throws {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(body: "Paged host body"),
-            bookIdentifier: UUID().uuidString,
-            renderSize: CGSize(width: 320, height: 480),
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: "Paged host body")
         await waitUntilPagedReady(renderer)
         let engine = try #require(renderer.engine)
         let state = PagedHostTheme()
@@ -850,16 +778,9 @@ struct ReaderRenderRefreshTests {
         let portrait = CGSize(width: 320, height: 480)
         let landscape = CGSize(width: 480, height: 320)
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(
-            attributedBuilder: MutableReaderRefreshBuilder(
-                body: String(repeating: "閱讀直排的一段正文，用來排出好幾頁。\n", count: 120)
-            ),
-            bookIdentifier: UUID().uuidString,
-            renderSize: portrait,
-            settings: Self.makeSettings(fontSize: 18)
-        )
+        Self.load(renderer, body: String(repeating: "閱讀直排的一段正文，用來排出好幾頁。\n", count: 120), renderSize: portrait)
         await waitUntilPagedReady(renderer)
-        let engine = renderer.engine as? CoreTextPageEngine
+        let engine = renderer.engine as? BrowserLayoutPageEngine
         let portraitPages = engine?.totalPages ?? 0
         #expect(portraitPages > 1)
 
@@ -871,7 +792,6 @@ struct ReaderRenderRefreshTests {
         #expect(await away.value == .superseded(transactionID: 1))
         #expect(await back.value == .completed(transactionID: 2))
         #expect(engine?.renderSize == portrait)
-        #expect(engine?.layouts[0]?.renderSize == portrait)
         #expect(engine?.totalPages == portraitPages)
     }
 
@@ -940,105 +860,38 @@ struct ReaderRenderRefreshTests {
         )
     }
 
+    /// An online book of one chapter, `body`, opened in `renderer` as the reader opens one.
+    @discardableResult
+    private static func load(_ renderer: EPUBPageRenderer, body: String,
+                             renderSize: CGSize = CGSize(width: 320, height: 480)) -> MutableOnlineBook {
+        let book = MutableOnlineBook(chapterCount: 1, bodies: [0: body])
+        renderer.loadWithProvider(
+            contentProvider: book, chapterSourceHrefs: [nil], bookIdentifier: UUID().uuidString,
+            renderSize: renderSize, settings: makeSettings(fontSize: 18), movesLegacyText: { _, _ in }
+        )
+        return book
+    }
+
+    /// The text of the paged chapter's first page.
+    private static func pagedText(_ renderer: EPUBPageRenderer) -> String {
+        guard let page = renderer.engine?.pageViewController(at: 0) as? BrowserLayoutPageViewController else { return "" }
+        page.loadViewIfNeeded()
+        return page.pageView.displayList.items.compactMap { item -> String? in
+            if case .text(let text) = item { return text.text }
+            return nil
+        }.joined()
+    }
+
+    /// The point size of the body text on the paged chapter's first page.
     private static func pagedLayoutFontSize(
         _ renderer: EPUBPageRenderer
     ) -> CGFloat? {
-        guard let attributedString = (renderer.engine as? CoreTextPageEngine)?
-            .layouts[0]?.attributedString,
-              attributedString.length > 0
-        else { return nil }
-        return (attributedString.attribute(
-            .font,
-            at: 0,
-            effectiveRange: nil
-        ) as? UIFont)?.pointSize
-    }
-}
-
-@MainActor
-private final class MutableReaderRefreshBuilder: @preconcurrency AttributedStringBuilding {
-    let chapterCount = 1
-    var body: String
-    private(set) var buildCount = 0
-    private var gatedFontSize: CGFloat?
-    private var gatedBuildStarted = false
-    private var gatedBuildReturned = false
-    private var gatedBuildContinuation: CheckedContinuation<Void, Never>?
-    private var startedFontSizes: Set<CGFloat> = []
-
-    var hasPendingGatedBuild: Bool {
-        gatedBuildContinuation != nil
-    }
-
-    init(body: String) {
-        self.body = body
-    }
-
-    func chapterTitle(at index: Int) -> String {
-        "Chapter \(index)"
-    }
-
-    func chapterDataSize(at index: Int) async -> Int {
-        body.utf8.count
-    }
-
-    func gateBuild(fontSize: CGFloat) {
-        gatedFontSize = fontSize
-        gatedBuildStarted = false
-        gatedBuildReturned = false
-    }
-
-    func waitUntilGatedBuildStarts() async {
-        while !gatedBuildStarted {
-            await Task.yield()
-        }
-    }
-
-    func waitUntilBuildStarts(fontSize: CGFloat) async {
-        while !startedFontSizes.contains(fontSize) {
-            await Task.yield()
-        }
-    }
-
-    func waitUntilGatedBuildReturns() async {
-        while !gatedBuildReturned {
-            await Task.yield()
-        }
-    }
-
-    func releaseGatedBuild() {
-        gatedBuildContinuation?.resume()
-        gatedBuildContinuation = nil
-        gatedFontSize = nil
-    }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        buildCount += 1
-        startedFontSizes.insert(settings.fontSize)
-        if settings.fontSize == gatedFontSize {
-            gatedBuildStarted = true
-            await withCheckedContinuation { continuation in
-                gatedBuildContinuation = continuation
-            }
-            gatedBuildReturned = true
-        }
-        return AttributedChapterBuildResult(
-            attributedString: NSAttributedString(
-                string: body,
-                attributes: [
-                    .font: UIFont.systemFont(ofSize: settings.fontSize),
-                    .foregroundColor: themeTextColor,
-                ]
-            ),
-            imagePage: nil,
-            pageBackgroundImage: nil,
-            anchorOffsets: [:]
-        )
+        guard let page = renderer.engine?.pageViewController(at: 0) as? BrowserLayoutPageViewController else { return nil }
+        page.loadViewIfNeeded()
+        return page.pageView.displayList.items.compactMap { item -> CGFloat? in
+            if case .text(let text) = item, text.text.contains("ody") { return text.font.pointSize }
+            return nil
+        }.last
     }
 }
 
@@ -1062,6 +915,19 @@ private func waitForVisibleCommit(
         if let commit = renderer.pendingVisibleRefreshCommit,
            commit.transactionID > transactionID {
             return commit
+        }
+        await Task.yield()
+    }
+}
+
+/// Returns once the book's chapter has been read more than `count` times.
+@MainActor
+private func waitUntilReads(_ book: MutableOnlineBook, exceed count: Int) async {
+    let deadline = Date().addingTimeInterval(10)
+    while book.reads(0) <= count {
+        guard Date() < deadline else {
+            Issue.record("the chapter was not read again")
+            return
         }
         await Task.yield()
     }

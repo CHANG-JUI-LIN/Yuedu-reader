@@ -1,4 +1,3 @@
-import CoreText
 import Foundation
 import Testing
 import UIKit
@@ -20,20 +19,22 @@ struct ReaderLiveStyleRefreshTests {
         global.selectedReaderFontPostScript = nil
         // ReaderConfig has already changed, but its debounced persistence has not.
         global.readerFontBold = true
-        let text = "正文 Bold toggle regression"
-        let builder = TXTLazyAttributedStringBuilder(text: text, chapterIndexes: [
-            TXTChapterIndex(index: 0, title: "", contentRange: NSRange(location: 0, length: (text as NSString).length))
-        ])
-        let renderer = try await load(builder, settings: settings(bold: true))
+        let renderer = try await load(EPUBPageRenderer.self, settings: settings(bold: true)) {
+            // One untitled chapter: split as a file, a line starting 正文 is taken for a title.
+            let text = "正文 Bold toggle regression"
+            $0.loadTXTBook(text: text, chapterIndexes: [
+                TXTChapterIndex(index: 0, title: "", contentRange: NSRange(location: 0, length: (text as NSString).length)),
+            ], renderSize: CGSize(width: 320, height: 480), settings: $1)
+        }
         for bold in [false, true, false] {
             try await refresh(renderer, intent: .layout, mode: mode, settings: settings(bold: bold))
-            let content = try content(renderer, mode: mode)
-            let offset = (content.string as NSString).range(of: "Bold").location
-            #expect(offset != NSNotFound)
-            let font = try #require(content.attribute(.font, at: offset, effectiveRange: nil) as? UIFont)
-            #expect(font.fontDescriptor.symbolicTraits.contains(.traitBold) == bold)
+            let text = try #require(content(renderer, mode: mode).compactMap { item -> DisplayTextItem? in
+                if case .text(let text) = item, text.text.contains("Bold") { return text }
+                return nil
+            }.first)
+            #expect(text.font.fontDescriptor.symbolicTraits.contains(.traitBold) == bold)
             if !bold {
-                #expect(content.attribute(.strokeWidth, at: offset, effectiveRange: nil) == nil)
+                #expect(text.attributedText.attribute(.strokeWidth, at: 0, effectiveRange: nil) == nil)
             }
         }
     }
@@ -52,7 +53,13 @@ struct ReaderLiveStyleRefreshTests {
         global.commentBubbleFollowsSourceSVG = false
         global.commentBubblePresetMode = .square
         global.commentBubbleScale = 1
-        let renderer = try await load(LiveCommentBadgeBuilder(), settings: settings())
+        let review = ReaderHTMLUtilities.rewriteReviewComments(
+            #"<comment count="12" onClick="java.startBrowser('https://example.com/r?p=12','段评')"/>"#)
+        let book = MutableOnlineBook(chapterCount: 1, bodies: [0: "<p>正文\(review)</p>"], html: true)
+        let renderer = try await load(EPUBPageRenderer.self, settings: settings()) {
+            $0.loadWithProvider(contentProvider: book, chapterSourceHrefs: [nil], bookIdentifier: UUID().uuidString,
+                                renderSize: CGSize(width: 320, height: 480), settings: $1, movesLegacyText: { _, _ in })
+        }
         let originalWidth = try badgeWidth(content(renderer, mode: .paged))
         let otherMode: ReaderDisplayMode = mode == .paged ? .scroll : .paged
 
@@ -76,10 +83,11 @@ struct ReaderLiveStyleRefreshTests {
         )
     }
 
-    private func load(_ builder: any AttributedStringBuilding, settings: ReaderRenderSettings) async throws -> EPUBPageRenderer {
+    /// A renderer `open` opens a book in, once its first layout is ready.
+    private func load(_: EPUBPageRenderer.Type, settings: ReaderRenderSettings,
+                      open: (EPUBPageRenderer, ReaderRenderSettings) -> Void) async throws -> EPUBPageRenderer {
         let renderer = EPUBPageRenderer()
-        renderer.loadTXT(attributedBuilder: builder, bookIdentifier: UUID().uuidString,
-                         renderSize: CGSize(width: 320, height: 480), settings: settings)
+        open(renderer, settings)
         let deadline = Date().addingTimeInterval(10)
         while !renderer.isCoreTextReady && Date() < deadline { await Task.yield() }
         try #require(renderer.isCoreTextReady)
@@ -108,41 +116,24 @@ struct ReaderLiveStyleRefreshTests {
         #expect(await task.value.isCompleted)
     }
 
-    private func content(_ renderer: EPUBPageRenderer, mode: ReaderDisplayMode) throws -> NSAttributedString {
+    /// What the chapter lays out in `mode`: the first page, or the scroll chapter.
+    private func content(_ renderer: EPUBPageRenderer, mode: ReaderDisplayMode) throws -> [DisplayItem] {
         switch mode {
         case .paged:
-            return try #require((renderer.engine as? CoreTextPageEngine)?.layouts[0]?.attributedString)
+            let page = try #require(renderer.engine?.pageViewController(at: 0) as? BrowserLayoutPageViewController)
+            page.loadViewIfNeeded()
+            return page.pageView.displayList.items
         case .scroll:
-            return try #require(renderer.scrollEngine?.chunks.first?.attributedString)
+            let chapter = try #require(renderer.scrollEngine?.browserChapter(at: 0), "the browser engine lays the chapter out")
+            return chapter.document.displayList.items
         }
     }
 
-    private func badgeWidth(_ content: NSAttributedString) throws -> CGFloat {
-        var width: CGFloat?
-        content.enumerateAttribute(NSAttributedString.Key(kCTRunDelegateAttributeName as String),
-                                   in: NSRange(location: 0, length: content.length)) { value, _, stop in
-            guard let value else { return }
-            let info = Unmanaged<ImageRunInfo>.fromOpaque(CTRunDelegateGetRefCon(value as! CTRunDelegate)).takeUnretainedValue()
-            width = info.image?.size.width
-            stop.pointee = true
-        }
-        return try #require(width)
-    }
-}
-
-private struct LiveCommentBadgeBuilder: AttributedStringBuilding {
-    let chapterCount = 1
-    func chapterTitle(at index: Int) -> String { "" }
-    func chapterDataSize(at index: Int) async -> Int { 128 }
-    func buildChapter(at index: Int, settings: ReaderRenderSettings,
-                      themeTextColor: UIColor, themeBackgroundColor: UIColor) async throws -> AttributedChapterBuildResult {
-        let renderer = NodeAttributedStringRenderer(config: .init(
-            from: settings, textColor: themeTextColor, renderWidth: 320
-        ))
-        let content = await renderer.render([
-            .paragraph([.text("正文"), .commentBadge(count: "12", reviewURL: "ydreview://test", title: "")], style: .body)
-        ])
-        return AttributedChapterBuildResult(attributedString: content, imagePage: nil,
-                                           pageBackgroundImage: nil, anchorOffsets: [:])
+    /// How wide the chapter's comment bubble is drawn.
+    private func badgeWidth(_ content: [DisplayItem]) throws -> CGFloat {
+        try #require(content.compactMap { item -> CGFloat? in
+            if case .image(let image) = item, image.source.contains("bubble") { return image.rect.rawValue.width }
+            return nil
+        }.first)
     }
 }
