@@ -135,7 +135,7 @@ final class BrowserTextInteractionController: NSObject, @preconcurrency UIEditMe
             return false
         }
         var layers: [LayerKey: [CGRect]] = [:]
-        var markers: [CoreTextAnnotationRenderer.NoteMarker] = []
+        var markers: [AnnotationRenderer.NoteMarker] = []
         for annotation in annotations where annotation.spineIndex == spineIndex {
             let rects = BrowserTextGeometry.rects(in: page.displayList, range: annotation.range)
             guard !rects.isEmpty else { continue }

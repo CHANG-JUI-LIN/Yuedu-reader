@@ -5,7 +5,7 @@
   "scripts/fidelity/measure.sh": "abb32e21c0812a4cae4da96613e982472789b83be215cbdf7a55f3896da2c3d0",
   "scripts/fidelity/corpus.json": "8d92ca52ce18bd968cf438a56b812bce5e03c3b9b322a6573c9bf606a224e03c",
   "scripts/fidelity/test_fidelity.py": "755c421bd5d75a74e82415e3c09bb4e7b9d927281a0d919ab90785ff2e735917",
-  "Tests/iOS/yuedu appTests/RenderFidelityOracleTests.swift": "9207da2c2837ccd58ee256944abfbd8a8b656aedc47b3c86602d74efd7729e99",
+  "Tests/iOS/yuedu appTests/RenderFidelityOracleTests.swift": "e0a8db6ab188e2e14d986131c725108927ce9e8b9f467364b174e51315927c33",
   "docs/browser-layout/fidelity-loop/ORACLE.md": "ad7c2d3a39aaccbd791e5050c9aa2729937eb8492ccc0a7e487c783207c50b42",
   "docs/browser-layout/fidelity-loop/GOAL.md": "524ff549d32e0b01c16254433e17572c51638d6903125777f16c3c5db5928856"
  }

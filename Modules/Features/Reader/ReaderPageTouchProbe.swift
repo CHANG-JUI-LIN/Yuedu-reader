@@ -21,7 +21,7 @@ import UIKit
 /// text is in it. The whole line reaches 診斷與回報's export; Console cuts os_log lines past
 /// about 1 KB, so read it there, not in Console.
 ///
-/// Delete this file, and its call sites in `CoreTextCollectionScrollViewController` (the
+/// Delete this file, and its call sites in `ReaderScrollViewController` (the
 /// `pageTouchProbe` property and what touches it), once FB-173's cause is found and fixed.
 @MainActor
 final class ReaderPageTouchProbe: UIGestureRecognizer {

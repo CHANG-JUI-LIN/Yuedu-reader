@@ -4,7 +4,7 @@ import UIKit
 
 /// The reader's renderer for every reflowable book (EPUB, TXT, Markdown, online): a resource
 /// adapter and the YueduCoreText package through `BrowserLayoutPageEngine` for pagination, and a
-/// `CoreTextScrollEngine` on it for continuous scrolling. Fixed-layout EPUB has its own route.
+/// `ReaderScrollEngine` on it for continuous scrolling. Fixed-layout EPUB has its own route.
 @MainActor
 final class EPUBPageRenderer: ObservableObject {
 
@@ -86,7 +86,7 @@ final class EPUBPageRenderer: ObservableObject {
     var loadedTXTChapters: TXTBookChapters? { (legacyTextSource as? TXTBrowserLayoutResourceAdapter)?.chapters }
 
     /// Scroll mode's host data, made on each load's browser engine (alongside it, never instead).
-    @Published private(set) var scrollEngine: CoreTextScrollEngine? {
+    @Published private(set) var scrollEngine: ReaderScrollEngine? {
         didSet {
             // Bridge the nested engine's isReady into a property the view observes
             // directly, so the scroll body can gate on a ready engine without a
@@ -176,7 +176,7 @@ final class EPUBPageRenderer: ObservableObject {
         let revisions: RefreshRevisionSnapshot
         let applied: RefreshAppliedRevisionSnapshot
         let engine: (any PageRenderingProvider)?
-        let scrollEngine: CoreTextScrollEngine?
+        let scrollEngine: ReaderScrollEngine?
 
         func run() async -> RefreshPreparationResult {
             switch request.mode {
@@ -557,7 +557,7 @@ final class EPUBPageRenderer: ObservableObject {
         browserEngine.onBrowserChapterText = onBrowserChapterText
         self.engine = browserEngine
         browserEngine.usesViewportScrolling = continuousScrolling && !settings.writingMode.isVertical
-        let scrollEngine = CoreTextScrollEngine(pages: browserEngine, renderSettings: settings)
+        let scrollEngine = ReaderScrollEngine(pages: browserEngine, renderSettings: settings)
         scrollEngine.writingModes = resolved?.modes
         self.scrollEngine = scrollEngine
         isCoreTextReady = false
@@ -667,7 +667,7 @@ final class EPUBPageRenderer: ObservableObject {
         browserEngine.onBrowserChapterText = onBrowserChapterText
         self.engine = browserEngine
         browserEngine.usesViewportScrolling = continuousScrolling && !settings.writingMode.isVertical
-        self.scrollEngine = CoreTextScrollEngine(pages: browserEngine, renderSettings: settings)
+        self.scrollEngine = ReaderScrollEngine(pages: browserEngine, renderSettings: settings)
         isCoreTextReady = false
 
         let effectiveSize = renderSize.width > 0 ? renderSize : lastViewportSize
@@ -720,7 +720,7 @@ final class EPUBPageRenderer: ObservableObject {
         browserEngine.onBrowserChapterText = onBrowserChapterText
         self.engine = browserEngine
         browserEngine.usesViewportScrolling = continuousScrolling && !settings.writingMode.isVertical
-        self.scrollEngine = CoreTextScrollEngine(pages: browserEngine, renderSettings: settings)
+        self.scrollEngine = ReaderScrollEngine(pages: browserEngine, renderSettings: settings)
         isCoreTextReady = false
 
         let effectiveSize = renderSize.width > 0 ? renderSize : lastViewportSize

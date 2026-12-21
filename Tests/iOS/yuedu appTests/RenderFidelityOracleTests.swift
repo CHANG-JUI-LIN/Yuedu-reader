@@ -207,7 +207,7 @@ private enum FidelityProfile {
 
     /// What the scroll host lays a chapter out in: the screen between the side
     /// margins at its full height or, in vertical writing, the full width at the
-    /// height between the margins (`CoreTextCollectionScrollViewController`).
+    /// height between the margins (`ReaderScrollViewController`).
     static func viewport(vertical: Bool) -> CGSize {
         vertical ? CGSize(width: screen.width, height: screen.height - 2 * margin)
                  : CGSize(width: screen.width - 2 * margin, height: screen.height)
@@ -474,7 +474,7 @@ private enum FidelityEngineCapture {
         defer { auto.cancelPendingWork() }
         auto.usesViewportScrolling = true
         await auto.start(renderSize: screen, bookId: UUID().uuidString)
-        let scroll = CoreTextScrollEngine(pages: auto, renderSettings: settings)
+        let scroll = ReaderScrollEngine(pages: auto, renderSettings: settings)
         // As the scroll host calls it: `contentWidth` is the extent along a line.
         await scroll.start(initialChapter: identity.spine,
                            contentWidth: vertical ? viewport.height : viewport.width,

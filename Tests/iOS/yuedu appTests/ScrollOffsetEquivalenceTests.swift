@@ -2,7 +2,7 @@ import Testing
 import UIKit
 @testable import yuedu_app
 
-/// Pins the clamping that `CoreTextCollectionScrollViewController.setScrollOffset` applies, now
+/// Pins the clamping that `ReaderScrollViewController.setScrollOffset` applies, now
 /// that every offset write goes through one place.
 ///
 /// It also records a negative result worth keeping: replacing `scrollToItem(at:at:.top)` with

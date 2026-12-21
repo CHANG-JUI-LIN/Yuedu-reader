@@ -19,13 +19,13 @@ struct ReaderScrollPresentationTests {
         let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: UUID().uuidString)
-        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         let displayedEngine: any PagedReaderEngine = browser
         // Start in chapter one: its text and geometry belong to the scroll
         // engine, independently of the paged engine still showing chapter zero.
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: true)
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         controller.setInitialBarInsets(.init(topBand: 60, bottomBand: 50, topMargin: 20, bottomMargin: 20))
         controller.setInitialPosition(chapter: 1, charOffset: 0)

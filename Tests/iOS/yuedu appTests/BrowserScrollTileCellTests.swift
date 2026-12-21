@@ -243,7 +243,7 @@ struct BrowserScrollTileCellTests {
         #expect(abs(Int(Self.centrePixel(of: wash).alpha) - 71) <= 1, "0.28 of the chosen red")
 
         settings.ttsHighlightBoxEnabled = true
-        settings.ttsHighlightBoxStyleRaw = CoreTextDialogueBox.Style.solid.rawValue
+        settings.ttsHighlightBoxStyleRaw = ReaderHighlightBox.Style.solid.rawValue
         settings.ttsHighlightBoxColorHex = 0x336699
         cell.applyPlaybackHighlight(ReaderPlaybackHighlight(text: "甲乙丙丁"))
         #expect(cell.interactiveView.playbackWash?.style.box?.style == .solid)

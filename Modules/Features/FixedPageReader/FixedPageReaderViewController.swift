@@ -143,7 +143,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         // SwiftUI loads this view while it builds FixedPageReaderView, which observes
         // `state`: writing it here is publishing from within that view update. The
         // book's first state goes in on the next main-queue turn, once the update is
-        // over — the same deferral CoreTextScrollHostView gives its refresh ack.
+        // over — the same deferral ReaderScrollHostView gives its refresh ack.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.state.fixedPageReaderConfiguration = self.fixedPageReaderConfiguration

@@ -23,9 +23,9 @@ struct ReaderScrollLayoutTests {
 
     private final class Source: NSObject, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
         var extents: [CGFloat]
-        let axis: CoreTextScrollAxis
+        let axis: ReaderScrollAxis
 
-        init(extents: [CGFloat], axis: CoreTextScrollAxis) {
+        init(extents: [CGFloat], axis: ReaderScrollAxis) {
             self.extents = extents
             self.axis = axis
         }
@@ -82,7 +82,7 @@ struct ReaderScrollLayoutTests {
 
     /// The production flow-layout configuration, verbatim.
     private static func makeFlowCollectionView(
-        axis: CoreTextScrollAxis,
+        axis: ReaderScrollAxis,
         source: Source
     ) -> UICollectionView {
         let layout = UICollectionViewFlowLayout()
@@ -98,7 +98,7 @@ struct ReaderScrollLayoutTests {
     }
 
     private static func makeReaderCollectionView(
-        axis: CoreTextScrollAxis,
+        axis: ReaderScrollAxis,
         source: Source
     ) -> UICollectionView {
         let layout = ReaderScrollLayout()
@@ -112,7 +112,7 @@ struct ReaderScrollLayoutTests {
         return view
     }
 
-    private static func assertEquivalent(axis: CoreTextScrollAxis) throws {
+    private static func assertEquivalent(axis: ReaderScrollAxis) throws {
         let flowSource = Source(extents: extents, axis: axis)
         let readerSource = Source(extents: extents, axis: axis)
         let flow = makeFlowCollectionView(axis: axis, source: flowSource)

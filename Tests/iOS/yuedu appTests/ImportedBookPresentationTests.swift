@@ -138,7 +138,7 @@ struct CoversFullScreenTests {
         defer { window.isHidden = true; window.rootViewController = nil }
         await log.update { window.makeKeyAndVisible() }
         let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
-        let preview = CoreTextImagePreviewController(
+        let preview = ReaderImagePreviewController(
             attachment: .init(rect: CGRect(x: 0, y: 0, width: 4, height: 4), image: image, opacity: 1)
         )
         await withCheckedContinuation { continuation in

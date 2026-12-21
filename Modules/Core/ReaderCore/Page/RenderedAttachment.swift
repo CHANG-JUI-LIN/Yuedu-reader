@@ -9,7 +9,7 @@ struct ImageLinkRegion: Sendable {
 }
 
 /// A picture laid out on a page: where it is drawn, what it links to, and whether it opens
-/// in the picture viewer (`CoreTextImagePreviewController`).
+/// in the picture viewer (`ReaderImagePreviewController`).
 struct RenderedAttachment {
     struct LinkTarget {
         let href: String

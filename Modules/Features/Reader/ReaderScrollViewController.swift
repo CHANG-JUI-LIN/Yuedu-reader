@@ -7,14 +7,14 @@ import UIKit
 
 /// UICollectionView-backed continuous reader.
 /// Horizontal books scroll vertically; vertical-rl books scroll horizontally right-to-left.
-final class CoreTextCollectionScrollViewController: UIViewController, UIGestureRecognizerDelegate {
+final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDelegate {
 
     private static let emptyCellIdentifier = "ReaderScrollEmptyCell"
     static let chapterGap: CGFloat = 24
     static let verticalRTLChapterGap: CGFloat = 72
 
-    private let engine: CoreTextScrollEngine
-    private(set) var scrollAxis: CoreTextScrollAxis
+    private let engine: ReaderScrollEngine
+    private(set) var scrollAxis: ReaderScrollAxis
     /// The page's left and right margins on screen, safe area included. They differ where the
     /// window's safe area does: a folded iPhone Duo has its status bar down the right side only.
     private var sideInsets: ReaderSideInsets
@@ -32,7 +32,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
     var onUserScrollBegan: (() -> Void)?
     var onInternalLinkTap: ((String) -> Void)?
     /// The reader scrolled past the segment on screen into a chapter of another writing mode
-    /// (`CoreTextScrollEngine.segmentBoundary`). The reader goes there the way 目錄 does.
+    /// (`ReaderScrollEngine.segmentBoundary`). The reader goes there the way 目錄 does.
     var onSegmentBoundary: ((Int) -> Void)?
     private(set) var lastAppliedRefreshTransactionID: UInt64 = 0
 
@@ -229,8 +229,8 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
     }()
 
     init(
-        engine: CoreTextScrollEngine,
-        axis: CoreTextScrollAxis,
+        engine: ReaderScrollEngine,
+        axis: ReaderScrollAxis,
         sideInsets: ReaderSideInsets,
         verticalInset: CGFloat,
         backgroundColor: UIColor
@@ -244,7 +244,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
         if axis == .vertical {
             layout = ReaderScrollLayout()
         } else {
-            let flow = CoreTextScrollFlowLayout()
+            let flow = ReaderScrollFlowLayout()
             flow.scrollDirection = axis.collectionScrollDirection
             flow.minimumLineSpacing = 0
             flow.minimumInteritemSpacing = 0
@@ -268,7 +268,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
 
     /// A segment shorter than the screen (the table of contents a conversion appends) must still move
     /// under a drag, or nothing could scroll out of it into the next segment.
-    private func applyBounce(for axis: CoreTextScrollAxis) {
+    private func applyBounce(for axis: ReaderScrollAxis) {
         collectionView.alwaysBounceVertical = axis == .vertical
         collectionView.alwaysBounceHorizontal = axis == .horizontalRTL
     }
@@ -461,7 +461,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
     }
 
     func update(
-        axis: CoreTextScrollAxis,
+        axis: ReaderScrollAxis,
         sides: ReaderSideInsets,
         vertical: CGFloat,
         bottomMargin: CGFloat = 0,
@@ -502,7 +502,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
                 }
                 layout = vertical
             } else {
-                let flow = CoreTextScrollFlowLayout()
+                let flow = ReaderScrollFlowLayout()
                 flow.scrollDirection = axis.collectionScrollDirection
                 flow.minimumLineSpacing = 0
                 flow.minimumInteritemSpacing = 0
@@ -710,7 +710,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
     }
 
     /// The other size the engine lays a chapter out by: in vertical writing its tiles are one
-    /// screen wide (`CoreTextScrollEngine.loadChapter`), so a new width lays it out again.
+    /// screen wide (`ReaderScrollEngine.loadChapter`), so a new width lays it out again.
     private var currentTileExtent: CGFloat {
         scrollAxis == .horizontalRTL ? currentViewportExtent : 0
     }
@@ -830,7 +830,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
         }
     }
 
-    private func handle(event: CoreTextScrollEngine.Event) {
+    private func handle(event: ReaderScrollEngine.Event) {
         switch event {
         case .reset(let restorePosition):
             fragmentHost.reset()
@@ -1651,7 +1651,7 @@ final class CoreTextCollectionScrollViewController: UIViewController, UIGestureR
     }
 }
 
-extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+extension ReaderScrollViewController: UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         displayedCount
@@ -1691,7 +1691,7 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
                 let attachment = RenderedAttachment(rect: item.rect.rawValue, image: image,
                     opacity: 1, sourceHref: item.source, alt: item.alt, linkHref: item.linkTarget,
                     originalSize: image.size)
-                let preview = CoreTextImagePreviewController(attachment: attachment, pageColor: view.backgroundColor)
+                let preview = ReaderImagePreviewController(attachment: attachment, pageColor: view.backgroundColor)
                 present(preview, animated: true)
             }
             cell.configure(tile: tile, horizontalInset: sideInsets.left, leadingSpacing: chapterGap(for: indexPath.item), verticalInset: verticalInset,
@@ -1974,6 +1974,6 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
 }
 
 
-private final class CoreTextScrollFlowLayout: UICollectionViewFlowLayout {
+private final class ReaderScrollFlowLayout: UICollectionViewFlowLayout {
     override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
 }

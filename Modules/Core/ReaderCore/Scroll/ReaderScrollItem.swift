@@ -39,7 +39,7 @@ enum ReaderScrollItem: ScrollFragmentMeasuring {
         }
     }
     /// The text the row draws. A placeholder's is its title and message, never the chapter's:
-    /// `CoreTextScrollEngine.chapterText(forSpine:)` reads no placeholder.
+    /// `ReaderScrollEngine.chapterText(forSpine:)` reads no placeholder.
     var attributedString: NSAttributedString {
         switch self {
         case .browser(let t): t.chapter.attributedString

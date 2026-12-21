@@ -19,8 +19,8 @@ struct ReaderStatusBarTapTests {
         #expect(Self.scrollViewsTakingStatusBarTaps(in: reader.view) == [])
     }
 
-    @Test(arguments: [CoreTextScrollAxis.vertical, .horizontalRTL])
-    func aScrollingBookIgnoresAStatusBarTap(axis: CoreTextScrollAxis) async {
+    @Test(arguments: [ReaderScrollAxis.vertical, .horizontalRTL])
+    func aScrollingBookIgnoresAStatusBarTap(axis: ReaderScrollAxis) async {
         let settings = ReaderRenderSettings(
             theme: "test",
             textColor: .black,
@@ -41,7 +41,7 @@ struct ReaderStatusBarTapTests {
         ])
         let (engine, browser) = await ScrollTestSupport.engines(resource, settings: settings)
         defer { browser.cancelPendingWork() }
-        let reader = CoreTextCollectionScrollViewController(
+        let reader = ReaderScrollViewController(
             engine: engine,
             axis: axis,
             sideInsets: .init(left: 12, right: 12),

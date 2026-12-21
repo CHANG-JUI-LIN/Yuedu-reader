@@ -17,7 +17,7 @@ struct ScrollProgress {
 /// placeholder row for a chapter without its content (`ScrollChapterPlaceholder`).
 /// Operates alongside the page-oriented engine without interfering with it.
 @MainActor
-final class CoreTextScrollEngine: ObservableObject, ScrollReaderEngine {
+final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
 
     // MARK: - Published
 
@@ -272,7 +272,7 @@ final class CoreTextScrollEngine: ObservableObject, ScrollReaderEngine {
         let generation = resliceGeneration
         let resolvedViewportExtent = viewportExtent ?? self.viewportExtent
 
-        let replacement = CoreTextScrollEngine(pages: pages, renderSettings: renderSettings)
+        let replacement = ReaderScrollEngine(pages: pages, renderSettings: renderSettings)
         replacement.writingModes = writingModes
         replacement.onChapterContentRequired = onChapterContentRequired
         await replacement.start(

@@ -1,6 +1,6 @@
 import UIKit
 
-/// Draws the "對話底色框" background box behind quoted dialogue.
+/// Draws 朗讀底色框, the box the spoken sentence is shown in (`ReaderPlaybackWashView`).
 ///
 /// Two styles (`Style`), chosen in reader settings and shared by both writing modes:
 /// - `.solid` — the base color as an opaque, lightly-rounded block.
@@ -8,9 +8,9 @@ import UIKit
 ///   base color (matching a shared reference: `linear-gradient(90deg, base@45%, lighter@35%)`,
 ///   `border-radius: 999px`). Because it's translucent, page background / textures show through.
 ///
-/// This painter is now retained for the TTS interaction overlay. Reading-content backgrounds use
-/// `RegexHighlightDecorationRenderer`, which supports the same rules in both writing modes.
-enum CoreTextDialogueBox {
+/// Boxes in the reading content itself (dialogue, regex rules) are drawn by
+/// `RegexHighlightDecorationRenderer`.
+enum ReaderHighlightBox {
 
     enum Style: Int {
         case solid = 0

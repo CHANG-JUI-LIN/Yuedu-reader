@@ -76,7 +76,7 @@ final class ScrollChapterPlaceholderCell: UICollectionViewCell {
 }
 
 @MainActor
-private func placeholderPreviewCell(_ kind: CoreTextScrollEngine.ChapterPlaceholder) -> ScrollChapterPlaceholderCell {
+private func placeholderPreviewCell(_ kind: ReaderScrollEngine.ChapterPlaceholder) -> ScrollChapterPlaceholderCell {
     let settings = ReaderRenderSettings(theme: "paper", textColor: .black, backgroundColor: .white,
         fontSize: 18, lineHeightMultiple: 1.5, lineSpacing: 0, paragraphSpacing: 6, letterSpacing: 0,
         marginH: 20, marginV: 20, footerHeight: 0, contentInsets: .zero)

@@ -61,7 +61,7 @@ final class ReaderPositionSentry {
     /// Every one of these ends by calling `applyReadingPositionIfPossible(force:)` —
     /// the contract is that the reader is *put back* where they belong rather than the
     /// app working out how far the content moved and compensating
-    /// (`CoreTextCollectionScrollViewController`). So the cause is only ever a label for
+    /// (`ReaderScrollViewController`). So the cause is only ever a label for
     /// the report; none of them is allowed to move the reader.
     enum ScrollGeometryCause: String {
         /// A chapter arrived and its chunks were spliced in.

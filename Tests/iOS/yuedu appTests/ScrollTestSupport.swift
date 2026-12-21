@@ -12,11 +12,11 @@ enum ScrollTestSupport {
     /// renderer pairs them: horizontal scrolling lays chapters out by viewport.
     static func engines(_ resource: any BrowserLayoutResourceProviding, settings: ReaderRenderSettings,
                         renderSize: CGSize = CGSize(width: 320, height: 480))
-        async -> (scroll: CoreTextScrollEngine, browser: BrowserLayoutPageEngine) {
+        async -> (scroll: ReaderScrollEngine, browser: BrowserLayoutPageEngine) {
         let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = !settings.writingMode.isVertical
         await browser.start(renderSize: renderSize, bookId: UUID().uuidString)
-        let scroll = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
         return (scroll, browser)
     }
 
@@ -29,12 +29,12 @@ enum ScrollTestSupport {
     }
 
     /// The text of every chapter laid out in `engine`, in chapter order; placeholders have none.
-    static func renderedText(in engine: CoreTextScrollEngine) -> String {
+    static func renderedText(in engine: ReaderScrollEngine) -> String {
         engine.chapterRanges.keys.sorted().compactMap { engine.chapterText(forSpine: $0) }.joined(separator: "\n")
     }
 
     /// What a chapter's placeholder rows say: its title and its message.
-    static func placeholderText(in engine: CoreTextScrollEngine, chapter: Int) -> String? {
+    static func placeholderText(in engine: ReaderScrollEngine, chapter: Int) -> String? {
         guard engine.placeholder(ofChapter: chapter) != nil, let range = engine.chapterRanges[chapter] else { return nil }
         return engine.chunks[range].map(\.attributedString.string).joined()
     }

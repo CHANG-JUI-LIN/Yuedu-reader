@@ -1,6 +1,6 @@
 import UIKit
 
-enum CoreTextScrollAxis: Equatable {
+enum ReaderScrollAxis: Equatable {
     case vertical
     case horizontalRTL
 
@@ -18,7 +18,7 @@ enum CoreTextScrollAxis: Equatable {
         }
     }
 
-    /// Used by the reader: `CoreTextCollectionScrollViewController` is on flow layout. The swap to
+    /// Used by the reader: `ReaderScrollViewController` is on flow layout. The swap to
     /// `ReaderScrollLayout` was reverted, so an earlier version of this comment claiming otherwise
     /// was wrong. `ReaderScrollLayoutTests` also reads it, to stand a real flow layout next to the
     /// custom one and assert their geometry matches.

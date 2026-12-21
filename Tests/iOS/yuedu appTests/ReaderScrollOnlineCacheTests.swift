@@ -10,7 +10,7 @@ import UIKit
 /// 載入中 placeholder and takes its slot when it arrives, a chapter that cannot be read stands on
 /// a failure block, and a late or cancelled load never installs obsolete content.
 @MainActor
-struct CoreTextScrollOnlineCacheTests {
+struct ReaderScrollOnlineCacheTests {
     private func resource(_ bodies: [Int: String], count: Int) -> MockBrowserLayoutResource {
         let resource = MockBrowserLayoutResource(chapters: (0..<count).map {
             ScrollTestSupport.chapter("Chapter \($0)", [bodies[$0] ?? ""])
@@ -120,7 +120,7 @@ struct CoreTextScrollOnlineCacheTests {
         #expect(requestedChapters.contains(0))
         // An uncached chapter stands up a 載入中 placeholder *in chapter order* — so chapter 0 is
         // the first row instead of being appended below chapter 1
-        // (`CoreTextScrollEngine.insertionIndex(forChapter:)`).
+        // (`ReaderScrollEngine.insertionIndex(forChapter:)`).
         #expect(engine.chapterRanges[0] != nil)
         #expect(engine.chunks.first?.chapterIndex == 0)
 

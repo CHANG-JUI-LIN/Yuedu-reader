@@ -9,7 +9,7 @@ import YueduCoreText
 /// Immutable once made.
 final class ScrollChapterPlaceholder {
     let chapterIndex: Int
-    let kind: CoreTextScrollEngine.ChapterPlaceholder
+    let kind: ReaderScrollEngine.ChapterPlaceholder
     let writingMode: ReaderWritingMode
     /// The row's text, as drawn.
     let text: NSAttributedString
@@ -19,7 +19,7 @@ final class ScrollChapterPlaceholder {
     let accessibilityLabel: String
     private let frame: CTFrame
 
-    init(chapterIndex: Int, kind: CoreTextScrollEngine.ChapterPlaceholder, title: String,
+    init(chapterIndex: Int, kind: ReaderScrollEngine.ChapterPlaceholder, title: String,
          settings: ReaderRenderSettings, contentWidth: CGFloat) {
         self.chapterIndex = chapterIndex
         self.kind = kind

@@ -20,7 +20,7 @@ extension ReaderView {
                 }
         } else if let scrollEngine = epubRenderer.scrollEngine {
             let initialPos = computeScrollInitialPosition()
-            CoreTextScrollHostView(
+            ReaderScrollHostView(
                 engine: scrollEngine,
                 axis: scrollAxis,
                 sideInsets: effectivePageMargins,
@@ -95,7 +95,7 @@ extension ReaderView {
                         }
                         return
                     }
-                    // Footnotes never reach here: `CoreTextCollectionScrollViewController`
+                    // Footnotes never reach here: `ReaderScrollViewController`
                     // intercepts them at the tap and presents the anchored popover,
                     // where the marker's rect is known.
                     Task {
@@ -179,7 +179,7 @@ extension ReaderView {
         epubRenderer.scrollSegmentMode ?? bookDirection.principalMode
     }
 
-    var scrollAxis: CoreTextScrollAxis {
+    var scrollAxis: ReaderScrollAxis {
         scrollWritingMode.isVertical ? .horizontalRTL : .vertical
     }
 

@@ -13,7 +13,7 @@ struct ContinuousScrollGestureFixture: UIViewControllerRepresentable {
         private let status = UILabel()
         private let usesTXT = ProcessInfo.processInfo.arguments.contains("-continuous-scroll-txt-test")
         private lazy var resource = Resource(txt: usesTXT)
-        private var reader: CoreTextCollectionScrollViewController?
+        private var reader: ReaderScrollViewController?
         private var started = false
 
         override func viewDidLoad() {
@@ -43,13 +43,13 @@ struct ContinuousScrollGestureFixture: UIViewControllerRepresentable {
             let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
             browser.usesViewportScrolling = true
             await browser.start(renderSize: size, bookId: "viewport-gesture-fixture")
-            let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+            let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
             await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                                viewportExtent: size.height, loadAdjacentChapters: false)
             guard let offset = usesTXT ? 500 : engine.browserChapter(at: 1)?.facts?.anchorOffsets["p30"] else {
                 status.text = "fixture failed"; return
             }
-            let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+            let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
                 sideInsets: .init(left: 12, right: 12), verticalInset: 12, backgroundColor: .white)
             controller.setInitialPosition(chapter: 1, charOffset: offset)
             if usesTXT {

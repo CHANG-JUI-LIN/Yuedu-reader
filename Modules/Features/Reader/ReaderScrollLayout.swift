@@ -33,7 +33,7 @@ final class ReaderScrollLayout: UICollectionViewLayout {
     private var contentSize: CGSize = .zero
     private var isPrepared = false
 
-    /// Mirrors `CoreTextScrollFlowLayout`, which set this so vertical-RTL reading flips with the
+    /// Mirrors `ReaderScrollFlowLayout`, which set this so vertical-RTL reading flips with the
     /// collection view's semantic content attribute instead of being mirrored by hand.
     override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
 
@@ -89,7 +89,7 @@ final class ReaderScrollLayout: UICollectionViewLayout {
     /// Device pixels per point of the window the reader is in. `displayScale` is 0 in an
     /// unspecified trait environment (a view that has never been in a window): there is no pixel
     /// grid to snap to yet, and the scroll view controller lays the items out again when the
-    /// scale arrives (`CoreTextCollectionScrollViewController`, `UITraitDisplayScale`).
+    /// scale arrives (`ReaderScrollViewController`, `UITraitDisplayScale`).
     private func pixelScale(for collectionView: UICollectionView) -> CGFloat? {
         let traitScale = collectionView.traitCollection.displayScale
         return traitScale > 0 ? traitScale : nil

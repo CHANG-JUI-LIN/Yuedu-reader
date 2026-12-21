@@ -5,12 +5,12 @@ import UIKit
 @testable import yuedu_app
 
 @Suite("CoreText scroll reader", .serialized)
-struct CoreTextScrollTests {
+struct ReaderScrollTests {
 
     @Test("scroll axis exposes vertical and horizontal RTL modes")
     func scrollAxisCasesExist() {
-        #expect(CoreTextScrollAxis.vertical.isHorizontalRTL == false)
-        #expect(CoreTextScrollAxis.horizontalRTL.isHorizontalRTL == true)
+        #expect(ReaderScrollAxis.vertical.isHorizontalRTL == false)
+        #expect(ReaderScrollAxis.horizontalRTL.isHorizontalRTL == true)
     }
 
     @Test("reader theme UIKit colors are opaque for CoreText")
@@ -61,7 +61,7 @@ struct CoreTextScrollTests {
         let (engine, pages) = await Self.engines(["Hello"], settings: Self.renderSettings)
         defer { pages.cancelPendingWork() }
 
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .vertical,
             sideInsets: .init(left: 12, right: 12),
@@ -79,7 +79,7 @@ struct CoreTextScrollTests {
         let (engine, pages) = await Self.engines(["直排測試內容"], settings: settings)
         defer { pages.cancelPendingWork() }
 
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .horizontalRTL,
             sideInsets: .init(left: 12, right: 12),
@@ -117,7 +117,7 @@ struct CoreTextScrollTests {
         let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
         let (engine, pages) = await Self.engines(["短章節。", "第二章節。"], settings: settings)
         defer { pages.cancelPendingWork() }
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .horizontalRTL,
             sideInsets: .init(left: 24, right: 24),
@@ -158,7 +158,7 @@ struct CoreTextScrollTests {
         let settings = Self.makeRenderSettings(writingMode: .verticalRTL)
         let (engine, pages) = await Self.engines([Self.longVerticalChapter], settings: settings)
         defer { pages.cancelPendingWork() }
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .horizontalRTL,
             sideInsets: .init(left: 12, right: 12),
@@ -329,7 +329,7 @@ struct CoreTextScrollTests {
                                                  renderSize: CGSize(width: 466, height: 678))
         defer { pages.cancelPendingWork() }
         let sides = ReaderSideInsets(left: 8, right: 70)
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .vertical,
             sideInsets: sides,
@@ -363,8 +363,8 @@ struct CoreTextScrollTests {
     }
 
     private struct VerticalReader {
-        let controller: CoreTextCollectionScrollViewController
-        let engine: CoreTextScrollEngine
+        let controller: ReaderScrollViewController
+        let engine: ReaderScrollEngine
         let pages: BrowserLayoutPageEngine
         let window: UIWindow
         let collectionView: UICollectionView
@@ -385,7 +385,7 @@ struct CoreTextScrollTests {
                                      until: (VerticalReader) -> Bool = { _ in true }) async throws -> VerticalReader {
         let (engine, pages) = await engines(chapters, settings: makeRenderSettings(writingMode: .verticalRTL),
                                             renderSize: CGSize(width: 402, height: 874))
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .horizontalRTL,
             sideInsets: sides,
@@ -418,7 +418,7 @@ struct CoreTextScrollTests {
     @MainActor
     private static func engines(_ chapters: [String], settings: ReaderRenderSettings,
                                 renderSize: CGSize = CGSize(width: 390, height: 844))
-        async -> (CoreTextScrollEngine, BrowserLayoutPageEngine) {
+        async -> (ReaderScrollEngine, BrowserLayoutPageEngine) {
         let css = settings.writingMode.isVertical ? ["html { writing-mode: vertical-rl }"] : []
         let resource = MockBrowserLayoutResource(chapters: chapters.enumerated().map { index, text in
             ScrollTestSupport.chapter("Chapter \(index)", text.components(separatedBy: "\n"), css: css,
@@ -457,7 +457,7 @@ struct CoreTextScrollTests {
     func collectionScrollFirstLoadBeforeWindowAttachmentDoesNotCrash() async throws {
         let (engine, pages) = await Self.engines([Self.longChapter], settings: Self.renderSettings)
         defer { pages.cancelPendingWork() }
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .vertical,
             sideInsets: .init(left: 12, right: 12),
@@ -484,7 +484,7 @@ struct CoreTextScrollTests {
     func scrollControllerAppliesVisibleRefreshCommit() async throws {
         let (engine, pages) = await Self.engines([Self.longChapter], settings: Self.renderSettings)
         defer { pages.cancelPendingWork() }
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .vertical,
             sideInsets: .init(left: 12, right: 12),
@@ -540,13 +540,13 @@ struct CoreTextScrollTests {
         renderer.loadTXTBook(
             text: Self.longTXT,
             title: "TXT first scroll switch",
-            bookIdentifier: "CoreTextScrollTests-TXT-\(UUID().uuidString)",
+            bookIdentifier: "ReaderScrollTests-TXT-\(UUID().uuidString)",
             renderSize: Self.fixtureRenderSize,
             settings: Self.renderSettings
         )
         defer { renderer.engine?.cancelPendingWork(cause: .readerTeardown) }
         let engine = try #require(renderer.scrollEngine)
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .vertical,
             sideInsets: .init(left: 12, right: 12),
@@ -602,7 +602,7 @@ struct CoreTextScrollTests {
         let (engine, pages) = await ScrollTestSupport.engines(resource, settings: Self.renderSettings,
                                                               renderSize: CGSize(width: 390, height: 844))
         defer { pages.cancelPendingWork() }
-        let controller = CoreTextCollectionScrollViewController(
+        let controller = ReaderScrollViewController(
             engine: engine,
             axis: .vertical,
             sideInsets: .init(left: 12, right: 12),

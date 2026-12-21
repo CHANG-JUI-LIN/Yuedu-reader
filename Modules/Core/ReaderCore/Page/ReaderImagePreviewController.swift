@@ -1,6 +1,6 @@
 import UIKit
 
-final class CoreTextImagePreviewController: UIViewController, UIScrollViewDelegate {
+final class ReaderImagePreviewController: UIViewController, UIScrollViewDelegate {
     private let attachment: RenderedAttachment
     private let scrollView = UIScrollView()
     private let imageView = UIImageView()

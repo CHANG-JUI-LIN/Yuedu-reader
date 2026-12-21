@@ -23,7 +23,7 @@ struct ReaderPlaybackHighlightStyle: Equatable {
     /// The wash, when no box is drawn.
     let fillColor: UIColor
     /// The 底色框 drawn instead of the wash.
-    let box: (style: CoreTextDialogueBox.Style, color: UIColor)?
+    let box: (style: ReaderHighlightBox.Style, color: UIColor)?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.fillColor == rhs.fillColor && lhs.box?.style == rhs.box?.style && lhs.box?.color == rhs.box?.color
@@ -39,7 +39,7 @@ struct ReaderPlaybackHighlightStyle: Equatable {
         guard settings.boxEnabled else { return ReaderPlaybackHighlightStyle(fillColor: fill, box: nil) }
         return ReaderPlaybackHighlightStyle(
             fillColor: fill,
-            box: (CoreTextDialogueBox.Style(rawValue: settings.boxStyleRaw) ?? .gradientPill,
+            box: (ReaderHighlightBox.Style(rawValue: settings.boxStyleRaw) ?? .gradientPill,
                   UIColor(rgbHex: settings.boxColorHex))
         )
     }
@@ -88,7 +88,7 @@ final class ReaderPlaybackWashView: UIView {
         let local = rects.map { $0.offsetBy(dx: -frame.minX, dy: -frame.minY) }
         if let box = style.box {
             for rect in local {
-                CoreTextDialogueBox.fill(rect: rect, baseColor: box.color, style: box.style, in: context)
+                ReaderHighlightBox.fill(rect: rect, baseColor: box.color, style: box.style, in: context)
             }
         } else {
             context.setFillColor(style.fillColor.cgColor)

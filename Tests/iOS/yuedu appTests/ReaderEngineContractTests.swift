@@ -11,7 +11,7 @@ struct ReaderEngineContractTests {
 
     @Test("scroll engine exposes the scroll capability contract")
     func scrollEngineExposesScrollCapabilityContract() {
-        assertScrollReaderEngine(CoreTextScrollEngine.self)
+        assertScrollReaderEngine(ReaderScrollEngine.self)
     }
 
     private func assertPagedReaderEngine<T: PagedReaderEngine>(_ type: T.Type) {

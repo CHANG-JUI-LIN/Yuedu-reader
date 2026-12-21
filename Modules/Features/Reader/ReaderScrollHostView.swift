@@ -13,15 +13,15 @@ final class ReaderAutoScrollHandle {
     /// The live viewport anchor, sampled synchronously before lifecycle flushes.
     var positionForPersistence: (() -> CoreTextReadingPosition?)?
     /// A chapter's page at the top of the band, one band per page
-    /// (`CoreTextCollectionScrollViewController.screenPagination`).
+    /// (`ReaderScrollViewController.screenPagination`).
     var screenPagination: ((Int) -> ChapterPagination?)?
 }
 
-/// Wraps CoreTextCollectionScrollViewController as a SwiftUI representable, forwarding engine, insets, and theme.
-struct CoreTextScrollHostView: UIViewControllerRepresentable {
+/// Wraps ReaderScrollViewController as a SwiftUI representable, forwarding engine, insets, and theme.
+struct ReaderScrollHostView: UIViewControllerRepresentable {
 
-    @ObservedObject var engine: CoreTextScrollEngine
-    let axis: CoreTextScrollAxis
+    @ObservedObject var engine: ReaderScrollEngine
+    let axis: ReaderScrollAxis
     /// The page's left and right margins, safe area included (`ReaderView.effectivePageMargins`).
     let sideInsets: ReaderSideInsets
     let verticalInset: CGFloat
@@ -46,7 +46,7 @@ struct CoreTextScrollHostView: UIViewControllerRepresentable {
     var onSegmentBoundary: (Int) -> Void = { _ in }
 
     func makeUIViewController(context: Context) -> UIViewController {
-        let vc = CoreTextCollectionScrollViewController(
+        let vc = ReaderScrollViewController(
             engine: engine,
             axis: axis,
             sideInsets: sideInsets,
@@ -72,7 +72,7 @@ struct CoreTextScrollHostView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ vc: UIViewController, context: Context) {
-        guard let collectionVC = vc as? CoreTextCollectionScrollViewController else { return }
+        guard let collectionVC = vc as? ReaderScrollViewController else { return }
         collectionVC.onTap = onTap
         collectionVC.onUserScrollBegan = onUserScrollBegan
         collectionVC.onProgressCommit = onProgressCommit
@@ -114,7 +114,7 @@ struct CoreTextScrollHostView: UIViewControllerRepresentable {
         }
     }
 
-    private func bindAutoScroll(to vc: CoreTextCollectionScrollViewController) {
+    private func bindAutoScroll(to vc: ReaderScrollViewController) {
         guard let autoScrollHandle else { return }
         autoScrollHandle.scrollBy = { [weak vc] points in
             vc?.autoScroll(by: points) ?? false

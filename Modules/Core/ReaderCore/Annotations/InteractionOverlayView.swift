@@ -5,17 +5,6 @@ final class InteractionOverlayView: UIView {
         didSet { setNeedsDisplay() }
     }
 
-    /// When non-nil, each selection rect is drawn as a styled dialogue box (solid block
-    /// or gradient pill) instead of a plain `fillColor` fill. Used by the TTS playback
-    /// highlight to reuse the reader's box styles.
-    var boxStyle: CoreTextDialogueBox.Style? {
-        didSet { setNeedsDisplay() }
-    }
-    /// Base color for the styled box (only used when `boxStyle != nil`).
-    var boxColor: UIColor? {
-        didSet { setNeedsDisplay() }
-    }
-
     var handleColor: UIColor = .systemBlue {
         didSet { setNeedsDisplay() }
     }
@@ -62,15 +51,9 @@ final class InteractionOverlayView: UIView {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
 
-        if let boxStyle, let boxColor {
-            for selectionRect in selectionRects {
-                CoreTextDialogueBox.fill(rect: selectionRect, baseColor: boxColor, style: boxStyle, in: ctx)
-            }
-        } else {
-            ctx.setFillColor(fillColor.cgColor)
-            for selectionRect in selectionRects {
-                ctx.fill(selectionRect)
-            }
+        ctx.setFillColor(fillColor.cgColor)
+        for selectionRect in selectionRects {
+            ctx.fill(selectionRect)
         }
 
         if !underlineRects.isEmpty {
@@ -124,10 +107,10 @@ final class InteractionOverlayView: UIView {
     }
 
     /// Configure this overlay to render a single annotation layer — the single
-    /// source of truth that maps a `CoreTextAnnotationRenderer.Layer` to its
+    /// source of truth that maps a `AnnotationRenderer.Layer` to its
     /// visuals (highlight fill vs. red underline). Shared by the paged and
     /// scroll renderers so the mapping isn't duplicated per host.
-    func apply(layer: CoreTextAnnotationRenderer.Layer, isVertical: Bool) {
+    func apply(layer: AnnotationRenderer.Layer, isVertical: Bool) {
         if layer.style == .highlight {
             fillColor = layer.color.uiColor.withAlphaComponent(0.25)
             selectionRects = layer.rects

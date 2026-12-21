@@ -7,7 +7,7 @@ import YueduCoreTextTypography
 
 /// The shapes the annotation overlays draw: highlight rects grouped by style and color, and
 /// the badge of an annotation that has a note.
-struct CoreTextAnnotationRenderer {
+struct AnnotationRenderer {
 
     struct Layer {
         let rects: [CGRect]

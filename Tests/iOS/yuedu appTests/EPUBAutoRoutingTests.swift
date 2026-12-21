@@ -50,7 +50,7 @@ struct EPUBAutoRoutingTests {
         }
         #expect(tile.chapter.document.sourceText.contains("Simple prose paragraph."))
         #expect(scrollEngine.chunkIndex(forChapter: 0, charOffset: 0) == 0)
-        let controller = CoreTextCollectionScrollViewController(engine: scrollEngine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: scrollEngine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 0, backgroundColor: .white)
         controller.loadViewIfNeeded()
         controller.view.frame = CGRect(x: 0, y: 0, width: 344, height: 480)

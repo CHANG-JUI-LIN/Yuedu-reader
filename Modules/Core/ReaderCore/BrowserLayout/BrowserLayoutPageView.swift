@@ -941,7 +941,7 @@ final class BrowserLayoutPageViewController: UIViewController,
     }
 
     /// Full-screen zoomable preview for a tapped image fragment — reuses the
-    /// legacy CoreTextImagePreviewController so there is a single image
+    /// legacy ReaderImagePreviewController so there is a single image
     /// preview implementation.
     private func presentImagePreview(_ item: DisplayImageItem) {
         let attachment = RenderedAttachment(
@@ -953,7 +953,7 @@ final class BrowserLayoutPageViewController: UIViewController,
             linkHref: item.linkTarget,
             originalSize: item.image?.size
         )
-        let controller = CoreTextImagePreviewController(attachment: attachment, pageColor: pageView.backgroundColorFill)
+        let controller = ReaderImagePreviewController(attachment: attachment, pageColor: pageView.backgroundColorFill)
         present(controller, animated: true)
     }
 

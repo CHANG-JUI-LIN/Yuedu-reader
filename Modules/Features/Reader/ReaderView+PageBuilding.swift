@@ -818,7 +818,7 @@ extension ReaderView {
     /// This used to begin with `isLoadingPipeline = false`, force-clearing the single guard that
     /// stops `loadContent` running twice. Opening a book fetches chapters N, N-1 and N+1 together
     /// and each arrival reaches here, so each got its own pipeline — a device capture showed four
-    /// `CoreTextScrollEngine` instances for one book open, each with its own reader view restoring
+    /// `ReaderScrollEngine` instances for one book open, each with its own reader view restoring
     /// the reading position independently. That is a large part of what the user sees as jumping.
     ///
     /// Not clearing it is the correct reading of the caller's intent. "No engine yet" means either

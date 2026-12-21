@@ -44,12 +44,12 @@ enum NoteMarkerGeometry {
 
 // MARK: - Overlay
 
-/// 畫「這段有筆記」的圓圈標記。位置由 `CoreTextAnnotationRenderer.noteMarkers` 算好後交進來。
+/// 畫「這段有筆記」的圓圈標記。位置由 `AnnotationRenderer.noteMarkers` 算好後交進來。
 ///
 /// 和 `InteractionOverlayView` 分開的原因：標註 overlay 是以 (樣式, 顏色) 分層重用的，
 /// 而筆記圓圈屬於單一標註、必須畫在所有標註層之上，混進去會被顏色分層切碎。
 final class NoteMarkerOverlayView: UIView {
-    var markers: [CoreTextAnnotationRenderer.NoteMarker] = [] {
+    var markers: [AnnotationRenderer.NoteMarker] = [] {
         didSet {
             guard markers != oldValue else { return }
             isHidden = markers.isEmpty

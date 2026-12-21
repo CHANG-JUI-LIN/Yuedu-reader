@@ -10,7 +10,7 @@ import UIKit
 struct ContinuousScrollRestoreTests {
     enum Source: String, CaseIterable { case txt, markdown, onlineText, onlineHTML }
 
-    private func engine(_ source: Source) async -> (scroll: CoreTextScrollEngine, browser: BrowserLayoutPageEngine) {
+    private func engine(_ source: Source) async -> (scroll: ReaderScrollEngine, browser: BrowserLayoutPageEngine) {
         // Short paragraphs deliberately end before the horizontal centre of the
         // viewport. Selection hit-testing is not a reading-position resolver.
         let body = (0..<(source == .markdown ? 900 : 240)).map { "短句\($0)。" }.joined(separator: "\n\n")
@@ -51,10 +51,10 @@ struct ContinuousScrollRestoreTests {
             ?? CGSize(width: 390, height: 844)
     }
 
-    private func mount(_ engine: CoreTextScrollEngine, position: CoreTextReadingPosition) throws
-        -> (UIWindow, CoreTextCollectionScrollViewController, UICollectionView) {
+    private func mount(_ engine: ReaderScrollEngine, position: CoreTextReadingPosition) throws
+        -> (UIWindow, ReaderScrollViewController, UICollectionView) {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         controller.setInitialPosition(chapter: position.spineIndex, charOffset: position.charOffset)
         let window = UIWindow(windowScene: scene)
@@ -68,7 +68,7 @@ struct ContinuousScrollRestoreTests {
     }
 
     /// The start of the chapter's ninth line.
-    private func ninthLine(of engine: CoreTextScrollEngine, chapter spine: Int) async throws -> Int {
+    private func ninthLine(of engine: ReaderScrollEngine, chapter spine: Int) async throws -> Int {
         await engine.waitForViewportIdle()
         let chapter = try #require(engine.browserChapter(at: spine), "the browser engine lays the chapter out")
         let starts = ScrollTestSupport.lineStarts(of: chapter, width: engine.contentWidth)
@@ -76,7 +76,7 @@ struct ContinuousScrollRestoreTests {
     }
 
     /// Where the line showing `offset` stands in `coordinateSpace`.
-    private func lineY(_ offset: Int, chapter spine: Int, engine: CoreTextScrollEngine,
+    private func lineY(_ offset: Int, chapter spine: Int, engine: ReaderScrollEngine,
                        collection: UICollectionView, in coordinateSpace: UIView) throws -> CGFloat {
         let row = try #require(engine.chunkIndex(forChapter: spine, charOffset: offset))
         let cell = try #require(collection.cellForItem(at: IndexPath(item: row, section: 0)) as? BrowserScrollTileCell)

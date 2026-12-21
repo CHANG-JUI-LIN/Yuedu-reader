@@ -35,14 +35,14 @@ struct BrowserScrollPlaceholderSwapTests {
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: UUID().uuidString)
         defer { browser.cancelPendingWork() }
-        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         #expect(engine.placeholder(ofChapter: 1) == .loading)
 
         // The place: paragraph 30's start, past several screens of the chapter.
         let place = Self.paragraphs.prefix(30).map { ($0 as NSString).length }.reduce(0, +)
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         controller.setInitialPosition(chapter: 1, charOffset: place)
         let window = UIWindow(windowScene: scene)

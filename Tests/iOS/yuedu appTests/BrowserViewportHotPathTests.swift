@@ -103,7 +103,7 @@ struct BrowserViewportHotPathTests {
             .init(title: "Chapter", href: "0.xhtml", html: html, css: [])]), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         await browser.start(renderSize: CGSize(width: 344, height: 800), bookId: "paint-boundaries")
-        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 0, contentWidth: 320, viewportExtent: 800, loadAdjacentChapters: false)
         func checkBoundaries() throws {
             var bottom: CGFloat = 0

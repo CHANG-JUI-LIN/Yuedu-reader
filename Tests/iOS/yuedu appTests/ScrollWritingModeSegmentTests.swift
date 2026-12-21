@@ -23,7 +23,7 @@ struct ScrollWritingModeSegmentTests {
     }
 
     /// The converted vertical book loaded the way the reader loads it, before scroll mode shows it.
-    private static func reader() async throws -> (EPUBPageRenderer, CoreTextScrollEngine) {
+    private static func reader() async throws -> (EPUBPageRenderer, ReaderScrollEngine) {
         let session = try await PublicationSession.open(
             sourceURL: try await BookWritingModesTests.converted("vertical-zh.azw3"))
         let renderer = EPUBPageRenderer()
@@ -36,16 +36,16 @@ struct ScrollWritingModeSegmentTests {
     }
 
     /// The extents the scroll host starts its engine with on `axis` (`sideInsets` 12, `verticalInset` 20).
-    private static func extents(_ axis: CoreTextScrollAxis) throws -> (content: CGFloat, viewport: CGFloat) {
+    private static func extents(_ axis: ReaderScrollAxis) throws -> (content: CGFloat, viewport: CGFloat) {
         let size = try bounds.size
         return axis == .vertical ? (size.width - 24, size.height) : (size.height - 20, size.width)
     }
 
-    private static func mount(_ engine: CoreTextScrollEngine, axis: CoreTextScrollAxis,
+    private static func mount(_ engine: ReaderScrollEngine, axis: ReaderScrollAxis,
                               position: CoreTextReadingPosition) throws
-        -> (UIWindow, CoreTextCollectionScrollViewController, UICollectionView) {
+        -> (UIWindow, ReaderScrollViewController, UICollectionView) {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: axis,
+        let controller = ReaderScrollViewController(engine: engine, axis: axis,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         controller.setInitialPosition(chapter: position.spineIndex, charOffset: position.charOffset)
         let window = UIWindow(windowScene: scene)
@@ -254,7 +254,7 @@ struct ScrollWritingModeSegmentTests {
     func saveAndReopenInsideTheTOC() async throws {
         let extents = try Self.extents(.vertical)
         func open(at position: CoreTextReadingPosition) async throws
-            -> (UIWindow, CoreTextScrollEngine, CoreTextReadingPosition?) {
+            -> (UIWindow, ReaderScrollEngine, CoreTextReadingPosition?) {
             let (renderer, engine) = try await Self.reader()
             #expect(await renderer.enterScrollSegment(containing: position.spineIndex) == .entered)
             await engine.start(initialChapter: position.spineIndex, contentWidth: extents.content,

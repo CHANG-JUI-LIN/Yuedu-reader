@@ -19,13 +19,13 @@ struct BrowserViewportHostTests {
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "small-scroll-geometry")
-        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 0, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let chapter = try #require(engine.browserChapter(at: 0))
         let owner = try #require(chapter.layoutOwner)
         let target = try #require(chapter.facts?.anchorOffsets["p80"])
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         controller.setInitialPosition(chapter: 0, charOffset: target)
         let window = UIWindow(windowScene: scene)
@@ -107,13 +107,13 @@ struct BrowserViewportHostTests {
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "small-scroll-geometry")
-        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 0, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let chapter = try #require(engine.browserChapter(at: 0))
         _ = try #require(chapter.layoutOwner)
         let target = try #require(chapter.facts?.anchorOffsets["p80"])
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         controller.setInitialPosition(chapter: 0, charOffset: target)
         let window = UIWindow(windowScene: scene)
@@ -202,10 +202,10 @@ struct BrowserViewportHostTests {
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "tracking-arrival")
-        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         // Begin in the middle, away from both neighbors.
         let initial = try #require(engine.browserChapter(at: 1)?.facts?.anchorOffsets["p30"])
@@ -295,7 +295,7 @@ struct BrowserViewportHostTests {
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "viewport-test")
         #expect(browser.chapterPagination(forSpine: 1, charOffset: 0) == nil, "continuous cold start must not run paged layout")
-        let engine = CoreTextScrollEngine(pages: browser, renderSettings: settings)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,
                            viewportExtent: size.height, loadAdjacentChapters: false)
         let initialChapter = try #require(engine.browserChapter(at: 1))
@@ -303,7 +303,7 @@ struct BrowserViewportHostTests {
         // Loading a chapter lays out its first screen only (on the layout thread).
         #expect(await initial.diagnostics().shapedLineCount < 120)
         let target = try #require(initialChapter.facts?.anchorOffsets["p60"])
-        let controller = CoreTextCollectionScrollViewController(engine: engine, axis: .vertical,
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
         controller.setInitialPosition(chapter: 1, charOffset: target)
         let window = UIWindow(windowScene: scene)

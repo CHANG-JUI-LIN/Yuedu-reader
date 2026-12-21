@@ -27,9 +27,9 @@ struct ImagePreviewPlateTests {
 
     @Test("Only a picture with transparency gets the page's colour behind it")
     func plateFollowsTransparency() {
-        #expect(CoreTextImagePreviewController.plate(for: Self.ink(opaque: false), pageColor: Self.paper) == Self.paper)
-        #expect(CoreTextImagePreviewController.plate(for: Self.ink(opaque: true), pageColor: Self.paper) == nil)
-        #expect(CoreTextImagePreviewController.plate(for: Self.ink(opaque: false), pageColor: nil) == nil)
+        #expect(ReaderImagePreviewController.plate(for: Self.ink(opaque: false), pageColor: Self.paper) == Self.paper)
+        #expect(ReaderImagePreviewController.plate(for: Self.ink(opaque: true), pageColor: Self.paper) == nil)
+        #expect(ReaderImagePreviewController.plate(for: Self.ink(opaque: false), pageColor: nil) == nil)
     }
 
     @Test("The plate is the picture's own rectangle: the surround stays black")
@@ -39,7 +39,7 @@ struct ImagePreviewPlateTests {
         format.opaque = false
         // Twice as wide as tall, nothing drawn: all of it is the plate.
         let wide = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 40), format: format).image { _ in }
-        let preview = CoreTextImagePreviewController(
+        let preview = ReaderImagePreviewController(
             attachment: .init(rect: CGRect(x: 0, y: 0, width: 80, height: 40), image: wide, opacity: 1),
             pageColor: Self.paper)
         preview.view.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
@@ -63,7 +63,7 @@ struct ImagePreviewPlateTests {
 
     @Test("The empty part of a transparent picture shows the page's colour, not black")
     func transparentPictureIsDrawnOnThePage() throws {
-        let preview = CoreTextImagePreviewController(
+        let preview = ReaderImagePreviewController(
             attachment: .init(rect: CGRect(x: 0, y: 0, width: 40, height: 40), image: Self.ink(opaque: false), opacity: 1),
             pageColor: Self.paper)
         preview.view.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
