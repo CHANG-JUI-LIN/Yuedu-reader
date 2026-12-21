@@ -12,7 +12,7 @@ tags: [yuedu, browser-layout, status]
 
 ## 2026-12-21：舊引擎已刪，新引擎是唯一的排版路徑
 
-[淘汰舊引擎](legacy-retirement/PLAN.md)全部完成：EPUB、線上章節、TXT、Markdown 都由 YueduCoreText 排版（App 釘 0.51.0），舊的 `NSAttributedString` 排版檔已刪（5-6），共用檔搬出 `CoreText/`（5-7）。量測 `p57-final`：567 章全部走新引擎、36 本全過。下文較早的段落記的是當時新舊引擎並存的狀態。
+[淘汰舊引擎](legacy-retirement/PLAN.md)全部完成：EPUB、線上章節、TXT、Markdown 都由 YueduCoreText 排版（App 釘 0.53.0），舊的 `NSAttributedString` 排版檔已刪（5-6），共用檔搬出 `CoreText/`（5-7）。量測 `p57-final`：567 章全部走新引擎、36 本全過。下文較早的段落記的是當時新舊引擎並存的狀態。
 
 ## 2026-10-07：不跑 loop 了，相似度量測留下來手動跑
 

@@ -563,6 +563,12 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 還不知道的事：是不是刻意的設計；捲動模式是否一樣
 - 狀態：未查
 
+### 書裡寫的強制換頁（`page-break-before`／`break-before`）
+- 看到的事：舊引擎照書的 `page-break-before` 與 `page-break-after` 換頁（`HTMLAttributedStringBuilder` 插分頁記號、`CoreTextPaginator` 在記號處斷頁），Sigil 目錄小節標題（`id` 以 `sigil_toc_id` 開頭的標題）前面也換頁；新引擎從 EPUB 改走它起就不認這兩個屬性，一章裡標了換頁的地方接著排在同一頁。2026-12-22 淘汰舊引擎後的收尾時讀程式發現，語料裡有幾章這樣寫還沒數
+- 已經有的：套件 0.53.0 支援 `break-before: page`（含 `page-break-before: always`），只在主機開 `BrowserLayoutConfig.honorsPageBreaks` 時照做，App 只對 TXT 的［＃改ページ］開（`TXTBrowserLayoutResourceAdapter.honorsPageBreaks`）
+- 還沒做：EPUB 和線上章節要不要開（看得到的改變，要使用者決定）；`break-after`／`page-break-after`；Sigil 目錄小節標題的換頁（閱讀器自己的做法，不是 CSS）；浮動、表格、flex 裡面的換頁（現在不換）。Codex 兩輪審查留下、TXT 碰不到的：換頁後保留的 block-start margin 大到第一行放不下時，第一行移到再下一頁、中間留下一頁沒有字；和 `centersSinglePage` 一起開時，置中照沒換頁的整章算、每頁都往下移（EPUB 的青空文庫標題頁會遇到）；定位容器裡換頁之後的絕對定位盒跟著移、可能移出頁面（非強制分頁本來就有）。開之前先跑分頁普查數有幾章會變
+- 狀態：EPUB 未開
+
 ## 舊引擎
 
 ### 捲動模式漏畫「獨佔一塊的圖」
