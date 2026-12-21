@@ -26,7 +26,7 @@ Paths below are relative to the repository root. Read only the section relevant 
 | Main tabs | `Targets/Yuedu/SharedApp/ContentView.swift` |
 | Bookshelf | `Modules/Features/Bookshelf/HomeView.swift` |
 | Book model and store | `Modules/Services/LibraryStore/Models.swift` (`ReadingBook`, `Bookmark`), `Modules/Services/LibraryStore/BookStore.swift` (`BookStore`) |
-| Reader screen | `Modules/Features/Reader/ReaderView.swift`, `Modules/Features/Reader/ReaderViewFactory.swift` |
+| Reader screen | `Modules/Features/Reader/ReaderView.swift`, `Modules/Core/ReaderCore/EPUBPageRenderer.swift` (picks each book's resource adapter and engine) |
 | Reader state | `Modules/Features/Reader/ReaderViewModel.swift` |
 | Paged layout and positions | `Modules/Core/ReaderCore/BrowserLayout/BrowserLayoutPageEngine.swift` |
 | Layout engine docs | `../YueduCoreText/docs/EngineIntegration.md`, `../YueduCoreText/docs/VerticalLayout.md` |
@@ -63,7 +63,6 @@ rg -n "^protocol " "$ROOT"/Modules "$ROOT"/Targets -g '*.swift'
 | Add | Use |
 | --- | --- |
 | New file format | `BookParser` + `BookParserRegistry.parsers` in `Modules/Core/EPUB/BookParsing.swift` |
-| New rendered content type | `ChapterContent` in `Modules/Services/LibraryStore/UniversalBookInterfaces.swift` + `Modules/Features/Reader/ReaderViewFactory.swift` |
 | New chapter source | `BookContentProvider` in `Modules/Services/Online/BookContentProvider.swift` |
 | New layout engine | `PagedReaderEngine`/`ScrollReaderEngine`, `PageIndexProviding`, and `PageViewControllerVending` in `Modules/Core/ReaderCore/Page/PageRenderingProvider.swift` |
 | New book format's chapters | `BrowserLayoutResourceProviding` in `Modules/Core/ReaderCore/BrowserLayout/BrowserLayoutResourceProviding.swift` |
