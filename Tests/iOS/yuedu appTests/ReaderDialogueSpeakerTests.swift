@@ -62,29 +62,24 @@ struct ReaderDialogueSpeakerTests {
     /// read at all. Alternation only fills in for unattributed lines.
     @Test("pins a speaker to one side across the chapter")
     func pinsSpeakerToSide() {
-        let attr = NSMutableAttributedString(
-            string: [
-                "張若塵道：「甲。」",
-                "池瑤道：「乙。」",
-                "張若塵又道：「丙。」",
-            ].joined(separator: "\n"),
-            attributes: [.font: UIFont.systemFont(ofSize: 18)]
-        )
-        ReaderDialogueBubbleMarker.apply(
-            style: ReaderDialogueBubbleStyle(isEnabled: true),
-            columnWidth: 340,
-            bodyFontSize: 18,
-            to: attr
-        )
-
+        let ns = [
+            "張若塵道：「甲。」",
+            "池瑤道：「乙。」",
+            "張若塵又道：「丙。」",
+        ].joined(separator: "\n") as NSString
+        let dialogueRanges = DialogueHighlighter.dialogueRanges(in: ns)
+        var lines: [NSRange] = []
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length),
+                               options: [.byParagraphs, .substringNotRequired]) { _, line, _, _ in
+            lines.append(line)
+        }
+        // As the browser engine's segmenter plans a chapter (`ReaderDialogueBubblePlanner`).
+        var planner = ReaderDialogueBubblePlanner(style: ReaderDialogueBubbleStyle(isEnabled: true))
         var sides: [String: ReaderDialogueBubbleSide] = [:]
-        attr.enumerateAttribute(
-            ReaderDialogueBubbleMarker.attributeKey,
-            in: NSRange(location: 0, length: attr.length),
-            options: []
-        ) { value, range, _ in
-            guard let mark = value as? ReaderDialogueBubbleMark else { return }
-            sides[(attr.string as NSString).substring(with: range)] = mark.side
+        for line in lines {
+            for segment in planner.plan(paragraph: line, dialogueRanges: dialogueRanges, in: ns) ?? [] {
+                if let side = segment.side { sides[ns.substring(with: segment.range)] = side }
+            }
         }
 
         #expect(sides.count == 3)

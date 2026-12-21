@@ -261,39 +261,10 @@ struct CommentBubbleSVGRecognizerTests {
             contentInsets: .zero,
             writingMode: .horizontal
         )
-        let renderer = NodeAttributedStringRenderer(
-            config: NodeAttributedStringRenderer.Config(
-                from: renderSettings,
-                textColor: .black,
-                renderWidth: 320
-            )
-        )
-        let result = await renderer.render([
-            .paragraph([
-                .text("正文"),
-                .commentBadge(
-                    count: "12",
-                    reviewURL: "ydreview://test",
-                    title: "本章說"
-                )
-            ], style: .body)
-        ])
-
-        let delegateKey = NSAttributedString.Key(kCTRunDelegateAttributeName as String)
-        var info: ImageRunInfo?
-        result.enumerateAttribute(
-            delegateKey,
-            in: NSRange(location: 0, length: result.length)
-        ) { value, _, stop in
-            guard let value else { return }
-            info = Unmanaged<ImageRunInfo>
-                .fromOpaque(CTRunDelegateGetRefCon(value as! CTRunDelegate))
-                .takeUnretainedValue()
-            stop.pointee = true
-        }
-
-        let runInfo = try #require(info)
-        let renderedImage = try #require(runInfo.image)
+        // A 段評 count badge is the browser engine's added bubble picture.
+        let drawn = await BrowserAddedPicture.bubble(count: "12", traits: .plain)
+            .image(settings: renderSettings, renderWidth: 320, load: { _ in nil })
+        let renderedImage = try #require(drawn)
         let expectedImage = try #require(
             CommentBubbleSVGRecognizer.commentBadgeImage(
                 count: "12",
@@ -303,8 +274,9 @@ struct CommentBubbleSVGRecognizerTests {
             )
         )
 
-        #expect(runInfo.isTextSized)
-        #expect(renderedImage.size == expectedImage.size)
+        // The picture is the badge on a canvas with room under it (`BrowserAddedPicture.centredOnText`).
+        #expect(renderedImage.size.width == expectedImage.size.width)
+        #expect(renderedImage.size.height >= expectedImage.size.height)
     }
 }
 

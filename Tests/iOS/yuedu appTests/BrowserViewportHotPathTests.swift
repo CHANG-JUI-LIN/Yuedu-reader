@@ -99,7 +99,6 @@ struct BrowserViewportHotPathTests {
     @Test func engineKeepsViewportPaintBoundariesAfterMeasurementAndRetirement() async throws {
         let settings = EPUBTestFixtures.renderSettings()
         let html = "<body>" + String(repeating: "<p>中文 continuous drawing test paragraph.</p>", count: 200) + "</body>"
-        let builder = MockAttributedStringBuilder(texts: [html])
         let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: [
             .init(title: "Chapter", href: "0.xhtml", html: html, css: [])]), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true

@@ -68,9 +68,6 @@ public indirect enum RenderableNode: Sendable {
     /// MathML converted to LaTeX and rasterized with iosMath into a CoreText attachment.
     case mathML(latex: String, alt: String, style: RenderStyle = .none, displayMode: MathDisplayMode = .inline)
 
-    /// Rasterized HTML table. Keeps row/cell semantics intact until the final renderer stage.
-    case table(HTMLTableModel, style: RenderStyle = .none)
-
     /// EPUB audio/video attachment rendered as a tappable placeholder.
     case media(EPUBMediaAttachment, style: RenderStyle = .none)
 
@@ -151,9 +148,6 @@ public struct RenderStyle: Sendable {
     /// surrounding text, as wide as legado's placeholder (a 段評 comment bubble), regardless of
     /// the image's intrinsic size. Set from the click-config suffix; never from CSS.
     public var isTextSizedImage: Bool
-    /// The uppercase `style:"TEXT"` form, which legado lays out half again as wide as the
-    /// lowercase one (`ChapterProvider.reviewCharWidth`, 1.5556 × the `袮` placeholder).
-    public var isWideTextImage = false
     /// Opacity (common for images / decoration)
     public var opacity: CGFloat
     public var borderTopWidth: CGFloat

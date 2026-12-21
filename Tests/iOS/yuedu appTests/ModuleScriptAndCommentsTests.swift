@@ -406,42 +406,6 @@ struct ModuleScriptAndCommentsTests {
         #expect(index("", 3) == nil && index("", 9, count: 4) == nil)
     }
 
-    @Test("what is added to a chapter owns none of its characters: positions are where they were")
-    func splice() throws {
-        let chapter = NSAttributedString(string: "標題\n第一段。\n第二段。")
-        var decorations = ReaderTranslationLayout.Decorations()
-        decorations.paragraphs[1] = .init(trailing: NSAttributedString(string: "①"), below: [NSAttributedString(string: "【熱評】\n")])
-        decorations.chapterEnd = [NSAttributedString(string: "【本章說】\n")]
-        let spliced = try #require(ReaderTranslationLayout.splice(chapter, mode: .off, decorations: decorations) { _ in nil })
-        #expect(spliced.display.string == "標題\n第一段。①\n【熱評】\n第二段。\n【本章說】\n")
-        let layout = spliced.layout
-        #expect(layout.sourceText == chapter.string && layout.sourceLength == chapter.length)
-        let source = chapter.string as NSString, display = spliced.display.string as NSString
-        for offset in 0..<chapter.length {
-            let shown = layout.displayOffset(charOffset: offset, translationOffset: nil)
-            #expect(display.character(at: shown) == source.character(at: offset), "source \(offset)")
-            let back = layout.sourcePosition(displayOffset: shown)
-            #expect(back.charOffset == offset && back.translationOffset == nil)
-        }
-        let bubble = display.range(of: "①").location
-        #expect(layout.isTranslation(NSRange(location: bubble, length: 1)), "added, not the book's: no highlight starts in it")
-        let inBubble = layout.sourcePosition(displayOffset: bubble)
-        #expect(layout.displayOffset(charOffset: inBubble.charOffset, translationOffset: inBubble.translationOffset) == bubble)
-        #expect(layout.displayRanges(forSource: NSRange(location: 3, length: 4)) == [NSRange(location: 3, length: 4)])
-        #expect(ReaderTranslationLayout.splice(chapter, mode: .off, decorations: .init()) { _ in nil } == nil, "nothing to add")
-
-        // A place inside a translation is the same place once comments arrive.
-        let translate: (String) -> String? = { $0 == "第一段。" ? "First paragraph." : nil }
-        let before = try #require(ReaderTranslationLayout.splice(chapter, mode: .bilingual, translation: translate))
-        let after = try #require(ReaderTranslationLayout.splice(chapter, mode: .bilingual, decorations: decorations, translation: translate))
-        let word = (before.display.string as NSString).range(of: "paragraph").location
-        let position = before.layout.sourcePosition(displayOffset: word)
-        #expect(position.translationOffset != nil)
-        let moved = after.layout.displayOffset(charOffset: position.charOffset, translationOffset: position.translationOffset)
-        #expect((after.display.string as NSString).substring(with: NSRange(location: moved, length: 9)) == "paragraph")
-        #expect(after.display.string == "標題\n第一段。①\nFirst paragraph.\n【熱評】\n第二段。\n【本章說】\n")
-    }
-
     @Test("a chapter is asked about once, drawn when its answer is in, and left alone when its source drew its own")
     func decorator() async throws {
         let thread = ChapterCommentThread(
@@ -479,24 +443,18 @@ struct ModuleScriptAndCommentsTests {
         #expect(target?.heading == "他推開門，走進長夜。")
         #expect(asked.count == 1)
 
-        // As the chapter document draws it: a bubble on the paragraph's last line.
-        let settings = ReaderRenderSettings(
-            theme: "test", textColor: .black, backgroundColor: .white, fontSize: 18,
-            lineHeightMultiple: 1.5, lineSpacing: 0, paragraphSpacing: 8, letterSpacing: 0,
-            marginH: 0, marginV: 0, footerHeight: 0, contentInsets: .zero, writingMode: .horizontal)
-        let pieces = ReaderCommentPieces(settings: settings, textColor: .black, columnWidth: 320)
-        let decorations = try #require(await pieces.decorations(placements, in: built, paragraphs: cut))
-        let bubble = try #require(decorations.paragraphs[2]?.trailing)
-        #expect(bubble.string.contains("\u{FFFC}") && !bubble.string.contains("\n"))
-        var link: String?
-        bubble.enumerateAttribute(HTMLAttributedStringBuilder.internalLinkAttribute, in: NSRange(location: 0, length: bubble.length)) { value, _, _ in
-            link = (value as? String) ?? link
-        }
-        #expect(link == placed.href)
+        // As the browser engine writes it into the chapter: a bubble at the end of the paragraph,
+        // opening that paragraph's comments.
+        let html = "<html><body><p>第三章 風起</p><p>　　風，起了。</p><p>　　他推開門，走進長夜。</p></body></html>"
+        let added = try #require(BrowserChapterAdditions.inject(into: html, spine: 3) { _ in placements })
+        let bubbleName = BrowserAddedPicture.bubbleName(count: "12", traits: placed.traits)
+        #expect(added.pictures[bubbleName] == .bubble(count: "12", traits: placed.traits))
+        #expect(added.html.contains("href=\"\(placed.href)\""))
+        let paragraphEnd = try #require(added.html.range(of: "走進長夜。")), bubble = try #require(added.html.range(of: bubbleName))
+        #expect(paragraphEnd.upperBound <= bubble.lowerBound)
 
-        let sourced = NSMutableAttributedString(attributedString: built)
-        sourced.addAttribute(HTMLAttributedStringBuilder.internalLinkAttribute, value: "ydreview://r?d=abc", range: NSRange(location: 8, length: 1))
-        #expect(ReaderCommentPieces.hasSourceComments(sourced) && !ReaderCommentPieces.hasSourceComments(built),
+        let sourced = "<html><body><p>　　他推開門。<a href=\"ydreview://r?d=abc\">1</a></p></body></html>"
+        #expect(BrowserChapterAdditions.hasSourceComments(sourced) && !BrowserChapterAdditions.hasSourceComments(html),
                 "a chapter whose source drew its own comments is left alone")
     }
 

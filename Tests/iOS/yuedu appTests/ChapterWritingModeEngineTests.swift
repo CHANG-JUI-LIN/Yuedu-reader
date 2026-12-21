@@ -7,7 +7,7 @@ import YueduCoreText
 @testable import yuedu_app
 
 /// Paged mode lays each chapter of a publisher EPUB out in its own writing mode (`BookWritingModes`),
-/// in both engines, while pages keep turning in the book's direction. The case that started it: the
+/// while pages keep turning in the book's direction. The case that started it: the
 /// table of contents a Calibre conversion appends to a vertical book (`c0004.xhtml`, spine 3) declares
 /// no writing mode, and was laid out vertically.
 @Suite("Chapter writing modes in paged mode", .serialized)
@@ -39,24 +39,6 @@ struct ChapterWritingModeEngineTests {
         guard engine.choice(for: spine)?.isBrowser == true else { return nil }
         let modes = Set(engine.testLayout(for: spine)?.pages.flatMap { textModes($0.fragments) } ?? [])
         return modes.count == 1 ? modes.first : nil
-    }
-
-    @Test("the legacy engine alone lays each chapter of the converted book out in its own mode")
-    func legacyEngine() async throws {
-        let session = try await Self.convertedVerticalBook()
-        let modes = await EPUBPageRenderer().resolveWritingModes(for: session)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = CoreTextPageEngine(
-            attributedBuilder: EPUBAttributedStringBuilder(session: session, renderSize: Self.size),
-            renderSettings: Self.settings(modes), offsetStore: CharOffsetStore(directoryURL: directory)
-        )
-        engine.writingModes = modes
-        await engine.start(renderSize: Self.size, bookId: UUID().uuidString)
-        #expect(await engine.preloadChapter(at: 1).isReady)
-        #expect(await engine.preloadChapter(at: 3).isReady)
-        #expect(engine.layouts[1]?.writingMode == .verticalRTL)
-        #expect(engine.layouts[3]?.writingMode == .horizontal)
     }
 
     @Test("BrowserAuto lays each chapter out in its own mode, reusing every admission's evaluation")

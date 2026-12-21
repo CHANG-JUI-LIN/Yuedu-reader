@@ -2,7 +2,7 @@ import Testing
 import UIKit
 @testable import yuedu_app
 
-/// The 載入中 page is the one reader surface that is not a `CoreTextPageView`, so it
+/// The 載入中 page is the one reader surface that is not a laid-out page, so it
 /// has to reproduce the page canvas by hand. It used to paint a flat theme colour,
 /// which read as "the loading page ignores my background" for anyone using a reader
 /// background image — every laid-out page around it drew the artwork.
@@ -41,7 +41,7 @@ struct ReaderLoadingPlaceholderBackgroundTests {
             placeholder.view.subviews.compactMap { $0 as? UIImageView }.first
         )
         #expect(imageView.image === image)
-        // Same geometry `CoreTextPageView.backgroundImageRect` uses, so the artwork
+        // Same geometry `ReaderPageBackground.imageRect(for:in:)` uses, so the artwork
         // does not jump when the real page replaces this one.
         #expect(imageView.contentMode == .scaleAspectFill)
         #expect(imageView.clipsToBounds)
@@ -51,25 +51,25 @@ struct ReaderLoadingPlaceholderBackgroundTests {
     }
 
     @Test("paged engine hands its reader background image to the placeholder")
-    func pagedEngineHandsBackgroundImageToPlaceholder() throws {
+    func pagedEngineHandsBackgroundImageToPlaceholder() async throws {
         let imageURL = try Self.writeTemporaryImage()
         defer { try? FileManager.default.removeItem(at: imageURL) }
 
         var settings = Self.renderSettings
         settings.readerBackgroundImageURL = imageURL
-        let engine = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["第一章"]),
-            renderSettings: settings,
-            offsetStore: CharOffsetStore(
-                directoryURL: FileManager.default.temporaryDirectory
-                    .appendingPathComponent("placeholder-bg-\(UUID().uuidString)")
-            )
-        )
+        let body = "<html><body>" + String(repeating: "<p>第一章的文字。</p>", count: 40) + "</body></html>"
+        let resource = MockBrowserLayoutResource(chapters: [
+            .init(title: "第一章", href: "c0.xhtml", html: body, css: []),
+            .init(title: "第二章", href: "c1.xhtml", html: body, css: []),
+        ])
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
+        defer { engine.cancelPendingWork() }
+        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         engine.applyThemeChange(textColor: .red, backgroundColor: .green)
 
-        // Nothing is laid out yet, so this is the 載入中 page.
+        // start() lays out chapter 0 only, so chapter 1's first page is the 載入中 page.
         let placeholder = try #require(
-            engine.pageViewController(at: 0) as? PlaceholderPageViewController
+            engine.pageViewController(for: .chapterStart(1)) as? PlaceholderPageViewController
         )
         placeholder.loadViewIfNeeded()
 

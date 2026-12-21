@@ -327,7 +327,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
                 // Aspect-fill and centred through the SAME helper the legacy page
                 // and the 載入中 placeholder use, so the artwork does not shift when
                 // a page turn crosses between the two engines.
-                CoreTextPageView.drawPageBackground(readerBackgroundImage, in: bounds)
+                ReaderPageBackground.draw(readerBackgroundImage, in: bounds)
             }
             ReaderDisplayListDrawer.draw(
                 displayList,
@@ -953,7 +953,7 @@ final class BrowserLayoutPageViewController: UIViewController,
     /// legacy CoreTextImagePreviewController so there is a single image
     /// preview implementation.
     private func presentImagePreview(_ item: DisplayImageItem) {
-        let attachment = CoreTextPaginator.RenderedAttachment(
+        let attachment = RenderedAttachment(
             rect: item.rect.rawValue,
             image: item.image ?? UIImage(),
             opacity: 1,

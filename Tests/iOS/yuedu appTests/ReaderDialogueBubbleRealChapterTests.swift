@@ -1,10 +1,8 @@
-import CoreText
 import Foundation
 import Testing
-import UIKit
 @testable import yuedu_app
 
-/// Runs the bubble pass over a real chapter of a real book. Synthetic
+/// Runs the bubble plan over a real chapter of a real book. Synthetic
 /// paragraphs never carry the shapes that actually break it — unbalanced
 /// quotes, nested quotes inside speech, ideographic indents, blank lines.
 @Suite("Dialogue bubbles over a real chapter", .serialized)
@@ -18,130 +16,42 @@ struct ReaderDialogueBubbleRealChapterTests {
         )) ?? ""
     }
 
-    private func attributed() -> NSMutableAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.firstLineHeadIndent = 32
-        paragraph.paragraphSpacing = 8
-        return NSMutableAttributedString(
-            string: Self.chapter,
-            attributes: [
-                .font: UIFont.systemFont(ofSize: 18),
-                .foregroundColor: UIColor.black,
-                .paragraphStyle: paragraph,
-            ]
-        )
-    }
-
-    @Test("marks a whole chapter without going out of bounds")
+    @Test("plans a whole chapter without going out of bounds")
     func survivesRealChapter() throws {
         #expect(!Self.chapter.isEmpty)
-        let attr = attributed()
-        let original = attr.string
+        let ns = Self.chapter as NSString
 
         var style = ReaderDialogueBubbleStyle(isEnabled: true)
         style.showsSpeakerName = true
         style.sidesFollowSpeaker = true
-        ReaderDialogueBubbleMarker.apply(
-            style: style,
-            columnWidth: 392,
-            bodyFontSize: 18,
-            to: attr
-        )
+        let dialogueRanges = DialogueHighlighter.dialogueRanges(in: ns)
+        var paragraphs: [NSRange] = []
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length),
+                               options: [.byParagraphs, .substringNotRequired]) { _, paragraph, _, _ in
+            paragraphs.append(paragraph)
+        }
 
-        // Splitting only ever inserts line breaks; no character may be lost.
-        #expect(
-            attr.string.replacingOccurrences(of: "\n", with: "")
-                == original.replacingOccurrences(of: "\n", with: "")
-        )
-
+        // Paragraphs in reading order, as the segmenter walks a chapter.
+        var planner = ReaderDialogueBubblePlanner(style: style)
         var bubbles = 0
-        attr.enumerateAttribute(
-            ReaderDialogueBubbleMarker.attributeKey,
-            in: NSRange(location: 0, length: attr.length),
-            options: []
-        ) { value, range, _ in
-            guard value is ReaderDialogueBubbleMark else { return }
-            bubbles += 1
-            #expect(NSMaxRange(range) <= attr.length)
+        for paragraph in paragraphs {
+            guard let segments = planner.plan(paragraph: paragraph, dialogueRanges: dialogueRanges, in: ns) else {
+                continue
+            }
+            // The runs stay inside their paragraph, in order, and only blank text falls
+            // between them: no character is lost.
+            var cursor = paragraph.location
+            for segment in segments {
+                #expect(segment.range.location >= cursor, "\(segment.range) overlaps the run before it in \(paragraph)")
+                #expect(NSMaxRange(segment.range) <= NSMaxRange(paragraph), "\(segment.range) leaves \(paragraph)")
+                let gap = NSRange(location: cursor, length: max(0, segment.range.location - cursor))
+                #expect(ns.substring(with: gap).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                cursor = max(cursor, NSMaxRange(segment.range))
+            }
+            let tail = NSRange(location: cursor, length: max(0, NSMaxRange(paragraph) - cursor))
+            #expect(ns.substring(with: tail).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            bubbles += segments.filter { $0.side != nil }.count
         }
         #expect(bubbles > 0)
-    }
-
-    @Test("paints the chapter without a bad range or a broken frame")
-    func paintsRealChapter() throws {
-        let attr = attributed()
-        ReaderDialogueBubbleMarker.apply(
-            style: ReaderDialogueBubbleStyle(isEnabled: true),
-            columnWidth: 392,
-            bodyFontSize: 18,
-            to: attr
-        )
-
-        let width: CGFloat = 392
-        let framesetter = CTFramesetterCreateWithAttributedString(attr)
-        let range = CFRange(location: 0, length: attr.length)
-        let size = CTFramesetterSuggestFrameSizeWithConstraints(
-            framesetter,
-            range,
-            nil,
-            CGSize(width: width, height: .greatestFiniteMagnitude),
-            nil
-        )
-        let height = max(1, ceil(size.height))
-        let frame = CTFramesetterCreateFrame(
-            framesetter,
-            range,
-            CGPath(rect: CGRect(x: 0, y: 0, width: width, height: height), transform: nil),
-            nil
-        )
-
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.opaque = true
-        format.scale = 1
-        _ = UIGraphicsImageRenderer(
-            size: CGSize(width: width, height: height),
-            format: format
-        ).image { context in
-            let ctx = context.cgContext
-            UIColor.white.setFill()
-            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            ctx.saveGState()
-            ctx.textMatrix = .identity
-            ctx.translateBy(x: 0, y: height)
-            ctx.scaleBy(x: 1, y: -1)
-            CoreTextHorizontalLineDrawer.drawLines(
-                of: frame,
-                contentWidth: width,
-                contentMinX: 0,
-                contentMinY: 0,
-                attrStr: attr,
-                hrDividerKey: HTMLAttributedStringBuilder.hrDividerAttribute,
-                in: ctx
-            )
-            ctx.restoreGState()
-        }
-    }
-
-    /// The pass has to be safe to run twice: an appearance change re-renders the
-    /// same string, and a second round of insertions would corrupt it.
-    @Test("stays stable when applied twice")
-    func isIdempotentEnough() {
-        let attr = attributed()
-        let style = ReaderDialogueBubbleStyle(isEnabled: true)
-        ReaderDialogueBubbleMarker.apply(
-            style: style,
-            columnWidth: 392,
-            bodyFontSize: 18,
-            to: attr
-        )
-        let once = attr.string
-        ReaderDialogueBubbleMarker.apply(
-            style: style,
-            columnWidth: 392,
-            bodyFontSize: 18,
-            to: attr
-        )
-
-        #expect(attr.string == once)
     }
 }

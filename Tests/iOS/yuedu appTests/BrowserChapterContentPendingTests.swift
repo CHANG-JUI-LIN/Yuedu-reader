@@ -29,19 +29,18 @@ struct BrowserChapterContentPendingTests {
 
     private func makeEngine(
         resource: MockBrowserLayoutResource, settings: ReaderRenderSettings, viewport: Bool = false
-    ) async -> (engine: BrowserLayoutPageEngine, builder: MockAttributedStringBuilder) {
-        let builder = MockAttributedStringBuilder(texts: ["Legacy must not build this", "Legacy must not build this"])
+    ) async -> BrowserLayoutPageEngine {
         let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         engine.usesViewportScrolling = viewport
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
-        return (engine, builder)
+        return engine
     }
 
     @Test("a chapter not downloaded stays on 載入中 however often it is asked, then lays out when it arrives")
     func pagedChapterWaitsForItsContent() async throws {
         let resource = MockBrowserLayoutResource(chapters: chapters())
         resource.pendingChapterHTML = [1]
-        let (engine, builder) = await makeEngine(resource: resource, settings: settings())
+        let engine = await makeEngine(resource: resource, settings: settings())
         defer { engine.cancelPendingWork() }
 
         for _ in 0..<3 {
@@ -57,13 +56,12 @@ struct BrowserChapterContentPendingTests {
         let text = try #require(engine.chapterText(forSpine: 1))
         #expect(text.contains("第二章的內容"))
         #expect(!(engine.pageViewController(for: .chapterStart(1)) is PlaceholderPageViewController))
-        #expect(builder.buildCounts.isEmpty, "the legacy engine built \(builder.buildCounts)")
     }
 
     @Test("content gone between admission and layout leaves the chapter unsettled, not failed")
     func contentGoneBeforeLayoutIsNotAFailure() async throws {
         let resource = MockBrowserLayoutResource(chapters: chapters())
-        let (engine, builder) = await makeEngine(resource: resource, settings: settings())
+        let engine = await makeEngine(resource: resource, settings: settings())
         defer { engine.cancelPendingWork() }
         // Admission reads the chapter; the layout's own read finds it gone (移除下載).
         resource.onChapterHTMLRead = { [unowned resource] index in
@@ -81,13 +79,12 @@ struct BrowserChapterContentPendingTests {
         resource.pendingChapterHTML = []
         #expect(await engine.notifyChapterDataAvailable(at: 1) == .laidOut)
         #expect(engine.chapterText(forSpine: 1)?.contains("第二章的內容") == true)
-        #expect(builder.buildCounts.isEmpty)
     }
 
     @Test("new content for a browser chapter is laid out by the browser engine alone")
     func changedChapterIsNotLaidOutByTheLegacyEngine() async throws {
         let resource = MockBrowserLayoutResource(chapters: chapters())
-        let (engine, builder) = await makeEngine(resource: resource, settings: settings())
+        let engine = await makeEngine(resource: resource, settings: settings())
         defer { engine.cancelPendingWork() }
         #expect(await engine.preloadChapter(at: 0).isReady)
 
@@ -95,7 +92,6 @@ struct BrowserChapterContentPendingTests {
                                      html: "<html><body><p>換過的內容。</p></body></html>", css: [])
         await engine.notifyChapterDataChanged(at: 0)
         #expect(engine.chapterText(forSpine: 0)?.contains("換過的內容") == true)
-        #expect(builder.buildCounts.isEmpty, "the legacy engine built \(builder.buildCounts)")
     }
 
     @Test("horizontal scrolling stands a chapter not downloaded on 載入中 and asks for it")
@@ -103,7 +99,7 @@ struct BrowserChapterContentPendingTests {
         let resource = MockBrowserLayoutResource(chapters: chapters())
         resource.pendingChapterHTML = [1]
         let settings = settings()
-        let (browser, builder) = await makeEngine(resource: resource, settings: settings, viewport: true)
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
         defer { browser.cancelPendingWork() }
         let scroll = CoreTextScrollEngine(pages: browser, renderSettings: settings)
         var required: [Int] = []
@@ -119,7 +115,6 @@ struct BrowserChapterContentPendingTests {
         #expect(await scroll.retryChapterIfNeeded(1))
         #expect(scroll.browserChapter(at: 1) != nil)
         #expect(scroll.chapterText(forSpine: 1)?.contains("第二章的內容") == true)
-        #expect(builder.buildCounts.isEmpty, "the legacy engine built \(builder.buildCounts)")
     }
 
     @Test("vertical scrolling stands a chapter not downloaded on 載入中, never on the legacy engine")
@@ -127,7 +122,7 @@ struct BrowserChapterContentPendingTests {
         let resource = MockBrowserLayoutResource(chapters: chapters(vertical: true))
         resource.pendingChapterHTML = [1]
         let settings = settings(vertical: true)
-        let (pages, builder) = await makeEngine(resource: resource, settings: settings)
+        let pages = await makeEngine(resource: resource, settings: settings)
         defer { pages.cancelPendingWork() }
         let scroll = CoreTextScrollEngine(pages: pages, renderSettings: settings)
         var required: [Int] = []
@@ -136,12 +131,10 @@ struct BrowserChapterContentPendingTests {
         await scroll.start(initialChapter: 1, contentWidth: 400, viewportExtent: 300, loadAdjacentChapters: false)
         #expect(required == [1])
         #expect(scroll.browserChapter(at: 1) == nil)
-        #expect(builder.buildCounts.isEmpty, "the legacy engine built \(builder.buildCounts)")
 
         resource.pendingChapterHTML = []
         #expect(await scroll.retryChapterIfNeeded(1))
         #expect(scroll.browserChapter(at: 1) != nil)
         #expect(scroll.chapterText(forSpine: 1)?.contains("第二章的內容") == true)
-        #expect(builder.buildCounts.isEmpty, "the legacy engine built \(builder.buildCounts)")
     }
 }

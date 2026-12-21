@@ -30,12 +30,12 @@ struct SpreadRestoreStabilityTests {
     func reopenKeepsTheSpread(style: PageTurnStyle, chapterStart: Bool) async throws {
         let lines = try await chapterOneLinesShiftingParity()
         let probe = try await engine(chapterOneLines: lines, layingOutChapterOne: true)
-        let chapter = try #require(probe.layouts[2])
-        try #require(chapter.pageRanges.count > 3)
+        let chapter = try #require(probe.testLayout(for: 2))
+        try #require(chapter.pages.count > 3)
         // A second page of chapter 2, or its first page.
         let saved = CoreTextReadingPosition(
             spineIndex: 2,
-            charOffset: chapterStart ? 0 : Int(chapter.pageRanges[1].location)
+            charOffset: chapterStart ? 0 : chapter.pageSourceRanges[1].location
         )
 
         var target = saved
@@ -67,8 +67,8 @@ struct SpreadRestoreStabilityTests {
     func unlaidTargetKeepsItsPosition(style: PageTurnStyle) async throws {
         let lines = try await chapterOneLinesShiftingParity()
         let probe = try await engine(chapterOneLines: lines, layingOutChapterOne: true)
-        let chapter = try #require(probe.layouts[2])
-        let saved = CoreTextReadingPosition(spineIndex: 2, charOffset: Int(chapter.pageRanges[1].location))
+        let chapter = try #require(probe.testLayout(for: 2))
+        let saved = CoreTextReadingPosition(spineIndex: 2, charOffset: chapter.pageSourceRanges[1].location)
 
         let open = try await open(
             target: saved, style: style, lines: lines, layingOutChapterOne: false, layingOutTarget: false
@@ -123,12 +123,11 @@ struct SpreadRestoreStabilityTests {
         chapterOneLines: Int,
         layingOutChapterOne: Bool,
         layingOutTarget: Bool = true
-    ) async throws -> CoreTextPageEngine {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let engine = CoreTextPageEngine(
-            attributedBuilder: RestoreBuilder(lines: [40, chapterOneLines, 200]),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+    ) async throws -> BrowserLayoutPageEngine {
+        let engine = BrowserLayoutPageEngine(
+            resource: Self.resource(lines: [40, chapterOneLines, 200]),
+            settings: EPUBTestFixtures.renderSettings(),
+            mode: .browserAuto
         )
         await engine.start(renderSize: CGSize(width: 500, height: 700), bookId: UUID().uuidString)
         if layingOutChapterOne { _ = await engine.preloadChapter(at: 1) }
@@ -141,12 +140,25 @@ struct SpreadRestoreStabilityTests {
     private func chapterOneLinesShiftingParity() async throws -> Int {
         for lines in stride(from: 30, through: 90, by: 7) {
             let engine = try await engine(chapterOneLines: lines, layingOutChapterOne: true, layingOutTarget: false)
-            if let pages = engine.layouts[1]?.pageRanges.count, pages % 2 == 0 { return lines }
+            if let pages = engine.testLayout(for: 1)?.pages.count, pages % 2 == 0 { return lines }
         }
         throw ParityShiftUnavailable()
     }
 
     private struct ParityShiftUnavailable: Error {}
+
+    /// Chapters of fixed lengths, one paragraph a line. A chapter not laid out counts one page.
+    private static func resource(lines: [Int]) -> MockBrowserLayoutResource {
+        MockBrowserLayoutResource(chapters: lines.indices.map { index in
+            MockBrowserLayoutResource.Chapter(
+                title: "第\(index + 1)章", href: "chapter\(index).xhtml",
+                html: "<html><body>"
+                    + String(repeating: "<p>第\(index + 1)章的正文，風穿過山林，江水映著月光。</p>", count: lines[index])
+                    + "</body></html>",
+                css: []
+            )
+        })
+    }
 
     private func drainMainQueue() async {
         for _ in 0..<6 {
@@ -190,23 +202,6 @@ private struct RestorePagedHost: View {
             currentPage: $state.page,
             onPageChanged: { _, position in state.report(position) }, onTapZone: { _ in }
         )
-    }
-}
-
-/// Online chapters of fixed lengths; no byte sizes, so a chapter not laid out counts one page.
-private actor RestoreBuilder: AttributedStringBuilding {
-    nonisolated let lines: [Int]
-    init(lines: [Int]) { self.lines = lines }
-    nonisolated var chapterCount: Int { lines.count }
-    nonisolated var prefersLazyByteScan: Bool { true }
-    nonisolated func chapterTitle(at index: Int) -> String { "第\(index + 1)章" }
-    func chapterDataSize(at index: Int) -> Int { 0 }
-    nonisolated func buildChapter(at index: Int, settings: ReaderRenderSettings,
-                                  themeTextColor: UIColor, themeBackgroundColor: UIColor) async throws -> AttributedChapterBuildResult {
-        let text = String(repeating: "第\(index + 1)章的正文，風穿過山林，江水映著月光。\n", count: lines[index])
-        return AttributedChapterBuildResult(attributedString: NSAttributedString(string: text, attributes: [
-            .font: UIFont.systemFont(ofSize: settings.fontSize), .foregroundColor: themeTextColor,
-        ]), imagePage: nil, pageBackgroundImage: nil, anchorOffsets: [:])
     }
 }
 

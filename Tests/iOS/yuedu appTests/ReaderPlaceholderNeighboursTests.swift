@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 /// `layoutLanded(forChapter:)` is mutating (it answers once per vend), and `#expect` cannot
@@ -67,11 +68,10 @@ struct ReaderPlaceholderNeighboursTests {
 @MainActor
 struct ReaderPlaceholderNeighbourTurnTests {
     private struct Harness {
-        let engine: CoreTextPageEngine
+        let engine: BrowserLayoutPageEngine
         let coordinator: CoreTextPageEngineView.Coordinator
         let pageViewController: UIPageViewController
         let visible: UIViewController
-        let directory: URL
     }
 
     /// Chapter 0 is one page and laid out; chapter 1 is not, so global page 1 is its
@@ -82,14 +82,15 @@ struct ReaderPlaceholderNeighbourTurnTests {
     /// rewrites the stack anyway; only a landing that moves nothing after it can leave
     /// UIKit's stale page in place.
     private func makeHarness() async throws -> Harness {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let engine = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: [
-                "Opening page.",
-                String(repeating: "Last chapter.\n", count: 40),
-            ]),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+        let resource = MockBrowserLayoutResource(chapters: [
+            .init(title: "Chapter 0", href: "chapter0.xhtml",
+                  html: "<html><body><p>Opening page.</p></body></html>", css: []),
+            .init(title: "Chapter 1", href: "chapter1.xhtml",
+                  html: "<html><body>" + String(repeating: "<p>Last chapter.</p>", count: 40) + "</body></html>",
+                  css: []),
+        ])
+        let engine = BrowserLayoutPageEngine(
+            resource: resource, settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
         // `start` leaves a background scan of chapter sizes running, which announces the
         // whole book (`nil`) when it ends, and a whole-book announcement always rewrites
@@ -120,7 +121,7 @@ struct ReaderPlaceholderNeighbourTurnTests {
         pageViewController.setViewControllers([visible], direction: .forward, animated: false)
         return Harness(
             engine: engine, coordinator: coordinator, pageViewController: pageViewController,
-            visible: visible, directory: directory
+            visible: visible
         )
     }
 
@@ -134,7 +135,6 @@ struct ReaderPlaceholderNeighbourTurnTests {
 
     @Test func turningBackOffAPlaceholderReplacesTheStackWhenItsChapterLands() async throws {
         let harness = try await makeHarness()
-        defer { try? FileManager.default.removeItem(at: harness.directory) }
         let placeholder = harness.engine.pageViewController(at: 1)
         try #require(placeholder is PlaceholderPageViewController)
 
@@ -156,7 +156,6 @@ struct ReaderPlaceholderNeighbourTurnTests {
     /// reader is not on takes the shortcut. Without it the test above proves nothing.
     @Test func turningOffARealPageLeavesTheStackAlone() async throws {
         let harness = try await makeHarness()
-        defer { try? FileManager.default.removeItem(at: harness.directory) }
         let left = harness.engine.pageViewController(at: 0)
 
         harness.coordinator.pageViewController(

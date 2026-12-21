@@ -20,7 +20,7 @@ struct EPUBAuthoredFontCascadeTests {
         #expect(cascade.filter { $0.postscriptName == authored.postscriptName }.count == 1)
     }
 
-    @Test func missingGlyphUsesNextCSSFamilyInLegacyPagedAndScrollAfterRestoringDefault() async throws {
+    @Test func missingGlyphUsesNextCSSFamilyInPagedAndScrollAfterRestoringDefault() async throws {
         var entries = EPUBTestFixtures.proseSmoke().entries
         let fontURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Ahem.ttf")
@@ -38,13 +38,10 @@ struct EPUBAuthoredFontCascadeTests {
         </head><body><p>AЖ</p></body></html>
         """.utf8)
         let session = try await PublicationSession.open(sourceURL: EPUBTestFixtures.makeArchive(entries: entries))
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: CGSize(width: 320, height: 480))
         var settings = EPUBTestFixtures.renderSettings()
         // Inspect physical glyph runs, not only the paragraph's declared font.
         for selected: String? in [nil, "Georgia", nil] {
             settings.fontPostScriptName = selected
-            let legacy = try await builder.buildChapter(at: 0, settings: settings,
-                themeTextColor: .black, themeBackgroundColor: .white)
             let renderer = EPUBPageRenderer()
             renderer.load(publicationSession: session, bookIdentifier: UUID().uuidString,
                 renderSize: CGSize(width: 320, height: 480), settings: settings)
@@ -60,7 +57,7 @@ struct EPUBAuthoredFontCascadeTests {
             }
             let lists = [paged.displayList(forPage: 0, themeTextColor: .black,
                 oldThemeColor: paged.themeTextColor), tile.chapter.document.displayList]
-            var outputs = [legacy.attributedString]
+            var outputs: [NSAttributedString] = []
             for list in lists {
                 let text = NSMutableAttributedString(string: "")
                 for item in list.items {

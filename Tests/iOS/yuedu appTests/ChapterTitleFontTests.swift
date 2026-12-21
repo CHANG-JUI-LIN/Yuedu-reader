@@ -7,9 +7,10 @@ import YueduCoreText
 
 /// End-to-end coverage for 章節標題樣式 → 字體. Every one of these paths silently
 /// ignored the picked title font before: the online HTML branch only typeset the
-/// title when 高級 CSS was on, the EPUB `<h1>` branch never read the font at all,
-/// and `titleFont` handed a Regular-only imported font to descriptor matching,
-/// which returned a *system* face for the title's default bold weight.
+/// title when 高級 CSS was on, the EPUB `<h1>` branch never read the font at all
+/// (on the browser engine: `ReaderChapterTitleEngineTests`), and `titleFont` handed a
+/// Regular-only imported font to descriptor matching, which returned a *system* face
+/// for the title's default bold weight.
 @Suite("Chapter title font", .serialized)
 @MainActor
 struct ChapterTitleFontTests {
@@ -32,6 +33,8 @@ struct ChapterTitleFontTests {
         style.splitEnabled = false
         style.nameFontPostScript = postScriptName
         style.numberFontPostScript = postScriptName
+        // The picked face itself, as `ReaderChapterTitleEngineTests` sets it.
+        style.weight = .regular
         return style
     }
 
@@ -53,14 +56,28 @@ struct ChapterTitleFontTests {
         )
     }
 
-    /// The font the title asked for. Han the picked font has no glyph for are drawn by
-    /// the book's CJK stand-in, which records the font it stands in for.
-    private static func font(
-        for text: String,
-        in attributed: NSAttributedString
-    ) throws -> UIFont {
-        let range = try #require(attributed.string.range(of: text))
-        return try #require(attributed.askedFont(at: NSRange(range, in: attributed.string).location))
+    /// A system face with Han glyphs, so the title's own characters are set in it, not in a
+    /// stand-in (as `ReaderChapterTitleEngineTests` picks).
+    private static let pickedFont = "HiraMinProN-W3"
+    private static let pickedFamily = "Hiragino Mincho ProN"
+
+    /// `html` laid out by the browser engine as the reader lays out a chapter whose title it
+    /// writes itself (an online or TXT chapter: `preparesChapterText`), under `settings`.
+    private static func readerChapterLayout(
+        html: String, css: [String] = [], settings: ReaderRenderSettings
+    ) async throws -> BrowserChapterLayout {
+        let resource = MockBrowserLayoutResource(chapters: [.init(title: "c", href: "c.xhtml", html: html, css: css)])
+        resource.preparesChapterText = true
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
+        await engine.start(renderSize: CGSize(width: 320, height: 640), bookId: "title-font")
+        return try #require(engine.testLayout(for: 0))
+    }
+
+    /// The font of the first text fragment laid out from `text`.
+    private static func font(of text: String, in layout: BrowserChapterLayout) throws -> UIFont {
+        let range = (layout.sourceText as NSString).range(of: text)
+        return try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+            .first { NSIntersectionRange($0.sourceRange, range).length > 0 }, "\(text) in \(layout.sourceText)").font
     }
 
     // MARK: - Resolver
@@ -108,177 +125,45 @@ struct ChapterTitleFontTests {
 
     @Test("TXT chapter title uses the picked title font")
     func txtChapterTitleUsesPickedFont() async throws {
-        let imported = try UserFontStorageManager.shared.importFont(fileURL: Self.ahemURL)
-        // The body-vs-title assertion below only means something when the reader
-        // font is not already the imported one.
-        let previousReaderFont = GlobalSettings.shared.selectedReaderFontPostScript
-        GlobalSettings.shared.selectedReaderFontPostScript = nil
-        defer {
-            GlobalSettings.shared.selectedReaderFontPostScript = previousReaderFont
-            UserFontStorageManager.shared.delete(imported)
-        }
+        try #require(UIFont(name: Self.pickedFont, size: 12) != nil)
+        let settings = Self.renderSettings(style: Self.titleStyle(postScriptName: Self.pickedFont))
+        let title = try await TXTChapterHTML.title("第一章 初見", settings: settings)
+        let html = TXTChapterHTML.html(titleHTML: title.html, paragraphs: TXTChapterHTML.paragraphs(of: "第一段。\n第二段。"))
+        let layout = try await Self.readerChapterLayout(html: html, css: [TXTChapterHTML.stylesheet], settings: settings)
 
-        let body = "第一段。\n第二段。"
-        let builder = TXTLazyAttributedStringBuilder(
-            text: body,
-            chapterIndexes: [
-                TXTChapterIndex(
-                    index: 0,
-                    title: "第一章 初見",
-                    contentRange: NSRange(location: 0, length: (body as NSString).length)
-                )
-            ]
-        )
-
-        let result = try await builder.buildChapter(
-            at: 0,
-            settings: Self.renderSettings(
-                style: Self.titleStyle(postScriptName: imported.postScriptName)
-            ),
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        )
-
-        let titleFont = try Self.font(for: "第一章 初見", in: result.attributedString)
-        #expect(titleFont.familyName == imported.familyName)
+        #expect(try Self.font(of: "初見", in: layout).familyName == Self.pickedFamily)
         // The body must keep the reader font, not inherit the title override.
-        let bodyFont = try Self.font(for: "第一段。", in: result.attributedString)
-        #expect(bodyFont.familyName != imported.familyName)
+        #expect(try Self.font(of: "第一段", in: layout).familyName != Self.pickedFamily)
     }
 
     // MARK: - Online
 
     @Test("online HTML chapter title uses the picked title font without duplicating the source heading")
     func onlineHTMLChapterTitleUsesPickedFont() async throws {
-        let imported = try UserFontStorageManager.shared.importFont(fileURL: Self.ahemURL)
-        defer { UserFontStorageManager.shared.delete(imported) }
-
+        try #require(UIFont(name: Self.pickedFont, size: 12) != nil)
         let title = "第一章 初見"
-        let payload = ChapterContentPayload(
-            index: 0,
-            title: title,
-            plainText: "",
-            body: .html("<h1>\(title)</h1><p>正文段落。</p>"),
-            sourceHref: "https://example.com/chapter/1"
-        )
-        let builder = OnlineProviderAttributedStringBuilder(
-            provider: StubChapterProvider(payload: payload),
-            renderSize: CGSize(width: 320, height: 640)
-        )
+        let settings = Self.renderSettings(style: Self.titleStyle(postScriptName: Self.pickedFont))
+        let html = try OnlineChapterHTML.prepared(
+            .html("<h1>\(title)</h1><p>正文段落。</p>"), title: title, conversion: settings.textConversion,
+            rules: [], titleArt: ChapterTitleArt.resolve(settings)).html
+        let layout = try await Self.readerChapterLayout(html: html, settings: settings)
 
-        let result = try await builder.buildChapter(
-            at: 0,
-            settings: Self.renderSettings(
-                style: Self.titleStyle(postScriptName: imported.postScriptName)
-            ),
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        )
-
-        let titleFont = try Self.font(for: title, in: result.attributedString)
-        #expect(titleFont.familyName == imported.familyName)
-
-        // The source's own <h1> must have been stripped — otherwise the reader
-        // shows the chapter title twice.
-        let occurrences = result.attributedString.string.components(separatedBy: title).count - 1
-        #expect(occurrences == 1)
+        #expect(try Self.font(of: "初見", in: layout).familyName == Self.pickedFamily)
+        // The source's own <h1> must have given way — otherwise the reader shows the
+        // chapter title twice.
+        #expect(layout.sourceText.components(separatedBy: title).count - 1 == 1, "\(layout.sourceText)")
     }
 
     @Test("online plain-text chapter title uses the picked title font")
     func onlinePlainTextChapterTitleUsesPickedFont() async throws {
-        let imported = try UserFontStorageManager.shared.importFont(fileURL: Self.ahemURL)
-        defer { UserFontStorageManager.shared.delete(imported) }
-
+        try #require(UIFont(name: Self.pickedFont, size: 12) != nil)
         let title = "第一章 初見"
-        let payload = ChapterContentPayload(
-            index: 0,
-            title: title,
-            plainText: "正文段落。",
-            body: .plainText("正文段落。"),
-            sourceHref: "https://example.com/chapter/1"
-        )
-        let builder = OnlineProviderAttributedStringBuilder(
-            provider: StubChapterProvider(payload: payload),
-            renderSize: CGSize(width: 320, height: 640)
-        )
+        let settings = Self.renderSettings(style: Self.titleStyle(postScriptName: Self.pickedFont))
+        let html = try OnlineChapterHTML.prepared(
+            .plainText("正文段落。"), title: title, conversion: settings.textConversion,
+            rules: [], titleArt: ChapterTitleArt.resolve(settings)).html
+        let layout = try await Self.readerChapterLayout(html: html, settings: settings)
 
-        let result = try await builder.buildChapter(
-            at: 0,
-            settings: Self.renderSettings(
-                style: Self.titleStyle(postScriptName: imported.postScriptName)
-            ),
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        )
-
-        let titleFont = try Self.font(for: title, in: result.attributedString)
-        #expect(titleFont.familyName == imported.familyName)
-    }
-
-    // MARK: - EPUB <h1>
-
-    @Test("EPUB h1 adopts an explicitly picked title font")
-    func epubHeadingAdoptsExplicitTitleFont() async throws {
-        let imported = try UserFontStorageManager.shared.importFont(fileURL: Self.ahemURL)
-        defer { UserFontStorageManager.shared.delete(imported) }
-
-        let title = "第一章 初見"
-        let renderer = NodeAttributedStringRenderer(
-            config: NodeAttributedStringRenderer.Config(
-                from: Self.renderSettings(
-                    style: Self.titleStyle(postScriptName: imported.postScriptName)
-                ),
-                renderWidth: 320
-            )
-        )
-        let rendered = await renderer.render([.heading([.text(title)], level: 1)])
-
-        let titleFont = try Self.font(for: title, in: rendered)
-        #expect(titleFont.familyName == imported.familyName)
-    }
-
-    @Test("EPUB h1 keeps the publisher's face when 跟隨閱讀字體 is on")
-    func epubHeadingKeepsPublisherFaceByDefault() async throws {
-        let imported = try UserFontStorageManager.shared.importFont(fileURL: Self.ahemURL)
-        let previousReaderFont = GlobalSettings.shared.selectedReaderFontPostScript
-        GlobalSettings.shared.selectedReaderFontPostScript = nil
-        defer {
-            GlobalSettings.shared.selectedReaderFontPostScript = previousReaderFont
-            UserFontStorageManager.shared.delete(imported)
-        }
-
-        let title = "第一章 初見"
-        // Default style: 跟隨閱讀字體 on → no explicit override, EPUB typography wins.
-        var style = ChapterTitleStyle.default
-        style.nameFontPostScript = imported.postScriptName
-        style.followsBodyFont = true
-
-        let renderer = NodeAttributedStringRenderer(
-            config: NodeAttributedStringRenderer.Config(
-                from: Self.renderSettings(style: style),
-                renderWidth: 320
-            )
-        )
-        let rendered = await renderer.render([.heading([.text(title)], level: 1)])
-
-        let titleFont = try Self.font(for: title, in: rendered)
-        #expect(titleFont.familyName != imported.familyName)
-    }
-}
-
-private struct StubChapterProvider: BookContentProvider {
-    let payload: ChapterContentPayload
-
-    var totalChapters: Int { 1 }
-
-    func chapterTitle(at index: Int) -> String {
-        index == payload.index ? payload.title : ""
-    }
-
-    func contentForChapter(index: Int) async throws -> ChapterContentPayload {
-        guard index == payload.index else {
-            throw BookContentProviderError.chapterIndexOutOfRange(index)
-        }
-        return payload
+        #expect(try Self.font(of: "初見", in: layout).familyName == Self.pickedFamily)
     }
 }

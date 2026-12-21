@@ -112,51 +112,6 @@ struct RegexHighlightEditorInteractionTests {
         #expect(abs(moved.image.minY - initial.image.minY + 20) <= 1)
     }
 
-    @Test("shifted images keep all pixels at scroll partition boundaries")
-    func shiftedImagesSurviveScrollPartitions() throws {
-        let id = UUID()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 420, height: 62), format: format).image { context in
-            UIColor.orange.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 420, height: 62))
-        }
-        ReaderStyleAssetImageCache.shared.insert(image, for: id)
-        defer { ReaderStyleAssetImageCache.shared.remove(id) }
-        for offsetY in [-48.0, 48.0] {
-            var rule = RegexHighlightRule.custom(name: "Image", pattern: "AAAA")
-            rule.lightStyle.decoration = .init(backgroundImage: .init(assetID: id),
-                                               backgroundImageOffsetX: 17, backgroundImageOffsetY: offsetY)
-            let attributed = NSMutableAttributedString(
-                string: Array(repeating: "AAAA next line", count: 40).joined(separator: "\n"),
-                attributes: [.font: UIFont.systemFont(ofSize: 20), .foregroundColor: UIColor.black]
-            )
-            _ = try RegexHighlightEngine.apply(
-                configuration: .init(isEnabled: true, rules: [], customRules: [rule]),
-                appearance: .light, to: attributed
-            )
-            let chunk = try #require(CoreTextChunkSlicer.slice(
-                attributedString: attributed, chapterIndex: 0, contentWidth: 320
-            ).chunks.first)
-            chunk.materializeFrameIfNeeded()
-            let bounds = CGRect(x: 0, y: 0, width: chunk.width, height: chunk.height)
-            let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
-            let reference = renderer.image { _ in CoreTextChunkDrawView.draw(chunk, bounds: bounds) }
-            let fragments = CoreTextPaintFragment.make(chunk: chunk, scale: 1)
-            #expect(fragments.count > 2)
-            let actual = renderer.image { context in
-                for fragment in fragments {
-                    context.cgContext.saveGState()
-                    context.cgContext.clip(to: fragment.rect)
-                    CoreTextChunkDrawView.draw(chunk, bounds: bounds, lineIndices: fragment.lineIndices)
-                    context.cgContext.restoreGState()
-                }
-            }
-            #expect(reference.pngData() == actual.pngData(), "Translated backgrounds must remain intact across scroll fragments")
-        }
-    }
-
     private func expectSameTextBounds(_ actual: CGRect, _ expected: CGRect) {
         // Antialiased edge pixels change classification when a coloured image
         // moves behind them; a one-pixel tolerance still catches a moved or covered line.

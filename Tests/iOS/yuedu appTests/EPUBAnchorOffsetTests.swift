@@ -11,20 +11,6 @@ import UIKit
 @MainActor
 struct EPUBAnchorOffsetTests {
 
-    private nonisolated func config() -> HTMLAttributedStringBuilder.Config {
-        HTMLAttributedStringBuilder.Config(
-            fontSize: 18,
-            lineHeightMultiple: 1.4,
-            lineSpacing: 0,
-            paragraphSpacing: 8,
-            firstLineIndent: 0,
-            textColor: .label,
-            backgroundColor: .systemBackground,
-            fontFamilyName: nil,
-            renderWidth: 360
-        )
-    }
-
     @Test("captures id anchors on block headings and divs, not only inline spans")
     func blockAndInlineAnchors() async throws {
         let html = """
@@ -36,12 +22,17 @@ struct EPUBAnchorOffsetTests {
         <p>Trailing text with an <span id="sec-c">inline anchor</span> at the end.</p>
         </body></html>
         """
-        let result = await HTMLAttributedStringBuilder().build(html: html, config: config())
-        let offsets = result.anchorOffsets
+        let resource = MockBrowserLayoutResource(chapters: [
+            .init(title: "c", href: "c.xhtml", html: html, css: [])
+        ])
+        let engine = BrowserLayoutPageEngine(
+            resource: resource, settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
+        )
+        await engine.start(renderSize: CGSize(width: 360, height: 640), bookId: "anchors")
 
-        let a = try #require(offsets["sec-a"], "block <h3> id should be an anchor")
-        let b = try #require(offsets["sec-b"], "block <div> id should be an anchor")
-        let c = try #require(offsets["sec-c"], "inline <span> id should be an anchor")
+        let a = try #require(engine.charOffset(forSpine: 0, fragment: "sec-a"), "block <h3> id should be an anchor")
+        let b = try #require(engine.charOffset(forSpine: 0, fragment: "sec-b"), "block <div> id should be an anchor")
+        let c = try #require(engine.charOffset(forSpine: 0, fragment: "sec-c"), "inline <span> id should be an anchor")
 
         // Sections resolve to distinct, increasing offsets — not all 0 (which previously
         // collapsed every TOC entry onto the spine's first page).

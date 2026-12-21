@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 /// Crashlytics c5efe011 / 658b2c27: "The number of view controllers provided (0) doesn't match
@@ -15,12 +16,13 @@ import UIKit
 struct CurlBoundaryBreadcrumbTests {
     @Test("a curl page with no neighbour leaves a breadcrumb", arguments: [false, true])
     func curlNilNeighbourIsRecorded(isRTL: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: [String(repeating: "Reading page.\n", count: 80)]),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+        let resource = MockBrowserLayoutResource(chapters: [
+            .init(title: "Chapter 0", href: "chapter0.xhtml",
+                  html: "<html><body>" + String(repeating: "<p>Reading page.</p>", count: 80) + "</body></html>",
+                  css: []),
+        ])
+        let engine = BrowserLayoutPageEngine(
+            resource: resource, settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         try #require(engine.totalPages > 1)

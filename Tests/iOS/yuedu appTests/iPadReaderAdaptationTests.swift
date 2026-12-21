@@ -37,9 +37,7 @@ struct iPadReaderAdaptationTests {
 
     @Test("仿真 spreads turn one page at a time around the centre spine", arguments: [false, true])
     func doubleColumnCurl(isRTL: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = try await spreadEngine(directory: directory) { $0 >= 6 }
+        let engine = try await spreadEngine { $0 >= 6 }
         let (pvc, window) = try show(spreadReader(engine: engine, isRTL: isRTL, page: 0))
         defer { window.isHidden = true; window.rootViewController = nil }
         #expect(pvc.transitionStyle == .pageCurl)
@@ -76,9 +74,7 @@ struct iPadReaderAdaptationTests {
 
     @Test("a book ending on a spread's first page closes it with a blank page", arguments: [false, true])
     func midSpineOddEnd(isRTL: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = try await spreadEngine(directory: directory) { $0 >= 5 && $0 % 2 == 1 }
+        let engine = try await spreadEngine { $0 >= 5 && $0 % 2 == 1 }
         let last = engine.totalPages - 1
         let (pvc, window) = try show(spreadReader(engine: engine, isRTL: isRTL, page: last))
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -100,10 +96,8 @@ struct iPadReaderAdaptationTests {
     /// and a chapter's pages pair the same whichever other chapters are laid out.
     @Test("a chapter ending on a spread's first page faces a blank, and the next chapter opens a spread", arguments: [false, true])
     func midSpineChapterEndsOnBlank(isRTL: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = try await chapterBoundaryEngine(directory: directory)
-        let last = try #require(engine.layouts[0]?.pageRanges.count) - 1
+        let engine = try await chapterBoundaryEngine()
+        let last = try #require(engine.testLayout(for: 0)?.pages.count) - 1
         let (pvc, window) = try show(spreadReader(engine: engine, isRTL: isRTL, page: last))
         defer { window.isHidden = true; window.rootViewController = nil }
         let stack = try #require(pvc.viewControllers)
@@ -216,17 +210,18 @@ struct iPadReaderAdaptationTests {
         return window
     }
 
-    /// A CoreText engine whose page count satisfies `accepts`, for spreads that must end
-    /// on a given parity. Page counts are deterministic for a text, so this tries lengths.
+    /// An engine whose page count satisfies `accepts`, for spreads that must end on a
+    /// given parity. Page counts are deterministic for a text, so this tries lengths.
     private func spreadEngine(
-        directory: URL,
         accepts: (Int) -> Bool
-    ) async throws -> CoreTextPageEngine {
+    ) async throws -> BrowserLayoutPageEngine {
         for lines in stride(from: 300, through: 360, by: 7) {
-            let engine = CoreTextPageEngine(
-                attributedBuilder: MockAttributedStringBuilder(texts: [String(repeating: "iPad reading spread 測試翻頁。\n", count: lines)]),
-                renderSettings: EPUBTestFixtures.renderSettings(),
-                offsetStore: CharOffsetStore(directoryURL: directory)
+            let engine = BrowserLayoutPageEngine(
+                resource: MockBrowserLayoutResource(chapters: [
+                    spreadChapter(0, line: "iPad reading spread 測試翻頁。", count: lines),
+                ]),
+                settings: EPUBTestFixtures.renderSettings(),
+                mode: .browserAuto
             )
             await engine.start(renderSize: CGSize(width: 500, height: 700), bookId: UUID().uuidString)
             if accepts(engine.totalPages) { return engine }
@@ -236,28 +231,37 @@ struct iPadReaderAdaptationTests {
 
     /// Two chapters, the first fully laid out with an odd page count and the second not
     /// laid out at all, so a spread can straddle the boundary.
-    private func chapterBoundaryEngine(directory: URL) async throws -> CoreTextPageEngine {
+    private func chapterBoundaryEngine() async throws -> BrowserLayoutPageEngine {
         for lines in stride(from: 300, through: 360, by: 7) {
-            let engine = CoreTextPageEngine(
-                attributedBuilder: MockAttributedStringBuilder(texts: [
-                    String(repeating: "iPad reading spread 測試翻頁。\n", count: lines),
-                    String(repeating: "下一章 next chapter。\n", count: 40),
+            let engine = BrowserLayoutPageEngine(
+                resource: MockBrowserLayoutResource(chapters: [
+                    spreadChapter(0, line: "iPad reading spread 測試翻頁。", count: lines),
+                    spreadChapter(1, line: "下一章 next chapter。", count: 40),
                 ]),
-                renderSettings: EPUBTestFixtures.renderSettings(),
-                offsetStore: CharOffsetStore(directoryURL: directory)
+                settings: EPUBTestFixtures.renderSettings(),
+                mode: .browserAuto
             )
             await engine.start(renderSize: CGSize(width: 500, height: 700), bookId: UUID().uuidString)
             _ = await engine.preloadChapter(at: 0)
-            if let pages = engine.layouts[0]?.pageRanges.count, pages % 2 == 1, engine.layouts[1] == nil {
+            if let pages = engine.testLayout(for: 0)?.pages.count, pages % 2 == 1, engine.testLayout(for: 1) == nil {
                 return engine
             }
         }
         throw SpreadEngineUnavailable()
     }
 
+    /// A chapter of `count` paragraphs, each `line`.
+    private func spreadChapter(_ index: Int, line: String, count: Int) -> MockBrowserLayoutResource.Chapter {
+        MockBrowserLayoutResource.Chapter(
+            title: "Chapter \(index)", href: "chapter\(index).xhtml",
+            html: "<html><body>" + String(repeating: "<p>\(line)</p>", count: count) + "</body></html>",
+            css: []
+        )
+    }
+
     private struct SpreadEngineUnavailable: Error {}
 
-    private func spreadReader(engine: CoreTextPageEngine, isRTL: Bool, page: Int) -> UIHostingController<CoreTextPageEngineView> {
+    private func spreadReader(engine: BrowserLayoutPageEngine, isRTL: Bool, page: Int) -> UIHostingController<CoreTextPageEngineView> {
         UIHostingController(rootView: CoreTextPageEngineView(
             engine: engine, pageTurnStyle: .curl, theme: .white, playbackHighlight: nil,
             isRTL: isRTL, isDoublePageSpread: true,

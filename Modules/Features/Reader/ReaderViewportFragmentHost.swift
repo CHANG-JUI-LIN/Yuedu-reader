@@ -4,8 +4,7 @@ import UIKit
 import YueduCoreText
 
 /// Content-space paint ownership, independent of collection cell recycling.
-/// Browser and CoreText inputs share the same retention budget and surfaces.
-/// Cells continue to own hit testing/selection; source format is not a policy.
+/// Cells continue to own hit testing/selection.
 @MainActor
 final class ReaderViewportFragmentHost: UIView {
     struct Input {
@@ -13,15 +12,10 @@ final class ReaderViewportFragmentHost: UIView {
         let origin: CGPoint
         let width: CGFloat
     }
-    struct CoreTextInput {
-        let chunk: CoreTextChunk
-        let origin: CGPoint
-    }
     private enum FragmentID: Hashable {
         /// `BrowserPaintFragment.ID`'s fields. The package type is not Sendable, and a `Key`
         /// rides along with each raster job to the worker and back.
         case browser(node: Int, sourceOffset: Int, kind: Int, occurrence: Int, part: Int)
-        case coreText(Int)
 
         init(_ id: BrowserPaintFragment.ID) {
             self = .browser(node: id.node, sourceOffset: id.sourceOffset, kind: id.kind,
@@ -31,20 +25,6 @@ final class ReaderViewportFragmentHost: UIView {
     private struct Key: Hashable {
         let owner: ObjectIdentifier
         let fragment: FragmentID
-    }
-    @MainActor private final class CoreTextState {
-        let owner: CoreTextChunk
-        let view = UIView()
-        let backdrop = CoreTextChunkBackdropView()
-        var scale: CGFloat = 0
-        var underline: ReaderTextUnderlineDecoration?
-        var fragments: [CoreTextPaintFragment] = []
-        init(_ owner: CoreTextChunk) {
-            self.owner = owner
-            view.isUserInteractionEnabled = false
-            backdrop.chunk = owner
-            view.addSubview(backdrop)
-        }
     }
     @MainActor private final class ChapterState {
         let owner: BrowserScrollChapter
@@ -78,12 +58,8 @@ final class ReaderViewportFragmentHost: UIView {
     /// Everything a fragment bitmap depends on. A mismatch discards the installed
     /// bitmap: a stale bitmap in new geometry would show wrong text.
     private struct RasterIdentity: Equatable {
-        enum Content: Equatable {
-            case coreText(renderingRect: CGRect, lineIndices: IndexSet, underline: ReaderTextUnderlineDecoration?)
-            /// The surface compares browser display lists (`configure`).
-            case browser(revision: UInt64)
-        }
-        let content: Content
+        /// The surface compares display lists (`configure`).
+        let revision: UInt64
         let scale: CGFloat
     }
     private let rasterizer = ReaderFragmentRasterizer()
@@ -96,7 +72,6 @@ final class ReaderViewportFragmentHost: UIView {
     private var lastViewportMinY: CGFloat?
     private var prepaintLead: CGFloat = 0
     private var prepaintDirection: CGFloat = 1
-    private var coreTextChunks: [ObjectIdentifier: CoreTextState] = [:]
     private var chapters: [ObjectIdentifier: ChapterState] = [:]
     private var entries: [Key: Entry] = [:]
     private var clock: UInt64 = 0
@@ -150,30 +125,24 @@ final class ReaderViewportFragmentHost: UIView {
         entries.removeAll()
         chapters.values.forEach { $0.view.removeFromSuperview(); $0.backdrop?.removeFromSuperview() }
         chapters.removeAll()
-        coreTextChunks.values.forEach { $0.view.removeFromSuperview() }
-        coreTextChunks.removeAll()
         active.removeAll()
         lastViewportMinY = nil
         prepaintLead = 0
     }
 
-    func update(_ inputs: [Input], coreText: [CoreTextInput] = [], viewport: CGRect, scale: CGFloat) {
+    func update(_ inputs: [Input], viewport: CGRect, scale: CGFloat) {
         let start = SourcePerfTrace.now
         let previousCreates = createdCount, previousRedraws = redrawCount, previousEvictions = evictedCount
         clock &+= 1
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let owners = Set(inputs.map { ObjectIdentifier($0.chapter) }
-            + coreText.map { ObjectIdentifier($0.chunk) })
+        let owners = Set(inputs.map { ObjectIdentifier($0.chapter) })
         for key in Array(entries.keys) where !owners.contains(key.owner) { evict(key) }
         for owner in Array(chapters.keys) where !owners.contains(owner) {
             let state = chapters.removeValue(forKey: owner)
             state?.view.removeFromSuperview()
             state?.backdrop?.removeFromSuperview()
-        }
-        for owner in Array(coreTextChunks.keys) where !owners.contains(owner) {
-            coreTextChunks.removeValue(forKey: owner)?.view.removeFromSuperview()
         }
         var nextActive = Set<Key>()
         // Prepare individual lines just ahead of the viewport, rather than an
@@ -194,7 +163,6 @@ final class ReaderViewportFragmentHost: UIView {
         let prepaintWindow = CGRect(x: paintWindow.minX,
             y: prepaintDirection > 0 ? paintWindow.minY : paintWindow.minY - prepaintLead,
             width: paintWindow.width, height: paintWindow.height + prepaintLead)
-        let underline = ReaderTextUnderlineDecoration.current()
         var wanted = Set<Key>()
         var late = 0
         var prepaintCandidates: [(global: CGRect, cost: Int, admit: () -> Void)] = []
@@ -211,7 +179,7 @@ final class ReaderViewportFragmentHost: UIView {
         }
         /// Wanted by this update: asks for a new bitmap when what it depicts changed.
         func want(_ entry: Entry, key: Key, identity: RasterIdentity, renderingRect: CGRect,
-                  global: CGRect, content: () -> ReaderFragmentRasterizer.Content) {
+                  global: CGRect, content: () -> ReaderFragmentRasterizer.BrowserContent) {
             if entry.raster != identity {
                 requestRaster(for: entry, key: key, identity: identity,
                               renderingRect: renderingRect, content: content())
@@ -304,56 +272,10 @@ final class ReaderViewportFragmentHost: UIView {
                     let order = CGFloat(fragment.paintOrder)
                     if entry.surface.layer.zPosition != order { entry.surface.layer.zPosition = order }
                     want(entry, key: key,
-                         identity: RasterIdentity(content: .browser(revision: entry.contentRevision), scale: scale),
+                         identity: RasterIdentity(revision: entry.contentRevision, scale: scale),
                          renderingRect: fragment.renderingRect, global: global) {
-                        .browser(.init(fragment: fragment, skipBackground: skipBackground, spine: spine,
-                                       highlightSpans: state.highlightSpans))
-                    }
-                }
-            }
-        }
-        for input in coreText {
-            let owner = ObjectIdentifier(input.chunk)
-            let state = coreTextChunks[owner] ?? CoreTextState(input.chunk)
-            if coreTextChunks[owner] == nil {
-                coreTextChunks[owner] = state
-                addSubview(state.view)
-            }
-            state.view.frame = CGRect(origin: input.origin,
-                size: CGSize(width: input.chunk.width, height: input.chunk.height))
-            let backdropFrame = CGRect(x: -input.origin.x, y: 0,
-                                       width: viewport.width, height: input.chunk.height)
-            if state.backdrop.frame != backdropFrame || state.backdrop.viewportSize != viewport.size {
-                state.backdrop.frame = backdropFrame
-                state.backdrop.viewportSize = viewport.size
-                state.backdrop.setNeedsDisplay()
-            }
-            // Partition halos include the reader underline, so a changed underline
-            // re-partitions as well as repaints.
-            if state.scale != scale || state.fragments.isEmpty || state.underline != underline {
-                state.underline = underline
-                let start = SourcePerfTrace.now
-                let prepare = Self.signposter.beginInterval("viewport.paintPrepare",
-                    "backend=coreText spine=\(input.chunk.chapterIndex) offset=\(input.chunk.charRange.location)")
-                state.fragments = CoreTextPaintFragment.make(chunk: input.chunk, scale: scale)
-                Self.signposter.endInterval("viewport.paintPrepare", prepare,
-                    "fragments=\(state.fragments.count)")
-                state.scale = scale
-                SourcePerfTrace.record("scroll.paint.prepare", "spine=\(input.chunk.chapterIndex) fragments=\(state.fragments.count)", since: start)
-            }
-            let chunk = input.chunk
-            for fragment in state.fragments {
-                let global = fragment.rect.offsetBy(dx: input.origin.x, dy: input.origin.y)
-                guard global.intersects(prepaintWindow) else { continue }
-                let key = Key(owner: owner, fragment: .coreText(fragment.index))
-                place(key, global: global, renderingRect: fragment.renderingRect, in: state.view) { entry in
-                    entry.surface.configure(fragment)
-                    want(entry, key: key,
-                         identity: RasterIdentity(content: .coreText(renderingRect: fragment.renderingRect,
-                             lineIndices: fragment.lineIndices, underline: underline), scale: scale),
-                         renderingRect: fragment.renderingRect, global: global) {
-                        .coreText(.init(chunk: chunk, content: CoreTextChunkPainter.Content(chunk: chunk, frame: nil),
-                                        lineIndices: fragment.lineIndices, underline: underline, part: fragment.index))
+                        .init(fragment: fragment, skipBackground: skipBackground, spine: spine,
+                              highlightSpans: state.highlightSpans)
                     }
                 }
             }
@@ -362,7 +284,7 @@ final class ReaderViewportFragmentHost: UIView {
         active = nextActive
         for key in Array(entries.keys) where !active.contains(key) {
             guard let entry = entries[key],
-                  let ownerView = chapters[key.owner]?.view ?? coreTextChunks[key.owner]?.view else { continue }
+                  let ownerView = chapters[key.owner]?.view else { continue }
             if !ownerView.convert(entry.surface.frame, to: self).intersects(retention) { evict(key) }
         }
         trimBudget(viewport: viewport)
@@ -399,7 +321,6 @@ final class ReaderViewportFragmentHost: UIView {
 
     @objc private func memoryPressure() {
         for key in Array(entries.keys) where !active.contains(key) { evict(key) }
-        rasterizer.purgeCaches()
     }
     /// Least recently shown first; among equals (e.g. fragments painted ahead in
     /// the same update) the farthest from the viewport goes first.
@@ -407,7 +328,7 @@ final class ReaderViewportFragmentHost: UIView {
         var bytes = estimatedBackingBytes
         guard entries.count > Self.retainedSurfaceLimit || bytes > Self.retainedByteLimit else { return }
         let inactive = entries.filter { !active.contains($0.key) }.map { key, entry -> (Key, Entry, CGFloat) in
-            let ownerView = chapters[key.owner]?.view ?? coreTextChunks[key.owner]?.view
+            let ownerView = chapters[key.owner]?.view
             let rect = ownerView?.convert(entry.surface.frame, to: self) ?? entry.surface.frame
             return (key, entry, Self.distance(rect, viewport))
         }.sorted { $0.1.touched != $1.1.touched ? $0.1.touched < $1.1.touched : $0.2 > $1.2 }
@@ -444,7 +365,7 @@ final class ReaderViewportFragmentHost: UIView {
     /// Clears what is shown (a bitmap of other content or geometry would be wrong
     /// text) and asks the worker for the new one. Blank until it arrives.
     private func requestRaster(for entry: Entry, key: Key, identity: RasterIdentity,
-                               renderingRect: CGRect, content: ReaderFragmentRasterizer.Content) {
+                               renderingRect: CGRect, content: ReaderFragmentRasterizer.BrowserContent) {
         entry.ticket?.cancel()
         entry.surface.clearRaster()
         let ticket = ReaderFragmentRasterizer.Ticket()
@@ -504,9 +425,8 @@ final class ReaderViewportFragmentHost: UIView {
     }
 }
 
-/// A clip surface retained by content ID. It shows one bitmap painted off the
-/// main thread by `ReaderFragmentRasterizer`: a browser paint fragment or a
-/// CoreText chunk fragment.
+/// A clip surface retained by content ID. It shows one bitmap of a browser paint
+/// fragment, painted off the main thread by `ReaderFragmentRasterizer`.
 @MainActor
 final class BrowserFragmentSurface: UIView {
     /// Placed at the fragment's rendering rect, the space its display list and
@@ -514,7 +434,6 @@ final class BrowserFragmentSurface: UIView {
     /// `draw(_:)`, and a redisplay would replace the bitmap with an empty backing store.
     private let rendering = UIView()
     private(set) var fragment: BrowserPaintFragment?
-    private(set) var coreTextFragment: CoreTextPaintFragment?
     private var skipBackground = false
     private var scale: CGFloat = 0
     private var installedRasterCount = 0
@@ -565,13 +484,6 @@ final class BrowserFragmentSurface: UIView {
         self.scale = scale
         if changed { redrawCount += 1 }
         return changed
-    }
-    /// Geometry only. The host decides whether the bitmap must be repainted.
-    func configure(_ fragment: CoreTextPaintFragment) {
-        frame = fragment.rect
-        rendering.frame.origin = CGPoint(x: fragment.renderingRect.minX - fragment.rect.minX,
-                                         y: fragment.renderingRect.minY - fragment.rect.minY)
-        coreTextFragment = fragment
     }
     /// Shows a finished bitmap at its natural size: the rendering rect in whole
     /// device pixels, so nothing is resampled.

@@ -9,41 +9,39 @@ import UIKit
 /// that never went away and could only be cleared by leaving the book or re-entering the
 /// chapter from another one:
 ///
-/// 1. Installing a layout and announcing it are one act. Consumers of `layouts` learn a
-///    chapter became renderable only through `onChapterReady`; two of the three exits that
-///    installed a layout used to return without firing it.
-/// 2. Joining an in-flight pagination must not report success when that pagination was
-///    abandoned. Returning "done, no layout" made callers stop asking forever.
+/// 1. Installing a layout and announcing it are one act. Consumers of the engine's chapters
+///    learn a chapter became renderable only through `onChapterReady`.
+/// 2. Joining an in-flight layout must not report success when that layout was abandoned.
+///    Returning "done, no layout" made callers stop asking forever; the engine names it
+///    `.supersededByGeneration`, so the caller asks again.
 @MainActor
 @Suite("Reader chapter supply")
 struct ReaderChapterSupplyTests {
 
-    @Test("a completed pagination announces the chapter it laid out")
+    @Test("a completed layout announces the chapter it laid out")
     func completedPaginationAnnouncesChapter() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        let (engine, _, _) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
 
         let announced = AnnouncementLog()
         engine.onChapterReady = { announced.record($0) }
 
         await engine.preloadChapter(at: 1)
 
-        #expect(engine.layouts[1] != nil)
+        #expect(engine.testLayout(for: 1) != nil)
         #expect(announced.spines.contains(1))
     }
 
-    @Test("joining an abandoned pagination lays the chapter out instead of giving up")
-    func joiningAbandonedPaginationRetries() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+    @Test("joining an abandoned layout names it superseded, and asking again lays the chapter out")
+    func joiningAbandonedLayoutIsNamedSuperseded() async throws {
+        let (engine, _, gate) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
 
-        await builder.gateNextBuild(chapter: 1)
+        gate.holdNextRead(of: 1)
 
-        // Owner: installs the preload task, then parks inside the build.
+        // Owner: installs the preload task, then parks inside the chapter's read.
         let owner = Task { await engine.preloadChapter(at: 1) }
-        await builder.waitUntilBuilding(chapter: 1)
+        await gate.waitUntilHeld(1)
 
         // Joiner: shares the owner's task rather than starting its own.
         let joiner = Task { await engine.preloadChapter(at: 1) }
@@ -52,30 +50,16 @@ struct ReaderChapterSupplyTests {
         // The owner's task is abandoned — this is what a refresh transaction did to a
         // neighbouring chapter's supply on every online book open.
         engine.cancelPendingWork()
-        await builder.releaseGate(chapter: 1)
+        gate.release(1)
 
-        _ = await owner.value
-        _ = await joiner.value
+        // Neither caller was cancelled, so neither may be told the chapter is done.
+        #expect(await owner.value == .supersededByGeneration)
+        #expect(await joiner.value == .supersededByGeneration)
+        #expect(engine.testLayout(for: 1) == nil)
 
-        // Neither caller was cancelled, so both are still owed a layout.
-        #expect(engine.layouts[1] != nil)
-    }
-
-    @Test("a chapter whose content is not available yet fails fast instead of looping")
-    func unavailableChapterDoesNotLoop() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
-
-        // An online chapter whose fetch has not landed: the builder has nothing to build.
-        await builder.failBuilds(chapter: 1)
-
-        await engine.preloadChapter(at: 1)
-
-        // No layout, and no retry — nothing superseded us, so asking again would only
-        // spin. Getting the content here is the fetch's job, not pagination's.
-        #expect(engine.layouts[1] == nil)
-        #expect(await builder.buildCount(chapter: 1) == 1)
+        // They are still owed a layout: asking again gets it.
+        #expect(await engine.preloadChapter(at: 1) == .laidOut)
+        #expect(engine.testLayout(for: 1) != nil)
     }
 
     // MARK: - Why a chapter did not arrive
@@ -87,93 +71,67 @@ struct ReaderChapterSupplyTests {
 
     @Test("a chapter that lays out reports that it did")
     func laidOutChapterReportsLaidOut() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        let (engine, resource, _) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
 
         #expect(await engine.preloadChapter(at: 1) == .laidOut)
-        // A second ask is answered from the installed layout, not by building again.
+        let reads = resource.chapterHTMLReads[1, default: 0]
+        let ensured = engine.testSessionEnsureTotals[1, default: 0]
+        // A second ask is answered from the installed layout, not by laying out again.
         #expect(await engine.preloadChapter(at: 1) == .alreadyLaidOut)
-        #expect(await builder.buildCount(chapter: 1) == 1)
-    }
-
-    @Test("content that has not been fetched is named, not reported as a failure")
-    func missingContentReportsContentUnavailable() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
-        await builder.failBuilds(chapter: 1)
-
-        let outcome = await engine.preloadChapter(at: 1)
-
-        // The distinction that matters to the user: this is the fetch's job, whereas
-        // `.buildFailed` would be our own code breaking. Collapsing them into a silent
-        // return is what left the 載入中 page with nothing to say for itself.
-        #expect(outcome == .contentUnavailable)
-        #expect(outcome.isReady == false)
-        #expect(engine.layouts[1] == nil)
-    }
-
-    @Test("an index outside the book is named rather than silently ignored")
-    func outOfRangeChapterReportsOutOfRange() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
-
-        #expect(await engine.preloadChapter(at: 99) == .outOfRange)
-        #expect(await engine.preloadChapter(at: -1) == .outOfRange)
+        #expect(resource.chapterHTMLReads[1, default: 0] == reads)
+        #expect(engine.testSessionEnsureTotals[1, default: 0] == ensured)
     }
 
     @Test("a chapter whose layout is thrown away mid-flight says so")
     func supersededChapterReportsSuperseded() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        let (engine, resource, gate) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
 
         // Content never arrives, so no attempt can succeed; meanwhile the generation
         // keeps moving. That combination is what a refresh transaction does to a
         // neighbour's supply, and it used to come back as a bare `return`.
-        await builder.failBuilds(chapter: 1)
+        resource.pendingChapterHTML = [1]
+        gate.holdNextRead(of: 1)
         let waiter = Task { await engine.preloadChapter(at: 1) }
-        await builder.waitUntilBuilding(chapter: 1)
+        await gate.waitUntilHeld(1)
         engine.cancelPendingWork(cause: .refreshTransaction)
+        gate.release(1)
 
         let outcome = await waiter.value
 
         #expect(outcome.isReady == false)
         // Either reason is legitimate depending on where the bump landed relative to
-        // the build; what must never happen again is an answer that names neither.
+        // the read; what must never happen again is an answer that names neither.
         #expect([.supersededByGeneration, .contentUnavailable, .cancelled].contains(outcome))
     }
 
     /// Crashlytics 7d6c4b95: a reader closed while its chapter was being laid out kept
     /// laying it out. Cancelling at teardown bumps the generation, and a waiter on that
-    /// chapter retries a superseded attempt — so the teardown cancel alone restarted it.
+    /// chapter retried a superseded attempt — so the teardown cancel alone restarted it.
     @Test("a torn-down reader's waiter does not start the chapter again")
     func teardownStopsSupersededRetry() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        let (engine, resource, gate) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
 
-        await builder.gateNextBuild(chapter: 1)
+        gate.holdNextRead(of: 1)
         let waiter = Task { await engine.preloadChapter(at: 1) }
-        await builder.waitUntilBuilding(chapter: 1)
+        await gate.waitUntilHeld(1)
         engine.cancelPendingWork(cause: .readerTeardown)
-        await builder.releaseGate(chapter: 1)
+        gate.release(1)
 
         let outcome = await waiter.value
 
         #expect(outcome.isReady == false)
-        #expect(await builder.buildCount(chapter: 1) == 1)
-        #expect(engine.layouts[1] == nil)
+        #expect(resource.chapterHTMLReads[1, default: 0] == 1)
+        #expect(engine.testLayout(for: 1) == nil)
     }
 
     @Test("an unresolved chapter tells the paged view, not just the log")
     func unresolvedChapterNotifiesTheView() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
-        await builder.failBuilds(chapter: 1)
+        let (engine, resource, _) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
+        resource.pendingChapterHTML = [1]
 
         let unresolved = UnresolvedLog()
         engine.onChapterLayoutUnresolved = { unresolved.record($0, $1) }
@@ -192,63 +150,45 @@ struct ReaderChapterSupplyTests {
 
     // MARK: - Support
 
-    @Test("a distant TOC destination survives insertion into a full five-chapter cache")
-    func distantDestinationSurvivesFullLayoutCache() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 20)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
-        for chapter in 0..<5 { await engine.preloadChapter(at: chapter) }
-        #expect(engine.layouts.count == 5)
-
-        let target = CoreTextReadingPosition(spineIndex: 12, charOffset: 120)
-        engine.updateReadingPosition(target)
-        let outcome = await engine.preloadChapter(at: 12)
-
-        #expect(outcome.isReady)
-        #expect(engine.layouts[12] != nil)
-        #expect(engine.layouts.count == 5)
-        #expect(engine.currentPage == engine.pageIndex(for: target))
-        #expect(await engine.preloadChapter(at: 12) == .alreadyLaidOut)
-        #expect(await builder.buildCount(chapter: 12) == 1)
-    }
-
-    @Test("a rapid reverse jump keeps its destination when the earlier distant build finishes")
+    @Test("a rapid reverse jump keeps its destination when the earlier distant layout finishes")
     func reverseJumpKeepsLatestDestination() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 20)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        let (engine, resource, gate) = await makeEngine(chapterCount: 20)
+        defer { engine.cancelPendingWork() }
         for chapter in 0..<5 { await engine.preloadChapter(at: chapter) }
 
         engine.updateReadingPosition(.chapterStart(12))
-        await builder.gateNextBuild(chapter: 12)
+        gate.holdNextRead(of: 12)
         let outward = Task { await engine.preloadChapter(at: 12) }
-        await builder.waitUntilBuilding(chapter: 12)
+        await gate.waitUntilHeld(12)
 
         let reverseTarget = CoreTextReadingPosition(spineIndex: 1, charOffset: 80)
         engine.updateReadingPosition(reverseTarget)
         await engine.preloadChapter(at: 1)
-        await builder.releaseGate(chapter: 12)
+        let reads = resource.chapterHTMLReads[1, default: 0]
+        gate.release(12)
         _ = await outward.value
 
-        #expect(engine.layouts[1] != nil)
+        #expect(engine.testLayout(for: 1) != nil)
         #expect(engine.currentPage == engine.pageIndex(for: reverseTarget))
         #expect(await engine.preloadChapter(at: 1) == .alreadyLaidOut)
-        #expect(await builder.buildCount(chapter: 1) == 1)
+        #expect(resource.chapterHTMLReads[1, default: 0] == reads)
 
-        await builder.replaceBody("Refetched reverse destination", chapter: 1)
+        let ensured = engine.testSessionEnsureTotals[1, default: 0]
+        resource.chapters[1] = Self.chapter(1, body: "Refetched reverse destination" + Self.chapterText)
         _ = await ReaderChapterContentUpdate.replaced.supply(to: engine, chapterIndex: 1)
-        #expect(engine.layouts[1]?.attributedString.string == "Refetched reverse destination")
-        #expect(await builder.buildCount(chapter: 1) == 2)
+        #expect(engine.chapterText(forSpine: 1)?.contains("Refetched reverse destination") == true)
+        #expect(engine.testSessionEnsureTotals[1, default: 0] == ensured + 1)
         #expect(engine.currentPage == engine.pageIndex(for: reverseTarget))
     }
 
-    @Test("a late ready publication preserves the installed chapter and its revision")
+    @Test("a late ready publication preserves the installed chapter")
     func availabilityPreservesInstalledDocument() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        let (engine, resource, _) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
         await engine.preloadChapter(at: 1)
-        let original = try #require(engine.layouts[1])
+        let original = try #require(engine.chapterText(forSpine: 1))
+        let reads = resource.chapterHTMLReads[1, default: 0]
+        let ensured = engine.testSessionEnsureTotals[1, default: 0]
         let announcements = AnnouncementLog()
         engine.onChapterReady = { announcements.record($0) }
 
@@ -257,62 +197,74 @@ struct ReaderChapterSupplyTests {
         )
 
         #expect(needsPlacement == false)
-        #expect(await builder.buildCount(chapter: 1) == 1)
-        #expect(engine.layouts[1]?.attributedString === original.attributedString)
+        #expect(resource.chapterHTMLReads[1, default: 0] == reads)
+        #expect(engine.testSessionEnsureTotals[1, default: 0] == ensured)
+        #expect(engine.chapterText(forSpine: 1) == original)
         #expect(announcements.spines.isEmpty)
     }
 
-    @Test("ready during an existing build joins it without cancelling image work")
+    @Test("ready during an existing layout joins it")
     func availabilityJoinsExistingDocumentBuild() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
-        await builder.gateNextBuild(chapter: 1)
+        let (engine, _, gate) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
+        gate.holdNextRead(of: 1)
         let owner = Task { await engine.preloadChapter(at: 1) }
-        await builder.waitUntilBuilding(chapter: 1)
+        await gate.waitUntilHeld(1)
 
         // The available call enters its MainActor preload before it suspends; only
-        // then can this queued task release the builder it has joined.
-        let release = Task { await builder.releaseGate(chapter: 1) }
+        // then can this queued task release the read it has joined.
+        let release = Task { gate.release(1) }
         _ = await ReaderChapterContentUpdate.available.supply(to: engine, chapterIndex: 1)
         await release.value
         _ = await owner.value
 
-        #expect(await builder.buildCount(chapter: 1) == 1)
-        #expect(await builder.cancelledBuilds(chapter: 1) == 0)
-        #expect(engine.layouts[1] != nil)
+        #expect(engine.testSessionEnsureTotals[1, default: 0] == 1)
+        #expect(engine.testLayout(for: 1) != nil)
     }
 
-    @Test("a real content replacement rebuilds an existing chapter with its new text")
+    @Test("a real content replacement lays an existing chapter out again with its new text")
     func replacementStillInvalidatesOldDocument() async throws {
-        let builder = ControllableChapterBuilder(chapterCount: 2)
-        let engine = makeEngine(builder: builder)
-        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        let (engine, resource, _) = await makeEngine(chapterCount: 2)
+        defer { engine.cancelPendingWork() }
         await engine.preloadChapter(at: 1)
-        let original = try #require(engine.layouts[1])
-        await builder.replaceBody("Replacement chapter body", chapter: 1)
+        let ensured = engine.testSessionEnsureTotals[1, default: 0]
+        resource.chapters[1] = Self.chapter(1, body: "Replacement chapter body")
 
         let needsPlacement = await ReaderChapterContentUpdate.replaced.supply(
             to: engine, chapterIndex: 1
         )
 
         #expect(needsPlacement)
-        #expect(await builder.buildCount(chapter: 1) == 2)
-        #expect(engine.layouts[1]?.attributedString.string == "Replacement chapter body")
-        #expect(engine.layouts[1]?.attributedString !== original.attributedString)
+        #expect(engine.testSessionEnsureTotals[1, default: 0] == ensured + 1)
+        #expect(engine.chapterText(forSpine: 1)?.contains("Replacement chapter body") == true)
+        #expect(engine.chapterText(forSpine: 1)?.contains("斯是陋室") == false)
     }
 
     private static let renderSize = CGSize(width: 360, height: 560)
 
-    private func makeEngine(builder: ControllableChapterBuilder) -> CoreTextPageEngine {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ReaderChapterSupply-\(UUID().uuidString)")
-        return CoreTextPageEngine(
-            attributedBuilder: builder,
-            renderSettings: Self.renderSettings,
-            offsetStore: CharOffsetStore(directoryURL: directory)
+    private func makeEngine(
+        chapterCount: Int
+    ) async -> (engine: BrowserLayoutPageEngine, resource: MockBrowserLayoutResource, gate: ChapterReadGate) {
+        let resource = MockBrowserLayoutResource(
+            chapters: (0..<chapterCount).map { Self.chapter($0, body: Self.chapterText) }
+        )
+        let gate = ChapterReadGate()
+        resource.holdChapterHTMLRead = { chapter in await gate.readStarted(chapter) }
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: Self.renderSettings, mode: .browserAuto)
+        await engine.start(renderSize: Self.renderSize, bookId: UUID().uuidString)
+        return (engine, resource, gate)
+    }
+
+    private static func chapter(_ index: Int, body: String) -> MockBrowserLayoutResource.Chapter {
+        MockBrowserLayoutResource.Chapter(
+            title: "Chapter \(index)",
+            href: "Text/chapter\(index).xhtml",
+            html: "<html><body><p>\(body)</p></body></html>",
+            css: []
         )
     }
+
+    private static let chapterText = String(repeating: "斯是陋室，惟吾德馨。苔痕上階綠，草色入簾青。", count: 40)
 
     private static let renderSettings = ReaderRenderSettings(
         theme: "light",
@@ -357,111 +309,37 @@ private final class UnresolvedLog {
     }
 }
 
-/// Chapter source whose builds can be parked or failed per chapter, so a test can reproduce
-/// the orderings that used to strand a placeholder.
-private actor ControllableChapterBuilder: AttributedStringBuilding {
-    nonisolated let chapterCount: Int
+/// Parks a chapter's next content read until `release`, by a real continuation, so a test can
+/// reproduce the orderings that used to strand a placeholder. One-shot per chapter: the engine
+/// reads a chapter more than once per layout (admission, then the layout itself), and only the
+/// first read after `holdNextRead` waits.
+@MainActor
+private final class ChapterReadGate {
+    private var gated: Set<Int> = []
+    private var held: [Int: CheckedContinuation<Void, Never>] = [:]
+    private var heldWaiters: [Int: [CheckedContinuation<Void, Never>]] = [:]
 
-    private var gatedChapters: Set<Int> = []
-    private var failingChapters: Set<Int> = []
-    private var buildCounts: [Int: Int] = [:]
-    private var cancellationCounts: [Int: Int] = [:]
-    private var replacementBodies: [Int: String] = [:]
-    private var gateContinuations: [Int: CheckedContinuation<Void, Never>] = [:]
-    private var buildingWaiters: [Int: [CheckedContinuation<Void, Never>]] = [:]
-    private var building: Set<Int> = []
-
-    init(chapterCount: Int) {
-        self.chapterCount = chapterCount
+    func holdNextRead(of chapter: Int) {
+        gated.insert(chapter)
     }
 
-    /// The next build of `chapter` parks until `releaseGate`. One-shot: later builds run.
-    func gateNextBuild(chapter: Int) {
-        gatedChapters.insert(chapter)
-    }
-
-    func releaseGate(chapter: Int) {
-        gatedChapters.remove(chapter)
-        gateContinuations.removeValue(forKey: chapter)?.resume()
-    }
-
-    func failBuilds(chapter: Int) {
-        failingChapters.insert(chapter)
-    }
-
-    func buildCount(chapter: Int) -> Int {
-        buildCounts[chapter, default: 0]
-    }
-
-    func cancelledBuilds(chapter: Int) -> Int {
-        cancellationCounts[chapter, default: 0]
-    }
-
-    func replaceBody(_ body: String, chapter: Int) {
-        replacementBodies[chapter] = body
-    }
-
-    func waitUntilBuilding(chapter: Int) async {
-        guard !building.contains(chapter) else { return }
+    /// What `MockBrowserLayoutResource.holdChapterHTMLRead` awaits for every read.
+    func readStarted(_ chapter: Int) async {
+        guard gated.remove(chapter) != nil else { return }
         await withCheckedContinuation { continuation in
-            buildingWaiters[chapter, default: []].append(continuation)
+            held[chapter] = continuation
+            heldWaiters.removeValue(forKey: chapter)?.forEach { $0.resume() }
         }
     }
 
-    private func markBuilding(_ chapter: Int) {
-        building.insert(chapter)
-        buildingWaiters.removeValue(forKey: chapter)?.forEach { $0.resume() }
-    }
-
-    /// The isolated half of a build — bookkeeping, the gate, the scripted failure. Returns the
-    /// body; `buildChapter` makes the attributed result outside, so it never leaves the actor.
-    private func prepareBuild(_ index: Int) async throws -> String {
-        buildCounts[index, default: 0] += 1
-        markBuilding(index)
-
-        if gatedChapters.contains(index) {
-            await withCheckedContinuation { continuation in
-                gateContinuations[index] = continuation
-            }
+    func waitUntilHeld(_ chapter: Int) async {
+        guard held[chapter] == nil else { return }
+        await withCheckedContinuation { continuation in
+            heldWaiters[chapter, default: []].append(continuation)
         }
-        if failingChapters.contains(index) {
-            throw AttributedStringBuildingError.contentNotCached(index)
-        }
-        if Task.isCancelled { cancellationCounts[index, default: 0] += 1 }
-        return replacementBodies[index] ?? Self.chapterText
     }
 
-    // MARK: AttributedStringBuilding
-
-    nonisolated func chapterTitle(at index: Int) -> String { "Chapter \(index)" }
-    nonisolated func chapterSourceHref(at index: Int) -> String? { "Text/chapter\(index).xhtml" }
-    nonisolated func chapterIndex(for href: String) -> Int? {
-        (0..<chapterCount).first { chapterSourceHref(at: $0) == href }
+    func release(_ chapter: Int) {
+        held.removeValue(forKey: chapter)?.resume()
     }
-    func chapterDataSize(at index: Int) async -> Int { Self.chapterText.utf8.count }
-
-    nonisolated func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        let body = try await prepareBuild(index)
-        let attributed = NSAttributedString(
-            string: body,
-            attributes: [
-                .font: UIFont.systemFont(ofSize: settings.fontSize),
-                .foregroundColor: themeTextColor,
-                .backgroundColor: themeBackgroundColor,
-            ]
-        )
-        return AttributedChapterBuildResult(
-            attributedString: attributed,
-            imagePage: nil,
-            pageBackgroundImage: nil,
-            anchorOffsets: [:]
-        )
-    }
-
-    static let chapterText = String(repeating: "斯是陋室，惟吾德馨。苔痕上階綠，草色入簾青。", count: 40)
 }

@@ -285,44 +285,6 @@ struct ChapterTitleDesignRendererTests {
         #expect(font.fontDescriptor.symbolicTraits.contains(.traitItalic))
     }
 
-    @Test("structured marker reserves canvas and carries the immutable plan")
-    func attributedMarker() async throws {
-        let title = "第12章 風起"
-        let marker = try await ChapterTitleAttributedBuilder.compileDesignBlock(
-            title: title,
-            design: ChapterTitleDesign.default,
-            appearance: .light,
-            writingMode: .horizontal,
-            renderWidth: 320,
-            bottomSpacing: 24,
-            assetStore: ReaderStyleAssetStore(
-                rootURL: try readerStyleTemporaryDirectory()
-            )
-        )
-
-        #expect(marker.string == title + "\n")
-        let plan = try #require(
-            marker.attribute(
-                ChapterTitleAttributedBuilder.designRenderPlanAttribute,
-                at: 0,
-                effectiveRange: nil
-            ) as? ChapterTitleRenderPlan
-        )
-        #expect(plan.accessibilityText == title)
-        let paragraph = try #require(
-            marker.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
-                as? NSParagraphStyle
-        )
-        #expect(paragraph.minimumLineHeight == plan.canvasSize.height)
-        #expect(paragraph.maximumLineHeight == plan.canvasSize.height)
-        #expect(paragraph.paragraphSpacing == 24)
-        let color = try #require(
-            marker.attribute(.foregroundColor, at: 0, effectiveRange: nil)
-                as? UIColor
-        )
-        #expect(color.cgColor.alpha == 0)
-    }
-
     @Test("migrated layers render while retained legacy source remains available for export")
     func migratedDesignUsesStructuredLayers() async throws {
         var design = ChapterTitleDesign.default

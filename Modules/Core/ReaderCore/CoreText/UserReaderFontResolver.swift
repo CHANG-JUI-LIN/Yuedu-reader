@@ -52,27 +52,6 @@ enum UserReaderFontResolver {
         return baseFont
     }
 
-    /// The body face at the reader's 字重, and the attributes that thicken it where the font
-    /// has no face that heavy. The system font has every weight; a selected font takes its
-    /// `wght` axis when it is variable, else the nearest face its family has. A static font
-    /// with no heavier face is thickened by the synthetic-bold offset, scaled to the weight
-    /// asked for: 700 draws the offset bold has always drawn, 500 a third of it. A weight
-    /// lighter than the font's lightest face stays at that face; a static font can't be thinned.
-    static func bodyFace(size: CGFloat, weight: Int) -> (font: PlatformFont, syntheticAttributes: [NSAttributedString.Key: Any]) {
-        guard let base = selectedFont(size: size) else {
-            return (PlatformFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight)), [:])
-        }
-        guard weight != ReaderBodyFontWeight.regular else { return (base, [:]) }
-        let font = weightedBodyFont(base, size: size, weight: weight)
-        guard weight > ReaderBodyFontWeight.regular,
-              font.fontName == base.fontName,
-              !supportsVariableWeight(font)
-        else { return (font, [:]) }
-        let scale = CGFloat(weight - ReaderBodyFontWeight.regular)
-            / CGFloat(ReaderBodyFontWeight.bold - ReaderBodyFontWeight.regular)
-        return (font, [BrowserTextAttributes.syntheticBoldOffset: font.pointSize / 36 * scale as NSNumber])
-    }
-
     /// `font` at a CSS `weight`: its `wght` axis when it has one, else the face its family
     /// has nearest that weight.
     static func weightedBodyFont(_ font: PlatformFont, size: CGFloat, weight: Int) -> PlatformFont {
@@ -174,16 +153,4 @@ enum UserReaderFontResolver {
         resolved.familyName == requested.familyName ? resolved : requested
     }
 
-    private static func supportsVariableWeight(_ font: PlatformFont) -> Bool {
-        guard let axes = CTFontCopyVariationAxes(font as CTFont) as? [[CFString: Any]] else {
-            return false
-        }
-        return axes.contains { axis in
-            guard let identifier = axis[kCTFontVariationAxisIdentifierKey] as? NSNumber else {
-                return false
-            }
-            // OpenType `wght` is encoded as the four-character tag 0x77676874.
-            return identifier.uint32Value == wghtAxisTag
-        }
-    }
 }

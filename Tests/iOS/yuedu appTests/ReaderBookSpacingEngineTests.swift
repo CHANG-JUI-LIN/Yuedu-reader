@@ -67,18 +67,4 @@ struct ReaderBookSpacingEngineTests {
         #expect(styled.productionStylesheetTexts.last == ReaderStyleSheet.css(for: settings))
         #expect(styled.productionStylesheetTexts.last?.hasPrefix(css) == true)
     }
-
-    /// The legacy engine carries the same rule on its node tree.
-    @Test func theLegacyEngineTakesTheReadersIndentToo() {
-        var style = RenderStyle(textIndent: 0)
-        style.lineHeightMultiplier = 3
-        let stripped = NodeAttributedStringRenderer.withoutBookSpacing(
-            .paragraph([.text("段落")], style: style), paragraphIndent: 34)
-        guard case let .paragraph(_, result) = stripped else {
-            Issue.record("not a paragraph")
-            return
-        }
-        #expect(result.textIndent == 34)
-        #expect(result.lineHeightMultiplier == 1.0)
-    }
 }

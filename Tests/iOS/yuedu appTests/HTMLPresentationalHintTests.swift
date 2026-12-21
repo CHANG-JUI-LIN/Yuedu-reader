@@ -190,37 +190,6 @@ struct HTMLPresentationalHintTests {
         #expect(abs(fragment.rect.minX - (Self.contentWidth - 62.7) / 2) < 0.1)
     }
 
-    @Test func legacyReceivesHintAndAuthorCSSStillWins() async throws {
-        let hint = try await legacyImageRun(widthAttribute: "15%")
-        #expect(abs(hint.drawWidth - 62.7) < 0.05)
-        #expect(abs(hint.drawHeight - 62.7) < 0.05)
-
-        let author = try await legacyImageRun(
-            widthAttribute: "15%",
-            css: ".hero { width:40% }"
-        )
-        #expect(abs(author.drawWidth - 167.2) < 0.05)
-
-        let inline = try await legacyImageRun(
-            widthAttribute: "15%",
-            css: ".hero { width:40% }",
-            inlineStyle: "width:30%"
-        )
-        #expect(abs(inline.drawWidth - 125.4) < 0.05)
-
-        let authorPixels = try await legacyImageRun(
-            widthAttribute: "15%",
-            css: ".hero { width:100px }"
-        )
-        #expect(abs(authorPixels.drawWidth - 100) < 0.05)
-
-        let authorAuto = try await legacyImageRun(
-            widthAttribute: "15%",
-            css: ".hero { width:auto }"
-        )
-        #expect(abs(authorAuto.drawWidth - Self.contentWidth) < 0.05)
-    }
-
     @Test func repeatedBrowserCascadeAndGeometryAreDeterministic() async throws {
         let html = "<html><body><img class='target' src='image.png' width='15%'></body></html>"
         let firstTree = try styleTree(html: html)
@@ -263,28 +232,5 @@ struct HTMLPresentationalHintTests {
             if let match = node(class: className, in: childNode) { return match }
         }
         return nil
-    }
-
-    private func legacyImageRun(
-        widthAttribute: String,
-        css: String = "",
-        inlineStyle: String = ""
-    ) async throws -> ImageRunInfo {
-        let image = BrowserLayoutTestSupport.makeImage(
-            size: CGSize(width: 800, height: 800),
-            color: .red
-        )
-        let builder = HTMLAttributedStringBuilder()
-        builder.imageLoader = { _ in image }
-        let styleAttribute = inlineStyle.isEmpty ? "" : " style='\(inlineStyle)'"
-        let result = await builder.build(
-            html: """
-            <html><head><style>\(css)</style></head><body>
-            <p>before</p><div><img class="hero" src="image.png" width="\(widthAttribute)"\(styleAttribute)></div>
-            </body></html>
-            """,
-            config: EPUBTestFixtures.htmlConfig(renderWidth: Self.contentWidth)
-        )
-        return try #require(EPUBTestFixtures.imageRunInfos(in: result.attributedString).first?.info)
     }
 }

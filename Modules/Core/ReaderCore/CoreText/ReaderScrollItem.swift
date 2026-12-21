@@ -7,8 +7,6 @@ protocol ScrollFragmentMeasuring {
     var charRange: CFRange { get }
 }
 
-extension CoreTextChunk: ScrollFragmentMeasuring {}
-
 /// A row of the scroll host: a paint tile of a laid-out chapter, or a chapter's placeholder.
 enum ReaderScrollItem: ScrollFragmentMeasuring {
     case browser(BrowserScrollTile)

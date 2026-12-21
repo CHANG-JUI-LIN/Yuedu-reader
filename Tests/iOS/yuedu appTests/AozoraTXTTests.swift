@@ -8,48 +8,45 @@ import YueduCoreText
 @MainActor
 @Suite(.serialized)
 struct AozoraTXTTests {
-    @Test("explicit and implicit ruby share the existing annotation path", arguments: [false, true])
-    func rubyInBothTXTBuilders(mapped: Bool) async throws {
+    @Test("explicit and implicit ruby read the same from the whole text and the mapped file", arguments: [false, true])
+    func rubyInBothTXTChapterSources(mapped: Bool) async throws {
         let source = "前。｜漢字《かんじ》、東京《とうきょう》を読む。"
-        let attributed = try await build(source, mapped: mapped)
-        #expect(attributed.string.hasSuffix("前。漢字、東京を読む。\n"))
-        try expectRuby("かんじ", base: "漢字", in: attributed)
-        try expectRuby("とうきょう", base: "東京", in: attributed)
-        let ns = attributed.string as NSString
-        let before = ns.range(of: "前。")
-        #expect(attributed.attribute(HTMLAttributedStringBuilder.rubyAnnotationAttribute,
-                                     at: before.location, effectiveRange: nil) == nil)
+        let read = try readText(source, mapped: mapped)
+        #expect(read.text.hasSuffix("前。漢字、東京を読む。\n"))
+        expectRuby("かんじ", base: "漢字", in: read)
+        expectRuby("とうきょう", base: "東京", in: read)
+        #expect(!read.rubies.contains { $0.base.contains("前") }, "\(read.rubies)")
     }
 
     @Test("the explicit marker permits kana and Latin base text")
     func explicitNonKanjiBase() async throws {
-        let attributed = try await build("｜Alice《アリス》と｜ひと《人》。")
-        #expect(attributed.string.hasSuffix("Aliceとひと。\n"))
-        try expectRuby("アリス", base: "Alice", in: attributed)
-        try expectRuby("人", base: "ひと", in: attributed)
+        let read = try readText("｜Alice《アリス》と｜ひと《人》。")
+        #expect(read.text.hasSuffix("Aliceとひと。\n"))
+        expectRuby("アリス", base: "Alice", in: read)
+        expectRuby("人", base: "ひと", in: read)
     }
 
     @Test("implicit ruby stops at kana and includes supplementary Han and iteration marks")
     func implicitRangeAndUTF16() async throws {
-        let attributed = try await build("の𠮷野《よしの》、日々《ひび》。")
-        try expectRuby("よしの", base: "𠮷野", in: attributed)
-        try expectRuby("ひび", base: "日々", in: attributed)
-        let range = (attributed.string as NSString).range(of: "𠮷野")
+        let read = try readText("の𠮷野《よしの》、日々《ひび》。")
+        expectRuby("よしの", base: "𠮷野", in: read)
+        expectRuby("ひび", base: "日々", in: read)
+        let range = (read.text as NSString).range(of: "𠮷野")
         #expect(range.length == 3)
     }
 
     @Test("all Aozora editorial notes disappear, including multiline notes")
     func stripsAllEditorialNotes() async throws {
-        let attributed = try await build("前。［＃大きな文字］中。［＃傍点\n続き］後。［＃改ページ］")
-        #expect(attributed.string.hasSuffix("前。中。後。\n"))
-        #expect(!attributed.string.contains("［＃"))
-        #expect(!attributed.string.contains("傍点"))
+        let read = try readText("前。［＃大きな文字］中。［＃傍点\n続き］後。［＃改ページ］")
+        #expect(read.text.hasSuffix("前。中。後。\n"))
+        #expect(!read.text.contains("［＃"))
+        #expect(!read.text.contains("傍点"))
     }
 
     @Test("ordinary brackets and incomplete ruby remain literal")
     func literalBracketsRemain() async throws {
         let source = "かな《かな》、漢字《途中、｜未完成、［普通の括弧］。"
-        #expect(try await build(source).string.hasSuffix(source + "\n"))
+        #expect(try readText(source).text.hasSuffix(source + "\n"))
     }
 
     @Test("ruby is preserved across the fixed encoding sample boundary")
@@ -68,11 +65,9 @@ struct AozoraTXTTests {
         #expect(file.encoding == encoding)
         let indexes = TXTChapterParser.parseMappedChapterIndexes(file, bookTitle: "Boundary")
         let index = try #require(indexes.firstIndex { $0.byteRange.contains(512 * 1024) })
-        let builder = TXTLazyAttributedStringBuilder(mappedTextFile: file, chapterIndexes: indexes)
-        let result = try await builder.buildChapter(at: index, settings: EPUBTestFixtures.renderSettings(),
-                                                    themeTextColor: .label, themeBackgroundColor: .systemBackground)
-        try expectRuby("かんじ", base: "漢字", in: result.attributedString)
-        #expect(!result.attributedString.string.contains("《かんじ》"))
+        let read = try readText(TXTBookChapters(mappedTextFile: file, chapterIndexes: indexes), at: index)
+        expectRuby("かんじ", base: "漢字", in: read)
+        #expect(!read.text.contains("《かんじ》"))
     }
 
     @Test("removed markup remaps UTF-16 reading offsets within the same chapter")
@@ -93,31 +88,19 @@ struct AozoraTXTTests {
         }
     }
 
-    @Test("ruby paragraphs reserve room for annotation in both writing modes", arguments: [
-        ReaderWritingMode.horizontal, .verticalRTL,
-    ])
-    func annotationLineHeight(mode: ReaderWritingMode) async throws {
-        let attributed = try await build("｜漢字《かんじ》を読む。", mode: mode)
-        let range = (attributed.string as NSString).range(of: "漢字")
-        try expectRuby("かんじ", base: "漢字", in: attributed)
-        let style = try #require(attributed.attribute(.paragraphStyle, at: range.location,
-                                                      effectiveRange: nil) as? NSParagraphStyle)
-        #expect(style.maximumLineHeight == 0)
-    }
-
     @Test("Chinese book-title brackets are preserved", arguments: [
         "功法《九陽神功》", "功法《九陽・神功》",
     ])
     func chineseBookTitlesRemain(source: String) async throws {
-        let attributed = try await build(source)
-        #expect(attributed.string.hasSuffix(source + "\n"))
+        let read = try readText(source)
+        #expect(read.text.hasSuffix(source + "\n"))
     }
 
     @Test("halfwidth Japanese kana also identifies implicit ruby")
     func halfwidthKanaReading() async throws {
-        let attributed = try await build("漢字《ｶﾝｼﾞ》。")
-        #expect(attributed.string.hasSuffix("漢字。\n"))
-        try expectRuby("ｶﾝｼﾞ", base: "漢字", in: attributed)
+        let read = try readText("漢字《ｶﾝｼﾞ》。")
+        #expect(read.text.hasSuffix("漢字。\n"))
+        expectRuby("ｶﾝｼﾞ", base: "漢字", in: read)
     }
 
     @Test("v6 stored reading position and highlight migrate exactly once", arguments: [false, true])
@@ -133,9 +116,12 @@ struct AozoraTXTTests {
         let file = TXTMappedTextFile(data: data, encoding: .utf8)
         let indexes = TXTChapterParser.parseMappedChapterIndexes(file, bookTitle: book.title)
         let settings = EPUBTestFixtures.renderSettings()
-        let legacy = TXTLazyAttributedStringBuilder(mappedTextFile: file, chapterIndexes: indexes, parsesAozoraMarkup: false)
-        let old = try await legacy.buildChapter(at: 0, settings: settings, themeTextColor: .label,
-                                                 themeBackgroundColor: .systemBackground).attributedString.string as NSString
+        let rules = ReplaceRuleStore.rules(for: "")
+        // The string a v6 index read places in: the legacy builder's, with 青空文庫 markup as text.
+        let oldString = try await LegacyTXTText.unsizedString(
+            0, of: TXTBookChapters(mappedTextFile: file, chapterIndexes: indexes), parsesAozoraMarkup: false,
+            settings: settings, rules: rules)
+        let old = try #require(oldString) as NSString
         let oldRange = old.range(of: "後文𠮷")
         let position = CoreTextReadingPosition(spineIndex: 0, charOffset: oldRange.location)
         let bookmark = Bookmark(chapterIndex: 0, chapterTitle: indexes[0].title, position: position,
@@ -187,9 +173,10 @@ struct AozoraTXTTests {
         }
         let migrated = try await TXTReaderIndexMigrationService.complete(prepared, store: store,
                                                                           positions: positions, settings: settings)
-        let current = TXTLazyAttributedStringBuilder(mappedTextFile: file, chapterIndexes: migrated.indexes)
-        let rendered = try await current.buildChapter(at: 0, settings: settings, themeTextColor: .label,
-                                                      themeBackgroundColor: .systemBackground).attributedString.string as NSString
+        let renderedString = try await LegacyTXTText.unsizedString(
+            0, of: TXTBookChapters(mappedTextFile: file, chapterIndexes: migrated.indexes), parsesAozoraMarkup: true,
+            settings: settings, rules: rules)
+        let rendered = try #require(renderedString) as NSString
         let expectedRange = rendered.range(of: "後文𠮷")
         let expected = CoreTextReadingPosition(spineIndex: 0, charOffset: expectedRange.location)
         #expect(positions.value == expected)
@@ -238,30 +225,41 @@ struct AozoraTXTTests {
         func flush(for bookId: String) async {}
     }
 
-    private func build(_ source: String, mapped: Bool = true,
-                       mode: ReaderWritingMode = .horizontal) async throws -> NSAttributedString {
-        let builder: any AttributedStringBuilding
-        if mapped {
-            let file = TXTMappedTextFile(data: Data(source.utf8), encoding: .utf8)
-            let indexes = [TXTMappedChapterIndex(index: 0, title: "Title", byteRange: 0..<file.byteCount)]
-            builder = TXTLazyAttributedStringBuilder(mappedTextFile: file, chapterIndexes: indexes)
-        } else {
-            builder = NodeAttributedStringBuilder(chapters: TXTChapterParser.parseUnifiedChapters(source, bookTitle: "Title"))
-        }
-        return try await builder.buildChapter(at: 0, settings: EPUBTestFixtures.renderSettings(writingMode: mode),
-                                               themeTextColor: .label, themeBackgroundColor: .systemBackground).attributedString
+    /// A TXT chapter as the reader reads it (`TXTChapterHTML.paragraphs`): each paragraph's text
+    /// and a line break, and each ruby's base and reading.
+    private struct ReadText {
+        var text: String
+        var rubies: [(base: String, reading: String)]
     }
 
-    private func expectRuby(_ reading: String, base: String, in attributed: NSAttributedString) throws {
-        let range = (attributed.string as NSString).range(of: base)
-        #expect(range.location != NSNotFound)
-        guard range.location != NSNotFound else { return }
-        var effective = NSRange()
-        let annotation = try #require(attributed.attribute(HTMLAttributedStringBuilder.rubyAnnotationAttribute,
-                                                            at: range.location, effectiveRange: &effective))
-        #expect(CFGetTypeID(annotation as CFTypeRef) == CTRubyAnnotationGetTypeID())
-        let ruby = unsafeBitCast(annotation as AnyObject, to: CTRubyAnnotation.self)
-        #expect(CTRubyAnnotationGetTextForPosition(ruby, .before) as String? == reading)
-        #expect(effective == range)
+    /// `source` as a book's only chapter: from the whole text (a first open's preview) or from
+    /// the file mapped in memory.
+    private func readText(_ source: String, mapped: Bool = true) throws -> ReadText {
+        let chapters: TXTBookChapters
+        if mapped {
+            let file = TXTMappedTextFile(data: Data(source.utf8), encoding: .utf8)
+            chapters = TXTBookChapters(mappedTextFile: file, chapterIndexes: [
+                TXTMappedChapterIndex(index: 0, title: "Title", byteRange: 0..<file.byteCount),
+            ])
+        } else {
+            chapters = TXTBookChapters(text: source, chapterIndexes: [
+                TXTChapterIndex(index: 0, title: "Title", contentRange: NSRange(location: 0, length: (source as NSString).length)),
+            ])
+        }
+        return try readText(chapters, at: 0)
+    }
+
+    private func readText(_ chapters: TXTBookChapters, at index: Int) throws -> ReadText {
+        let text = try #require(chapters.text(at: index, conversion: .original, rules: []))
+        let paragraphs = TXTChapterHTML.paragraphs(of: text)
+        var rubies: [(base: String, reading: String)] = []
+        for case .ruby(let base, let reading, _) in paragraphs.joined() {
+            rubies.append((TXTChapterHTML.bodyText([base]), reading))
+        }
+        return ReadText(text: paragraphs.map { TXTChapterHTML.bodyText([$0]) + "\n" }.joined(), rubies: rubies)
+    }
+
+    private func expectRuby(_ reading: String, base: String, in read: ReadText) {
+        #expect(read.rubies.contains { $0.base == base && $0.reading == reading }, "\(base)《\(reading)》 in \(read.rubies)")
     }
 }

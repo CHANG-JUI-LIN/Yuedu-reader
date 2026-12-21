@@ -291,7 +291,7 @@ struct ShuqiReaderLiveRegressionTests {
     }
 
     @Test(
-        "first chapter survives the production CoreText reader pipeline",
+        "first chapter survives the production reader pipeline",
         .enabled(
             if: shuqiReaderLiveTestsEnabled,
             "Set RUN_SHUQI_READER_LIVE_TESTS=1 to run external source requests"
@@ -375,26 +375,11 @@ struct ShuqiReaderLiveRegressionTests {
             contentInsets: UIEdgeInsets(top: 16, left: 20, bottom: 16, right: 20),
             writingMode: .horizontal
         )
-        let rendered = try await OnlineProviderAttributedStringBuilder(
-            provider: provider,
-            renderSize: size
-        ).buildChapter(
-            at: 0,
-            settings: settings,
-            themeTextColor: .label,
-            themeBackgroundColor: .systemBackground
-        )
-        let layout = await CoreTextPaginator().paginate(
-            spineIndex: 0,
-            attrStr: LayoutShared(rendered.attributedString).wrappedValue,
-            renderSize: size,
-            fontSize: settings.fontSize,
-            contentInsets: settings.contentInsets
-        )
+        let layout = try await Self.readerLayout(provider, settings: settings, size: size)
 
         #expect(!package.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        #expect(rendered.attributedString.length > 0)
-        #expect(!layout.pageRanges.isEmpty)
+        #expect(!layout.sourceText.isEmpty)
+        #expect(!layout.pages.isEmpty)
     }
 
     @Test(
@@ -519,8 +504,8 @@ struct ShuqiReaderLiveRegressionTests {
 
         // Prove that compacting the TOC runtime does not merely avoid the
         // persistence spike: the variables stored once on ReadingBook must still
-        // be merged into the chapter before the production content and CoreText
-        // reader pipelines run.
+        // be merged into the chapter before the production content and reader
+        // pipelines run.
         var chapter = try #require(toc.chapters.first {
             $0.hasLoadableContentURL && !$0.shouldRenderAsVolumeSeparator
         })
@@ -567,31 +552,31 @@ struct ShuqiReaderLiveRegressionTests {
             contentInsets: UIEdgeInsets(top: 16, left: 20, bottom: 16, right: 20),
             writingMode: .horizontal
         )
-        let rendered = try await OnlineProviderAttributedStringBuilder(
-            provider: provider,
-            renderSize: size
-        ).buildChapter(
-            at: 0,
-            settings: settings,
-            themeTextColor: .label,
-            themeBackgroundColor: .systemBackground
-        )
-        let layout = await CoreTextPaginator().paginate(
-            spineIndex: 0,
-            attrStr: LayoutShared(rendered.attributedString).wrappedValue,
-            renderSize: size,
-            fontSize: settings.fontSize,
-            contentInsets: settings.contentInsets
-        )
+        let layout = try await Self.readerLayout(provider, settings: settings, size: size)
         let contentBytes = chapterPackage.content.lengthOfBytes(using: .utf8)
         print(
             "[ShuqiDiscoverDetail] firstChapter=\(chapter.title) "
-                + "contentBytes=\(contentBytes) readerCharacters=\(rendered.attributedString.length) "
-                + "readerPages=\(layout.pageRanges.count)"
+                + "contentBytes=\(contentBytes) readerCharacters=\((layout.sourceText as NSString).length) "
+                + "readerPages=\(layout.pages.count)"
         )
         #expect(contentBytes > 0)
-        #expect(rendered.attributedString.length > 0)
-        #expect(!layout.pageRanges.isEmpty)
+        #expect(!layout.sourceText.isEmpty)
+        #expect(!layout.pages.isEmpty)
+    }
+
+    /// The chapter as the reader lays it out: `OnlineBrowserLayoutResourceAdapter` on the
+    /// browser engine.
+    private static func readerLayout(
+        _ provider: ShuqiFixedContentProvider,
+        settings: ReaderRenderSettings,
+        size: CGSize
+    ) async throws -> BrowserChapterLayout {
+        let adapter = OnlineBrowserLayoutResourceAdapter(provider: provider, rules: { _ in [] })
+        let engine = BrowserLayoutPageEngine(resource: adapter, settings: settings, mode: .browserAuto)
+        adapter.settings = { [weak engine] in engine?.renderSettings }
+        defer { engine.cancelPendingWork() }
+        await engine.start(renderSize: size, bookId: UUID().uuidString)
+        return try #require(engine.testLayout(for: 0))
     }
 }
 

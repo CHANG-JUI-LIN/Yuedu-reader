@@ -101,22 +101,6 @@ struct AnnotationStore {
 
     // MARK: - Hit Testing
 
-    /// Finds the annotation at a given character offset within a spine, with a tolerance.
-    /// Returns the annotation if the offset falls within an annotation's range (expanded by tolerance).
-    static func annotationAt(
-        spineIndex: Int,
-        charOffset: Int,
-        in annotations: [CoreTextTextAnnotation],
-        tolerance: Int = 2
-    ) -> CoreTextTextAnnotation? {
-        annotations.first { item in
-            guard item.spineIndex == spineIndex else { return false }
-            let start = item.startOffset - tolerance
-            let end = item.endOffset + tolerance
-            return charOffset >= start && charOffset <= end
-        }
-    }
-
     /// Returns the annotation whose range fully contains the given range (for edit-vs-create decision).
     static func annotationFullyContaining(
         spineIndex: Int,

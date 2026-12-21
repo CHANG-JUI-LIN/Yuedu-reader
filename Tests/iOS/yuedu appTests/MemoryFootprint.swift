@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-/// Process footprint helper for memory measurements.
+/// Process footprint helper for memory measurements (moved here from the app with the legacy engine's files).
 ///
 /// Reads `task_vm_info.phys_footprint` — the number of bytes the system counts
 /// against this process's memory budget (the same number jetsam uses). Used by

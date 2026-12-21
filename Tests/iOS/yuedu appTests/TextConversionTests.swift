@@ -68,44 +68,27 @@ struct TextConversionTests {
         defer { ReplaceRuleStore.shared.delete(id: rule.id) }
 
         let body = "学习国语。"
-        let builder = TXTLazyAttributedStringBuilder(
-            text: body,
-            chapterIndexes: [
-                TXTChapterIndex(
-                    index: 0,
-                    title: "第一章 国语",
-                    contentRange: NSRange(location: 0, length: (body as NSString).length)
-                )
-            ]
-        )
+        let chapters = TXTBookChapters(text: body, chapterIndexes: [
+            TXTChapterIndex(
+                index: 0,
+                title: "第一章 国语",
+                contentRange: NSRange(location: 0, length: (body as NSString).length)
+            )
+        ])
         var settings = Self.settings()
         settings.textConversion = .toTraditional
 
-        let result = try await builder.buildChapter(
-            at: 0,
-            settings: settings,
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        )
-        let text = result.attributedString.string
+        // As the reader lays a TXT chapter out: its adapter writes the converted, replaced text.
+        let adapter = TXTBrowserLayoutResourceAdapter(chapters: chapters)
+        let engine = BrowserLayoutPageEngine(resource: adapter, settings: settings, mode: .browserAuto)
+        adapter.settings = { [weak engine] in engine?.renderSettings }
+        defer { engine.cancelPendingWork() }
+        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
+        let text = try #require(engine.chapterText(forSpine: 0))
 
         #expect(text.contains("研讀國語。"))
         // 標題和正文都不能留下簡體的「国」。
         #expect(!text.contains("国"))
-    }
-
-    @Test("HTML-rendered chapters (EPUB, online, Markdown) convert their text")
-    @MainActor
-    func nodeRendererConvertsText() async {
-        var settings = Self.settings()
-        settings.textConversion = .toTraditional
-        let renderer = NodeAttributedStringRenderer(
-            config: NodeAttributedStringRenderer.Config(from: settings, textColor: .black, renderWidth: 320)
-        )
-
-        let rendered = await renderer.render([.paragraph([.text("学习国语")], style: .body)])
-
-        #expect(rendered.string.contains("學習國語"))
     }
 
     @Test("chapters on the browser engine (EPUB) lay out their converted text")

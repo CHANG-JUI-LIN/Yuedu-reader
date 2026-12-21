@@ -16,23 +16,6 @@ enum RegexHighlightDecorationRenderer {
         let decoration: RegexHighlightDecoration
     }
 
-    static func drawHorizontal(
-        line: CTLine,
-        origin: CGPoint,
-        attributedString: NSAttributedString,
-        range: NSRange,
-        context: CGContext
-    ) {
-        let fragments = horizontalFragments(
-            line: line,
-            origin: origin,
-            attributedString: attributedString,
-            range: range
-        )
-        guard !fragments.isEmpty else { return }
-        paint(fragments: fragments, writingMode: .horizontal, context: context)
-    }
-
     /// One run of an attribute in a drawn horizontal line: its characters, its value, and
     /// where it starts and ends along the line, from the line's origin.
     struct LineSpan {
@@ -44,13 +27,12 @@ enum RegexHighlightDecorationRenderer {
 
     /// The runs of `key` in one drawn line, each ending where the line's text does.
     ///
-    /// `line` is the line as it will actually be drawn, which is not always the CTFrame's own line:
-    /// `CoreTextHorizontalLineDrawer` rebuilds every justified line from that line's attributed
-    /// substring, and a line built that way indexes its characters from 0 — while `range` and the
-    /// decoration attribute runs are absolute indices into `attributedString`. Feeding absolute
-    /// indices to such a line clamps them to its end, which collapses the fragment to zero width
-    /// (highlight silently loses its background) or anchors it at the wrong character. Every index
-    /// is therefore rebased into the line's own index space before it reaches CoreText.
+    /// `line` may index its characters from 0 — a line built from its own attributed substring —
+    /// while `range` and the decoration attribute runs are absolute indices into
+    /// `attributedString`. Feeding absolute indices to such a line clamps them to its end, which
+    /// collapses the fragment to zero width (highlight silently loses its background) or anchors
+    /// it at the wrong character. Every index is therefore rebased into the line's own index
+    /// space before it reaches CoreText.
     static func horizontalSpans(
         of key: NSAttributedString.Key,
         line: CTLine,
@@ -182,11 +164,8 @@ enum RegexHighlightDecorationRenderer {
     ///
     /// A fragment's characters are not all drawn alike, and its first one is the odd one out more
     /// often than not:
-    /// - TXT, online and legacy-EPUB body text centres itself in its fixed-height line with
-    ///   `.baselineOffset` (`ReaderTypographyCorrection.baselineOffset`), which CoreText draws as a
-    ///   raise of every glyph: about 4pt at 18pt × 1.65. A box measured from the bare line origin
-    ///   sat that far below its text (2026-10-15: 3.2–4.3pt on all five built-in rules, paged and
-    ///   scroll). Marks that `CJKPunctuation` repositions carry an offset of their own.
+    /// - Marks that `CJKPunctuation` repositions carry a `.baselineOffset` of their own, which
+    ///   CoreText draws as a raise of their glyphs.
     /// - In a vertical column a curly quote lies on its side in the horizontal font, lowered onto
     ///   the column's centre line (`CJKTypography.centreSideways`), while the text it opens
     ///   stands upright. Taking the metrics from the opening quote put every “” and ‘’ box of a
@@ -202,22 +181,16 @@ enum RegexHighlightDecorationRenderer {
     /// borrows the ascent and descent of the font it stands in for; its horizontal version has
     /// its own instead.
     ///
-    /// The legacy engine lays vertical text out in a vertical CTFrame instead, in horizontal
-    /// fonts: there the characters marked with vertical forms stand upright
-    /// (`CJKTypography.applyOrientation`), and `inVerticalLine` reads that mark.
-    ///
     /// A tie keeps the earlier drawing.
     static func dominantDrawing(
         of range: NSRange,
-        in attributedString: NSAttributedString,
-        inVerticalLine: Bool = false
+        in attributedString: NSAttributedString
     ) -> (font: PlatformFont?, raise: CGFloat, isUpright: Bool) {
         var runs: [(font: PlatformFont?, raise: CGFloat, isUpright: Bool, length: Int)] = []
         attributedString.enumerateAttributes(in: range, options: []) { attributes, run, _ in
             let font = attributes[.font] as? PlatformFont
             let raise = (attributes[.baselineOffset] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
             let isUpright = font.map(isVerticalVariant) ?? false
-                || inVerticalLine && (attributes[verticalFormsKey] as? NSNumber)?.boolValue == true
             if let index = runs.firstIndex(where: {
                 $0.font == font && $0.raise == raise && $0.isUpright == isUpright
             }) {
@@ -241,8 +214,6 @@ enum RegexHighlightDecorationRenderer {
         )
     }
 
-    private static let verticalFormsKey = NSAttributedString.Key(kCTVerticalFormsAttributeName as String)
-
     /// Whether `font` is CoreText's vertical variant of a font: what it draws upright text in a
     /// vertical line with.
     private static func isVerticalVariant(_ font: PlatformFont) -> Bool {
@@ -256,156 +227,6 @@ enum RegexHighlightDecorationRenderer {
         CTFontDescriptorCreateWithAttributes(
             [kCTFontOrientationAttribute: CTFontOrientation.horizontal.rawValue] as CFDictionary
         )
-    }
-
-    static func drawVertical(
-        frame: CTFrame,
-        attributedString: NSAttributedString,
-        contentOffset: CGPoint,
-        layoutHeight: CGFloat,
-        writingMode: ReaderWritingMode,
-        suppressedRanges: [NSRange] = [],
-        context: CGContext
-    ) {
-        guard writingMode.isVertical else { return }
-        let lines = CTFrameGetLines(frame) as! [CTLine]
-        guard !lines.isEmpty else { return }
-        let origins = CoreTextVerticalTextRenderer.lineOrigins(in: frame)
-
-        let frameRange = CTFrameGetStringRange(frame)
-        let boundedRange = NSIntersectionRange(
-            NSRange(location: max(0, frameRange.location), length: max(0, frameRange.length)),
-            NSRange(location: 0, length: attributedString.length)
-        )
-        guard boundedRange.length > 0 else { return }
-
-        var fragments: [Fragment] = []
-        attributedString.enumerateAttribute(
-            RegexHighlightDecoration.attributeKey,
-            in: boundedRange,
-            options: []
-        ) { value, highlightedRange, _ in
-            guard let decoration = value as? RegexHighlightDecoration,
-                  highlightedRange.length > 0,
-                  !suppressedRanges.contains(where: {
-                      NSIntersectionRange($0, highlightedRange).length > 0
-                  }) else { return }
-            let rects = verticalGlyphRects(
-                of: highlightedRange,
-                lines: lines,
-                origins: origins,
-                attributedString: attributedString,
-                contentOffset: contentOffset,
-                layoutHeight: layoutHeight
-            )
-            let logicalEdges = RegexHighlightDecorationGeometry.combinedEdges(
-                padding: decoration.style.padding,
-                margin: decoration.style.margin
-            )
-            for uiRect in rects {
-                let expanded = RegexHighlightDecorationGeometry.expandedRect(
-                    glyphRect: uiRect,
-                    padding: logicalEdges,
-                    writingMode: writingMode
-                )
-                let coreTextRect = CGRect(
-                    x: expanded.minX,
-                    y: layoutHeight - expanded.maxY,
-                    width: expanded.width,
-                    height: expanded.height
-                )
-                fragments.append(
-                    Fragment(range: highlightedRange, rect: coreTextRect, decoration: decoration)
-                )
-            }
-        }
-
-        guard !fragments.isEmpty else { return }
-        fragments.sort {
-            if $0.rect.midX != $1.rect.midX { return $0.rect.midX > $1.rect.midX }
-            return $0.rect.minY > $1.rect.minY
-        }
-        let orderedFragments = fragments
-        fragments = orderedFragments.enumerated().map { index, fragment in
-            let previousIsAdjacent = index > 0
-                && sameVerticalColumn(orderedFragments[index - 1].rect, fragment.rect)
-                && rangesTouch(orderedFragments[index - 1].range, fragment.range)
-            let nextIsAdjacent = index + 1 < orderedFragments.count
-                && sameVerticalColumn(fragment.rect, orderedFragments[index + 1].rect)
-                && rangesTouch(fragment.range, orderedFragments[index + 1].range)
-            let rect = applyVerticalCoreTextGap(
-                to: fragment.rect,
-                gap: CGFloat(fragment.decoration.style.visualGap ?? 0),
-                hasPrevious: previousIsAdjacent,
-                hasNext: nextIsAdjacent
-            )
-            return Fragment(range: fragment.range, rect: rect, decoration: fragment.decoration)
-        }
-
-        paint(fragments: fragments, writingMode: writingMode, context: context)
-    }
-
-    /// The glyph box of `range` in each column of a vertical frame, in UIKit coordinates of a
-    /// canvas `layoutHeight` tall: down the column, from its first character to its last one's
-    /// end; across it, the box the same text has in a horizontal line (`dominantDrawing`).
-    ///
-    /// Selection and read-aloud mark the whole column pitch (`CoreTextAnnotationRenderer`). A
-    /// highlight box that wide was the line height thick, 29.7pt at 18pt × 1.65, where the same
-    /// text's box in a horizontal line is its font's 25.2pt: 89px against 76px (2026-10-15).
-    static func verticalGlyphRects(
-        of range: NSRange,
-        lines: [CTLine],
-        origins: [CGPoint],
-        attributedString: NSAttributedString,
-        contentOffset: CGPoint,
-        layoutHeight: CGFloat
-    ) -> [CGRect] {
-        let string = attributedString.string as NSString
-        var rects: [CGRect] = []
-        for (index, line) in lines.enumerated() where index < origins.count {
-            let lineStringRange = CTLineGetStringRange(line)
-            let lineRange = NSRange(location: lineStringRange.location, length: max(0, lineStringRange.length))
-            let inLine = NSIntersectionRange(lineRange, range)
-            guard inLine.length > 0 else { continue }
-            let end = min(NSMaxRange(inLine), contentEnd(of: lineRange, in: string))
-            guard end > inLine.location else { continue }
-            let drawn = NSRange(location: inLine.location, length: end - inLine.location)
-
-            let startOffset = CGFloat(GlyphBoundary.offset(line, at: drawn.location))
-            let endOffset = CGFloat(GlyphBoundary.offset(line, at: NSMaxRange(drawn)))
-            guard startOffset.isFinite, endOffset.isFinite,
-                  abs(endOffset - startOffset) > 0.25 else { continue }
-
-            var lineAscent: CGFloat = 0
-            var lineDescent: CGFloat = 0
-            _ = CTLineGetTypographicBounds(line, &lineAscent, &lineDescent, nil)
-            let drawing = dominantDrawing(of: drawn, in: attributedString, inVerticalLine: true)
-            let ascent = drawing.font?.ascender ?? lineAscent
-            let descent = drawing.font.map { -$0.descender } ?? lineDescent
-            let baselineX = contentOffset.x + origins[index].x
-            let left: CGFloat
-            let right: CGFloat
-            if drawing.isUpright {
-                // CoreText centres upright glyphs on the baseline, raised with their text
-                // (`CoreTextPaginator.combinedUprightCells`).
-                let centre = baselineX + drawing.raise
-                left = centre - (ascent + descent) / 2
-                right = centre + (ascent + descent) / 2
-            } else {
-                // Text on its side stands on the baseline with its ascent to the right, lowered
-                // onto the column's centre line by an offset of its own (`centreSideways`).
-                left = baselineX + drawing.raise - descent
-                right = baselineX + drawing.raise + ascent
-            }
-            let columnTop = layoutHeight - (contentOffset.y + origins[index].y)
-            rects.append(CGRect(
-                x: left,
-                y: columnTop + min(startOffset, endOffset),
-                width: max(1, right - left),
-                height: abs(endOffset - startOffset)
-            ))
-        }
-        return rects
     }
 
     /// Where a line's text ends: before the spaces and line break it ends with, which take up no
@@ -703,31 +524,6 @@ enum RegexHighlightDecorationRenderer {
         case .trailing:
             return (CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY))
         }
-    }
-
-    private static func sameVerticalColumn(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
-        max(lhs.minX, rhs.minX) < min(lhs.maxX, rhs.maxX)
-    }
-
-    private static func rangesTouch(_ lhs: NSRange, _ rhs: NSRange) -> Bool {
-        NSMaxRange(lhs) == rhs.location || NSMaxRange(rhs) == lhs.location || lhs == rhs
-    }
-
-    private static func applyVerticalCoreTextGap(
-        to rect: CGRect,
-        gap: CGFloat,
-        hasPrevious: Bool,
-        hasNext: Bool
-    ) -> CGRect {
-        let safeGap = max(0, gap)
-        let topGap = hasPrevious ? safeGap / 2 : 0
-        let bottomGap = hasNext ? safeGap / 2 : 0
-        return CGRect(
-            x: rect.minX,
-            y: rect.minY + bottomGap,
-            width: rect.width,
-            height: max(0, rect.height - topGap - bottomGap)
-        )
     }
 
     private static func color(hex: UInt32) -> PlatformColor {

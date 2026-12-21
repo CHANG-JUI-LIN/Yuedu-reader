@@ -3,14 +3,12 @@ import os
 import UIKit
 import YueduCoreText
 
-/// Paints continuous-scroll fragments into bitmaps off the main thread, for both
-/// layout backends: CoreText chunks (TXT, online books, EPUB chapters on the
-/// legacy engine) and the browser engine's paint fragments (EPUB).
+/// Paints the browser engine's continuous-scroll fragments into bitmaps off the main thread.
 ///
 /// 12.trace (2026-09-21, TXT, iPhone 16 Pro Max): 36 of the 38 reading hitches
 /// were frames in which the main thread painted a fragment, mostly on an
 /// efficiency core; of 5,434 frames without paint only 2 hitched. 13.trace, the
-/// same reading with CoreText fragments painted here: all 5,888 paints ran off
+/// same reading with the fragments painted here: all 5,888 paints ran off
 /// the main thread and 2 reading hitches were left, both SwiftUI updates. The
 /// main thread therefore only decides which fragments it wants and installs
 /// finished bitmaps. A visible fragment whose bitmap has not arrived shows the
@@ -19,11 +17,8 @@ import YueduCoreText
 ///
 /// The worker owns every Core Text layout object it draws with. They are used by
 /// one thread at a time, and the main thread keeps its own for hit testing,
-/// selection and paint bounds:
-/// - CoreText: frames from the chunk's own recipe (`makeFrame(using:)`) and the
-///   slicer's framesetter factory, so line breaks are identical.
-/// - Browser: lines rebuilt from each run's immutable drawing text
-///   (`displayListWithOwnTextLines()`), so glyphs are identical.
+/// selection and paint bounds: the worker's lines are rebuilt from each run's
+/// immutable drawing text (`displayListWithOwnTextLines()`), so glyphs are identical.
 final class ReaderFragmentRasterizer: @unchecked Sendable {
     /// Identifies one request. The host cancels it when the fragment leaves the
     /// paint window or its surface is evicted; priority is its distance from the
@@ -40,16 +35,6 @@ final class ReaderFragmentRasterizer: @unchecked Sendable {
         func cancel() { lock.withLock { cancelled = true } }
     }
 
-    struct CoreTextContent {
-        /// Only immutable `let` properties are read off the main thread.
-        let chunk: CoreTextChunk
-        /// Main-thread snapshot. `frame` is nil: the worker builds its own.
-        let content: CoreTextChunkPainter.Content
-        let lineIndices: IndexSet
-        let underline: ReaderTextUnderlineDecoration?
-        let part: Int
-    }
-
     struct BrowserContent {
         /// Immutable; its display list is local to `renderingRect`.
         let fragment: BrowserPaintFragment
@@ -59,18 +44,12 @@ final class ReaderFragmentRasterizer: @unchecked Sendable {
         let highlightSpans: HighlightLineSpans
     }
 
-    enum Content {
-        case coreText(CoreTextContent)
-        case browser(BrowserContent)
-    }
-
     struct Job {
         let ticket: Ticket
-        /// The painted area in the fragment owner's coordinates: the chunk for
-        /// CoreText, the fragment's own display list space for browser content.
+        /// The painted area in the fragment's own display list space.
         let renderingRect: CGRect
         let format: UIGraphicsImageRendererFormat
-        let content: Content
+        let content: BrowserContent
     }
 
     private struct Pending {
@@ -85,9 +64,6 @@ final class ReaderFragmentRasterizer: @unchecked Sendable {
     private var pending: [Pending] = []
     private var draining = false
     private var mainThreadRenders = 0
-    /// Worker-owned; touched only on `queue`. Small, most-recent-last.
-    private var framesetters = CoreTextFramesetterCache(capacity: 3)
-    private var frames: [(chunk: CoreTextChunk, frame: CTFrame)] = []
 
     /// Evidence for tests: paint must never run on the main thread.
     var mainThreadRenderCount: Int { lock.withLock { mainThreadRenders } }
@@ -102,14 +78,6 @@ final class ReaderFragmentRasterizer: @unchecked Sendable {
             return true
         }
         if startDrain { queue.async { self.drain() } }
-    }
-
-    /// Drops the worker's frame caches (memory warning). Queued jobs rebuild on demand.
-    func purgeCaches() {
-        queue.async {
-            self.framesetters.removeAll()
-            self.frames.removeAll()
-        }
     }
 
     private func drain() {
@@ -139,47 +107,21 @@ final class ReaderFragmentRasterizer: @unchecked Sendable {
     private func render(_ job: Job) -> CGImage? {
         if Thread.isMainThread { lock.withLock { mainThreadRenders += 1 } }
         let renderer = UIGraphicsImageRenderer(size: job.renderingRect.size, format: job.format)
-        switch job.content {
-        case .coreText(let text):
-            let interval = Self.signposter.beginInterval("render.coreTextFragment",
-                "spine=\(text.chunk.chapterIndex) offset=\(text.chunk.charRange.location) part=\(text.part) lines=\(text.lineIndices.count)")
-            defer { Self.signposter.endInterval("render.coreTextFragment", interval) }
-            var content = text.content
-            if !content.isImageOnly { content.frame = frame(for: text.chunk) }
-            let bounds = CGRect(x: 0, y: 0, width: text.chunk.width, height: text.chunk.height)
-            return renderer.image { context in
-                context.cgContext.translateBy(x: -job.renderingRect.minX, y: -job.renderingRect.minY)
-                CoreTextChunkPainter.paint(content, bounds: bounds, lineIndices: text.lineIndices,
-                                           underline: text.underline, in: context.cgContext)
-            }.cgImage
-        case .browser(let browser):
-            let id = browser.fragment.id
-            let interval = Self.signposter.beginInterval("render.browserFragment",
-                "spine=\(browser.spine) node=\(id.node) offset=\(id.sourceOffset) kind=\(id.kind) part=\(id.part)")
-            defer { Self.signposter.endInterval("render.browserFragment", interval) }
-            let list = browser.fragment.displayListWithOwnTextLines()
-            return renderer.image { context in
-                ReaderDisplayListDrawer.draw(list, in: context.cgContext,
-                    skipAuthoredBackgroundPaint: browser.skipBackground,
-                    textPaintPhase: browser.fragment.textPaintPhase,
-                    highlightSpans: browser.highlightSpans,
-                    origin: browser.fragment.renderingRect.origin,
-                    // The tile over this bitmap holds the card's glass and its text
-                    // (`BrowserLayoutPageView.syncReviewCardGlass`).
-                    glassCards: .liveViews)
-            }.cgImage
-        }
-    }
-
-    private func frame(for chunk: CoreTextChunk) -> CTFrame {
-        if let index = frames.firstIndex(where: { $0.chunk === chunk }) {
-            let hit = frames.remove(at: index)
-            frames.append(hit)
-            return hit.frame
-        }
-        let frame = chunk.makeFrame(using: framesetters.framesetter(for: chunk.attributedString))
-        frames.append((chunk, frame))
-        if frames.count > 8 { frames.removeFirst() }
-        return frame
+        let browser = job.content
+        let id = browser.fragment.id
+        let interval = Self.signposter.beginInterval("render.browserFragment",
+            "spine=\(browser.spine) node=\(id.node) offset=\(id.sourceOffset) kind=\(id.kind) part=\(id.part)")
+        defer { Self.signposter.endInterval("render.browserFragment", interval) }
+        let list = browser.fragment.displayListWithOwnTextLines()
+        return renderer.image { context in
+            ReaderDisplayListDrawer.draw(list, in: context.cgContext,
+                skipAuthoredBackgroundPaint: browser.skipBackground,
+                textPaintPhase: browser.fragment.textPaintPhase,
+                highlightSpans: browser.highlightSpans,
+                origin: browser.fragment.renderingRect.origin,
+                // The tile over this bitmap holds the card's glass and its text
+                // (`BrowserLayoutPageView.syncReviewCardGlass`).
+                glassCards: .liveViews)
+        }.cgImage
     }
 }

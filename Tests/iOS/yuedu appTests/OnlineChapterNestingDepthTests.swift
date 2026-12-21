@@ -9,9 +9,10 @@ import UIKit
 /// `ChapterFetcher.buildRenderableNormalizedHTML` — on a 512KB cooperative-pool thread. HTML5
 /// tree construction has no depth limit, so markup that never closes an element nests one level
 /// per paragraph, and the reader's IR converter recurses per level too. Each test feeds such a
-/// chapter through the fetcher's real entry point and then through the production reader builder
-/// (`OnlineProviderAttributedStringBuilder`, on the main actor as in the app), so neither the
-/// serialization nor any later consumer can overflow, and no paragraph is lost or reordered.
+/// chapter through the fetcher's real entry point and then through the production reader engine
+/// (`BrowserLayoutPageEngine` over `OnlineBrowserLayoutResourceAdapter`, on the main actor as in
+/// the app), so neither the serialization nor any later consumer can overflow, and no paragraph
+/// is lost or reordered.
 ///
 /// The depth is well past what a 512KB stack survives in `outerHtmlFast` even in Release
 /// (~464 bytes per level in a Debug build): on the old code these tests crash the runner.
@@ -74,11 +75,14 @@ struct OnlineChapterNestingDepthTests {
             index: 0, title: "第1章", plainText: "", body: .html(normalized),
             sourceHref: "https://book.example/chapter/1"
         )
-        let built = try await OnlineProviderAttributedStringBuilder(
-            provider: NestingDepthStubProvider(payload: payload),
-            renderSize: CGSize(width: 400, height: 800)
-        ).buildChapter(at: 0, settings: settings(), themeTextColor: .black, themeBackgroundColor: .white)
-        return (normalized, built.attributedString.string)
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: NestingDepthStubProvider(payload: payload), rules: { _ in [] }
+        )
+        let engine = BrowserLayoutPageEngine(resource: adapter, settings: settings(), mode: .browserAuto)
+        adapter.settings = { [weak engine] in engine?.renderSettings }
+        defer { engine.cancelPendingWork() }
+        await engine.start(renderSize: CGSize(width: 400, height: 800), bookId: UUID().uuidString)
+        return (normalized, try #require(engine.chapterText(forSpine: 0)))
     }
 
     private static func settings() -> ReaderRenderSettings {

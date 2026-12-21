@@ -1,5 +1,6 @@
 @testable import YueduCoreText
 import AVFoundation
+import Combine
 import Foundation
 import Testing
 import UIKit
@@ -26,38 +27,33 @@ struct EPUBPronunciationTests {
         ])
     }
 
-    @Test @MainActor func renderableNodeCarriesSSMLIPAAttribute() async throws {
+    /// What 聽書 reads for an EPUB chapter: the engine's authored hints (`ssml:ph`).
+    @Test @MainActor func chapterCarriesSSMLIPAHint() async throws {
         let epubURL = try await EPUBTestFixtures.makeArchive(entries: EPUBTestFixtures.georgia().entries)
         let session = try await PublicationSession.open(sourceURL: epubURL)
 
         #expect(session.pronunciationLexicons.count == 1)
 
-        let builder = EPUBAttributedStringBuilder(
-            session: session,
-            renderSize: CGSize(width: 320, height: 640)
-        )
-        let result = try await builder.buildChapter(
-            at: 1,
-            settings: EPUBTestFixtures.renderSettings(),
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        )
-        let range = (result.attributedString.string as NSString).range(of: "30°")
+        let renderer = EPUBPageRenderer()
+        renderer.load(publicationSession: session, bookIdentifier: UUID().uuidString,
+                      renderSize: CGSize(width: 320, height: 640), settings: EPUBTestFixtures.renderSettings())
+        for await ready in renderer.$isCoreTextReady.values where ready { break }
+        let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
+        #expect(await engine.preloadChapter(at: 1).isReady)
+        let text = try #require(engine.chapterText(forSpine: 1))
+        let range = (text as NSString).range(of: "30°")
 
         #expect(range.location != NSNotFound)
-        let ipa = result.attributedString.attribute(
-            HTMLAttributedStringBuilder.ipaPronunciationAttribute,
-            at: range.location,
-            effectiveRange: nil
-        ) as? String
-        #expect(ipa == "ˈθɜrti dɪˈgriz")
+        #expect(engine.chapterPronunciationHints(forSpine: 1).contains(
+            TTSPronunciationHint(range: range, ipa: "ˈθɜrti dɪˈgriz")
+        ), "\(engine.chapterPronunciationHints(forSpine: 1))")
     }
 
     @Test func annotatorPrefersSSMLOverLexiconAndAppliesRemainingLexiconMatches() {
         let text = "30° and 30°"
         let attributed = NSMutableAttributedString(string: text)
         attributed.addAttribute(
-            HTMLAttributedStringBuilder.ipaPronunciationAttribute,
+            BrowserTextAttributes.ipaPronunciation,
             value: "ssml",
             range: (text as NSString).range(of: "30°")
         )

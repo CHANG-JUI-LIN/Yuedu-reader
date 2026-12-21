@@ -6,7 +6,7 @@ import YueduCoreText
 @testable import yuedu_app
 
 /// ページの左右中央 (Aozora plan, Task 15). The converter writes a chapter wholly under it
-/// with `<body style="zy-page-align: center">`, and both engines set such a chapter, when it
+/// with `<body style="zy-page-align: center">`, and the engine sets such a chapter, when it
 /// fits on one page, in the middle of the page's block axis: top to bottom in horizontal
 /// writing, right to left in vertical writing. Scroll mode leaves it at the top.
 @Suite("Aozora page centring", .serialized)
@@ -30,6 +30,7 @@ struct AozoraPageCentringTests {
 
         """
 
+    nonisolated static let modes: [ReaderWritingMode] = [.horizontal, .verticalRTL]
     static let pageSize = CGSize(width: 320, height: 480)
     /// Unequal on every side, so a centre taken from the wrong edge shows.
     static let insets = UIEdgeInsets(top: 20, left: 16, bottom: 30, right: 24)
@@ -78,14 +79,11 @@ struct AozoraPageCentringTests {
         #expect(!PublicationPageAlignment.centresSinglePage(bodyInlineStyle: "zy-fontsize-adjust: fixed"))
         // The text is the planned text, which the style does not touch.
         let (session, planned, centred, _) = try await Self.book()
-        let legacy = try await EPUBAttributedStringBuilder(session: session, renderSize: Self.pageSize)
-            .buildChapter(at: centred, settings: Self.settings(.horizontal), themeTextColor: .black, themeBackgroundColor: .white)
-        #expect(legacy.centresSinglePage)
-        #expect(AozoraEngineParityTests.firstDifference(read: legacy.attributedString.string,
-                                                        planned: planned[centred].text, legacy: true) == nil)
+        try await AozoraEngineParityTests.expectPlannedText(in: session, chapters: planned, spines: [centred],
+                                                            figures: { _ in 0 }, mode: .horizontal, label: "centred")
     }
 
-    @Test(arguments: LegacyTextEmphasisDecorationTests.modes)
+    @Test(arguments: modes)
     func browserAutoCentresTheTitlePage(mode: ReaderWritingMode) async throws {
         let (session, _, centred, plain) = try await Self.book()
         let renderer = EPUBPageRenderer()
@@ -118,37 +116,5 @@ struct AozoraPageCentringTests {
         // where any chapter's does, below the body's 8px user-agent margin.
         let body = try await textRects(plain)
         #expect(Self.gaps(body.rects, mode: mode).start < 12, "\(mode) body gaps \(Self.gaps(body.rects, mode: mode))")
-    }
-
-    @Test(arguments: LegacyTextEmphasisDecorationTests.modes)
-    func legacyCentresTheTitlePage(mode: ReaderWritingMode) async throws {
-        let (session, _, centred, plain) = try await Self.book()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = CoreTextPageEngine(session: session, renderSettings: Self.settings(mode),
-                                        offsetStore: CharOffsetStore(directoryURL: directory))
-        await engine.start(renderSize: Self.pageSize, bookId: UUID().uuidString)
-        /// The page's ink, painted as the reader paints a page, in points.
-        func ink(_ spine: Int) async throws -> (pages: Int, rects: [CGRect]) {
-            _ = await engine.preloadChapter(at: spine)
-            let layout = try #require(engine.layouts[spine])
-            let pixels = try LegacyTextEmphasisDecorationTests.render(layout, scroll: false)
-            let scale = LegacyTextEmphasisDecorationTests.scale
-            let rects = pixels.blobs(LegacyTextEmphasisDecorationTests.Pixels.black).map {
-                CGRect(x: CGFloat($0.minX) / scale, y: CGFloat($0.minY) / scale,
-                       width: CGFloat($0.maxX - $0.minX + 1) / scale, height: CGFloat($0.maxY - $0.minY + 1) / scale)
-            }
-            try #require(!rects.isEmpty)
-            return (layout.pageRanges.count, rects)
-        }
-        let title = try await ink(centred)
-        #expect(title.pages == 1)
-        let titleGaps = Self.gaps(title.rects, mode: mode)
-        print("PAGE_CENTRING legacy \(mode) ink gaps \(titleGaps)")
-        // Ink, not line boxes: a glyph's ink sits a little off its line's centre.
-        #expect(abs(titleGaps.start - titleGaps.end) < 4, "\(mode) title page ink gaps \(titleGaps)")
-        #expect(titleGaps.start > 50, "\(mode) the title page moved")
-        let body = try await ink(plain)
-        #expect(Self.gaps(body.rects, mode: mode).start < 8, "\(mode) body ink gaps \(Self.gaps(body.rects, mode: mode))")
     }
 }

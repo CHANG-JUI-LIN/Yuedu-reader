@@ -16,8 +16,8 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
     let clearExternalTargetPosition: () -> Void
     @Binding var currentPage: Int
     /// Changes when 頁眉／頁腳 say something new — a clock tick, the battery, a
-    /// style edit — without the pagination changing. Pages already on screen were
-    /// handed their bars when they were built, so they need telling.
+    /// style edit — without the pagination changing. Not read here: the engine hands pages
+    /// on screen their new bars itself (`BrowserLayoutPageEngine.refreshPageBars`).
     var pageBarsRevision: UInt = 0
     /// The reading menu, or a surface opened from it, is over the page
     /// (`ReaderView.pageIsCoveredBySurface`). VoiceOver is on that surface then, and a
@@ -262,12 +262,6 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             } ?? false,
             on: uiViewController
         )
-        if context.coordinator.lastAppliedPageBarsRevision != pageBarsRevision {
-            context.coordinator.lastAppliedPageBarsRevision = pageBarsRevision
-            uiViewController.viewControllers?.forEach {
-                context.coordinator.applyPageBars(to: $0)
-            }
-        }
         if let commit = visibleRefreshCommit,
            commit.mode == .paged,
            context.coordinator.lastAppliedRefreshTransactionID != commit.transactionID {
@@ -1454,12 +1448,6 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
         @discardableResult
         private func installAccessibilityActions(on viewController: UIViewController) -> UIViewController {
             switch viewController {
-            case let page as CoreTextPageViewController:
-                page.accessibilityUsesRTLPageOrder = isRTL
-                page.voiceOverFocus = pageVoiceOverFocus(for: page.globalPageIndex)
-                page.onAccessibilityAction = { [weak self] action in
-                    self?.performAccessibilityAction(action)
-                }
             case let page as BrowserLayoutPageViewController:
                 page.accessibilityUsesRTLPageOrder = isRTL
                 page.voiceOverFocus = pageVoiceOverFocus(for: page.globalPageIndex)
@@ -2110,8 +2098,6 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             )
         }
 
-        var lastAppliedPageBarsRevision: UInt = 0
-
         /// A subview of the page view controller's view, drawn above every page it
         /// holds (`AutoReadRevealView` says how). It never receives touches.
         let autoReadRevealView = AutoReadRevealView()
@@ -2202,25 +2188,12 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
 
         /// Re-hands a page its bars. New pages get theirs from the engine when they
         /// are built; this is only for the ones already on screen.
-        func applyPageBars(to viewController: UIViewController) {
-            guard let engine = currentEngine as? PageBarsProviding,
-                  let provider = engine.pageBarsProvider
-            else { return }
-            if let spread = viewController as? ReaderSpreadPageViewController {
-                spread.pageViewControllers.forEach { applyPageBars(to: $0) }
-                return
-            }
-            guard let page = viewController as? CoreTextPageViewController else { return }
-            page.pageBars = provider(page.globalPageIndex)
-        }
-
         func applyPlaybackHighlight(to viewController: UIViewController) {
             guard !(viewController is PageBackViewController) else { return }
             if let spread = viewController as? ReaderSpreadPageViewController {
-                spread.applyPlaybackHighlight(currentPlaybackHighlight)
+                spread.pageViewControllers.forEach { applyPlaybackHighlight(to: $0) }
                 return
             }
-            (viewController as? CoreTextPageViewController)?.setPlaybackHighlight(currentPlaybackHighlight)
             (viewController as? BrowserLayoutPageViewController)?.setPlaybackHighlight(currentPlaybackHighlight)
         }
 
@@ -3638,13 +3611,11 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
             // Selection-handle drags travel vertically too; the page content's own
-            // pan wins whenever a text selection can consume the touch — on either
-            // engine's page.
+            // pan wins whenever a text selection can consume the touch.
             guard gestureRecognizer === swipeUpExitPanGesture
                     || gestureRecognizer === pullDownBookmarkPanGesture else { return false }
             return otherGestureRecognizer is UIPanGestureRecognizer
-                && (otherGestureRecognizer.view is CoreTextPageView
-                    || otherGestureRecognizer.view is BrowserLayoutPageView)
+                && otherGestureRecognizer.view is BrowserLayoutPageView
         }
     }
 }

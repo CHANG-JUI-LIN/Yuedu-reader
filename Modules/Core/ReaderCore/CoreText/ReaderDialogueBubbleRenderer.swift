@@ -2,12 +2,8 @@ import YueduCoreText
 import CoreText
 import UIKit
 
-/// Paints 對話氣泡 behind the glyphs of the paragraphs
-/// `ReaderDialogueBubbleMarker` marked.
-///
-/// Works on whole paragraphs, not on single lines: a bubble is one rounded box
-/// around every line of its paragraph, so the rects have to be unioned before
-/// anything is drawn. Image lookup is cache-only — drawing never decodes or
+/// Paints 對話氣泡 in the boxes the browser engine laid the bubbled paragraphs out in
+/// (`ReaderDialogueBubbleSegmenter`). Image lookup is cache-only — drawing never decodes or
 /// reads from disk.
 enum ReaderDialogueBubbleRenderer {
     /// The 5px lip the WeChat-style templates put below the tail's base, in
@@ -15,74 +11,12 @@ enum ReaderDialogueBubbleRenderer {
     private static let tailLipEm: CGFloat = 5.0 / 66
 
     struct Bubble {
-        let mark: ReaderDialogueBubbleMark
+        let side: ReaderDialogueBubbleSide
+        let style: ReaderDialogueBubbleSideStyle
+        let metrics: ReaderDialogueBubbleMetrics
         let rect: CGRect
         /// One line's height, which is what a skin's artwork is drawn against.
         let lineHeight: CGFloat
-    }
-
-    /// Groups a frame's lines into bubbles.
-    ///
-    /// `origins` must already carry every shift the caller applies when drawing
-    /// the glyphs (the horizontal drawer redistributes bottom slack across
-    /// paragraph gaps), otherwise the bubble detaches from its own text.
-    static func bubbles(
-        lines: [CTLine],
-        origins: [CGPoint],
-        attributedString: NSAttributedString,
-        writingMode: ReaderWritingMode
-    ) -> [Bubble] {
-        // Vertical writing has no chat-bubble geometry to speak of: sides become
-        // top/bottom and the tail points the wrong way. 對話氣泡 stays a
-        // horizontal feature, and vertical keeps the inline 對話 decoration.
-        guard !writingMode.isVertical,
-              lines.count == origins.count,
-              attributedString.length > 0 else {
-            return []
-        }
-
-        var bubbles: [Bubble] = []
-        var currentMark: ReaderDialogueBubbleMark?
-        var currentRect: CGRect = .null
-        var currentLineHeight: CGFloat = 0
-
-        func flush() {
-            if let mark = currentMark, !currentRect.isNull {
-                bubbles.append(
-                    Bubble(
-                        mark: mark,
-                        rect: padded(currentRect, mark: mark),
-                        lineHeight: currentLineHeight
-                    )
-                )
-            }
-            currentMark = nil
-            currentRect = .null
-            currentLineHeight = 0
-        }
-
-        for (index, line) in lines.enumerated() {
-            let mark = self.mark(of: line, in: attributedString)
-            guard let mark else {
-                flush()
-                continue
-            }
-            if currentMark !== mark {
-                flush()
-                currentMark = mark
-            }
-            let glyph = glyphRect(of: line, origin: origins[index])
-            currentLineHeight = max(currentLineHeight, glyph.height)
-            currentRect = currentRect.union(glyph)
-        }
-        flush()
-        return bubbles
-    }
-
-    static func draw(_ bubbles: [Bubble], context: CGContext) {
-        for bubble in bubbles where bubble.rect.width > 0.5 && bubble.rect.height > 0.5 {
-            draw(bubble, context: context)
-        }
     }
 
     /// The bubble of a piece the browser engine laid out (`ReaderDialogueBubbleSegmenter`),
@@ -113,58 +47,20 @@ enum ReaderDialogueBubbleRenderer {
         context.translateBy(x: 0, y: rect.minY + rect.maxY)
         context.scaleBy(x: 1, y: -1)
         let bubble = Bubble(
-            mark: ReaderDialogueBubbleMark(side: paint.side, style: paint.sideStyle, metrics: paint.metrics),
+            side: paint.side,
+            style: paint.sideStyle,
+            metrics: paint.metrics,
             rect: rect,
             lineHeight: paint.lineHeight
         )
         draw(bubble, context: context, drawsHead: opens, drawsTail: closes)
     }
 
-    // MARK: - Geometry
-
-    private static func mark(
-        of line: CTLine,
-        in attributedString: NSAttributedString
-    ) -> ReaderDialogueBubbleMark? {
-        let range = CTLineGetStringRange(line)
-        guard range.length > 0, range.location >= 0,
-              range.location < attributedString.length else {
-            return nil
-        }
-        return attributedString.attribute(
-            ReaderDialogueBubbleMarker.attributeKey,
-            at: range.location,
-            effectiveRange: nil
-        ) as? ReaderDialogueBubbleMark
-    }
-
-    private static func glyphRect(of line: CTLine, origin: CGPoint) -> CGRect {
-        var ascent: CGFloat = 0
-        var descent: CGFloat = 0
-        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
-        // Trailing whitespace is part of the line's advance but not of the text
-        // the bubble should wrap.
-        let visibleWidth = max(0, width - CGFloat(CTLineGetTrailingWhitespaceWidth(line)))
-        return CGRect(
-            x: origin.x,
-            y: origin.y - descent,
-            width: visibleWidth,
-            height: max(1, ascent + descent)
-        )
-    }
-
-    private static func padded(_ rect: CGRect, mark: ReaderDialogueBubbleMark) -> CGRect {
-        rect.insetBy(
-            dx: -mark.metrics.horizontalPadding,
-            dy: -mark.metrics.verticalPadding
-        )
-    }
-
     // MARK: - Painting
 
     private static func draw(_ bubble: Bubble, context: CGContext, drawsHead: Bool = true, drawsTail: Bool = true) {
-        let style = bubble.mark.style
-        let metrics = bubble.mark.metrics
+        let style = bubble.style
+        let metrics = bubble.metrics
         if drawsHead {
             drawAvatar(bubble, context: context)
             drawName(bubble, context: context)
@@ -228,7 +124,7 @@ enum ReaderDialogueBubbleRenderer {
     /// own colour first, so it reads as stuck on top rather than drawn into the
     /// artwork.
     private static func drawDecoration(_ bubble: Bubble, context: CGContext) {
-        guard let decoration = bubble.mark.metrics.decoration, decoration.size > 0.5 else {
+        guard let decoration = bubble.metrics.decoration, decoration.size > 0.5 else {
             return
         }
         let rect = bubble.rect
@@ -254,7 +150,7 @@ enum ReaderDialogueBubbleRenderer {
         let parts = ReaderDialogueBubbleDecorationShape.parts(for: decoration.kind)
         if decoration.isOutside {
             context.setStrokeColor(
-                PlatformColor(rgbHex: bubble.mark.style.fillHex).cgColor
+                PlatformColor(rgbHex: bubble.style.fillHex).cgColor
             )
             context.setLineWidth(12)
             context.setLineJoin(.round)
@@ -278,7 +174,7 @@ enum ReaderDialogueBubbleRenderer {
     /// The speaker label above the bubble, pinned to the bubble's near edge —
     /// drawn rather than inserted, so it never lands in selection, search or TTS.
     private static func drawName(_ bubble: Bubble, context: CGContext) {
-        let metrics = bubble.mark.metrics
+        let metrics = bubble.metrics
         guard let name = metrics.name, !name.isEmpty else { return }
         // Deliberately *not* the bubble's text colour: that one is chosen to sit
         // on the bubble's fill, and this label sits on the page behind it — a
@@ -299,7 +195,7 @@ enum ReaderDialogueBubbleRenderer {
         var descent: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
         let originX: CGFloat
-        switch bubble.mark.side {
+        switch bubble.side {
         case .left: originX = bubble.rect.minX
         case .right: originX = bubble.rect.maxX - width
         }
@@ -320,7 +216,7 @@ enum ReaderDialogueBubbleRenderer {
     /// top-aligned the way every chat client does it, in the gap the paragraph
     /// indents already reserved for it.
     private static func drawAvatar(_ bubble: Bubble, context: CGContext) {
-        guard let avatar = bubble.mark.metrics.avatar,
+        guard let avatar = bubble.metrics.avatar,
               avatar.size > 0.5,
               let image = ReaderStyleAssetImageCache.shared.image(for: avatar.assetID)?.cgImage
         else {
@@ -328,7 +224,7 @@ enum ReaderDialogueBubbleRenderer {
         }
         let rect = bubble.rect
         let originX: CGFloat
-        switch bubble.mark.side {
+        switch bubble.side {
         case .left:
             originX = rect.minX - avatar.gap - avatar.size + avatar.offsetX
         case .right:
@@ -375,15 +271,15 @@ enum ReaderDialogueBubbleRenderer {
     /// The tail as the WeChat-style templates draw it: a wedge whose tip sits
     /// `outside` past the bubble's near edge, `bottomOffset` up from the bottom.
     private static func tailPath(for bubble: Bubble) -> CGPath? {
-        guard let tail = bubble.mark.metrics.tail, tail.width > 0, tail.height > 0 else {
+        guard let tail = bubble.metrics.tail, tail.width > 0, tail.height > 0 else {
             return nil
         }
         let rect = bubble.rect
         let baseY = rect.minY + tail.bottomOffset
-        let lip = bubble.mark.metrics.bodyFontSize * tailLipEm
+        let lip = bubble.metrics.bodyFontSize * tailLipEm
         let path = CGMutablePath()
 
-        switch bubble.mark.side {
+        switch bubble.side {
         case .left:
             path.move(to: CGPoint(x: rect.minX + tail.width, y: baseY + tail.height))
             path.addLine(to: CGPoint(x: rect.minX - tail.outside, y: baseY))

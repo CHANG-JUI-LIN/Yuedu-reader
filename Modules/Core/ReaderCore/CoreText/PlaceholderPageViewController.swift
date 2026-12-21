@@ -67,7 +67,7 @@ final class PlaceholderPageViewController: UIViewController {
         configureAccessibility()
     }
 
-    /// Aspect-fill and centred, matching `CoreTextPageView.backgroundImageRect`
+    /// Aspect-fill and centred, matching `ReaderPageBackground.imageRect`
     /// exactly so the artwork does not jump when the real page replaces this one.
     private func installBackgroundImageIfNeeded() {
         guard let readerBackgroundImage else { return }

@@ -150,40 +150,6 @@ struct BrowserLayoutMysteriesCorrectnessTests {
                 }
             }
         }
-
-        let settings = ReaderRenderSettings(
-            theme: "paper",
-            textColor: .black,
-            backgroundColor: .white,
-            fontSize: 17,
-            lineHeightMultiple: 1.4,
-            lineSpacing: 0,
-            paragraphSpacing: 6,
-            letterSpacing: 0,
-            marginH: 24,
-            marginV: 82,
-            footerHeight: 0,
-            contentInsets: Self.insets
-        )
-        let legacy = try await EPUBAttributedStringBuilder(
-            session: session,
-            renderSize: Self.viewport
-        ).buildChapter(
-            at: spine,
-            settings: settings,
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        ).attributedString
-        for target in ["百科全书", "丨人物志丨"] {
-            let range = (legacy.string as NSString).range(of: target)
-            print("MYSTERIES_B legacy target=\(target) range=\(range)")
-            guard range.location != NSNotFound else { continue }
-            legacy.enumerateAttribute(.font, in: range) { value, subrange, _ in
-                if let font = value as? UIFont {
-                    print("MYSTERIES_B legacy font=\(font.fontName) range=\(subrange) glyphs=\(glyphDump(sourceSlice(legacy.string, subrange), font: font))")
-                }
-            }
-        }
     }
 
     private var contentRect: CGRect {

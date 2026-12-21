@@ -216,8 +216,6 @@ enum MarkdownRenderableNodeConverter {
             return alt
         case .mathML(_, let alt, _, _):
             return alt
-        case .table(let table, _):
-            return table.accessibilityText
         case .media(let media, _):
             return media.title ?? media.sourceHref
         case .webEmbed(let embed, _):

@@ -31,22 +31,6 @@ struct CalibreCFIMapperTests {
         #expect((result.text as NSString).substring(from: result.textOffset) == "丁尾端正文是目前閱讀位置。")
     }
 
-    @Test("actual CoreText vertical preparation maps back to original DOM punctuation offsets")
-    @MainActor
-    func preparedVerticalTextKeepsDOMPrecision() throws {
-        let source = "　　(甲)[乙]{丙}<丁>《戊》「己」，目前位置(庚)；繼續正文！"
-        let raw = NSAttributedString(string: source, attributes: [.font: UIFont.systemFont(ofSize: 17)])
-        let prepared = CoreTextPaginator.preparedAttributedString(raw, writingMode: .verticalRTL,
-            fontSize: 17, maxInlineAnnotationAdvance: nil)
-        #expect(prepared.string != source)
-        let position = (prepared.string as NSString).range(of: "庚").location
-        let result = try CalibreCFIMapper.match(document: calibreDOM(source), spineIndex: 2,
-            renderedText: prepared.string, charOffset: position)
-        let expected = (source as NSString).range(of: "庚").location
-        #expect(result.cfi == "epubcfi(/6/2/4/2/1:\(expected))")
-        #expect((result.text as NSString).substring(from: result.textOffset).hasPrefix("庚)"))
-    }
-
     @Test("a text position after a rasterized table uses its actual DOM node, not the renderer offset")
     func attachmentDoesNotShiftDOMOffset() throws {
         let before = "表格之前的說明文字。"
@@ -122,14 +106,12 @@ struct CalibreProgressServiceTests {
         defer { context.cleanup() }
         let source = "　　(甲)[乙]{丙}<丁>《戊》「己」，目前位置(庚)；繼續正文！"
         context.transport.document = try calibreDOM(source)
-        let prepared = CoreTextPaginator.preparedAttributedString(
-            NSAttributedString(string: source, attributes: [.font: UIFont.systemFont(ofSize: 17)]),
-            writingMode: .verticalRTL, fontSize: 17, maxInlineAnnotationAdvance: nil)
-        let offset = (prepared.string as NSString).range(of: "庚").location
+        // The engine's text of a vertical chapter is the DOM's: vertical forms come from the font.
+        let offset = (source as NSString).range(of: "庚").location
         context.transport.postError = URLError(.notConnectedToInternet)
         await context.service.save(book: context.book, chapterHref: "OPS/ch1.xhtml",
             position: CoreTextReadingPosition(spineIndex: 0, charOffset: offset),
-            renderedText: prepared.string, isVertical: true)
+            renderedText: source, isVertical: true)
         let restarted = CalibreProgressService(connections: context.connections,
             storageDirectory: context.root.appendingPathComponent("progress"), defaults: context.defaults,
             transportFactory: { _ in context.transport })

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 /// Deterministic stage measurements. No live websites or persistent user content are modified.
@@ -42,72 +43,5 @@ struct ReaderArchitectureBenchmarkTests {
                 }
             }
         }
-    }
-
-    @Test("Document, first page, full pagination and scroll slicing latency")
-    @MainActor
-    func readerStageLatency() async throws {
-        let size = CGSize(width: 390, height: 844)
-        let settings = EPUBTestFixtures.renderSettings(fontSize: 18, lineHeightMultiple: 1.5, paragraphSpacing: 8)
-        for fixture in [CoreTextPerformanceFixtures.plain10K, CoreTextPerformanceFixtures.plain100K] {
-            for iteration in 0..<5 {
-                let builder = OnlineProviderAttributedStringBuilder(
-                    provider: BenchmarkChapterProvider(html: fixture.html), renderSize: size)
-                let store = ChapterDocumentStore(builder: builder)
-                let request = ChapterDocumentRequest(spineIndex: 0, settings: settings,
-                    themeTextColor: settings.textColor, themeBackgroundColor: settings.backgroundColor)
-                let buildStart = ProcessInfo.processInfo.systemUptime
-                let document = try await SourcePerfTrace.spanAsync("benchmark.document.first", thresholdMs: 0) {
-                    try await store.document(for: request)
-                }
-                #expect(document.attributedString.length >= fixture.minimumTextCharacters)
-                report("document.first", fixture: fixture.id, iteration: iteration,
-                       start: buildStart, count: document.attributedString.length)
-                let warmStart = ProcessInfo.processInfo.systemUptime
-                let cached = try await SourcePerfTrace.spanAsync("benchmark.document.reuse", thresholdMs: 0) {
-                    try await store.document(for: request)
-                }
-                #expect(cached.revision == document.revision)
-                report("document.reuse", fixture: fixture.id, iteration: iteration,
-                       start: warmStart, count: cached.attributedString.length)
-                let paginator = CoreTextPaginator()
-                let firstStart = ProcessInfo.processInfo.systemUptime
-                let first = await SourcePerfTrace.spanAsync("benchmark.page.first", thresholdMs: 0) {
-                    await paginator.paginateFirstPage(spineIndex: 0, attrStr: document.attributedString,
-                        imagePage: document.imagePage, pageBackgroundImage: document.pageBackgroundImage,
-                        pageBackgroundColor: document.pageBackgroundColor, anchorOffsets: document.anchorOffsets,
-                        renderSize: size, fontSize: settings.fontSize,
-                        paragraphSpacing: settings.paragraphSpacing, letterSpacing: settings.letterSpacing,
-                        contentInsets: settings.contentInsets, writingMode: settings.writingMode, revision: document.revision)
-                }
-                #expect(first?.pageRanges.isEmpty == false)
-                report("page.first", fixture: fixture.id, iteration: iteration,
-                       start: firstStart, count: first?.pageRanges.count ?? 0)
-                let fullStart = ProcessInfo.processInfo.systemUptime
-                let full = await SourcePerfTrace.spanAsync("benchmark.page.full", thresholdMs: 0) {
-                    await paginator.paginate(spineIndex: 0, attrStr: document.attributedString,
-                        imagePage: document.imagePage, pageBackgroundImage: document.pageBackgroundImage,
-                        pageBackgroundColor: document.pageBackgroundColor, anchorOffsets: document.anchorOffsets,
-                        renderSize: size, fontSize: settings.fontSize,
-                        paragraphSpacing: settings.paragraphSpacing, letterSpacing: settings.letterSpacing,
-                        contentInsets: settings.contentInsets, writingMode: settings.writingMode, revision: document.revision)
-                }
-                #expect(!full.pageRanges.isEmpty)
-                let covered = full.pageRanges.reduce(0) { $0 + $1.length }
-                #expect(covered == document.attributedString.length)
-                report("page.full", fixture: fixture.id, iteration: iteration,
-                       start: fullStart, count: full.pageRanges.count)
-            }
-        }
-    }
-}
-
-private struct BenchmarkChapterProvider: BookContentProvider {
-    let html: String
-    let totalChapters = 1
-    func chapterTitle(at index: Int) -> String { "Measurement chapter" }
-    func contentForChapter(index: Int) async throws -> ChapterContentPayload {
-        ChapterContentPayload(index: index, title: chapterTitle(at: index), plainText: "",
-                              body: .html(html), sourceHref: nil)
     }
 }

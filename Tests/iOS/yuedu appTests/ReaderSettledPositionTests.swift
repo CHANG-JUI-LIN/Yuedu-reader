@@ -9,47 +9,57 @@ import UIKit
 @MainActor
 @Suite("Reader settled position", .serialized)
 struct ReaderSettledPositionTests {
-    private static let renderSize = CGSize(width: 375, height: 667)
-    private static let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 17)]
+    /// A chapter's pages as the positions they start at, in reading order; the page a position
+    /// is on is the last one starting at or before it.
+    ///
+    /// The layouts this suite needs, written out: the legacy paginator that used to lay them out
+    /// is gone, and `ReaderSettledPosition` only reads a layout through `pageIndex`.
+    private struct Pages {
+        let starts: [CoreTextReadingPosition]
 
-    /// Eighty paragraphs, a 熱評 card of a few lines and a bubble on every one of them.
-    private static func chapter() -> (plain: NSAttributedString, decorations: ReaderTranslationLayout.Decorations) {
-        let sentence = "他推開門，走進長夜，風從身後追上來，吹亂了燈火與他的影子。"
-        let text = (0..<80).map { "　　第\($0)段。" + String(repeating: sentence, count: 3) }.joined(separator: "\n") + "\n"
-        var decorations = ReaderTranslationLayout.Decorations()
-        for index in 0..<80 {
-            decorations.paragraphs[index] = .init(
-                trailing: NSAttributedString(string: "①", attributes: attributes),
-                below: [NSAttributedString(string: "【熱評】" + String(repeating: "這一段寫得真好，讀了好幾遍。", count: 3) + "\n",
-                                           attributes: attributes)])
+        var count: Int { starts.count }
+
+        /// A page of comment cards shares its offset with the text page after it and comes
+        /// before it (`translationOffset`). A layout without such pages reads a place among
+        /// the cards as its source character.
+        func page(of position: CoreTextReadingPosition) -> Int? {
+            guard position.spineIndex == 0 else { return nil }
+            let hasCards = starts.contains { $0.translationOffset != nil }
+            func key(_ place: CoreTextReadingPosition) -> (Int, Int) {
+                (place.charOffset, hasCards ? (place.translationOffset ?? .max) : .max)
+            }
+            return starts.lastIndex { key($0) <= key(position) }
         }
-        return (NSAttributedString(string: text, attributes: attributes), decorations)
+
+        func start(_ page: Int) -> CoreTextReadingPosition { starts[page] }
     }
 
-    private static func layout(_ text: NSAttributedString, translation: ReaderTranslationLayout? = nil) async -> CoreTextPaginator.ChapterLayout {
-        var layout = await CoreTextPaginator().paginate(spineIndex: 0, attrStr: LayoutShared(text).wrappedValue, renderSize: renderSize, fontSize: 17)
-        layout.translation = translation
-        return layout
+    /// The chapter laid out before its comments are in: sixteen pages of 100 characters.
+    private static let plain = Pages(starts: (0..<16).map { CoreTextReadingPosition(spineIndex: 0, charOffset: $0 * 100) })
+
+    /// The same chapter with the comments in: a bubble and a 熱評 card after every paragraph
+    /// leave 60 characters of text a page, and the cards after the paragraph ending at 600 fill
+    /// a page of their own.
+    private static let decorated: Pages = {
+        var starts = (0..<27).map { CoreTextReadingPosition(spineIndex: 0, charOffset: $0 * 60) }
+        starts.insert(CoreTextReadingPosition(spineIndex: 0, charOffset: 600, translationOffset: 0), at: 10)
+        return Pages(starts: starts)
+    }()
+
+    private static func page(of position: CoreTextReadingPosition, in pages: Pages) -> Int? {
+        pages.page(of: position)
     }
 
-    private static func page(of position: CoreTextReadingPosition, in layout: CoreTextPaginator.ChapterLayout) -> Int? {
-        CoreTextReadingPositionMapper.pageIndex(for: position, layouts: [0: layout], spinePageOffsets: [0])
-    }
-
-    private static func pageStart(_ page: Int, in layout: CoreTextPaginator.ChapterLayout) -> CoreTextReadingPosition {
-        layout.readingPosition(atDisplay: Int(layout.pageRanges[page].location))
+    private static func pageStart(_ page: Int, in pages: Pages) -> CoreTextReadingPosition {
+        pages.start(page)
     }
 
     @Test("a book reopened before its comments arrive is on the saved page once they do")
-    func reopenBeforeCommentsArrive() async throws {
-        let chapter = Self.chapter()
-        let spliced = try #require(ReaderTranslationLayout.splice(chapter.plain, mode: .off, decorations: chapter.decorations) { _ in nil })
-        let decorated = await Self.layout(spliced.display, translation: spliced.layout)
-        let plain = await Self.layout(chapter.plain)
-        try #require(decorated.pageRanges.count >= 12)
+    func reopenBeforeCommentsArrive() throws {
+        let decorated = Self.decorated, plain = Self.plain
 
         // Left on a later page of the chapter with the comments shown: its start is the saved place.
-        let left = try #require((6..<decorated.pageRanges.count - 1).first { page in
+        let left = try #require((6..<decorated.count - 1).first { page in
             let saved = Self.pageStart(page, in: decorated)
             guard saved.translationOffset == nil, let reopened = Self.page(of: saved, in: plain) else { return false }
             return Self.pageStart(reopened, in: plain) != saved
@@ -88,13 +98,10 @@ struct ReaderSettledPositionTests {
     /// and the place shows on the text page at its offset; the comments arrive and it is on the
     /// cards' page again.
     @Test("a book left on a page of comment cards is back on it once they arrive")
-    func reopenOnPageOfCards() async throws {
-        let chapter = Self.chapter()
-        let spliced = try #require(ReaderTranslationLayout.splice(chapter.plain, mode: .off, decorations: chapter.decorations) { _ in nil })
-        let decorated = await Self.layout(spliced.display, translation: spliced.layout)
-        let plain = await Self.layout(chapter.plain)
+    func reopenOnPageOfCards() throws {
+        let decorated = Self.decorated, plain = Self.plain
 
-        let left = try #require((1..<decorated.pageRanges.count).first { Self.pageStart($0, in: decorated).translationOffset != nil },
+        let left = try #require((1..<decorated.count).first { Self.pageStart($0, in: decorated).translationOffset != nil },
                                 "the fixture has a page that starts among the cards")
         let saved = Self.pageStart(left, in: decorated)
         let reopenedPage = try #require(Self.page(of: saved, in: plain))
@@ -109,9 +116,8 @@ struct ReaderSettledPositionTests {
     }
 
     @Test("a turn the reader makes, a page elsewhere, a placeholder and the chapter's end take the page's start")
-    func pageStartWhenNotTheSamePlace() async throws {
-        let chapter = Self.chapter()
-        let plain = await Self.layout(chapter.plain)
+    func pageStartWhenNotTheSamePlace() throws {
+        let plain = Self.plain
         let index: (CoreTextReadingPosition) -> Int? = { Self.page(of: $0, in: plain) }
         let start = Self.pageStart(4, in: plain)
         let midPage = CoreTextReadingPosition(spineIndex: 0, charOffset: start.charOffset + 10)
@@ -127,7 +133,7 @@ struct ReaderSettledPositionTests {
         let otherChapter = CoreTextReadingPosition(spineIndex: 1, charOffset: start.charOffset + 10)
         #expect(ReaderSettledPosition.resolve(pageStart: start, held: otherChapter, readerDriven: false, isPlaceholder: false,
                                               pageIndex: index) == start)
-        let last = Self.pageStart(plain.pageRanges.count - 1, in: plain)
+        let last = Self.pageStart(plain.count - 1, in: plain)
         #expect(ReaderSettledPosition.resolve(pageStart: last, held: .init(spineIndex: 0, charOffset: .max), readerDriven: false,
                                               isPlaceholder: false, pageIndex: index) == last, "the chapter's end is not a place")
         #expect(ReaderSettledPosition.resolve(pageStart: start, held: nil, readerDriven: false, isPlaceholder: false,

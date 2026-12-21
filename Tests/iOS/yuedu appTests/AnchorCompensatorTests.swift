@@ -34,7 +34,7 @@ struct AnchorCompensatorTests {
             )
             location += charsPerFragment
         }
-        return ChapterOutline(chapterIndex: chapterIndex, fragments: fragments, cjkFraction: 1)
+        return ChapterOutline(chapterIndex: chapterIndex, fragments: fragments)
     }
 
     private static func store(_ outlines: [ChapterOutline]) -> FragmentGeometryStore {

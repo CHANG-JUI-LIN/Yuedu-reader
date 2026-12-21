@@ -534,7 +534,6 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect(OnlineImageRequestOptions.decode(page.sourceHref).headers == ["Referer": Self.chapterURL])
         let embed = ReaderWebEmbed(src: page.sourceHref, title: nil, referer: nil)
         #expect(embed.host == "player.invalid")
-        #expect(ReaderWebEmbed.isEmbeddablePage(page.sourceHref))
     }
 }
 

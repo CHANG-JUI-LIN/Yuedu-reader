@@ -6,10 +6,10 @@ import UIKit
 import YueduCoreText
 @testable import yuedu_app
 
-/// W3C vertical typography in both engines
+/// W3C vertical typography in the browser engine
 /// (docs/superpowers/plans/2026-10-06-vertical-typography.md).
 ///
-/// Every case is a short self-written chapter drawn through each engine's real
+/// Every case is a short self-written chapter drawn through the engine's real
 /// drawing path. The mark under test is red, its partner blue, its Han
 /// neighbours black, and a green lead paragraph carries the script. Positions
 /// are measured from the coloured ink, in ems, against the neighbours: the
@@ -20,7 +20,7 @@ struct VerticalTypographyAcceptanceTests {
     // MARK: Fixtures
 
     enum Engine: String, CaseIterable, CustomStringConvertible {
-        case browser, legacy
+        case browser
         var description: String { rawValue }
     }
 
@@ -176,11 +176,7 @@ struct VerticalTypographyAcceptanceTests {
             let pageEngine = try #require(renderer.engine as? BrowserLayoutPageEngine)
             _ = await pageEngine.preloadChapter(at: spine)
             let route = pageEngine.choice(for: spine)?.debugLabel ?? "nil"
-            guard let layout = pageEngine.testLayout(for: spine) else {
-                // Sent to legacy: draw that engine instead, and say so in the route.
-                let legacy = try await draw(.legacy, book: book, spine: spine, mode: mode)
-                return Drawn(image: legacy.image, text: legacy.text, route: route)
-            }
+            let layout = try #require(pageEngine.testLayout(for: spine), "no browser layout for spine \(spine), route \(route)")
             let list = layout.displayList(forPage: 0, themeTextColor: .black, oldThemeColor: layout.themeTextColor)
             let image = UIGraphicsImageRenderer(size: pageSize, format: format).image { context in
                 UIColor.white.setFill()
@@ -192,23 +188,6 @@ struct VerticalTypographyAcceptanceTests {
                 if case .text(let fragment) = item { text.append(fragment.attributedText) }
             }
             return Drawn(image: try #require(image.cgImage), text: text, route: route)
-        case .legacy:
-            let builder = EPUBAttributedStringBuilder(session: book.session, renderSize: pageSize)
-            let built = try await builder.buildChapter(at: spine, settings: settings,
-                themeTextColor: .black, themeBackgroundColor: .white)
-            let layout = await CoreTextPaginator().paginate(
-                spineIndex: spine, attrStr: LayoutShared(built.attributedString).wrappedValue, renderSize: pageSize,
-                fontSize: fontSize, contentInsets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16),
-                writingMode: mode)
-            let image = UIGraphicsImageRenderer(size: pageSize, format: format).image { context in
-                UIColor.white.setFill()
-                context.fill(CGRect(origin: .zero, size: pageSize))
-                CoreTextPageView.renderPage(layout: layout, pageIndex: 0, in: context.cgContext,
-                    bounds: CGRect(origin: .zero, size: pageSize))
-            }
-            let prepared = CoreTextPaginator.preparedAttributedString(built.attributedString,
-                writingMode: mode, fontSize: fontSize, maxInlineAnnotationAdvance: nil)
-            return Drawn(image: try #require(image.cgImage), text: prepared, route: "legacy")
         }
     }
 
@@ -436,8 +415,7 @@ struct VerticalTypographyAcceptanceTests {
         }
     }
 
-    /// Quotation marks next to CJK text are drawn in its font in both engines; legacy
-    /// sets curly quotes in Georgia before the CJK pass, which then moves these.
+    /// Quotation marks next to CJK text are drawn in its font.
     @Test(arguments: Engine.allCases)
     func quotesFollowTheirText(engine: Engine) async throws {
         for script in Self.scripts {
@@ -490,7 +468,7 @@ struct VerticalTypographyAcceptanceTests {
             #expect(m.targetInlineExtent <= 1.05, "\(label)")
             #expect(m.targetCrossExtent <= 1.0, "\(label)")
             #expect(abs(m.crossOffset) <= 0.1, "\(label)")
-            if engine == .browser { #expect(drawn.route == "browser", "\(label)") }
+            #expect(drawn.route == "browser", "\(label)")
             #expect(drawn.text.string.contains("12"), "the text keeps both digits: \(label)")
         }
     }

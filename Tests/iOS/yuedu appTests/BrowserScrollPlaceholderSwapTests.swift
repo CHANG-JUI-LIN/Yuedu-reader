@@ -31,7 +31,6 @@ struct BrowserScrollPlaceholderSwapTests {
         ])
         resource.pendingChapterHTML = [1]
         let settings = settings()
-        let builder = MockAttributedStringBuilder(texts: ["Legacy must not build this", "Legacy must not build this"])
         let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: UUID().uuidString)

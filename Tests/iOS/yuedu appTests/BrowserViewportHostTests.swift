@@ -15,7 +15,6 @@ struct BrowserViewportHostTests {
                 + String(repeating: "中文 continuous geometry sample ", count: 3 + $0 % 9) + "</p>"
         }.joined() + "</body>"
         let chapters = [MockBrowserLayoutResource.Chapter(title: "Geometry", href: "0.xhtml", html: html, css: [])]
-        let builder = MockAttributedStringBuilder(texts: [html])
         let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
@@ -104,7 +103,6 @@ struct BrowserViewportHostTests {
                 + String(repeating: "中文 continuous geometry sample ", count: 3 + $0 % 9) + "</p>"
         }.joined() + "</body>"
         let chapters = [MockBrowserLayoutResource.Chapter(title: "Geometry", href: "0.xhtml", html: html, css: [])]
-        let builder = MockAttributedStringBuilder(texts: [html])
         let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
@@ -194,7 +192,6 @@ struct BrowserViewportHostTests {
                 html: "<body>" + (0..<60).map { "<p id='p\($0)'>Chapter \(chapter) paragraph \($0) "
                     + String(repeating: "continuous 中文內容 ", count: 20) + "</p>" }.joined() + "</body>", css: [])
         }
-        let builder = MockAttributedStringBuilder(texts: chapters.map(\.html))
         // The host starts the engine itself on its first layout, adjacent chapters
         // included (kickoffEngineIfNeeded). This test starts chapter 2 first, so
         // that start owns chapter 0: hold its content, as a slow fetch would,
@@ -293,7 +290,6 @@ struct BrowserViewportHostTests {
             MockBrowserLayoutResource.Chapter(title: "Chapter \(chapter)", href: "\(chapter).xhtml",
                 html: "<body>" + (0..<120).map { "<p id='p\($0)'>Chapter \(chapter) paragraph \($0) " + String(repeating: "continuous 測試內容 ", count: 12) + "</p>" }.joined() + "</body>", css: [])
         }
-        let builder = MockAttributedStringBuilder(texts: chapters.map(\.html))
         let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size

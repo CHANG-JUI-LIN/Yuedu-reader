@@ -10,7 +10,7 @@ import UIKit
        .enabled(if: ProcessInfo.processInfo.environment["YUEDU_LIVE_CALIBRE_URL"] != nil))
 @MainActor
 struct LiveCalibreIntegrationTests {
-    @Test("real catalog browsing, search, CoreText reading, resume, shelf and offline copy")
+    @Test("real catalog browsing, search, reading, resume, shelf and offline copy")
     func installedCalibreReadingLifecycle() async throws {
         let address = try #require(ProcessInfo.processInfo.environment["YUEDU_LIVE_CALIBRE_URL"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -47,12 +47,13 @@ struct LiveCalibreIntegrationTests {
         #expect(book.remoteSource?.offlineFilename == nil)
         let publication = try #require(service.publication(bookID: book.id))
         #expect(!publication.chapters.isEmpty)
-        let builder = EPUBAttributedStringBuilder(session: publication, renderSize: CGSize(width: 320, height: 480))
-        let chapter = try await builder.buildChapter(at: 0, settings: EPUBTestFixtures.renderSettings(),
-            themeTextColor: .black, themeBackgroundColor: .white)
-        let layout = await CoreTextPaginator().paginate(spineIndex: 0, attrStr: LayoutShared(chapter.attributedString).wrappedValue,
-            renderSize: CGSize(width: 320, height: 480), fontSize: 17, contentInsets: .zero, writingMode: .horizontal)
-        #expect(!layout.pageRanges.isEmpty)
+        let engine = BrowserLayoutPageEngine(
+            resource: EPUBBrowserLayoutResourceAdapter(session: publication),
+            settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
+        )
+        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: book.id.uuidString)
+        let firstPageCount = engine.testLayout(for: 0)?.pages.count ?? 0
+        #expect(firstPageCount > 0)
         let bookmark = Bookmark(chapterIndex: 0, chapterTitle: "Calibre", position: CoreTextReadingPosition(spineIndex: 0, charOffset: 4),
             note: "Acceptance", excerpt: "Calibre", date: Date())
         store.addBookmark(bookId: book.id, bookmark: bookmark)
@@ -75,6 +76,6 @@ struct LiveCalibreIntegrationTests {
         let offlineBook = try await service.prepare(bookID: book.id, store: reopened)
         #expect(offlineBook.id == book.id)
         #expect(service.publication(bookID: book.id) != nil)
-        print("[LiveCalibre] title=\(entry.title) chapters=\(publication.chapters.count) firstPageCount=\(layout.pageRanges.count) browse/search/read/resume/shelf/offline=PASS")
+        print("[LiveCalibre] title=\(entry.title) chapters=\(publication.chapters.count) firstPageCount=\(firstPageCount) browse/search/read/resume/shelf/offline=PASS")
     }
 }

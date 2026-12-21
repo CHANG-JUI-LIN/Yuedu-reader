@@ -77,21 +77,4 @@ public struct ReaderWebEmbed: Equatable, Sendable {
             .first { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
         return (html, base)
     }
-
-    /// File extensions that mean the `src` is the media itself, not a page that plays it.
-    static let directMediaExtensions: Set<String> = ["mp4", "m4v", "mov", "webm", "m3u8"]
-
-    /// True when `src` points straight at a playable video file.
-    static func isDirectMedia(_ src: String) -> Bool {
-        let path = URL(string: OnlineImageRequestOptions.decode(src).src)?.path.lowercased() ?? ""
-        guard let dot = path.lastIndex(of: ".") else { return false }
-        return directMediaExtensions.contains(String(path[path.index(after: dot)...]))
-    }
-
-    /// True for a `src` a web view can load as an embed: a web address, or a page the source
-    /// built (`data:text/html`).
-    static func isEmbeddablePage(_ src: String) -> Bool {
-        let lower = src.lowercased()
-        return lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("data:text/html")
-    }
 }

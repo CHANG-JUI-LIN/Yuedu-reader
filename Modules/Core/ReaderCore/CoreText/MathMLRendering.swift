@@ -4,18 +4,6 @@ import UIKit
 import iosMath
 
 enum MathMLLatexConverter {
-    static func latex(from element: HTMLAttributedStringBuilder.ElementNode) -> String? {
-        guard localName(element.tag) == "math" else { return nil }
-        if let tableLatex = MathMLTableLatexConverter.latex(from: element) {
-            let normalized = normalizeLatex(tableLatex)
-            return normalized.isEmpty ? nil : normalized
-        }
-        let mathML = MathMLSerializer.markup(from: element)
-        guard let converted = MathMLToLatexJSBridge.shared.convert(mathML) else { return nil }
-        let normalized = normalizeLatex(converted)
-        return normalized.isEmpty ? nil : normalized
-    }
-
     static func normalizeLatex(_ latex: String) -> String {
         var result = latex
         result = result.replacingOccurrences(of: "−", with: "-")
@@ -52,161 +40,6 @@ enum MathMLLatexConverter {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return string }
         let range = NSRange(string.startIndex..., in: string)
         return regex.stringByReplacingMatches(in: string, range: range, withTemplate: template)
-    }
-
-    fileprivate static func localName(_ tag: String) -> String {
-        tag.split(separator: ":").last.map(String.init) ?? tag
-    }
-}
-
-private enum MathMLSerializer {
-    static func markup(from element: HTMLAttributedStringBuilder.ElementNode) -> String {
-        serialize(element, forceMathNamespace: true)
-    }
-
-    static func markup(wrapping nodes: [HTMLAttributedStringBuilder.ASTNode]) -> String {
-        let children = nodes.map(serialize(node:)).joined()
-        return #"<math xmlns="http://www.w3.org/1998/Math/MathML"><mrow>\#(children)</mrow></math>"#
-    }
-
-    private static func serialize(
-        _ element: HTMLAttributedStringBuilder.ElementNode,
-        forceMathNamespace: Bool = false
-    ) -> String {
-        var attributes = element.attributes
-        if forceMathNamespace, attributes["xmlns"] == nil {
-            attributes["xmlns"] = "http://www.w3.org/1998/Math/MathML"
-        }
-        let attributeString = attributes
-            .sorted { $0.key < $1.key }
-            .map { key, value in " \(key)=\"\(escapeAttribute(value))\"" }
-            .joined()
-        let children = element.children.map(serialize(node:)).joined()
-        return "<\(element.tag)\(attributeString)>\(children)</\(element.tag)>"
-    }
-
-    private static func serialize(node: HTMLAttributedStringBuilder.ASTNode) -> String {
-        switch node {
-        case .text(let text):
-            return escapeText(text.text)
-        case .lineBreak, .pageBreak:
-            return ""
-        case .element(let element):
-            return serialize(element)
-        }
-    }
-
-    private static func escapeText(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-    }
-
-    private static func escapeAttribute(_ value: String) -> String {
-        escapeText(value)
-            .replacingOccurrences(of: "\"", with: "&quot;")
-    }
-}
-
-private enum MathMLTableLatexConverter {
-    static func latex(from math: HTMLAttributedStringBuilder.ElementNode) -> String? {
-        guard let table = directTable(in: math.children) else { return nil }
-        return latex(fromTable: table)
-    }
-
-    private static func directTable(
-        in nodes: [HTMLAttributedStringBuilder.ASTNode]
-    ) -> HTMLAttributedStringBuilder.ElementNode? {
-        var visible: [HTMLAttributedStringBuilder.ElementNode] = []
-        for node in nodes {
-            switch node {
-            case .element(let element):
-                visible.append(element)
-            case .text(let text):
-                if !text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return nil
-                }
-            case .lineBreak, .pageBreak:
-                continue
-            }
-        }
-        guard visible.count == 1, let element = visible.first else { return nil }
-        let tag = MathMLLatexConverter.localName(element.tag)
-        if tag == "mtable" {
-            return element
-        }
-        if tag == "mrow" || tag == "semantics" {
-            return directTable(in: element.children)
-        }
-        return nil
-    }
-
-    private static func latex(fromTable table: HTMLAttributedStringBuilder.ElementNode) -> String? {
-        let rows = table.children.compactMap { node -> [String]? in
-            guard case .element(let row) = node else { return nil }
-            let tag = MathMLLatexConverter.localName(row.tag)
-            guard tag == "mtr" || tag == "mlabeledtr" else { return nil }
-            let cells = row.children.compactMap { child -> String? in
-                guard case .element(let cell) = child,
-                      MathMLLatexConverter.localName(cell.tag) == "mtd",
-                      hasVisibleMathContent(in: cell.children)
-                else { return nil }
-                let markup = MathMLSerializer.markup(wrapping: cell.children)
-                guard let converted = MathMLToLatexJSBridge.shared.convert(markup) else { return nil }
-                let latex = MathMLLatexConverter.normalizeLatex(converted)
-                return latex.isEmpty ? nil : latex
-            }
-            return cells.isEmpty ? nil : cells
-        }
-        guard !rows.isEmpty else { return nil }
-
-        if rows.count == 1, let row = rows.first {
-            return row.joined(separator: #" \quad "#)
-        }
-
-        let columnCounts = Set(rows.map(\.count))
-        if columnCounts == Set([1]) {
-            return environment("displaylines", rows: rows)
-        }
-        if columnCounts == Set([2]) {
-            return environment("aligned", rows: rows)
-        }
-        if columnCounts == Set([3]) {
-            return environment("eqnarray", rows: rows)
-        }
-
-        let flattenedRows = rows.map { [$0.joined(separator: #" \quad "#)] }
-        return environment("displaylines", rows: flattenedRows)
-    }
-
-    private static func environment(_ name: String, rows: [[String]]) -> String {
-        let body = rows
-            .map { $0.joined(separator: " & ") }
-            .joined(separator: #" \\ "#)
-        return #"\begin{\#(name)}\#(body)\end{\#(name)}"#
-    }
-
-    private static func hasVisibleMathContent(in nodes: [HTMLAttributedStringBuilder.ASTNode]) -> Bool {
-        nodes.contains { node in
-            switch node {
-            case .text(let text):
-                return !text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            case .lineBreak, .pageBreak:
-                return false
-            case .element(let element):
-                let tag = MathMLLatexConverter.localName(element.tag)
-                if tag == "mspace" || tag == "malignmark" {
-                    return false
-                }
-                return tag == "mi"
-                    || tag == "mn"
-                    || tag == "mo"
-                    || tag == "ms"
-                    || tag == "mtext"
-                    || hasVisibleMathContent(in: element.children)
-            }
-        }
     }
 }
 
@@ -302,6 +135,11 @@ final class MathMLToLatexJSBridge: Sendable {
 
 @MainActor
 enum MathMLImageRenderer {
+    enum DisplayMode {
+        case inline
+        case block
+    }
+
     /// A rasterised equation plus the metric needed to align it inline with surrounding text.
     final class Rendered: Sendable {
         let image: UIImage
@@ -330,7 +168,7 @@ enum MathMLImageRenderer {
         latex: String,
         fontSize: CGFloat,
         textColor: UIColor,
-        displayMode: ImageRunInfo.DisplayMode,
+        displayMode: DisplayMode,
         maxWidth: CGFloat,
         displayScale: CGFloat
     ) -> Rendered? {

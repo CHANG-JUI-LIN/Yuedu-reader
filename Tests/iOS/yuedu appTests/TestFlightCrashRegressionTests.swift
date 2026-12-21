@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 @Suite("TestFlight crash regressions", .serialized)
@@ -24,10 +25,10 @@ struct TestFlightCrashRegressionTests {
         #expect(session.tocEntries.count == 3)
         #expect(session.chapters.count == 1)
         #expect(session.readingChapters.count == 1)
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: CGSize(width: 320, height: 480))
+        let textSource = EPUBChapterTextSource(session: session)
         var texts: [Int: String] = [:]
         for chapter in session.readingChapters {
-            let result = await builder.localChapterText(at: chapter.index)
+            let result = await textSource.localChapterText(at: chapter.index, applyingReplaceRules: true)
             #expect(result.status == .available)
             texts[chapter.index] = result.text
         }
@@ -180,13 +181,12 @@ struct TestFlightCrashRegressionTests {
 
     @Test("curl only offers a paper back when the next front exists", arguments: [false, true])
     func curlBookBoundaries(isRTL: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: [String(repeating: "Reading page.\n", count: 80)]),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+        let body = "<html><body>" + String(repeating: "<p>Reading page.</p>", count: 80) + "</body></html>"
+        let engine = BrowserLayoutPageEngine(
+            resource: MockBrowserLayoutResource(chapters: [.init(title: "One", href: "one.xhtml", html: body, css: [])]),
+            settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
+        defer { engine.cancelPendingWork() }
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         try #require(engine.totalPages > 1)
         let reader = CoreTextPageEngineView(

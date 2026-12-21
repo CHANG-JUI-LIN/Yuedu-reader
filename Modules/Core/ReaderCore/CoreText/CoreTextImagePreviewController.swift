@@ -1,7 +1,7 @@
 import UIKit
 
 final class CoreTextImagePreviewController: UIViewController, UIScrollViewDelegate {
-    private let attachment: CoreTextPaginator.RenderedAttachment
+    private let attachment: RenderedAttachment
     private let scrollView = UIScrollView()
     private let imageView = UIImageView()
     /// The colour of the page the picture was drawn on.
@@ -19,7 +19,7 @@ final class CoreTextImagePreviewController: UIViewController, UIScrollViewDelega
         }
     }
 
-    init(attachment: CoreTextPaginator.RenderedAttachment, pageColor: UIColor? = nil) {
+    init(attachment: RenderedAttachment, pageColor: UIColor? = nil) {
         self.attachment = attachment
         self.pageColor = pageColor
         super.init(nibName: nil, bundle: nil)

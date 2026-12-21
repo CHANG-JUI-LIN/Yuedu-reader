@@ -31,24 +31,6 @@ struct OnlineChapterImageHeaderTests {
         }
     }
 
-    private static func renderSettings() -> ReaderRenderSettings {
-        ReaderRenderSettings(
-            theme: "test",
-            textColor: .label,
-            backgroundColor: .systemBackground,
-            fontSize: 18,
-            lineHeightMultiple: 1.4,
-            lineSpacing: 0,
-            paragraphSpacing: 8,
-            letterSpacing: 0,
-            marginH: 16,
-            marginV: 16,
-            footerHeight: 0,
-            contentInsets: .zero,
-            writingMode: .horizontal
-        )
-    }
-
     @Test("remote chapter image is fetched with the book source's header map")
     func remoteChapterImageUsesSourceHeaders() async throws {
         GatedImageCDNURLProtocol.reset(requiredUserAgent: Self.sourceUserAgent, body: Self.pngData())
@@ -78,7 +60,7 @@ struct OnlineChapterImageHeaderTests {
         #expect(ua.contains("iPhone"))
     }
 
-    @Test("source headers reach the CDN through the online chapter builder")
+    @Test("source headers reach the CDN through the online chapter's pictures")
     func builderCarriesSourceHeadersToImageDownload() async throws {
         GatedImageCDNURLProtocol.reset(requiredUserAgent: Self.sourceUserAgent, body: Self.pngData())
 
@@ -90,25 +72,20 @@ struct OnlineChapterImageHeaderTests {
         <p><img src="https://\(host)/1/1614/54785/67548.jpg"></p>
         """
         let provider = FixedImageChapterProvider(html: html)
-        let builder = OnlineProviderAttributedStringBuilder(
+        let adapter = OnlineBrowserLayoutResourceAdapter(
             provider: provider,
-            renderSize: CGSize(width: 320, height: 480),
             imageHeaders: ["User-Agent": Self.sourceUserAgent],
-            imageSession: GatedImageCDNURLProtocol.session
+            imageSession: GatedImageCDNURLProtocol.session,
+            rules: { _ in [] }
         )
 
-        let result = try await builder.buildChapter(
-            at: 0,
-            settings: Self.renderSettings(),
-            themeTextColor: .label,
-            themeBackgroundColor: .systemBackground
-        )
+        let chapter = try await adapter.chapterHTML(at: 0)
+        let images = await adapter.prefetchImages(forChapter: 0, html: chapter, renderWidth: 288)
 
         #expect(GatedImageCDNURLProtocol.lastUserAgent == Self.sourceUserAgent)
         #expect(GatedImageCDNURLProtocol.requestCount >= 1)
         #expect(GatedImageCDNURLProtocol.rejectedCount == 0)
-        // U+FFFC = the object-replacement char CoreText attachments occupy.
-        #expect(result.attributedString.string.contains("\u{FFFC}"))
+        #expect(images.count == 2)
     }
 
     /// Live proof against the real CDN, off by default (needs network + the site up).

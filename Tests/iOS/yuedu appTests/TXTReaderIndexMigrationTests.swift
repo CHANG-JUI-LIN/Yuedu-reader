@@ -89,13 +89,13 @@ struct TXTReaderIndexMigrationTests {
         #expect(preparation.previousChapterIndexes?.count == 4)
         #expect(preparation.previewText.isEmpty)
         let settings = EPUBTestFixtures.renderSettings()
-        let oldBuilder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile,
-                                                       chapterIndexes: try #require(preparation.previousChapterIndexes))
-        let oldRendered = try await oldBuilder.buildChapter(at: 2, settings: settings,
-                                                           themeTextColor: .label, themeBackgroundColor: .systemBackground)
-        // The actual title builder prepends a spacer. A highlight of text starts
-        // at its rendered range, not raw-title offset zero (the spacer itself).
-        let selectedRange = (oldRendered.attributedString.string as NSString).range(of: "第二篇：地")
+        // The old (v5) index's chapter as the legacy builder made it, 青空文庫 markup as text.
+        let oldRendered = try await legacyTXTString(2, of: TXTBookChapters(
+            mappedTextFile: preparation.mappedTextFile, chapterIndexes: try #require(preparation.previousChapterIndexes)
+        ), parsesAozoraMarkup: false, settings: settings)
+        // The legacy title comes first. A highlight of text starts at its
+        // rendered range, not raw-title offset zero.
+        let selectedRange = oldRendered.range(of: "第二篇：地")
         #expect(selectedRange.location != NSNotFound)
         let bookmark = Bookmark(chapterIndex: 2, chapterTitle: "第二篇：地仙篇。",
                                 position: .init(spineIndex: 2, charOffset: selectedRange.location),
@@ -207,9 +207,9 @@ struct TXTReaderIndexMigrationTests {
                 .text as NSString
         }
         func legacyString(_ index: Int, in indexes: [TXTMappedChapterIndex]) async throws -> NSString {
-            try await TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
-                .buildChapter(at: index, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
-                .attributedString.string as NSString
+            // The old (v5) index showed 青空文庫 markup as text; the new one reads it.
+            try await legacyTXTString(index, of: TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes),
+                                      parsesAozoraMarkup: indexes != oldIndexes, settings: settings)
         }
         let oldEngine = try await engineText(2, in: oldIndexes)
         let oldLegacy = try await legacyString(2, in: oldIndexes)
@@ -278,9 +278,7 @@ struct TXTReaderIndexMigrationTests {
         let chapters = TXTBookChapters(mappedTextFile: prepared.mappedTextFile, chapterIndexes: first.indexes)
         let engine = try #require(try await TXTEngineChapterText.chapter(
             1, of: chapters, settings: settings, rules: ReplaceRuleStore.rules(for: ""))).text as NSString
-        let legacy = try await TXTLazyAttributedStringBuilder(chapters: chapters)
-            .buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
-            .attributedString.string as NSString
+        let legacy = try await legacyTXTString(1, of: chapters, settings: settings)
         let inEngine = engine.range(of: "內容二").location
         let inLegacy = legacy.range(of: "內容二").location
         #expect(inEngine != inLegacy)
@@ -381,9 +379,7 @@ struct TXTReaderIndexMigrationTests {
         let first = try await open()
         let prepared = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
         let chapters = TXTBookChapters(mappedTextFile: prepared.mappedTextFile, chapterIndexes: first.indexes)
-        let legacy = try await TXTLazyAttributedStringBuilder(chapters: chapters)
-            .buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
-            .attributedString.string as NSString
+        let legacy = try await legacyTXTString(1, of: chapters, settings: settings)
         let words = legacy.range(of: "更多")
         let mark = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: words.location),
                             length: words.length, kind: .highlight, excerpt: "更多", txtIndex: "another-index")
@@ -509,9 +505,8 @@ struct TXTReaderIndexMigrationTests {
         // A bookmark stamped with another index is its own where its chapter still agrees.
         // Its excerpt is what stands at its offset, not merely somewhere in the chapter.
         let prepared = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
-        let rendered = try await TXTLazyAttributedStringBuilder(mappedTextFile: prepared.mappedTextFile, chapterIndexes: first.indexes)
-            .buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
-            .attributedString.string as NSString
+        let rendered = try await legacyTXTString(
+            1, of: TXTBookChapters(mappedTextFile: prepared.mappedTextFile, chapterIndexes: first.indexes), settings: settings)
         let words = CoreTextReadingPosition(spineIndex: 1, charOffset: rendered.range(of: "內容二").location)
         let agreeing = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: words, excerpt: "內容二", txtIndex: "another-index")
         let elsewhere = Bookmark(chapterIndex: 1, chapterTitle: "第2章 承", position: .init(spineIndex: 1, charOffset: words.charOffset + 2),
@@ -980,10 +975,8 @@ struct TXTReaderIndexMigrationTests {
         let sender = try TXTReaderPreparationService.prepare(url: file, bookId: book.id, bookTitle: book.title)
         let senderIndexes = TXTReaderPreparationService.buildChapterIndexes(for: sender)
         #expect(senderIndexes.map(\.title) == ["第1章 起", "第2章 承", "第3章 轉"])
-        let rendered = try await TXTLazyAttributedStringBuilder(
-            mappedTextFile: sender.mappedTextFile, chapterIndexes: senderIndexes
-        ).buildChapter(at: 1, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground)
-            .attributedString.string as NSString
+        let rendered = try await legacyTXTString(
+            1, of: TXTBookChapters(mappedTextFile: sender.mappedTextFile, chapterIndexes: senderIndexes), settings: settings)
         let selected = rendered.range(of: "內容二")
         #expect(selected.location != NSNotFound)
         let position = CoreTextReadingPosition(spineIndex: 1, charOffset: selected.location)
@@ -1030,4 +1023,13 @@ struct TXTReaderIndexMigrationTests {
         }
         #expect(try Data(contentsOf: url) == original)
     }
+}
+
+/// A chapter as the legacy builder made it, the string a place saved before the browser engine
+/// counts in: what `TXTReaderIndexMigrationService` reads such a place by
+/// (`LegacyTXTText.unsizedString`). `parsesAozoraMarkup`: false for a v5 or v6 index.
+private func legacyTXTString(_ index: Int, of chapters: TXTBookChapters, parsesAozoraMarkup: Bool = true,
+                             settings: ReaderRenderSettings) async throws -> NSString {
+    try #require(try await LegacyTXTText.unsizedString(index, of: chapters, parsesAozoraMarkup: parsesAozoraMarkup,
+                                                       settings: settings, rules: ReplaceRuleStore.rules(for: ""))) as NSString
 }

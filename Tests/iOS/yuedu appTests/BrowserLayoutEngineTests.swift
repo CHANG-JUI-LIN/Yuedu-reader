@@ -89,11 +89,7 @@ extension ComputedStyle {
 
 struct ComputedStyleTreeTests {
     func parseBody(_ html: String) async -> Element? {
-        await HTMLBuilderDOMParser().parse(
-            html: html,
-            collectStyles: { _ in [] },
-            stylesheetCache: nil
-        )?.body
+        try? SwiftSoup.parse(html).body()
     }
 
     @Test func buildsTreeWithInheritanceAndCascade() async throws {

@@ -26,7 +26,6 @@ struct BrowserViewportAsyncLayoutTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let settings = EPUBTestFixtures.renderSettings()
         let chapters = [MockBrowserLayoutResource.Chapter(title: "Async", href: "0.xhtml", html: Self.html, css: [])]
-        let builder = MockAttributedStringBuilder(texts: [Self.html])
         let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size

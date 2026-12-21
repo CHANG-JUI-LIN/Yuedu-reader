@@ -192,11 +192,13 @@ struct TXTChapterRuleTests {
         func flush(for bookId: String) async {}
     }
 
+    /// A chapter's text as the legacy builder made it, the text saved places without an offset
+    /// space count in (`LegacyTXTText.unsizedString`, what the re-split reads them by).
     private func render(_ indexes: [TXTMappedChapterIndex], _ file: TXTMappedTextFile, at index: Int) async throws -> NSString {
-        try await TXTLazyAttributedStringBuilder(mappedTextFile: file, chapterIndexes: indexes)
-            .buildChapter(at: index, settings: EPUBTestFixtures.renderSettings(),
-                          themeTextColor: .label, themeBackgroundColor: .systemBackground)
-            .attributedString.string as NSString
+        let chapters = TXTBookChapters(mappedTextFile: file, chapterIndexes: indexes)
+        return try #require(try await LegacyTXTText.unsizedString(
+            index, of: chapters, parsesAozoraMarkup: true, settings: EPUBTestFixtures.renderSettings(),
+            rules: ReplaceRuleStore.rules(for: ""))) as NSString
     }
 
     @Test(arguments: [String.Encoding.utf8, .utf16LittleEndian])

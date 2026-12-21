@@ -626,7 +626,7 @@ enum ChapterTitleCanvasPainter {
         // reads as a positioning bug rather than as "this box is too narrow". A box that is
         // already wide enough is left completely alone (columns keep starting at its right edge),
         // and `rect` itself is never modified, so backgrounds and borders keep authored geometry.
-        let frameAttributes = CoreTextPaginator.frameAttributes(for: writingMode)
+        let frameAttributes = Self.frameAttributes(for: writingMode)
         let suggested = CTFramesetterSuggestFrameSizeWithConstraints(
             framesetter,
             range,
@@ -642,7 +642,7 @@ enum ChapterTitleCanvasPainter {
             )
         }
 
-        let frame = CoreTextPaginator.makeFrame(
+        let frame = Self.makeFrame(
             framesetter: framesetter,
             range: range,
             path: CGPath(rect: layoutRect, transform: nil),
@@ -794,5 +794,29 @@ enum ChapterTitleCanvasPainter {
 
     private static func color(patternImage: UIImage) -> UIColor {
         UIColor(patternImage: patternImage)
+    }
+}
+
+private extension ChapterTitleCanvasPainter {
+    static func frameAttributes(for writingMode: ReaderWritingMode) -> [String: Any] {
+        switch writingMode {
+        case .horizontal:
+            return [:]
+        case .verticalRTL:
+            return [
+                kCTFrameProgressionAttributeName as String: Int(CTFrameProgression.rightToLeft.rawValue)
+            ]
+        }
+    }
+
+    static func makeFrame(
+        framesetter: CTFramesetter,
+        range: CFRange,
+        path: CGPath,
+        writingMode: ReaderWritingMode
+    ) -> CTFrame {
+        let attributes = frameAttributes(for: writingMode)
+        let frameAttributes = attributes.isEmpty ? nil : attributes as CFDictionary
+        return CTFramesetterCreateFrame(framesetter, range, path, frameAttributes)
     }
 }

@@ -78,11 +78,6 @@ final class ReaderSpreadPageViewController: UIViewController, PageIndexProviding
         installPages()
     }
 
-    func applyPlaybackHighlight(_ highlight: ReaderPlaybackHighlight?) {
-        (primaryViewController as? CoreTextPageViewController)?.setPlaybackHighlight(highlight)
-        (secondaryViewController as? CoreTextPageViewController)?.setPlaybackHighlight(highlight)
-    }
-
     private func installPages() {
         let leftContainer = UIView()
         let gutterView = UIView()

@@ -381,9 +381,7 @@ struct CommentBubbleSVGRecognizer {
         mode: RecognitionMode
     ) -> CommentBubbleSVG? {
         SourcePerfTrace.span("commentBubble.recognize", mode.rawValue, thresholdMs: perfSpanThresholdMs) {
-            ReaderDocumentTrace.measuringSync("bubbleRecognize") {
-                recognizeImpl(src: src, svgContent: svgContent, mode: mode)
-            }
+            recognizeImpl(src: src, svgContent: svgContent, mode: mode)
         }
     }
 
@@ -489,19 +487,17 @@ struct CommentBubbleSVGRecognizer {
         // One read for the key and the image, so a settings change between them cannot file
         // an image drawn with the new settings under the old key.
         let settings = GlobalSettingsSnapshot.current
-        let cacheKey = ReaderDocumentTrace.measuringSync("bubbleKey") {
-            bubbleImageCacheKey(
-                settings: settings,
-                src: src,
-                svgContent: svgContent,
-                pointSize: pointSize,
-                themeTextColor: themeTextColor,
-                isNight: isNightPage(background: pageBackground),
-                displayText: recognizedBubble?.displayText,
-                sourceTextFace: sourceTextFace,
-                traits: traits
-            )
-        }
+        let cacheKey = bubbleImageCacheKey(
+            settings: settings,
+            src: src,
+            svgContent: svgContent,
+            pointSize: pointSize,
+            themeTextColor: themeTextColor,
+            isNight: isNightPage(background: pageBackground),
+            displayText: recognizedBubble?.displayText,
+            sourceTextFace: sourceTextFace,
+            traits: traits
+        )
         if let cached = bubbleImageCache.object(forKey: cacheKey) {
             noteBubbleCache(hit: true)
             return cached
@@ -656,9 +652,7 @@ struct CommentBubbleSVGRecognizer {
     ) -> CommentBubbleSVG? {
         let voiceSVG = mode == .custom && traits.hasVoice
             ? style?.voiceSVG.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } : nil
-        var templateSource = ReaderDocumentTrace.measuringSync("bubbleTemplateSource") {
-            voiceSVG ?? templateSVG(for: mode, customSVG: style?.svg ?? "", isHot: traits.isHot)
-        }
+        var templateSource = voiceSVG ?? templateSVG(for: mode, customSVG: style?.svg ?? "", isHot: traits.isHot)
         // Imported styles keep colour placeholders the parser cannot resolve; see
         // `materializeTemplateColors`. A builtin SVG has none, so a retained custom style
         // cannot change it.
@@ -693,16 +687,14 @@ struct CommentBubbleSVGRecognizer {
         pageBackground: UIColor
     ) -> String {
         var source = svg
-        let (hasColorToken, hasTextToken) = ReaderDocumentTrace.measuringSync("bubbleColorTemplateCheck") {
-            // These tokens are ASCII bytes. Bounded UTF-8 search avoids Unicode
-            // normalization/UTF-16 conversion of large base64 image payloads.
-            source.withUTF8 { bytes -> (Bool, Bool) in
-                guard let base = bytes.baseAddress else { return (false, false) }
-                func contains(_ token: String) -> Bool {
-                    token.withCString { memmem(base, bytes.count, $0, strlen($0)) != nil }
-                }
-                return (contains("${color}") || contains("${Color}"), contains(qiReaderTextColorToken))
+        // These tokens are ASCII bytes. Bounded UTF-8 search avoids Unicode
+        // normalization/UTF-16 conversion of large base64 image payloads.
+        let (hasColorToken, hasTextToken) = source.withUTF8 { bytes -> (Bool, Bool) in
+            guard let base = bytes.baseAddress else { return (false, false) }
+            func contains(_ token: String) -> Bool {
+                token.withCString { memmem(base, bytes.count, $0, strlen($0)) != nil }
             }
+            return (contains("${color}") || contains("${Color}"), contains(qiReaderTextColorToken))
         }
         guard hasColorToken || hasTextToken else { return svg }
         let isNight = isNightPage(background: pageBackground)
@@ -1390,8 +1382,7 @@ extension CommentBubbleSVGRecognizer {
             "commentBubble.draw",
             "vb=\(Int(vW))x\(Int(vH)) elements=\(svg.elements.count)",
             thresholdMs: perfSpanThresholdMs
-        ) { ReaderDocumentTrace.measuringSync("bubbleDraw") {
-            renderer.image { rendererContext in
+        ) { renderer.image { rendererContext in
             let context = rendererContext.cgContext
 
             // Root opacity is group opacity: the bubble composites as one, so overlapping
@@ -1458,9 +1449,7 @@ extension CommentBubbleSVGRecognizer {
                             path.stroke()
                         }
                     } else {
-                        let path = ReaderDocumentTrace.measuringSync("bubbleDraw.pathParse") {
-                            SVGPathParser.parse(d: d)
-                        }
+                        let path = SVGPathParser.parse(d: d)
                         if let fill {
                             fill.setFill()
                             path.fill()
@@ -1540,7 +1529,7 @@ extension CommentBubbleSVGRecognizer {
             }
         }
 
-        } }
+        }
 
         // The whole viewBox, margins included, as legado draws it: the SVG's own space
         // around its shape is what keeps the bubble off the paragraph's last character.

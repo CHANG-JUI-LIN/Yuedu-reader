@@ -2,8 +2,8 @@ import Testing
 import UIKit
 @testable import yuedu_app
 
-/// `ChapterTitleAttributedBuilder` reads `design` and nothing else, so a style carrying only the
-/// HTML templates renders an empty title block — in the reader, not just in the settings preview.
+/// `ChapterTitleArt.resolve` reads `design` and nothing else, so a style carrying only the
+/// HTML templates renders a plain title — in the reader, not just in the settings preview.
 /// `sanitized()` is the single place that bridges the two; these tests pin every entry point that
 /// used to bypass it.
 @Suite("Chapter title template bridge")
@@ -57,7 +57,8 @@ struct ChapterTitleTemplateBridgeTests {
         #expect(sanitized.design == nil)
     }
 
-    @Test("a built-in preset actually appends a title block")
+    @Test("a built-in preset actually sets the title from its template")
+    @MainActor
     func builtinPresetRendersSomething() async throws {
         let preset = try #require(
             ChapterTitleStylePreset.builtins.first(where: { $0.id == "builtin.css.centered" })
@@ -77,19 +78,14 @@ struct ChapterTitleTemplateBridgeTests {
             contentInsets: .zero,
             chapterTitleStyle: preset.style
         )
-        let attributed = NSMutableAttributedString()
-
-        await ChapterTitleAttributedBuilder.append(
-            title: "第一章 初入江湖",
-            style: preset.style,
-            settings: settings,
-            renderWidth: 320,
-            themeTextColor: .black,
-            themeBackgroundColor: .white,
-            letterSpacing: 0,
-            to: attributed
-        )
-
-        #expect(attributed.length > 0)
+        // As a chapter's text stage writes its title (`TXTChapterHTML.title`, `OnlineChapterHTML`).
+        let drawn = await ChapterTitleArt.drawn(forTitle: "第一章 初入江湖", settings: settings)
+        let art = try #require(drawn)
+        guard case .template = art else {
+            Issue.record("the preset's templates must reach the reader as a template: \(art)")
+            return
+        }
+        let html = try OnlineChapterHTML.titleHTML("第一章 初入江湖", art: art)
+        #expect(html.contains("初入江湖"), "\(html)")
     }
 }

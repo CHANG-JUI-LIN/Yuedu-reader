@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 /// 回饋中心 #118: back from the background the reader re-lays out its chapters, and an
@@ -15,18 +16,20 @@ import UIKit
 struct CurlRepaginationNeighbourTests {
     @Test("curl steps one page in reading order after an earlier chapter repaginates", arguments: [false, true])
     func curlNeighboursFollowReadingPosition(isRTL: Bool) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        // Chapter 1 is a run of one-character lines: its real page count is far above
-        // any estimate made from its size.
-        let engine = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: [
-                String(repeating: "Opening page.\n", count: 20),
-                String(repeating: "一\n", count: 600),
-                String(repeating: "Reading page.\n", count: 120),
-            ]),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+        // Chapter 1 is a run of one-character paragraphs: its real page count is far above
+        // the one page a chapter not laid out yet counts as.
+        func chapter(_ index: Int, _ paragraph: String, count: Int) -> MockBrowserLayoutResource.Chapter {
+            .init(title: "Chapter \(index)", href: "chapter\(index).xhtml",
+                  html: "<html><body>" + String(repeating: "<p>\(paragraph)</p>", count: count) + "</body></html>",
+                  css: [])
+        }
+        let resource = MockBrowserLayoutResource(chapters: [
+            chapter(0, "Opening page.", count: 20),
+            chapter(1, "一", count: 600),
+            chapter(2, "Reading page.", count: 120),
+        ])
+        let engine = BrowserLayoutPageEngine(
+            resource: resource, settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         await engine.preloadChapter(at: 2)

@@ -32,24 +32,6 @@ struct OnlineChapterImageCacheTests {
         return (roots, { try? FileManager.default.removeItem(at: base) })
     }
 
-    private static func renderSettings() -> ReaderRenderSettings {
-        ReaderRenderSettings(
-            theme: "test",
-            textColor: .label,
-            backgroundColor: .systemBackground,
-            fontSize: 18,
-            lineHeightMultiple: 1.4,
-            lineSpacing: 0,
-            paragraphSpacing: 8,
-            letterSpacing: 0,
-            marginH: 16,
-            marginV: 16,
-            footerHeight: 0,
-            contentInsets: .zero,
-            writingMode: .horizontal
-        )
-    }
-
     // MARK: - Disk cache naming
 
     @Test("a URL maps to one stable filename, keeping a usable extension")
@@ -162,21 +144,14 @@ struct OnlineChapterImageCacheTests {
 
         UnreachableHostURLProtocol.reset()
 
-        let builder = OnlineProviderAttributedStringBuilder(
+        let adapter = OnlineBrowserLayoutResourceAdapter(
             provider: SingleHTMLChapterProvider(html: "<p><img src=\"\(src)\"></p>"),
-            renderSize: CGSize(width: 320, height: 480),
             imageCacheDirectory: roots.textImagesDirectory(bookId: bookId),
-            imageSession: UnreachableHostURLProtocol.session
+            imageSession: UnreachableHostURLProtocol.session,
+            rules: { _ in [] }
         )
 
-        let result = try await builder.buildChapter(
-            at: 0,
-            settings: Self.renderSettings(),
-            themeTextColor: .label,
-            themeBackgroundColor: .systemBackground
-        )
-
-        #expect(result.attributedString.string.contains("\u{FFFC}"))
+        #expect(await adapter.loadImage(forChapter: 0, source: src, renderWidth: 288) != nil)
         #expect(UnreachableHostURLProtocol.requestCount == 0)
     }
 
@@ -189,19 +164,14 @@ struct OnlineChapterImageCacheTests {
 
         UnreachableHostURLProtocol.reset()
 
-        let builder = OnlineProviderAttributedStringBuilder(
+        let adapter = OnlineBrowserLayoutResourceAdapter(
             provider: SingleHTMLChapterProvider(html: "<p><img src=\"\(src)\"></p>"),
-            renderSize: CGSize(width: 320, height: 480),
             imageCacheDirectory: roots.textImagesDirectory(bookId: bookId),
-            imageSession: UnreachableHostURLProtocol.session
+            imageSession: UnreachableHostURLProtocol.session,
+            rules: { _ in [] }
         )
 
-        _ = try await builder.buildChapter(
-            at: 0,
-            settings: Self.renderSettings(),
-            themeTextColor: .label,
-            themeBackgroundColor: .systemBackground
-        )
+        _ = await adapter.loadImage(forChapter: 0, source: src, renderWidth: 288)
 
         #expect(UnreachableHostURLProtocol.requestCount == 1)
     }

@@ -7,7 +7,9 @@ import UIKit
 
 /// Feedback #95/#96 (光遇聚合番茄, paged): on 第97章 the footer lost its N/M counter, one
 /// forward turn showed 第96章 1/8, then a 載入中 page titled 第96章, and the book reopened on
-/// 第96章. Two routes can put the reader one chapter back; each is pinned here.
+/// 第96章. Two routes can put the reader one chapter back: a refreshed TOC shifting the chapter
+/// (pinned here), and an earlier chapter's layout renumbering the pages (on the browser engine,
+/// `ReaderTapTurnStepTests.distantChapterLandingKeepsThePosition`).
 @Suite("Shifted TOC and renumbered pages keep the chapter", .serialized)
 @MainActor
 struct ShiftedTOCChapterIdentityTests {
@@ -183,96 +185,6 @@ struct ShiftedTOCChapterIdentityTests {
         #expect(after[6].id == before[5].id)
         // 第2章（下）, where the reader was, moved with the list.
         #expect(positions.loadSync(for: book.id.uuidString) == CoreTextReadingPosition(spineIndex: 4, charOffset: 50))
-    }
-
-    // MARK: Chain B — a chapter laid out ahead of the visible one renumbers every page
-
-    @Test("an earlier chapter landing renumbers pages without moving the visible page or the next turn")
-    func earlierChapterLayoutKeepsVisiblePageAndNextTurnInItsChapter() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = CoreTextPageEngine(
-            attributedBuilder: LazyOnlineLikeBuilder(chapterCount: 4),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
-        )
-        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
-        let reading = CoreTextReadingPosition.chapterStart(2)
-        engine.updateReadingPosition(reading)
-        _ = await engine.preloadChapter(at: 2)
-        let chapterTwo = try #require(engine.layouts[2])
-        try #require(chapterTwo.pageRanges.count > 3)
-        // A page in the middle of chapter 2, as the user was on page ~5 of 第97章.
-        let local = 2
-        let middle = CoreTextReadingPosition(
-            spineIndex: 2, charOffset: Int(chapterTwo.pageRanges[local].location)
-        )
-        engine.updateReadingPosition(middle)
-
-        var boundPage = try #require(engine.pageIndex(for: middle))
-        let reader = CoreTextPageEngineView(
-            engine: engine, pageTurnStyle: .slide, theme: .white, playbackHighlight: nil,
-            isRTL: false, isDoublePageSpread: false, spreadGutter: 0,
-            sessionCoordinator: nil, externalTargetVersion: 0, externalTargetPosition: nil,
-            pageTurnCommand: nil, clearExternalTargetPosition: {},
-            currentPage: Binding(get: { boundPage }, set: { boundPage = $0 }),
-            onPageChanged: { page, _ in boundPage = page }, onTapZone: { _ in }
-        )
-        let coordinator = reader.makeCoordinator()
-        let pvc = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
-        window.rootViewController = pvc
-        window.makeKeyAndVisible()
-        // The initial stack, as `makeUIViewController` installs it.
-        let initial = engine.pageViewController(at: boundPage)
-        pvc.setViewControllers([initial], direction: .forward, animated: false)
-        coordinator.captureStablePosition(from: initial)
-        coordinator.bindEngineCallbacks(to: engine, pageViewController: pvc)
-
-        // Chapters 0 and 1 land: each is longer than the one-page estimate a lazily scanned
-        // online chapter starts with, so every page of chapter 2 is renumbered.
-        _ = await engine.preloadChapter(at: 1)
-        _ = await engine.preloadChapter(at: 0)
-        await drainMainQueue()
-
-        let visible = try #require(pvc.viewControllers?.first as? (any PageIndexProviding & UIViewController))
-        let visiblePosition = engine.localPosition(for: visible.globalPageIndex)
-        #expect(visiblePosition.spineIndex == 2, "the visible page's index now points into chapter \(visiblePosition.spineIndex)")
-        #expect(visiblePosition.localPage == local)
-        #expect(engine.chapterPagination(forSpine: visiblePosition.spineIndex, charOffset: middle.charOffset) != nil)
-
-        // A tap or volume key turns from the reader's bound page, not from the screen.
-        #expect(boundPage == visible.globalPageIndex, "bound page \(boundPage) ≠ visible \(visible.globalPageIndex)")
-        let next = engine.localPosition(for: boundPage + 1)
-        #expect(next.spineIndex == 2 && next.localPage == local + 1,
-                "the next turn lands on chapter \(next.spineIndex) page \(next.localPage)")
-    }
-
-    private func drainMainQueue() async {
-        for _ in 0..<5 {
-            await withCheckedContinuation { continuation in
-                DispatchQueue.main.async { continuation.resume() }
-            }
-        }
-    }
-}
-
-/// Online chapters open with a lazy byte scan: every chapter not yet laid out counts as one
-/// page, so a chapter landing ahead of the reader shifts every page after it.
-private actor LazyOnlineLikeBuilder: AttributedStringBuilding {
-    nonisolated let chapterCount: Int
-    init(chapterCount: Int) { self.chapterCount = chapterCount }
-    nonisolated var prefersLazyByteScan: Bool { true }
-    nonisolated func chapterTitle(at index: Int) -> String { "第\(index + 1)章" }
-    nonisolated private func text(_ index: Int) -> String {
-        String(repeating: "第\(index + 1)章的正文，風穿過山林，江水映著月光。\n", count: 120)
-    }
-    func chapterDataSize(at index: Int) -> Int { 0 }
-    nonisolated func buildChapter(at index: Int, settings: ReaderRenderSettings,
-                      themeTextColor: UIColor, themeBackgroundColor: UIColor) async throws -> AttributedChapterBuildResult {
-        AttributedChapterBuildResult(attributedString: NSAttributedString(string: text(index), attributes: [
-            .font: UIFont.systemFont(ofSize: settings.fontSize), .foregroundColor: themeTextColor,
-        ]), imagePage: nil, pageBackgroundImage: nil, anchorOffsets: [:])
     }
 }
 

@@ -9,7 +9,7 @@ import UIKit
        .enabled(if: ProcessInfo.processInfo.environment["YUEDU_LIVE_CALIBRE_URL"] != nil))
 @MainActor
 struct LiveCalibreProgressTests {
-    @Test("real CoreText offset uploads a Calibre DOM CFI and the authenticated API returns it")
+    @Test("a real reading offset uploads a Calibre DOM CFI and the authenticated API returns it")
     func realReadingPositionRoundTrip() async throws {
         let environment = ProcessInfo.processInfo.environment
         let address = try #require(environment["YUEDU_LIVE_CALIBRE_URL"])
@@ -43,10 +43,15 @@ struct LiveCalibreProgressTests {
         defer { reader.release(bookID: book.id) }
         let publication = try #require(reader.publication(bookID: book.id))
         let index = try #require(publication.chapters.firstIndex { $0.href.hasSuffix("text/internal_titlepage.xhtml") })
-        let builder = EPUBAttributedStringBuilder(session: publication, renderSize: CGSize(width: 320, height: 480))
-        let chapter = try await builder.buildChapter(at: index, settings: EPUBTestFixtures.renderSettings(),
-            themeTextColor: .black, themeBackgroundColor: .white)
-        let text = chapter.attributedString.string
+        // The text the reader saves progress against: the engine's text of the chapter
+        // (`ReaderView+Logic` passes `engine.chapterText(forSpine:)`).
+        let engine = BrowserLayoutPageEngine(
+            resource: EPUBBrowserLayoutResourceAdapter(session: publication),
+            settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
+        )
+        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: book.id.uuidString)
+        _ = await engine.preloadChapter(at: index)
+        let text = try #require(engine.chapterText(forSpine: index))
         let phrase = (text as NSString).range(of: "Fourth Edition")
         #expect(phrase.location != NSNotFound)
         guard phrase.location != NSNotFound else { return }

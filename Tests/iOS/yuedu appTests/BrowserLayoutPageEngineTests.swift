@@ -4,7 +4,7 @@ import Testing
 import UIKit
 @testable import yuedu_app
 
-/// Mock resource provider + mock attributed-string builder for engine tests.
+/// Mock resource provider for engine tests.
 @MainActor
 final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
     struct Chapter {
@@ -62,55 +62,6 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
     }
 
     enum MockError: Error { case failed }
-}
-
-/// Plain-text attributed builder so the legacy delegate can paginate without
-/// the full HTML pipeline.
-final class MockAttributedStringBuilder: AttributedStringBuilding {
-    let texts: [String]
-    private let buildCountsStorage = OSAllocatedUnfairLock(initialState: [Int: Int]())
-    /// Documents built per chapter: a legacy layout that is not kept builds again.
-    var buildCounts: [Int: Int] { buildCountsStorage.withLock { $0 } }
-
-    init(texts: [String]) {
-        self.texts = texts
-    }
-
-    var chapterCount: Int { texts.count }
-
-    func chapterTitle(at index: Int) -> String { "Chapter \(index)" }
-
-    func chapterSourceHref(at index: Int) -> String? { "chapter\(index).xhtml" }
-
-    func chapterDataSize(at index: Int) async -> Int {
-        texts[safe: index]?.utf8.count ?? 0
-    }
-
-    func chapterIndex(for href: String) -> Int? {
-        texts.indices.first { "chapter\($0).xhtml" == href }
-    }
-
-    func buildChapter(
-        at index: Int,
-        settings: ReaderRenderSettings,
-        themeTextColor: UIColor,
-        themeBackgroundColor: UIColor
-    ) async throws -> AttributedChapterBuildResult {
-        guard texts.indices.contains(index) else { throw AttributedStringBuildingError.chapterOutOfRange(index) }
-        buildCountsStorage.withLock { $0[index, default: 0] += 1 }
-        let text = texts[index]
-        let attributed = NSMutableAttributedString(string: text, attributes: [
-            .font: UIFont.systemFont(ofSize: settings.fontSize),
-            .foregroundColor: themeTextColor,
-        ])
-        return AttributedChapterBuildResult(
-            attributedString: attributed,
-            imagePage: nil,
-            pageBackgroundImage: nil,
-            anchorOffsets: [:],
-            revision: ContentRevision()
-        )
-    }
 }
 
 private extension Array {

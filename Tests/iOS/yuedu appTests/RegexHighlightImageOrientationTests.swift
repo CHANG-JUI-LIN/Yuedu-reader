@@ -2,11 +2,12 @@ import CoreText
 import Foundation
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 /// A regex-highlight background image has to land the way up it was drawn.
 ///
-/// The painter runs in the line drawer's context, which is already flipped to
+/// The painter runs in the context a line is drawn in, which is already flipped to
 /// CoreText's y-up convention — where CoreGraphics draws images upright on its
 /// own. Flipping again turns every background image upside down, which is
 /// invisible on a symmetric texture and obvious on anything with a top and a
@@ -116,15 +117,19 @@ struct RegexHighlightImageOrientationTests {
             ctx.textMatrix = .identity
             ctx.translateBy(x: 0, y: height)
             ctx.scaleBy(x: 1, y: -1)
-            CoreTextHorizontalLineDrawer.drawLines(
-                of: frame,
-                contentWidth: Self.width,
-                contentMinX: 0,
-                contentMinY: 0,
-                attrStr: attr,
-                hrDividerKey: HTMLAttributedStringBuilder.hrDividerAttribute,
-                in: ctx
-            )
+            let lines = CTFrameGetLines(frame) as! [CTLine]
+            var origins = [CGPoint](repeating: .zero, count: lines.count)
+            CTFrameGetLineOrigins(frame, CFRange(location: 0, length: lines.count), &origins)
+            for (line, origin) in zip(lines, origins) {
+                let lineRange = CTLineGetStringRange(line)
+                let fragments = RegexHighlightDecorationRenderer.horizontalFragments(
+                    line: line,
+                    origin: origin,
+                    attributedString: attr,
+                    range: NSRange(location: lineRange.location, length: lineRange.length)
+                )
+                RegexHighlightDecorationRenderer.paint(fragments: fragments, writingMode: .horizontal, context: ctx)
+            }
             ctx.restoreGState()
         }
         return try Canvas(image: image)

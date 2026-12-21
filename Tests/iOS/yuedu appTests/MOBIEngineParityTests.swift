@@ -6,8 +6,8 @@ import YueduCoreText
 @testable import yuedu_app
 
 /// The CSS `MOBIMarkupNormalizer` writes for Kindle's presentational markup is
-/// frozen by the text contract at the first release, so both engines are asked
-/// here whether they lay it out as a Kindle does: a negative `width` hangs the
+/// frozen by the text contract at the first release, so the reader's engine is
+/// asked here whether it lays it out as a Kindle does: a negative `width` hangs the
 /// first line out of an indented block, and `<font size>` scales with the
 /// reader's chosen size (`rem`), not with a fixed one.
 @Suite("MOBI 6 engine parity", .serialized)
@@ -76,39 +76,6 @@ struct MOBIEngineParityTests {
             let range = text.range(of: word)
             let fragment = try #require(fragments.first { NSIntersectionRange($0.sourceRange, range).length > 0 })
             return fragment.font.pointSize
-        }
-        let plainSize = try size(of: "Plain"), largerSize = try size(of: "Larger"), largestSize = try size(of: "Largest")
-        #expect(abs(plainSize - Self.readerFontSize) < 0.01)
-        #expect(abs(largerSize - 1.125 * Self.readerFontSize) < 0.01)
-        #expect(abs(largestSize - 3 * Self.readerFontSize) < 0.01)
-    }
-
-    @Test("legacy hangs the first line and sizes <font> from the reader's font size")
-    func legacy() async throws {
-        let session = try await Self.session()
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: CGSize(width: 320, height: 480))
-        let attributed = try await builder.buildChapter(
-            at: 0, settings: EPUBTestFixtures.renderSettings(fontSize: Self.readerFontSize),
-            themeTextColor: .black, themeBackgroundColor: .white).attributedString
-        let text = attributed.string as NSString
-        func paragraphStyle(_ word: String) throws -> NSParagraphStyle {
-            let location = text.range(of: word).location
-            try #require(location != NSNotFound, "\(word) is in the built text")
-            return try #require(attributed.attribute(.paragraphStyle, at: location, effectiveRange: nil)
-                as? NSParagraphStyle)
-        }
-        let plain = try paragraphStyle("Plain")
-        let indented = try paragraphStyle("Indented")
-        let hanging = try paragraphStyle("Hanging")
-        let indent = indented.firstLineHeadIndent - plain.firstLineHeadIndent
-        #expect(indent > 10, "14pt is a visible indent (\(indent))")
-        #expect(abs(indented.headIndent - plain.headIndent) < 0.5)
-        #expect(abs(hanging.firstLineHeadIndent - plain.firstLineHeadIndent) < 0.5)
-        #expect(abs(hanging.headIndent - plain.headIndent - indent) < 0.5)
-
-        func size(of word: String) throws -> CGFloat {
-            let location = text.range(of: word).location
-            return try #require(attributed.attribute(.font, at: location, effectiveRange: nil) as? UIFont).pointSize
         }
         let plainSize = try size(of: "Plain"), largerSize = try size(of: "Larger"), largestSize = try size(of: "Largest")
         #expect(abs(plainSize - Self.readerFontSize) < 0.01)

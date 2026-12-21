@@ -33,7 +33,7 @@ enum InlineLiveContent {
     }
 
     /// The live content a rendered attachment stands for, if any.
-    init?(_ attachment: CoreTextPaginator.RenderedAttachment) {
+    init?(_ attachment: RenderedAttachment) {
         if let media = attachment.mediaAttachment, media.kind == .video {
             self = .video(media)
         } else if let embed = attachment.webEmbed {

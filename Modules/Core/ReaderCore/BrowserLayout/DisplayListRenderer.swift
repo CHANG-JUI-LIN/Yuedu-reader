@@ -36,7 +36,7 @@ enum DisplayListRenderer {
             // — otherwise the flipping half is a flat colour and the resting
             // half is the artwork.
             if let readerBackgroundImage {
-                CoreTextPageView.drawPageBackground(readerBackgroundImage, in: bounds)
+                ReaderPageBackground.draw(readerBackgroundImage, in: bounds)
             }
             ReaderDisplayListDrawer.draw(
                 list,

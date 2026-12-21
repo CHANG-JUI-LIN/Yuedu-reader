@@ -74,14 +74,6 @@ final class TextSelectionInteractor {
         selectionManager.setSelection(range: snapped, maxLength: maxLength)
     }
 
-    /// Check if the current selection exactly matches an existing underline, for menu toggle.
-    func selectedRangeHasExactUnderline(spineIndex: Int) -> Bool {
-        guard let range = selectionManager.selectedRange, range.length > 0 else { return false }
-        return textAnnotations.contains {
-            $0.spineIndex == spineIndex && NSEqualRanges($0.range, range)
-        }
-    }
-
     func clear() {
         selectionManager.clear()
         selectedTextForCopy = nil

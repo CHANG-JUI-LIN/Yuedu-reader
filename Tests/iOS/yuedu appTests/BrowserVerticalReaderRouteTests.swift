@@ -48,7 +48,6 @@ struct BrowserVerticalReaderRouteTests {
         let html = "<html><body>" + String(repeating: "<p><a href='#end'><ruby>山路<rt>やまみち</rt></ruby></a>を登りながら考えた。</p>", count: 25) + "<p id='end'>終わり</p></body></html>"
         let resource = MockBrowserLayoutResource(chapters: [.init(title: "Vertical", href: "one.xhtml", html: html,
             css: ["html { writing-mode: vertical-rl } rt { font-size: 50% }"])])
-        let builder = MockAttributedStringBuilder(texts: ["Legacy must not render this"])
         let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         defer { engine.cancelPendingWork() }
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
@@ -106,7 +105,6 @@ struct BrowserVerticalReaderRouteTests {
         let resource = MockBrowserLayoutResource(chapters: [.init(title: "Vertical", href: "one.xhtml",
             html: "<html><body><p>「山路を登りながら考えた。」</p></body></html>",
             css: ["html { writing-mode: vertical-rl }"])])
-        let builder = MockAttributedStringBuilder(texts: ["Legacy must not render this"])
         let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         defer { engine.cancelPendingWork() }
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
@@ -201,7 +199,6 @@ struct BrowserVerticalReaderRouteTests {
     private func openVerticalScroll(html: String, at charOffset: Int, inset: CGFloat) async throws -> VerticalScrollReader {
         let resource = MockBrowserLayoutResource(chapters: [.init(title: "Vertical", href: "one.xhtml", html: html,
             css: ["html { writing-mode: vertical-rl }"])])
-        let builder = MockAttributedStringBuilder(texts: ["Legacy must not render this"])
         let pages = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await pages.start(renderSize: CGSize(width: 402, height: 874), bookId: UUID().uuidString)
         let engine = CoreTextScrollEngine(pages: pages, renderSettings: settings)

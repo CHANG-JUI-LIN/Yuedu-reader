@@ -6,11 +6,11 @@ import UIKit
 import YueduCoreText
 @testable import yuedu_app
 
-/// Where a converted book's 左ルビ and readings on both sides of a word land, in both engines and
-/// both writing modes (docs/superpowers/plans/2026-10-07-aozora-complete-support.md, Task 9): a
-/// reading over the text and on the right of a vertical line, a left one under it and on the left.
-/// BrowserAuto's readings are found as ink outside its text fragments; legacy's as its ruby
-/// annotations and the room Core Text makes for them. The pages are saved for the plan's record.
+/// Where a converted book's 左ルビ and readings on both sides of a word land, in both writing
+/// modes (docs/superpowers/plans/2026-10-07-aozora-complete-support.md, Task 9): a reading over
+/// the text and on the right of a vertical line, a left one under it and on the left.
+/// BrowserAuto's readings are found as ink outside its text fragments. The pages are saved for
+/// the plan's record.
 @Suite("Aozora ruby probe", .serialized)
 @MainActor
 struct AozoraRubyProbeTests {
@@ -40,7 +40,7 @@ struct AozoraRubyProbeTests {
     static let record = FileManager.default.temporaryDirectory.appendingPathComponent("aozora-ruby-probe")
 
     /// Each construct's base, and its readings over (right of) and under (left of) it: the inner
-    /// reading first. Legacy keeps one reading per side, the inner one.
+    /// reading first.
     static let constructs: [(base: String, over: [String], under: [String])] = [
         ("刺青", [], ["イレズミ"]), ("室適", ["しつてき"], ["オクサマ"]), ("真似", ["まね", "ママ"], []),
         ("漢字", ["かんじ"], []),
@@ -114,65 +114,6 @@ struct AozoraRubyProbeTests {
                 }
             }
         }
-    }
-
-    @Test(arguments: modes)
-    func legacySetsEachReadingOnItsSide(mode: ReaderWritingMode) async throws {
-        let (session, spine) = try await Self.book()
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: Self.size)
-        let built = try await builder.buildChapter(at: spine, settings: EPUBTestFixtures.renderSettings(writingMode: mode),
-                                                   themeTextColor: .black, themeBackgroundColor: .white)
-        let string = built.attributedString
-        let text = string.string as NSString
-        for construct in Self.constructs {
-            let range = text.range(of: construct.base)
-            try #require(range.location != NSNotFound, "\(construct.base)")
-            var effective = NSRange()
-            let annotation = try #require(
-                string.attribute(HTMLAttributedStringBuilder.rubyAnnotationAttribute, at: range.location,
-                                 effectiveRange: &effective).map { $0 as! CTRubyAnnotation },
-                "\(construct.base) \(mode)")
-            #expect(effective == range, "one annotation over the whole base: \(construct.base) \(mode)")
-            func reading(_ position: CTRubyPosition) -> String? {
-                CTRubyAnnotationGetTextForPosition(annotation, position).map { $0 as String }
-            }
-            #expect(reading(.before) == construct.over.first, "\(construct.base) \(mode)")
-            #expect(reading(.after) == construct.under.first, "\(construct.base) \(mode)")
-
-            // Core Text makes room on each side that has a reading: the base's line against the
-            // same line without its ruby. A reading at 0.85 of the text grows its side by more
-            // than 6; any ruby grows the descent by 2.6 (iOS 26.5 simulator, 2026-11-04).
-            let paragraph = text.paragraphRange(for: range)
-            let line = NSMutableAttributedString(attributedString: string.attributedSubstring(from: paragraph))
-            let bare = NSMutableAttributedString(attributedString: line)
-            bare.removeAttribute(HTMLAttributedStringBuilder.rubyAnnotationAttribute,
-                                 range: NSRange(location: 0, length: bare.length))
-            func extents(_ attributed: NSAttributedString) -> (ascent: CGFloat, descent: CGFloat) {
-                var ascent: CGFloat = 0, descent: CGFloat = 0
-                CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed), &ascent, &descent, nil)
-                return (ascent, descent)
-            }
-            let (with, without) = (extents(line), extents(bare))
-            for (side, grown, reads) in [("ascent", with.ascent - without.ascent, !construct.over.isEmpty),
-                                         ("descent", with.descent - without.descent, !construct.under.isEmpty)] {
-                #expect(reads ? grown > 6 : grown < 4, "\(construct.base) \(mode): \(side) grows by \(grown)")
-            }
-        }
-
-        let layout = await CoreTextPaginator().paginate(
-            spineIndex: spine, attrStr: LayoutShared(string).wrappedValue, renderSize: Self.size, fontSize: 17,
-            contentInsets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16), writingMode: mode)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = Self.scale
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(size: Self.size, format: format).image { context in
-            UIColor.white.setFill()
-            context.fill(CGRect(origin: .zero, size: Self.size))
-            CoreTextPageView.renderPage(layout: layout, pageIndex: 0, in: context.cgContext,
-                                        bounds: CGRect(origin: .zero, size: Self.size))
-        }
-        try FileManager.default.createDirectory(at: Self.record, withIntermediateDirectories: true)
-        try image.pngData()?.write(to: Self.record.appendingPathComponent("legacy-\(mode.isVertical ? "v" : "h").png"))
     }
 
     // MARK: Helpers

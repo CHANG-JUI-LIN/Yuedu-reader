@@ -37,10 +37,10 @@ final class AILiveBookVerificationTests: XCTestCase {
         let indexes = TXTReaderPreparationService.buildChapterIndexes(for: preparation)
         try TXTChapterParser.writeCachedIndexes(indexes, bookId: book.id, fileSize: preparation.fileSize,
             fingerprint: preparation.fingerprint, encoding: preparation.encoding)
-        let builder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+        let builder = TXTChapterTextSource(chapters: TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes))
         var texts: [String] = []
         for i in indexes.indices {
-            let chapter = await builder.localChapterText(at: i)
+            let chapter = await builder.localChapterText(at: i, applyingReplaceRules: true)
             texts.append(try XCTUnwrap(chapter.text))
         }
         let total = texts.reduce(0) { $0 + $1.utf16.count }
@@ -135,10 +135,10 @@ extension AILiveBookVerificationTests {
         let url = try XCTUnwrap(store.shareableFileURL(for: book))
         let preparation = try TXTReaderPreparationService.prepare(url: url, bookId: bookID, bookTitle: book.title)
         let indexes = TXTReaderPreparationService.buildChapterIndexes(for: preparation)
-        let builder = TXTLazyAttributedStringBuilder(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes)
+        let builder = TXTChapterTextSource(chapters: TXTBookChapters(mappedTextFile: preparation.mappedTextFile, chapterIndexes: indexes))
         var texts: [String] = []
         for i in indexes.indices {
-            let value = await builder.localChapterText(at: i)
+            let value = await builder.localChapterText(at: i, applyingReplaceRules: true)
             texts.append(try XCTUnwrap(value.text))
         }
         let position = try XCTUnwrap(JSONFileReadingPositionStore().loadSync(for: bookID.uuidString))

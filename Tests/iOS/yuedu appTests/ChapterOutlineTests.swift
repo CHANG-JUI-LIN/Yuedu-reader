@@ -24,67 +24,25 @@ struct ChapterOutlineTests {
         )
     }
 
-    private static func makeOutline(
-        _ attributed: NSAttributedString,
-        chapterIndex: Int = 0,
-        contentWidth: CGFloat = 320
-    ) -> ChapterOutline {
-        ChapterOutline.make(
-            attributedString: attributed,
-            chapterIndex: chapterIndex,
-            font: font,
-            contentWidth: contentWidth,
-            lineHeightMultiple: 1.5,
-            lineSpacing: 0,
-            paragraphSpacing: 8
-        )
+    /// One estimated fragment per paragraph, its line break included, the estimate growing with
+    /// the paragraph's length. Built by hand: `ChapterOutline.make`, which estimated fragments
+    /// from the chapter's attributed string, went with the legacy engine.
+    private static func makeOutline(_ attributed: NSAttributedString, chapterIndex: Int = 0) -> ChapterOutline {
+        let text = attributed.string as NSString
+        var fragments: [FragmentDescriptor] = []
+        var location = 0
+        while location < text.length {
+            let paragraph = text.paragraphRange(for: NSRange(location: location, length: 0))
+            fragments.append(FragmentDescriptor(
+                charRange: CFRange(location: paragraph.location, length: paragraph.length),
+                estimatedHeight: 20 + CGFloat(paragraph.length)
+            ))
+            location = NSMaxRange(paragraph)
+        }
+        return ChapterOutline(chapterIndex: chapterIndex, fragments: fragments)
     }
 
     // MARK: - Invariant 1: boundary authority
-
-    @Test("fragment ranges tile the chapter with no gap and no overlap")
-    func fragmentRangesTileTheChapter() throws {
-        let attributed = Self.chapter(paragraphs: [
-            "第一段，中文內容。",
-            "Second paragraph in Latin script that runs a little longer.",
-            "第三段。",
-        ])
-        let outline = Self.makeOutline(attributed)
-
-        try #require(outline.fragments.count == 3)
-        var expectedStart = 0
-        for fragment in outline.fragments {
-            #expect(fragment.charRange.location == expectedStart)
-            #expect(fragment.charRange.length > 0)
-            expectedStart = fragment.charRange.location + fragment.charRange.length
-        }
-        // Tiling must be exhaustive: the last fragment ends at the chapter's end.
-        #expect(expectedStart == attributed.length)
-    }
-
-    @Test("a chapter without a trailing newline still tiles to the end")
-    func chapterWithoutTrailingNewlineTiles() throws {
-        let attributed = NSAttributedString(
-            string: "只有一段，沒有換行",
-            attributes: [.font: Self.font]
-        )
-        let outline = Self.makeOutline(attributed)
-
-        try #require(outline.fragments.count == 1)
-        #expect(outline.fragments[0].charRange.location == 0)
-        #expect(outline.fragments[0].charRange.length == attributed.length)
-    }
-
-    @Test("consecutive newlines each become their own fragment")
-    func blankParagraphsBecomeFragments() throws {
-        // A blank line is a real visible gap; collapsing it here would make the outline's total
-        // fall short of what CoreText actually draws.
-        let attributed = NSAttributedString(string: "甲\n\n乙\n", attributes: [.font: Self.font])
-        let outline = Self.makeOutline(attributed)
-
-        #expect(outline.fragments.count == 3)
-        #expect(outline.fragments.allSatisfy { $0.height > 0 })
-    }
 
     @Test("an empty chapter produces no fragments and no height")
     func emptyChapterIsEmpty() {
@@ -137,73 +95,6 @@ struct ChapterOutlineTests {
         descriptor.demoteToMeasured()
         #expect(descriptor.state == .estimated)
         #expect(descriptor.height == 20)
-    }
-
-    // MARK: - Estimation model
-
-    @Test("estimated height scales with character count, not with wall clock")
-    func estimatedHeightScalesWithCharacterCount() {
-        let model = EstimatedHeightModel(
-            contentWidth: 320,
-            averageGlyphAdvance: 16,
-            lineHeight: 27,
-            paragraphSpacing: 8
-        )
-        #expect(model.charactersPerLine == 20)
-
-        // Typed constants, not inline `27 + 8`: an all-literal arithmetic expression inside
-        // `#expect` has no typed operand to infer CGFloat from, so the macro evaluates it as
-        // `Int` and the comparison fails against an equal CGFloat.
-        let oneLine: CGFloat = 27 + 8
-        let twoLines: CGFloat = 54 + 8
-
-        // 20 characters is exactly one line; 21 spills onto a second.
-        #expect(model.estimatedHeight(characterCount: 20) == oneLine)
-        #expect(model.estimatedHeight(characterCount: 21) == twoLines)
-        // An empty paragraph still occupies a line — it is a visible gap.
-        #expect(model.estimatedHeight(characterCount: 0) == oneLine)
-    }
-
-    @Test("a narrow column still yields at least one character per line")
-    func narrowColumnDoesNotDivideByZero() {
-        let model = EstimatedHeightModel(
-            contentWidth: 4,
-            averageGlyphAdvance: 40,
-            lineHeight: 20,
-            paragraphSpacing: 0
-        )
-        #expect(model.charactersPerLine == 1)
-        #expect(model.estimatedHeight(characterCount: 3) == 60)
-    }
-
-    @Test("CJK text estimates a narrower column than Latin at the same point size")
-    func cjkAdvancesWiderThanLatin() {
-        let cjk = EstimatedHeightModel.make(
-            font: Self.font,
-            cjkFraction: 1,
-            contentWidth: 320,
-            lineHeightMultiple: 1.5,
-            lineSpacing: 0,
-            paragraphSpacing: 0
-        )
-        let latin = EstimatedHeightModel.make(
-            font: Self.font,
-            cjkFraction: 0,
-            contentWidth: 320,
-            lineHeightMultiple: 1.5,
-            lineSpacing: 0,
-            paragraphSpacing: 0
-        )
-        // Full-width glyphs are wider, so fewer fit per line and the same text runs taller.
-        #expect(cjk.charactersPerLine < latin.charactersPerLine)
-        #expect(cjk.estimatedHeight(characterCount: 200) > latin.estimatedHeight(characterCount: 200))
-    }
-
-    @Test("CJK fraction separates Han text from Latin text")
-    func cjkFractionDetectsScript() {
-        #expect(ChapterOutline.cjkFraction(in: "全部都是中文字元內容" as NSString) == 1.0)
-        #expect(ChapterOutline.cjkFraction(in: "all latin characters here" as NSString) == 0.0)
-        #expect(ChapterOutline.cjkFraction(in: "" as NSString) == 0.0)
     }
 
     // MARK: - Invariant 3: store totals
@@ -285,27 +176,31 @@ struct ChapterOutlineTests {
 
     // MARK: - Stage 1: the store must report exactly what the chunks measured
 
-    /// Real sliced chunks, so the comparison is against CoreText's own numbers rather than a
-    /// hand-built stand-in.
-    private static func slicedChunks(paragraphs: Int, heightCap: CGFloat = 200) -> [CoreTextChunk] {
-        let attributed = NSMutableAttributedString()
-        for index in 0..<paragraphs {
-            attributed.append(NSAttributedString(
-                string: "第 \(index) 段，內容夠長足以換行，讓切片器產生多個 chunk。\n",
-                attributes: [.font: font, .foregroundColor: UIColor.black]
-            ))
+    /// A laid-out scroll item as the store sees it: its chapter, its characters and its size.
+    private struct MeasuredItem: ScrollFragmentMeasuring {
+        let chapterIndex: Int
+        let charRange: CFRange
+        let width: CGFloat
+        let height: CGFloat
+    }
+
+    /// `count` items tiling a chapter, with uneven, non-round sizes so an arithmetic slip cannot
+    /// hide behind every item being the same. (These were sliced CoreText chunks; the slicer
+    /// went with the legacy engine.)
+    private static func measuredItems(_ count: Int, chapterIndex: Int = 0) -> [MeasuredItem] {
+        (0..<count).map { index in
+            MeasuredItem(
+                chapterIndex: chapterIndex,
+                charRange: CFRange(location: index * 37, length: 37),
+                width: 300 + CGFloat(index % 3) * 7.5,
+                height: 180 + CGFloat(index % 5) * 13.25
+            )
         }
-        return CoreTextChunkSlicer.slice(
-            attributedString: attributed,
-            chapterIndex: 0,
-            contentWidth: 220,
-            heightCap: heightCap
-        ).chunks
     }
 
     @Test("an outline built from laid-out chunks reports their heights and ranges unchanged")
     func measuredOutlineMatchesChunksExactly() throws {
-        let chunks = Self.slicedChunks(paragraphs: 40)
+        let chunks = Self.measuredItems(12)
         try #require(chunks.count > 1)
 
         let outline = ChapterOutline.measured(chapterIndex: 0, chunks: chunks[...]) { $0.height }
@@ -327,8 +222,8 @@ struct ChapterOutlineTests {
     @Test("flat index walks chapters in scroll order and stops at the end")
     @MainActor
     func flatIndexWalksChaptersInScrollOrder() throws {
-        let first = Self.slicedChunks(paragraphs: 30)
-        let second = Self.slicedChunks(paragraphs: 20)
+        let first = Self.measuredItems(9)
+        let second = Self.measuredItems(6)
         try #require(first.count > 1 && second.count > 1)
 
         let store = FragmentGeometryStore()
@@ -358,22 +253,12 @@ struct ChapterOutlineTests {
     @Test("grouping covers every chunk, so the flat index can never run short")
     @MainActor
     func groupingCoversEveryChunk() throws {
-        let first = Self.slicedChunks(paragraphs: 24)
-        let second = Self.slicedChunks(paragraphs: 16)
+        let first = Self.measuredItems(8)
+        let second = Self.measuredItems(5, chapterIndex: 1)
         try #require(first.count > 1 && second.count > 1)
 
         // Two chapters' chunks concatenated, as the engine holds them.
-        let chunks = first + second.map { chunk in
-            CoreTextChunk(
-                chapterIndex: 1,
-                charRange: chunk.charRange,
-                size: CGSize(width: chunk.width, height: chunk.height),
-                framesetter: chunk.framesetter,
-                attributedString: chunk.attributedString,
-                frame: nil,
-                writingMode: .horizontal
-            )
-        }
+        let chunks = first + second
 
         let outlines = ChapterOutline.grouped(chunks: chunks) { $0.height }
         #expect(outlines.map(\.chapterIndex) == [0, 1])
@@ -393,22 +278,12 @@ struct ChapterOutlineTests {
 
     @Test("grouping an empty chunk list yields no outlines")
     func groupingEmptyChunksYieldsNothing() {
-        #expect(ChapterOutline.grouped(chunks: [CoreTextChunk]()) { $0.height }.isEmpty)
+        #expect(ChapterOutline.grouped(chunks: [MeasuredItem]()) { $0.height }.isEmpty)
     }
 
     @Test("vertical writing measures chunks along the horizontal axis")
     func verticalOutlineUsesWidthAsExtent() throws {
-        let attributed = NSAttributedString(
-            string: (0..<40).map { "直排第 \($0) 段內容。" }.joined(separator: "\n"),
-            attributes: [.font: Self.font, .foregroundColor: UIColor.black]
-        )
-        let chunks = CoreTextChunkSlicer.slice(
-            attributedString: attributed,
-            chapterIndex: 0,
-            contentWidth: 320,
-            heightCap: 240,
-            writingMode: .verticalRTL
-        ).chunks
+        let chunks = Self.measuredItems(10)
         try #require(chunks.count > 1)
 
         // Vertical RTL scrolls sideways, so the store's "height" is the chunk's width.

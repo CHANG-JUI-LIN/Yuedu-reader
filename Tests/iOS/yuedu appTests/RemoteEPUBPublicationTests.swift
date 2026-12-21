@@ -34,13 +34,9 @@ struct RemoteEPUBPublicationTests {
             length: length, entityTag: probe.entityTag, lastModified: probe.lastModified, directory: directory)
         let session = try await PublicationSession.open(remoteURL: url, bookID: bookID,
             httpClient: client, version: version, cacheDirectory: directory)
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: CGSize(width: 320, height: 480))
-        let chapter = try await builder.buildChapter(at: 0, settings: EPUBTestFixtures.renderSettings(),
-            themeTextColor: .black, themeBackgroundColor: .white)
-        let layout = await CoreTextPaginator().paginate(spineIndex: 0, attrStr: LayoutShared(chapter.attributedString).wrappedValue,
-            renderSize: CGSize(width: 320, height: 480), fontSize: 17, contentInsets: .zero, writingMode: .horizontal)
-        #expect(!layout.pageRanges.isEmpty)
-        #expect(chapter.attributedString.string.contains("遠端閱讀正文"))
+        let layout = try await Self.firstChapterLayout(session, bookId: bookID.uuidString)
+        #expect(!layout.pages.isEmpty)
+        #expect(layout.sourceText.contains("遠端閱讀正文"))
         let snapshot = server.snapshot
         #expect(snapshot.getCount > 0)
         #expect(snapshot.getCount == snapshot.rangeCount)
@@ -54,7 +50,7 @@ struct RemoteEPUBPublicationTests {
     }
 
     @Test("large remote EPUB renders its first page without receiving the entire ZIP")
-    func rangeOpeningAndCoreTextRendering() async throws {
+    func rangeOpeningAndFirstPageLayout() async throws {
         let fixture = try await makeFixture(paddingBytes: 24 * 1024 * 1024)
         defer { try? FileManager.default.removeItem(at: fixture.url.deletingLastPathComponent()) }
         let client = EPUBRangeHTTPClient(data: try Data(contentsOf: fixture.url))
@@ -69,22 +65,23 @@ struct RemoteEPUBPublicationTests {
         let chapter = try await session.chapterHTML(at: 0)
         #expect(chapter.contains("遠端閱讀正文"))
 
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: CGSize(width: 320, height: 480))
-        let output = try await builder.buildChapter(
-            at: 0, settings: EPUBTestFixtures.renderSettings(),
-            themeTextColor: .black, themeBackgroundColor: .white
-        )
-        #expect(output.attributedString.string.contains("遠端閱讀正文"))
-        let layout = await CoreTextPaginator().paginate(
-            spineIndex: 0, attrStr: LayoutShared(output.attributedString).wrappedValue,
-            renderSize: CGSize(width: 320, height: 480), fontSize: 17,
-            contentInsets: .zero, writingMode: .horizontal
-        )
-        #expect(!layout.pageRanges.isEmpty)
+        let layout = try await Self.firstChapterLayout(session, bookId: UUID().uuidString)
+        #expect(layout.sourceText.contains("遠端閱讀正文"))
+        #expect(!layout.pages.isEmpty)
         #expect(client.getRequests.allSatisfy { $0.hasHeader("Range") })
         #expect(client.uniqueBytesServed < client.data.count)
         #expect(client.bytesServed < 1024 * 1024)
         print("[RemoteEPUBTest] total=\(client.data.count) uniqueBytes=\(client.uniqueBytesServed) transferred=\(client.bytesServed) rangeRequests=\(client.getRequests.count)")
+    }
+
+    /// The first chapter as the reader lays it out (`EPUBBrowserLayoutResourceAdapter` on the
+    /// browser engine), at the size the tests always used.
+    private static func firstChapterLayout(_ session: PublicationSession, bookId: String) async throws -> BrowserChapterLayout {
+        let engine = BrowserLayoutPageEngine(resource: EPUBBrowserLayoutResourceAdapter(session: session),
+                                             settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto)
+        defer { engine.cancelPendingWork() }
+        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: bookId)
+        return try #require(engine.testLayout(for: 0))
     }
 
     @Test("remote package reads percent-encoded chapters, images, CSS and obfuscated fonts")

@@ -145,26 +145,6 @@ struct ReaderBookSearchTests {
         #expect(located?.drawnText == "一句话")
     }
 
-    @Test("a search hit is washed with 朗讀高亮 off; narration is not")
-    func searchHitIgnoresNarrationHighlightSetting() throws {
-        let settings = GlobalSettings.shared
-        let saved = settings.ttsHighlightEnabled
-        settings.ttsHighlightEnabled = false
-        defer { settings.ttsHighlightEnabled = saved }
-        let text = NSAttributedString(string: "風起了，風停了。又起風了。\n",
-                                      attributes: [.font: UIFont.systemFont(ofSize: 18), .foregroundColor: UIColor.black])
-        let chunk = try #require(CoreTextChunkSlicer.slice(attributedString: text, chapterIndex: 0,
-                                                           contentWidth: 220, heightCap: 2000).chunks.first)
-        let cell = CoreTextChunkCollectionCell(frame: CGRect(x: 0, y: 0, width: 260, height: 400))
-        cell.bind(chunk: chunk, axis: .vertical, horizontalInset: 20, verticalInset: 0, leadingSpacing: 0,
-                  viewportSize: CGSize(width: 260, height: 400))
-        cell.applyPlaybackHighlight(ReaderPlaybackHighlight(text: "風停", expectedChapterOffset: 4, chapterIndex: 0))
-        #expect(cell.playbackHighlightBounds(in: cell) == nil)
-        cell.applyPlaybackHighlight(ReaderPlaybackHighlight(text: "風停", expectedChapterOffset: 4, chapterIndex: 0,
-                                                            isSearchHit: true))
-        #expect(cell.playbackHighlightBounds(in: cell) != nil)
-    }
-
     @Test("a search hit keeps its kind when its offset moves to another space")
     func searchHitSurvivesOffsetMove() throws {
         let hit = try #require(ReaderPlaybackHighlight(text: "話", expectedChapterOffset: 10, chapterIndex: 2,
@@ -308,8 +288,8 @@ struct ReaderBookSearchTests {
     }
 
     /// The cost of one whole-book search on a web-novel-sized TXT (2000 chapters, ~2.9M
-    /// characters), read through the builder the reader uses, rules applied. Prints the time.
-    @Test("a long TXT is searched end to end through its builder")
+    /// characters), read through the chapter text source the reader uses, rules applied. Prints the time.
+    @Test("a long TXT is searched end to end through its chapter text source")
     func searchesALongTXT() async throws {
         let paragraph = "他抬頭看了看天色，風從山那邊吹過來，帶著一點雨的味道。\n"
         var text = "", indexes: [TXTChapterIndex] = [], location = 0
@@ -321,11 +301,11 @@ struct ReaderBookSearchTests {
             text += body
             location += length
         }
-        let builder = TXTLazyAttributedStringBuilder(text: text, chapterIndexes: indexes)
+        let source = TXTChapterTextSource(chapters: TXTBookChapters(text: text, chapterIndexes: indexes))
         let session = ReaderBookSearchSession()
         let started = ContinuousClock.now
         let task = try #require(session.search("山洞", chapterTitles: indexes.map(\.title), signature: signature()) {
-            index, rules in await builder.localChapterText(at: index, applyingReplaceRules: rules)
+            index, rules in await source.localChapterText(at: index, applyingReplaceRules: rules)
         })
         await task.value
         let elapsed = ContinuousClock.now - started

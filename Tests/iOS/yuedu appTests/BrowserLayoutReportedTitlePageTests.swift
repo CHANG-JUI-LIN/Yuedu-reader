@@ -15,11 +15,6 @@ struct BrowserLayoutReportedTitlePageTests {
         let output = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("reported-title-page-routing", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        let offsets = output.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: offsets) }
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: Fixture.viewport)
-        let legacy = CoreTextPageEngine(attributedBuilder: builder,
-            renderSettings: Fixture.settings, offsetStore: CharOffsetStore(directoryURL: offsets))
         let renderer = EPUBPageRenderer()
         renderer.load(publicationSession: session, bookIdentifier: UUID().uuidString,
             renderSize: Fixture.viewport, settings: Fixture.settings)
@@ -35,11 +30,6 @@ struct BrowserLayoutReportedTitlePageTests {
         try #require(DisplayListRenderer.render(list, size: Fixture.viewport).pngData())
             .write(to: output.appendingPathComponent("browser-auto.png"))
 
-        await legacy.start(renderSize: Fixture.viewport, bookId: UUID().uuidString)
-        await legacy.preloadChapter(at: spine)
-        let legacyPage = legacy.pageIndex(forSpine: spine, charOffset: 0)
-        let image = try #require(legacy.renderSnapshot(forPage: legacyPage))
-        try #require(image.pngData()).write(to: output.appendingPathComponent("legacy.png"))
         let (_, root) = try await Fixture.buildBoxTree(spine: spine)
         let k1 = try #require(Fixture.findK1(in: root))
         #expect(abs(k1.contentSize.width - 15 * k1.style.fontSize) < 0.5)

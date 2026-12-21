@@ -9,7 +9,7 @@ import YueduCoreText
 @Suite(.serialized)
 @MainActor
 struct BrowserChapterRetentionTests {
-    private func makeEngine(chapterCount: Int) async -> (BrowserLayoutPageEngine, MockAttributedStringBuilder) {
+    private func makeEngine(chapterCount: Int) async -> BrowserLayoutPageEngine {
         let settings = ReaderRenderSettings(
             theme: "paper", textColor: .black, backgroundColor: .white, fontSize: 17, lineHeightMultiple: 1.4,
             lineSpacing: 0, paragraphSpacing: 6, letterSpacing: 0, marginH: 12, marginV: 12, footerHeight: 24,
@@ -21,10 +21,9 @@ struct BrowserChapterRetentionTests {
                 html: "<html><body>" + String(repeating: "<p>第\(index)章：\(paragraph)</p>", count: 4) + "</body></html>",
                 css: [])
         }
-        let builder = MockAttributedStringBuilder(texts: Array(repeating: "Legacy must not build this", count: chapterCount))
         let engine = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
-        return (engine, builder)
+        return engine
     }
 
     private func held(_ engine: BrowserLayoutPageEngine, _ count: Int) -> [Int] {
@@ -33,7 +32,7 @@ struct BrowserChapterRetentionTests {
 
     @Test("reading on lets go of chapters more than two away, and a chapter shown again is laid out again")
     func readingOnLetsDistantChaptersGo() async throws {
-        let (engine, builder) = await makeEngine(chapterCount: 8)
+        let engine = await makeEngine(chapterCount: 8)
         defer { engine.cancelPendingWork() }
         for spine in 0...6 {
             engine.updateReadingPosition(.chapterStart(spine))
@@ -53,12 +52,11 @@ struct BrowserChapterRetentionTests {
         #expect(await engine.preloadChapter(at: 1) == .laidOut)
         #expect(engine.chapterText(forSpine: 1)?.contains("第1章") == true)
         #expect(held(engine, 8) == [1])
-        #expect(builder.buildCounts.isEmpty, "the legacy engine built \(builder.buildCounts)")
     }
 
     @Test("a jump keeps the chapter it lays out before the reader settles there")
     func jumpKeepsItsTarget() async throws {
-        let (engine, _) = await makeEngine(chapterCount: 8)
+        let engine = await makeEngine(chapterCount: 8)
         defer { engine.cancelPendingWork() }
         engine.updateReadingPosition(.chapterStart(0))
         #expect(await engine.preloadChapter(at: 0).isReady)
@@ -70,7 +68,7 @@ struct BrowserChapterRetentionTests {
 
     @Test("a jump shown before the reader settles keeps its chapter while its neighbours are laid out")
     func shownJumpSurvivesItsNeighbours() async throws {
-        let (engine, _) = await makeEngine(chapterCount: 10)
+        let engine = await makeEngine(chapterCount: 10)
         defer { engine.cancelPendingWork() }
         engine.updateReadingPosition(.chapterStart(0))
         #expect(await engine.preloadChapter(at: 8) == .laidOut)
@@ -96,7 +94,6 @@ struct BrowserChapterRetentionTests {
                 html: "<html><body><p>第\(index)章的內容。</p></body></html>",
                 css: ["html { writing-mode: vertical-rl }"])
         }
-        let builder = MockAttributedStringBuilder(texts: Array(repeating: "Legacy must not build this", count: 8))
         let pages = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         await pages.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
         defer { pages.cancelPendingWork() }
@@ -115,6 +112,5 @@ struct BrowserChapterRetentionTests {
         for spine in 0...6 {
             #expect(scroll.chapterText(forSpine: spine)?.contains("第\(spine)章") == true, "chapter \(spine)")
         }
-        #expect(builder.buildCounts.isEmpty, "the legacy engine built \(builder.buildCounts)")
     }
 }

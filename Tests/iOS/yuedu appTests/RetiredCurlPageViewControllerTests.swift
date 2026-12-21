@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 /// Crashlytics 658b2c27 / 1e94b6ec, "The number of view controllers provided (0) doesn't match
@@ -20,12 +21,13 @@ import UIKit
 struct RetiredCurlPageViewControllerTests {
     @Test("dismantling the reader switches the curl's built-in gestures off")
     func dismantleDisablesBuiltInCurlGestures() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: [String(repeating: "Reading page.\n", count: 80)]),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+        let resource = MockBrowserLayoutResource(chapters: [
+            .init(title: "Chapter 0", href: "chapter0.xhtml",
+                  html: "<html><body>" + String(repeating: "<p>Reading page.</p>", count: 80) + "</body></html>",
+                  css: []),
+        ])
+        let engine = BrowserLayoutPageEngine(
+            resource: resource, settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         let reader = CoreTextPageEngineView(

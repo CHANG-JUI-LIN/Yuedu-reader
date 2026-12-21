@@ -7,12 +7,10 @@ import YueduCoreText
 import YueduCoreTextTypography
 @testable import yuedu_app
 
-/// Where a converted book's 傍点 and 傍線 land, in both engines and both writing modes
+/// Where a converted book's 傍点 and 傍線 land, in both writing modes
 /// (docs/superpowers/plans/2026-10-07-aozora-complete-support.md, Task 8): over the text and on
 /// the right of a vertical line, or under it and on the left for 左に. BrowserAuto's marks and
-/// lines are found as ink outside its text fragments; legacy's as the ruby annotations and
-/// decoration marks it draws from (`LegacyTextEmphasisDecorationTests` checks that drawing).
-/// The pages are saved for the plan's record.
+/// lines are found as ink outside its text fragments. The pages are saved for the plan's record.
 @Suite("Aozora emphasis probe", .serialized)
 @MainActor
 struct AozoraEmphasisProbeTests {
@@ -138,59 +136,6 @@ struct AozoraEmphasisProbeTests {
                 }
             }
         }
-    }
-
-    @Test(arguments: modes)
-    func legacyDrawsEachOnItsSide(mode: ReaderWritingMode) async throws {
-        let (session, spine) = try await Self.book()
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: Self.size)
-        let built = try await builder.buildChapter(at: spine, settings: EPUBTestFixtures.renderSettings(writingMode: mode),
-                                                   themeTextColor: .black, themeBackgroundColor: .white)
-        let string = built.attributedString
-        let text = string.string as NSString
-        for construct in Self.constructs {
-            let range = text.range(of: construct.text)
-            try #require(range.location != NSNotFound, "\(construct.text)")
-            for offset in 0..<range.length {
-                let index = range.location + offset
-                let ruby = string.attribute(HTMLAttributedStringBuilder.rubyAnnotationAttribute, at: index,
-                                            effectiveRange: nil).map { $0 as! CTRubyAnnotation }
-                let mark = string.attribute(HTMLAttributedStringBuilder.textDecorationAttribute, at: index,
-                                            effectiveRange: nil) as? ReaderTextDecorationMark
-                if construct.marks > 0 {
-                    let annotation = try #require(ruby, "\(construct.text) \(mode)")
-                    let position: CTRubyPosition = construct.side == .over ? .before : .after
-                    #expect(CTRubyAnnotationGetTextForPosition(annotation, position) != nil, "\(construct.text) \(mode)")
-                    #expect(mark == nil)
-                } else {
-                    let decoration = try #require(mark?.decorations.first, "\(construct.text) \(mode)")
-                    #expect(decoration.lines == .underline && decoration.color == nil)
-                    #expect(decoration.underlineRight == (construct.side == .over), "\(construct.text)")
-                    #expect(ruby == nil)
-                }
-            }
-        }
-        #expect(
-            (string.attribute(HTMLAttributedStringBuilder.textDecorationAttribute, at: text.range(of: "天").location,
-                              effectiveRange: nil) as? ReaderTextDecorationMark)?.decorations.first?.style == .double)
-        #expect(
-            (string.attribute(HTMLAttributedStringBuilder.textDecorationAttribute, at: text.range(of: "宇").location,
-                              effectiveRange: nil) as? ReaderTextDecorationMark)?.decorations.first?.style == .wavy)
-
-        let layout = await CoreTextPaginator().paginate(
-            spineIndex: spine, attrStr: LayoutShared(string).wrappedValue, renderSize: Self.size, fontSize: 17,
-            contentInsets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16), writingMode: mode)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = Self.scale
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(size: Self.size, format: format).image { context in
-            UIColor.white.setFill()
-            context.fill(CGRect(origin: .zero, size: Self.size))
-            CoreTextPageView.renderPage(layout: layout, pageIndex: 0, in: context.cgContext,
-                                        bounds: CGRect(origin: .zero, size: Self.size))
-        }
-        try FileManager.default.createDirectory(at: Self.record, withIntermediateDirectories: true)
-        try image.pngData()?.write(to: Self.record.appendingPathComponent("legacy-\(mode.isVertical ? "v" : "h").png"))
     }
 
     // MARK: Helpers

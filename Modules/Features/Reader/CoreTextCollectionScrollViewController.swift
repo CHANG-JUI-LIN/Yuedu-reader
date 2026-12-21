@@ -1688,7 +1688,7 @@ extension CoreTextCollectionScrollViewController: UICollectionViewDataSource, UI
                     return
                 }
                 guard let image = item.image else { return }
-                let attachment = CoreTextPaginator.RenderedAttachment(rect: item.rect.rawValue, image: image,
+                let attachment = RenderedAttachment(rect: item.rect.rawValue, image: image,
                     opacity: 1, sourceHref: item.source, alt: item.alt, linkHref: item.linkTarget,
                     originalSize: image.size)
                 let preview = CoreTextImagePreviewController(attachment: attachment, pageColor: view.backgroundColor)

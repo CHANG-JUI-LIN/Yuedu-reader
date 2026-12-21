@@ -62,46 +62,21 @@ struct LottieRingTemplateTests {
             try Data(contentsOf: Self.fixtureURL),
             assetStore: store
         )
+        let design = try #require(imported.style.design)
 
-        let attr = NSMutableAttributedString()
-        await ChapterTitleAttributedBuilder.append(
+        let plan = try await ChapterTitleDesignRenderer.compile(
             title: "小小灵娥",
-            style: imported.style,
-            settings: ReaderRenderSettings(
-                theme: "t",
-                textColor: .black,
-                backgroundColor: .white,
-                fontSize: 17,
-                lineHeightMultiple: 1.2,
-                lineSpacing: 0,
-                paragraphSpacing: 8,
-                letterSpacing: 0,
-                marginH: 0,
-                marginV: 0,
-                footerHeight: 0,
-                contentInsets: .zero,
-                chapterTitleStyle: imported.style
-            ),
+            design: design,
+            appearance: .light,
+            writingMode: .horizontal,
             renderWidth: 392,
-            themeTextColor: .black,
-            themeBackgroundColor: .white,
-            letterSpacing: 0,
-            to: attr
+            assetStore: store
         )
-
-        #expect(attr.length > 0)
-        // 上方間距 prepends a spacer line, so the plan is not at index 0.
-        var found: ChapterTitleRenderPlan?
-        attr.enumerateAttribute(
-            ChapterTitleAttributedBuilder.designRenderPlanAttribute,
-            in: NSRange(location: 0, length: attr.length),
-            options: []
-        ) { value, _, _ in
-            if let plan = value as? ChapterTitleRenderPlan { found = plan }
-        }
-        let texts = try #require(found).layers.compactMap(\.attributedText?.string)
+        let texts = plan.layers.compactMap(\.attributedText?.string)
         #expect(texts.contains("小小灵娥"))
         #expect(texts.contains(""))
+        // The empty slot is painted with the rest of the design.
+        _ = try rasterize(plan)
     }
 
     private func rasterize(_ plan: ChapterTitleRenderPlan) throws -> Canvas {

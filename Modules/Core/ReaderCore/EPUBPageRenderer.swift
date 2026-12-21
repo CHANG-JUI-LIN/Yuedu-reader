@@ -366,12 +366,7 @@ final class EPUBPageRenderer: ObservableObject {
             newSize: CGSize,
             ensuringSpine spineIndex: Int
         ) async {
-            if let coreTextEngine = engine as? CoreTextPageEngine {
-                await coreTextEngine.invalidateLayout(
-                    newSize: newSize,
-                    ensuringSpine: spineIndex
-                )
-            } else if let browser = engine as? BrowserLayoutPageEngine {
+            if let browser = engine as? BrowserLayoutPageEngine {
                 await browser.invalidateLayout(newSize: newSize, ensuringSpine: spineIndex)
             } else {
                 await engine.invalidateLayout(newSize: newSize)

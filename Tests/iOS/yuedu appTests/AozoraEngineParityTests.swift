@@ -71,7 +71,7 @@ struct AozoraEngineParityTests {
 
         """
 
-    @Test("BrowserAuto's paged and scroll text and legacy's text are the planned chapter text", arguments: [
+    @Test("BrowserAuto's paged and scroll text is the planned chapter text", arguments: [
         ReaderWritingMode.horizontal, ReaderWritingMode.verticalRTL,
     ])
     func parity(mode: ReaderWritingMode) async throws {
@@ -85,25 +85,16 @@ struct AozoraEngineParityTests {
                                          figures: { Self.figureCount(in: xhtml[$0]) }, mode: mode, label: "fixture")
     }
 
-    /// Legacy, and BrowserAuto's paged and scroll layouts, read each listed chapter as
-    /// its planned text. `figures` gives a chapter's `<img>` count.
+    /// BrowserAuto's paged and scroll layouts read each listed chapter as its planned
+    /// text. `figures` gives a chapter's `<img>` count.
     static func expectPlannedText(in session: PublicationSession, chapters: [AozoraChapter], spines: [Int],
                                   figures: (Int) -> Int, mode: ReaderWritingMode, label: String) async throws {
         let size = CGSize(width: 320, height: 480)
         let settings = EPUBTestFixtures.renderSettings(writingMode: mode)
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: size)
         for spine in spines {
             let planned = chapters[spine].text
             let figureCount = figures(spine)
             let place = "\(label) spine \(spine) \(mode)"
-            // Legacy: one U+FFFC per figure, U+2028 for a line break, curled quotes.
-            let legacy = try await builder.buildChapter(at: spine, settings: settings,
-                themeTextColor: .black, themeBackgroundColor: .white).attributedString.string
-            #expect(legacy.filter { $0 == "\u{FFFC}" }.count == figureCount, "\(place)")
-            if let difference = firstDifference(read: legacy, planned: planned, legacy: true) {
-                Issue.record("legacy \(place): \(difference)")
-            }
-
             let renderer = EPUBPageRenderer()
             renderer.load(publicationSession: session, bookIdentifier: UUID().uuidString, renderSize: size, settings: settings)
             for await ready in renderer.$isCoreTextReady.values where ready { break }

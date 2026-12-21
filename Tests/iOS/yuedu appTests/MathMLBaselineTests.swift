@@ -37,39 +37,6 @@ struct MathMLBaselineTests {
         )
     }
 
-    @Test @MainActor func linearAlgebraFixtureMathRunMetricsMatchDrawHeight() async throws {
-        let epubURL = try await EPUBTestFixtures.makeArchive(
-            entries: EPUBTestFixtures.linearAlgebra().entries
-        )
-        let session = try await PublicationSession.open(sourceURL: epubURL)
-        let builder = EPUBAttributedStringBuilder(
-            session: session,
-            renderSize: CGSize(width: 360, height: 640)
-        )
-        let result = try await builder.buildChapter(
-            at: 0,
-            settings: EPUBTestFixtures.renderSettings(),
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        )
-
-        let mathRun = try #require(
-            EPUBTestFixtures.imageRunInfos(in: result.attributedString)
-                .first { $0.info.source.hasPrefix("mathml:") }
-        )
-        let info = mathRun.info
-        #expect(
-            abs((info.ascent + info.descent) - info.drawHeight) <= 1,
-            "reserved line box (\(info.ascent)+\(info.descent)) must equal drawn height \(info.drawHeight)"
-        )
-        // A bare identifier (`x`) has essentially no ink below the baseline; a large descent is
-        // exactly the bug where inline math rendered like a subscript.
-        #expect(
-            info.descent <= 3,
-            "identifier descent \(info.descent) should be near zero"
-        )
-    }
-
     @Test @MainActor func inlineFractionDeclaresFullDrawHeight() throws {
         let rendered = try #require(MathMLImageRenderer.render(
             latex: "\\frac{a}{b}",

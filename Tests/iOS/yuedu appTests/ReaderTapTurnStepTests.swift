@@ -58,7 +58,7 @@ struct ReaderTapTurnStepTests {
     @Test("a tap into a chapter still loading curls onto its start and waits there")
     func tapsIntoLoadingChapterCurl() async throws {
         let gate = ChapterLoadGate()
-        let reader = try await TapTurnReader.open(builder: TapTurnBuilder(loading: (1, gate)), preloading: [0]) {
+        let reader = try await TapTurnReader.open(book: TapTurnBook(loading: (1, gate)), preloading: [0]) {
             $0.chapterPagination(forSpine: 0, charOffset: 0).map { $0.displayPageCount - 1 }
         }
         defer { gate.open(); reader.close() }
@@ -81,13 +81,41 @@ struct ReaderTapTurnStepTests {
         #expect(try await reader.waitForTurn(to: chapterStart + 1), "the turn after the chapter landed did not curl")
     }
 
+    /// A chapter shows its first page before the rest is laid out, and counts only that page
+    /// until then. A tap from it in that window went to the next chapter's start, past every
+    /// page of this one; it now waits on the chapter's next page, 載入中 until it lands.
+    @Test("a tap from a chapter's first page while the rest lays out stays in the chapter")
+    func tapWhileChapterLaysOutStaysInIt() async throws {
+        let gate = ChapterLoadGate()
+        let reader = try await TapTurnReader.open(book: TapTurnBook(loading: (1, gate), longChapter: 1), preloading: [0]) {
+            $0.chapterPagination(forSpine: 0, charOffset: 0).map { $0.displayPageCount - 1 }
+        }
+        defer { gate.open(); reader.close() }
+        let engine = try #require(reader.engine as? BrowserLayoutPageEngine)
+        let lastPage = try #require(reader.shownPage())
+        _ = try await reader.tapOntoLoadingPage(.forward, landingOn: lastPage + 1)
+
+        gate.open()
+        let chapterStart = try await reader.waitForLayout(of: 1)
+        try await reader.waitUntil { reader.shownPosition() == .chapterStart(1) && !reader.isTurning() }
+        try #require(!engine.chapterIsLaidOut(1), "the chapter was laid out in full before the tap")
+        reader.state.turn(.forward, showing: chapterStart + 1, animated: true)
+        await reader.drainMainQueue()
+        try await reader.waitUntil { !reader.isAnimating() && !reader.isTurning() }
+        #expect(reader.shownPosition()?.spineIndex == 1,
+                "the tap left the chapter for \(String(describing: reader.shownPosition()))")
+
+        try await reader.waitUntil(timeout: 60) { engine.chapterIsLaidOut(1) }
+        try await reader.waitUntil { reader.shownPage() == chapterStart + 1 }
+    }
+
     /// Backward, the sheet lifted is the target: the loading chapter's last page knows it
     /// is the chapter's end, and nothing before it can be named until the chapter lands.
     @Test("a tap back into a chapter still loading curls onto its end and waits there")
     func tapsBackIntoLoadingChapterCurl() async throws {
         let gate = ChapterLoadGate()
         // Chapter 0 is the one the engine lays out to start, so the gated chapter is 1.
-        let reader = try await TapTurnReader.open(builder: TapTurnBuilder(loading: (1, gate)), preloading: [0, 2]) {
+        let reader = try await TapTurnReader.open(book: TapTurnBook(loading: (1, gate)), preloading: [0, 2]) {
             $0.pageIndex(for: .chapterStart(2))
         }
         defer { gate.open(); reader.close() }
@@ -104,9 +132,8 @@ struct ReaderTapTurnStepTests {
                 "a tap from the loading page moved to \(String(describing: reader.shownPosition()))")
     }
 
-    /// 回饋中心 #140, #119, #70: "才看到31章一下次就给我跳到112章去了". An online book's
-    /// chapters have no size until they are fetched, so each one not laid out yet is
-    /// estimated at a single page. A tap stepped the global index by one from the turn
+    /// 回饋中心 #140, #119, #70: "才看到31章一下次就给我跳到112章去了". Each chapter not
+    /// laid out yet is estimated at a single page. A tap stepped the global index by one from the turn
     /// still playing, so a burst of taps at a chapter's end walked one index per chapter
     /// through the chapters still loading and settled chapters later
     /// (ReaderPositionSentry: (19, 2385) → (22, 0), the page drawn as
@@ -115,7 +142,7 @@ struct ReaderTapTurnStepTests {
     func tapsPastChapterEndStopOnTheNextChapter() async throws {
         let gate = ChapterLoadGate()
         let reader = try await TapTurnReader.open(
-            builder: TapTurnBuilder(chapterCount: 5, loading: ([1, 2], gate), unsized: [1, 2]),
+            book: TapTurnBook(chapterCount: 5, loading: ([1, 2], gate)),
             preloading: [0]
         ) {
             $0.chapterPagination(forSpine: 0, charOffset: 0).map { $0.displayPageCount - 1 }
@@ -149,7 +176,7 @@ struct ReaderTapTurnStepTests {
     @Test("a chapter landing away from the page on screen reports that page by its position")
     func distantChapterLandingKeepsThePosition() async throws {
         let reader = try await TapTurnReader.open(
-            builder: TapTurnBuilder(chapterCount: 5, loading: nil, unsized: [1]),
+            book: TapTurnBook(chapterCount: 5),
             preloading: [4]
         ) {
             $0.pageIndex(for: .chapterStart(4)).map { $0 + 2 }
@@ -159,7 +186,8 @@ struct ReaderTapTurnStepTests {
         let pageBefore = try #require(reader.engine.pageIndex(for: shown))
         reader.state.reported.removeAll()
 
-        // 第2章 is estimated at one page until it lays out; it is a dozen.
+        // 第2章 is estimated at one page until it lays out; it is a dozen or more, and longer
+        // than 第1章, which the engine may let go as it lands, so the page on screen moves.
         _ = await reader.engine.preloadChapter(at: 1)
         let pageAfter = try #require(reader.engine.pageIndex(for: shown))
         try #require(pageAfter != pageBefore, "the landing chapter did not renumber the page on screen")
@@ -181,7 +209,7 @@ struct ReaderTapTurnStepTests {
     func tapFromFailedChapterStepsOverIt() async throws {
         let gate = ChapterLoadGate()
         let reader = try await TapTurnReader.open(
-            builder: TapTurnBuilder(chapterCount: 4, loading: ([1], gate), unsized: [1]),
+            book: TapTurnBook(chapterCount: 4, loading: ([1], gate)),
             preloading: [0, 2]
         ) {
             $0.chapterPagination(forSpine: 0, charOffset: 0).map { $0.displayPageCount - 1 }
@@ -199,7 +227,7 @@ struct ReaderTapTurnStepTests {
                 "the tap from the failed chapter landed on \(String(describing: reader.shownPosition()))")
     }
 
-    /// TXT pages with its own engine; a tap walks it by position too.
+    /// TXT, laid out through its own adapter; a tap walks it by position too.
     @Test("a tap at a TXT chapter's end turns onto the next chapter's start")
     func txtTapCrossesChapterByPosition() async throws {
         let text = (1...3).map { chapter in
@@ -213,8 +241,7 @@ struct ReaderTapTurnStepTests {
         let nextChapter = try #require(reader.engine.pageIndex(for: .chapterStart(shown.spineIndex + 1)))
 
         reader.state.turn(.forward, showing: nextChapter, animated: true)
-        // By position: the TXT engine finishing its pagination renumbers the pages
-        // while the turn plays.
+        // By position: a chapter finishing its layout renumbers the pages while the turn plays.
         try await reader.waitForTurn(to: .chapterStart(shown.spineIndex + 1))
         #expect(reader.shownPosition() == .chapterStart(shown.spineIndex + 1),
                 "the tap landed on \(String(describing: reader.shownPosition()))")
@@ -230,46 +257,42 @@ private final class TapTurnReader {
     private let coordinator: ReaderSessionCoordinator
     private let host: UIHostingController<TapTurnHost>
     private let window: UIWindow
-    private let directory: URL
 
     private init(state: TapTurnHostState, engine: any PageRenderingProvider, coordinator: ReaderSessionCoordinator,
-                 host: UIHostingController<TapTurnHost>, window: UIWindow, directory: URL) {
+                 host: UIHostingController<TapTurnHost>, window: UIWindow) {
         self.state = state
         self.engine = engine
         self.coordinator = coordinator
         self.host = host
         self.window = window
-        self.directory = directory
     }
 
     static func open(atPage page: Int) async throws -> TapTurnReader {
         try await open { _ in page }
     }
 
-    static func open(builder: TapTurnBuilder = TapTurnBuilder(), preloading chapters: [Int] = [0, 1],
+    static func open(book: TapTurnBook = TapTurnBook(), preloading chapters: [Int] = [0, 1],
                      at openingPage: (any PageRenderingProvider) -> Int?) async throws -> TapTurnReader {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let engine = CoreTextPageEngine(
-            attributedBuilder: builder,
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+        let engine = BrowserLayoutPageEngine(
+            resource: book.resource(), settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
-        return try await open(engine: engine, directory: directory, preloading: chapters, at: openingPage)
+        return try await open(engine: engine, preloading: chapters, at: openingPage)
     }
 
-    /// A TXT book, paged by its own engine.
+    /// A TXT book, laid out through its own adapter.
     static func openTXT(_ text: String, preloading chapters: [Int],
                         at openingPage: (any PageRenderingProvider) -> Int?) async throws -> TapTurnReader {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let engine = TXTPageEngine(
-            text: text, title: "測試",
-            offsetStore: CharOffsetStore(directoryURL: directory),
-            settings: EPUBTestFixtures.renderSettings()
+        let mapped = TXTMappedTextFile(data: Data(text.utf8), encoding: .utf8)
+        let adapter = TXTBrowserLayoutResourceAdapter(chapters: TXTBookChapters(mappedTextFile: mapped,
+            chapterIndexes: TXTChapterParser.parseMappedChapterIndexes(mapped, bookTitle: "測試")))
+        let engine = BrowserLayoutPageEngine(
+            resource: adapter, settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
-        return try await open(engine: engine, directory: directory, preloading: chapters, at: openingPage)
+        adapter.settings = { [weak engine] in engine?.renderSettings }
+        return try await open(engine: engine, preloading: chapters, at: openingPage)
     }
 
-    private static func open(engine: any PageRenderingProvider, directory: URL, preloading chapters: [Int],
+    private static func open(engine: any PageRenderingProvider, preloading chapters: [Int],
                              at openingPage: (any PageRenderingProvider) -> Int?) async throws -> TapTurnReader {
         let bookId = UUID().uuidString
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: bookId)
@@ -298,14 +321,13 @@ private final class TapTurnReader {
         window.rootViewController = host
         window.makeKeyAndVisible()
         let reader = TapTurnReader(state: state, engine: engine, coordinator: coordinator, host: host,
-                                   window: window, directory: directory)
+                                   window: window)
         try await reader.waitUntil { state.externalTarget == nil && reader.shownPage() == page && !reader.isAnimating() }
         return reader
     }
 
     func close() {
         window.isHidden = true
-        try? FileManager.default.removeItem(at: directory)
     }
 
     private var pageViewController: UIPageViewController? {
@@ -445,45 +467,48 @@ private final class TapTurnPositionStore: ReadingPositionStore, @unchecked Senda
     func flush(for bookId: String) async {}
 }
 
-/// Chapters of plain prose, a dozen pages each.
-private actor TapTurnBuilder: AttributedStringBuilding {
-    nonisolated let chapterCount: Int
+/// Chapters of plain prose, a dozen pages or more each, each chapter longer than the one before.
+private struct TapTurnBook {
+    let chapterCount: Int
     /// Chapters that stay 載入中 until the gate opens.
-    nonisolated let loading: (chapters: Set<Int>, gate: ChapterLoadGate)?
-    /// Chapters whose size is unknown until they are fetched, as an online book's are:
-    /// each is estimated at one page until it lays out.
-    nonisolated let unsized: Set<Int>
+    let loading: (chapters: Set<Int>, gate: ChapterLoadGate)?
+    /// A chapter long enough that laying out its pages after the first one takes a while.
+    let longChapter: Int?
 
-    init(chapterCount: Int = 3, loading: (chapter: Int, gate: ChapterLoadGate)? = nil) {
-        self.init(chapterCount: chapterCount, loading: loading.map { ([$0.chapter], $0.gate) }, unsized: [])
+    init(chapterCount: Int = 3, loading: (chapter: Int, gate: ChapterLoadGate)? = nil, longChapter: Int? = nil) {
+        self.init(chapterCount: chapterCount, loading: loading.map { ([$0.chapter], $0.gate) }, longChapter: longChapter)
     }
 
-    init(chapterCount: Int, loading: (chapters: Set<Int>, gate: ChapterLoadGate)?, unsized: Set<Int>) {
+    init(chapterCount: Int, loading: (chapters: Set<Int>, gate: ChapterLoadGate)?, longChapter: Int? = nil) {
         self.chapterCount = chapterCount
         self.loading = loading
-        self.unsized = unsized
+        self.longChapter = longChapter
     }
 
-    /// Sizes are known up front, as an EPUB's are, so a chapter not laid out yet is
-    /// estimated at many pages rather than one — unless it is `unsized`.
-    nonisolated var prefersLazyByteScan: Bool { false }
-    nonisolated func chapterTitle(at index: Int) -> String { "第\(index + 1)章" }
-    func chapterDataSize(at index: Int) -> Int { unsized.contains(index) ? 0 : Self.text(of: index).utf8.count }
-    private nonisolated static func text(of index: Int) -> String {
-        String(repeating: "第\(index + 1)章的正文，風穿過山林，江水映著月光。\n", count: 240)
-    }
-    nonisolated func buildChapter(at index: Int, settings: ReaderRenderSettings,
-                                  themeTextColor: UIColor, themeBackgroundColor: UIColor) async throws -> AttributedChapterBuildResult {
-        if let loading, loading.chapters.contains(index) {
-            await loading.gate.wait()
+    @MainActor
+    func resource() -> MockBrowserLayoutResource {
+        let resource = MockBrowserLayoutResource(chapters: (0..<chapterCount).map { index in
+            MockBrowserLayoutResource.Chapter(
+                title: "第\(index + 1)章", href: "chapter\(index).xhtml",
+                html: Self.html(of: index, paragraphs: index == longChapter ? 4000 : nil), css: []
+            )
+        })
+        if let loading {
+            resource.holdChapterHTMLRead = { index in
+                if loading.chapters.contains(index) { await loading.gate.wait() }
+            }
         }
-        return AttributedChapterBuildResult(attributedString: NSAttributedString(string: Self.text(of: index), attributes: [
-            .font: UIFont.systemFont(ofSize: settings.fontSize), .foregroundColor: themeTextColor,
-        ]), imagePage: nil, pageBackgroundImage: nil, anchorOffsets: [:])
+        return resource
+    }
+
+    private static func html(of index: Int, paragraphs: Int? = nil) -> String {
+        "<html><body>"
+            + String(repeating: "<p>第\(index + 1)章的正文，風穿過山林，江水映著月光。</p>", count: paragraphs ?? 240 + 40 * index)
+            + "</body></html>"
     }
 }
 
-/// Holds a chapter's build until the test lets it finish.
+/// Holds a chapter's content read until the test lets it finish.
 private final class ChapterLoadGate: @unchecked Sendable {
     private let lock = NSLock()
     private var isOpen = false

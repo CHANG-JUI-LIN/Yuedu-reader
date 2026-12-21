@@ -19,7 +19,7 @@ struct HTMLPresentationalHintProductionEPUBTests {
     private static let spineIndex = 5
     private static let contentWidth: CGFloat = 418
 
-    @Test func gm3WidthHintReachesBothProductionPipelines() async throws {
+    @Test func gm3WidthHintReachesTheProductionPipeline() async throws {
         let session = try await PublicationSession.open(
             sourceURL: URL(fileURLWithPath: Self.epubPath)
         )
@@ -65,31 +65,8 @@ struct HTMLPresentationalHintProductionEPUBTests {
         )
         // This fixture authors body margins of 1% on each side. The image's
         // 15% hint resolves against that content box, not the 418pt viewport.
-        // Legacy's separate image pipeline retains its own 62.7pt expectation.
         let expectedBrowserImageSize = Self.contentWidth * (1 - 0.01 - 0.01) * 0.15
         #expect(abs(browserImage.rect.width - expectedBrowserImageSize) < 0.1)
         #expect(abs(browserImage.rect.height - expectedBrowserImageSize) < 0.1)
-
-        let legacyBuilder = EPUBAttributedStringBuilder(
-            session: session,
-            renderSize: CGSize(width: Self.contentWidth, height: 2_200)
-        )
-        let legacyResult = try await legacyBuilder.buildChapter(
-            at: Self.spineIndex,
-            settings: EPUBTestFixtures.renderSettings(
-                fontSize: 17,
-                lineHeightMultiple: 1.4,
-                paragraphSpacing: 6
-            ),
-            themeTextColor: .black,
-            themeBackgroundColor: .white
-        )
-        let legacyImage = try #require(
-            EPUBTestFixtures.imageRunInfos(in: legacyResult.attributedString)
-                .first { $0.info.source == "../Images/gm3.png" }
-        )
-        #expect(legacyImage.info.image?.size == CGSize(width: 800, height: 800))
-        #expect(abs(legacyImage.info.drawWidth - 62.7) < 0.1)
-        #expect(abs(legacyImage.info.drawHeight - 62.7) < 0.1)
     }
 }

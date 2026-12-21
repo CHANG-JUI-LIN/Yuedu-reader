@@ -43,13 +43,18 @@ struct TXTScrollJumpDiagnosticTests {
         let new = TXTChapterParser.parseMappedChapterIndexes(file, bookTitle: "Test")
         let target = try #require(new.first { $0.title == "第1005章 美人面" })
         let mapping = try TXTLocationMigration(file: file, oldIndexes: old, newIndexes: new)
-        let oldBuilder = TXTLazyAttributedStringBuilder(mappedTextFile: file, chapterIndexes: old)
-        let newBuilder = TXTLazyAttributedStringBuilder(mappedTextFile: file, chapterIndexes: new)
+        // Each chapter's legacy string, as the re-split reads a place by (`LegacyTXTText.unsizedString`);
+        // the captured v5 ranges showed 青空文庫 markup as text.
+        let oldChapters = TXTBookChapters(mappedTextFile: file, chapterIndexes: old)
+        let newChapters = TXTBookChapters(mappedTextFile: file, chapterIndexes: new)
         let settings = EPUBTestFixtures.renderSettings()
-        let newText = try await newBuilder.buildChapter(at: target.index, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground).attributedString.string
+        let rules = ReplaceRuleStore.rules(for: "")
+        let newText = try #require(try await LegacyTXTText.unsizedString(
+            target.index, of: newChapters, parsesAozoraMarkup: true, settings: settings, rules: rules))
         var offsets: [Int] = []
         for position in [CoreTextReadingPosition(spineIndex: 0, charOffset: 1648), .chapterStart(1), .chapterStart(2)] {
-            let oldText = try await oldBuilder.buildChapter(at: position.spineIndex, settings: settings, themeTextColor: .label, themeBackgroundColor: .systemBackground).attributedString.string
+            let oldText = try #require(try await LegacyTXTText.unsizedString(
+                position.spineIndex, of: oldChapters, parsesAozoraMarkup: false, settings: settings, rules: rules))
             let mapped = try mapping.map(position, oldRendered: oldText, newRendered: newText)
             #expect(mapped.spineIndex == target.index)
             offsets.append(mapped.charOffset)

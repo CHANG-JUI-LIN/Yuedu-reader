@@ -107,33 +107,6 @@ extension StablePositionResolving {
     func charOffset(forSpine spineIndex: Int, fragment: String) -> Int? { nil }
 }
 
-/// The legacy engines' chapter layouts (`CoreTextPageEngine`, `TXTPageEngine`): their page space.
-@MainActor
-protocol LegacyChapterLayouts: AnyObject {
-    var layouts: [Int: CoreTextPaginator.ChapterLayout] { get }
-}
-
-extension StablePositionResolving where Self: LegacyChapterLayouts {
-    /// Default for the engines whose page space IS `layouts`.
-    func chapterPagination(forSpine spineIndex: Int, charOffset: Int) -> ChapterPagination? {
-        guard let layout = layouts[spineIndex], !layout.pageRanges.isEmpty else { return nil }
-        return ChapterPagination(
-            localPageIndex: layout.pageIndex(for: layout.displayOffset(forSource: charOffset)),
-            displayPageCount: layout.displayPageCount
-        )
-    }
-
-    /// The chapter's own text: with 整章翻譯 on, the text without its translations, since
-    /// that is the space `charOffset` counts in.
-    func chapterText(forSpine spineIndex: Int) -> String? {
-        layouts[spineIndex]?.sourceText
-    }
-
-    func chapterAnchorOffsets(forSpine spineIndex: Int) -> [String: Int]? {
-        layouts[spineIndex]?.anchorOffsets
-    }
-}
-
 extension PagePositionWalking where Self: StablePositionResolving & LayoutLifecycle {
     /// Index-derived fallback for engines whose page space is not driven by
     /// `ChapterLayout.pageRanges` — today the fixed-layout engine, which never

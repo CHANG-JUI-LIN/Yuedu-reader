@@ -19,21 +19,19 @@ struct ReaderOpeningTargetReplayTests {
     @Test("a chapter laid out after the reader turned leaves them on the page they turned to",
           arguments: [PageTurnStyle.none, .slide, .ripple])
     func chapterLandingAfterTurnKeepsTurnedPage(style: PageTurnStyle) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = CoreTextPageEngine(
-            attributedBuilder: OpeningTargetBuilder(chapterCount: 4),
-            renderSettings: EPUBTestFixtures.renderSettings(),
-            offsetStore: CharOffsetStore(directoryURL: directory)
+        let engine = BrowserLayoutPageEngine(
+            resource: Self.openingTargetResource(chapterCount: 4),
+            settings: EPUBTestFixtures.renderSettings(), mode: .browserAuto
         )
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         // Reopening: the saved chapter's text is cached, so it is laid out before the reader
         // shows and the opening position lands on a real page, not a 載入中 one.
         _ = await engine.preloadChapter(at: 2)
-        let chapter = try #require(engine.layouts[2])
-        try #require(chapter.pageRanges.count > 3)
-        let opening = CoreTextReadingPosition(spineIndex: 2, charOffset: Int(chapter.pageRanges[1].location))
-        let turnedTo = CoreTextReadingPosition(spineIndex: 2, charOffset: Int(chapter.pageRanges[2].location))
+        let chapterStart = try #require(engine.pageIndex(for: .chapterStart(2)))
+        let chapterEnd = try #require(engine.lastPageIndex(ofChapter: 2))
+        try #require(chapterEnd - chapterStart >= 3)
+        let opening = try #require(engine.readingPosition(forPage: chapterStart + 1))
+        let turnedTo = try #require(engine.readingPosition(forPage: chapterStart + 2))
         engine.updateReadingPosition(opening)
         let openingPage = try #require(engine.pageIndex(for: opening))
 
@@ -84,6 +82,18 @@ struct ReaderOpeningTargetReplayTests {
 
         #expect(shownPosition() == turnedTo,
                 "the reader was taken back to \(String(describing: shownPosition())) after turning to \(turnedTo)")
+    }
+
+    /// Online chapters: several pages each, laid out one at a time as they arrive.
+    private static func openingTargetResource(chapterCount: Int) -> MockBrowserLayoutResource {
+        MockBrowserLayoutResource(chapters: (0..<chapterCount).map { index in
+            let paragraph = "<p>第\(index + 1)章的正文，風穿過山林，江水映著月光。</p>"
+            return MockBrowserLayoutResource.Chapter(
+                title: "第\(index + 1)章", href: "chapter\(index).xhtml",
+                html: "<html><body>" + String(repeating: paragraph, count: 120) + "</body></html>",
+                css: []
+            )
+        })
     }
 
     private func drainMainQueue() async {
@@ -141,22 +151,6 @@ private struct OpeningPagedHost: View {
             currentPage: $state.page,
             onPageChanged: { _, _ in }, onTapZone: { _ in }
         )
-    }
-}
-
-/// Online chapters: several pages each, laid out one at a time as they arrive.
-private actor OpeningTargetBuilder: AttributedStringBuilding {
-    nonisolated let chapterCount: Int
-    init(chapterCount: Int) { self.chapterCount = chapterCount }
-    nonisolated var prefersLazyByteScan: Bool { true }
-    nonisolated func chapterTitle(at index: Int) -> String { "第\(index + 1)章" }
-    func chapterDataSize(at index: Int) -> Int { 0 }
-    nonisolated func buildChapter(at index: Int, settings: ReaderRenderSettings,
-                                  themeTextColor: UIColor, themeBackgroundColor: UIColor) async throws -> AttributedChapterBuildResult {
-        let text = String(repeating: "第\(index + 1)章的正文，風穿過山林，江水映著月光。\n", count: 120)
-        return AttributedChapterBuildResult(attributedString: NSAttributedString(string: text, attributes: [
-            .font: UIFont.systemFont(ofSize: settings.fontSize), .foregroundColor: themeTextColor,
-        ]), imagePage: nil, pageBackgroundImage: nil, anchorOffsets: [:])
     }
 }
 

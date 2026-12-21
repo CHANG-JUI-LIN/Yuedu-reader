@@ -31,39 +31,50 @@ struct OnlineInlineVideoTests {
         )
     }
 
-    private static func videoAttachment(in attributed: NSAttributedString) -> EPUBMediaAttachment? {
-        var found: EPUBMediaAttachment?
-        attributed.enumerateAttribute(
-            HTMLAttributedStringBuilder.mediaAttachmentAttribute,
-            in: NSRange(location: 0, length: attributed.length)
-        ) { value, _, stop in
-            if let media = value as? EPUBMediaAttachment, media.kind == .video {
-                found = media
-                stop.pointee = true
-            }
+    /// The media of the chapter `html` as the browser engine lays it out: through the fetcher's
+    /// sanitizer, the online adapter (which carries the source's headers and the chapter's
+    /// `Referer`) and the engine, in document order.
+    private static func media(
+        _ html: String, title: String = "第1章", sourceHref: String = "https://book.example/chapter/1",
+        imageHeaders: [String: String] = [:]
+    ) async throws -> [EPUBMediaAttachment] {
+        let normalized = await ChapterFetcher.shared.buildRenderableNormalizedHTML(
+            title: title, plainTextContent: "", rawHTMLContent: html
+        )
+        let payload = ChapterContentPayload(
+            index: 0, title: title, plainText: "", body: .html(normalized), sourceHref: sourceHref
+        )
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: InlineVideoStubProvider(payload: payload), imageHeaders: imageHeaders, rules: { _ in [] }
+        )
+        let engine = BrowserLayoutPageEngine(resource: adapter, settings: settings(), mode: .browserAuto)
+        adapter.settings = { [weak engine] in engine?.renderSettings }
+        defer { engine.cancelPendingWork() }
+        await engine.start(renderSize: CGSize(width: 400, height: 800), bookId: UUID().uuidString)
+        let layout = try #require(engine.testLayout(for: 0))
+        return layout.mediaAttachments.sorted { $0.key < $1.key }.map(\.value)
+    }
+
+    private static func video(in media: [EPUBMediaAttachment]) -> EPUBMediaAttachment? {
+        media.first { $0.kind == .video }
+    }
+
+    /// The live page a frame's card loads when tapped (`InlineLiveContent(media:)`).
+    private static func webEmbed(in media: [EPUBMediaAttachment]) -> ReaderWebEmbed? {
+        for item in media where item.kind == .webPage {
+            if case .web(let embed)? = InlineLiveContent(media: item) { return embed }
         }
-        return found
+        return nil
     }
 
     @Test("the egg video reaches the reader with its URL, its Referer and the source's headers")
     func eggVideoEndToEnd() async throws {
-        let title = "彩蛋：视频：鄙视链顶端的白真真"
-        let normalized = await ChapterFetcher.shared.buildRenderableNormalizedHTML(
-            title: title, plainTextContent: "", rawHTMLContent: Self.eggHTML
-        )
-        #expect(normalized.contains("<video"))
-
-        let payload = ChapterContentPayload(
-            index: 0, title: title, plainText: "", body: .html(normalized),
-            sourceHref: "https://qdgo.qimo.host/content"
-        )
-        let built = try await OnlineProviderAttributedStringBuilder(
-            provider: InlineVideoStubProvider(payload: payload),
-            renderSize: CGSize(width: 400, height: 800),
+        let laidOut = try await Self.media(
+            Self.eggHTML, title: "彩蛋：视频：鄙视链顶端的白真真", sourceHref: "https://qdgo.qimo.host/content",
             imageHeaders: ["User-Agent": "SourceUA/1.0", "Referer": "https://source.example/"]
-        ).buildChapter(at: 0, settings: Self.settings(), themeTextColor: .black, themeBackgroundColor: .white)
+        )
 
-        let media = try #require(Self.videoAttachment(in: built.attributedString))
+        let media = try #require(Self.video(in: laidOut))
         let request = try await EPUBMediaURLResolver.playableRequest(for: media)
         #expect(request.url.absoluteString == Self.videoURL)
         // The video's own option beats the source-wide Referer; the source's UA still rides along.
@@ -75,66 +86,28 @@ struct OnlineInlineVideoTests {
         #expect(poster.headers["Referer"] == "https://m.qidian.com/")
     }
 
-    private static func build(_ html: String) async throws -> NSAttributedString {
-        let normalized = await ChapterFetcher.shared.buildRenderableNormalizedHTML(
-            title: "第1章", plainTextContent: "", rawHTMLContent: html
-        )
-        let payload = ChapterContentPayload(
-            index: 0, title: "第1章", plainText: "", body: .html(normalized),
-            sourceHref: "https://book.example/chapter/1"
-        )
-        return try await OnlineProviderAttributedStringBuilder(
-            provider: InlineVideoStubProvider(payload: payload),
-            renderSize: CGSize(width: 400, height: 800)
-        ).buildChapter(at: 0, settings: Self.settings(), themeTextColor: .black, themeBackgroundColor: .white)
-            .attributedString
-    }
-
-    private static func webEmbed(in attributed: NSAttributedString) -> ReaderWebEmbed? {
-        var found: ReaderWebEmbed?
-        attributed.enumerateAttribute(
-            HTMLAttributedStringBuilder.webEmbedAttribute,
-            in: NSRange(location: 0, length: attributed.length)
-        ) { value, _, stop in
-            if let embed = value as? ReaderWebEmbed { found = embed; stop.pointee = true }
-        }
-        return found
-    }
-
     @Test("an iframe pointing at a video file is a video and plays inline")
     func iframeVideoFileIsVideo() async throws {
-        let built = try await Self.build(
+        let laidOut = try await Self.media(
             #"<p>前文</p><iframe src="https://cdn.example/clip.mp4" title="片段"></iframe><p>後文</p>"#
         )
-        let media = try #require(Self.videoAttachment(in: built))
-        #expect(media.sourceHref == "https://cdn.example/clip.mp4")
-        #expect(Self.webEmbed(in: built) == nil)
+        let media = try #require(Self.video(in: laidOut))
+        #expect(OnlineImageRequestOptions.decode(media.sourceHref).src == "https://cdn.example/clip.mp4")
+        #expect(Self.webEmbed(in: laidOut) == nil)
     }
 
     @Test("an iframe page becomes a tap-to-load embed carrying the chapter as Referer")
     func iframePageIsWebEmbed() async throws {
-        let built = try await Self.build(
+        let laidOut = try await Self.media(
             #"<p>前文</p><iframe src="https://player.example/embed/42" width="640" height="360" title="預告片"></iframe><p>後文</p>"#
         )
-        let embed = try #require(Self.webEmbed(in: built))
-        #expect(embed.src == "https://player.example/embed/42")
+        let embed = try #require(Self.webEmbed(in: laidOut))
+        let request = OnlineImageRequestOptions.decode(embed.src)
+        #expect(request.src == "https://player.example/embed/42")
+        #expect(request.headers["Referer"] == "https://book.example/chapter/1")
         #expect(embed.title == "預告片")
-        #expect(embed.referer == "https://book.example/chapter/1")
-        #expect(abs((embed.aspectRatio ?? 0) - 360.0 / 640.0) < 0.001)
-        #expect(Self.videoAttachment(in: built) == nil)
-
-        // The paginator hands the embed to the page as part of the drawn card's attachment.
-        let layout = await CoreTextPaginator().paginate(
-            spineIndex: 0, attrStr: LayoutShared(built).wrappedValue, renderSize: CGSize(width: 400, height: 800),
-            fontSize: 18, contentInsets: UIEdgeInsets(top: 40, left: 20, bottom: 40, right: 20)
-        )
-        let attachments = layout.inlineAttachments.values.flatMap { $0 } + layout.blockAttachments.values.flatMap { $0 }
-        let card = try #require(attachments.first { $0.webEmbed != nil })
-        guard case .web(let live)? = InlineLiveContent(card) else {
-            Issue.record("card is not live web content")
-            return
-        }
-        #expect(live.src == embed.src)
+        #expect(embed.host == "player.example")
+        #expect(Self.video(in: laidOut) == nil)
     }
 
     @Test("a page the source built loads in place, as the address its Referer option names")
@@ -143,13 +116,12 @@ struct OnlineInlineVideoTests {
         // base64 in the src, and the Referer the page's video request needs.
         let page = #"<!DOCTYPE html><html><body><video src="https://v.tingbook.com/v.mp4?a=1&amp;b=2"></video><script>var D=[{"t":"怎么没人","c":""}];</script></body></html>"#
         let base64 = Data(page.utf8).base64EncodedString()
-        let built = try await Self.build(
+        let laidOut = try await Self.media(
             #"<p>前文</p><iframe title="彩蛋视频" width="720" height="1280" src="data:text/html;base64,"#
                 + base64 + #",{"headers":{"Referer":"https://m.qidian.com/"}}"></iframe><p>後文</p>"#
         )
-        let embed = try #require(Self.webEmbed(in: built))
+        let embed = try #require(Self.webEmbed(in: laidOut))
         #expect(embed.title == "彩蛋视频")
-        #expect(abs((embed.aspectRatio ?? 0) - 1280.0 / 720.0) < 0.001)
         let inline = try #require(embed.inlinePage)
         #expect(inline.html == page)
         #expect(inline.baseURL?.absoluteString == "https://m.qidian.com/")
@@ -192,17 +164,17 @@ struct OnlineInlineVideoTests {
 
     @Test("a 1×1 tracking iframe does not become a card")
     func trackingIframeIsNotACard() async throws {
-        let built = try await Self.build(
+        let laidOut = try await Self.media(
             #"<p>前文</p><iframe src="https://track.example/pixel" width="1" height="1"></iframe><p>後文</p>"#
         )
-        #expect(Self.webEmbed(in: built) == nil)
+        #expect(Self.webEmbed(in: laidOut) == nil)
     }
 
     @Test("a relative iframe is not loaded into a web view")
     func relativeIframeStaysAsItWas() async throws {
-        let built = try await Self.build(#"<p>前文</p><iframe src="../inner.html">替代文字</iframe>"#)
-        #expect(Self.webEmbed(in: built) == nil)
-        #expect(Self.videoAttachment(in: built) == nil)
+        let laidOut = try await Self.media(#"<p>前文</p><iframe src="../inner.html">替代文字</iframe>"#)
+        #expect(Self.webEmbed(in: laidOut) == nil)
+        #expect(Self.video(in: laidOut) == nil)
     }
 
     @Test("a cover whose js opens a browser page is a tap, not an image to preview")
