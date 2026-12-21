@@ -32,6 +32,19 @@ final class EPUBBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
     }
 
     var chapterCount: Int { session.chapters.count }
+    var progressBasis: BookReadingProgress.Basis { .chapterSizes }
+    /// The chapter's entry in the archive, uncompressed; the sizes the book's spine cache kept
+    /// where it has them.
+    func chapterDataSize(at index: Int) async -> Int {
+        if let cached = session.cachedChapterByteSizes, cached.indices.contains(index) { return cached[index] }
+        do {
+            return try await session.chapterDataSize(at: index)
+        } catch {
+            // Progress counts the chapter as empty; its pages still lay out.
+            AppLogger.error("Chapter size could not be read for progress", error: error, context: ["spine": index])
+            return 0
+        }
+    }
 
     /// Debug aid: how many CSS entries the manifest reading order declares.
     func manifestCSSCount() -> Int {

@@ -40,6 +40,11 @@ final class MarkdownBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding
 
     var preparesChapterText: Bool { true }
     var chapterCount: Int { sections.count }
+    var progressBasis: BookReadingProgress.Basis { .chapterSizes }
+    /// The section's Markdown body in UTF-8 bytes.
+    func chapterDataSize(at index: Int) async -> Int {
+        sections.indices.contains(index) ? sections[index].body.lengthOfBytes(using: .utf8) : 0
+    }
 
     func chapterTitle(at index: Int) -> String {
         sections.indices.contains(index) ? sections[index].title : ""

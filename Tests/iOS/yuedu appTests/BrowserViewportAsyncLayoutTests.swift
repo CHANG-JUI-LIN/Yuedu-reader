@@ -27,10 +27,7 @@ struct BrowserViewportAsyncLayoutTests {
         let settings = EPUBTestFixtures.renderSettings()
         let chapters = [MockBrowserLayoutResource.Chapter(title: "Async", href: "0.xhtml", html: Self.html, css: [])]
         let builder = MockAttributedStringBuilder(texts: [Self.html])
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters),
-            delegate: delegate, settings: settings, mode: .browserAuto)
+        let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         let size = scene.coordinateSpace.bounds.size
         await browser.start(renderSize: size, bookId: "async-layout-\(UUID().uuidString)")

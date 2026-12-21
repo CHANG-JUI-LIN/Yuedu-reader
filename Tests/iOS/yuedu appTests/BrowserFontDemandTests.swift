@@ -81,11 +81,7 @@ struct BrowserFontDemandTests {
             css: ["p { font-family: Unused }"])])
         var settings = EPUBTestFixtures.renderSettings()
         settings.translation = ReaderTranslationPresentation(mode: .bilingual)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let delegate = CoreTextPageEngine(attributedBuilder: MockAttributedStringBuilder(texts: ["Text"]),
-            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: directory))
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings,
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings,
             mode: .browserAuto, showDebugOverlay: false)
         defer { engine.cancelPendingWork() }
         if scroll {
@@ -94,7 +90,6 @@ struct BrowserFontDemandTests {
             #expect(result != nil)
         } else {
             await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
-            #expect(delegate.layouts[0] == nil)
             #expect(engine.choice(for: 0)?.isBrowser == true)
         }
         #expect(!resource.preparedFontRequests.isEmpty)
@@ -107,9 +102,7 @@ struct BrowserFontDemandTests {
         var settings = EPUBTestFixtures.renderSettings()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let delegate = CoreTextPageEngine(attributedBuilder: MockAttributedStringBuilder(texts: ["Text"]),
-            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: directory))
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings,
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings,
             mode: .browserAuto, showDebugOverlay: false)
         defer { engine.cancelPendingWork() }
         for bold in [false, true, false] {

@@ -301,16 +301,8 @@ private struct BrowserLayoutRubyEngineFixture {
             footerHeight: 24,
             contentInsets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         )
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ruby-\(UUID().uuidString)")
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["ruby"]),
-            renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: directory)
-        )
         let engine = BrowserLayoutPageEngine(
             resource: resource,
-            delegate: delegate,
             settings: settings,
             mode: .browserForced
         )

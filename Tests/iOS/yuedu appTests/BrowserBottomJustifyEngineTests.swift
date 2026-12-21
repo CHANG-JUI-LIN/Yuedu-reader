@@ -26,14 +26,7 @@ struct BrowserBottomJustifyEngineTests {
         let resource = MockBrowserLayoutResource(chapters: [
             .init(title: "c", href: "c.xhtml", html: html, css: [])
         ])
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-            .appendingPathComponent("bj-\(UUID().uuidString)"))
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["c"]),
-            renderSettings: settings, offsetStore: store
-        )
-        // `.browserAuto` explicitly: the default `.legacy` would route through the delegate.
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await engine.start(renderSize: Self.renderSize, bookId: "bj")
         return try #require(engine.testLayout(for: 0)).pages
     }

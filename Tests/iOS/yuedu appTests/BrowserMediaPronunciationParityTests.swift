@@ -84,17 +84,9 @@ struct BrowserMediaPronunciationParityTests {
             .init(title: "Media", href: "chapter.xhtml", html: "<body><p>😀<ruby>漢字<rt>かんじ</rt></ruby></p><video src='movie.mp4'></video></body>", css: [])
         ])
         let settings = EPUBTestFixtures.renderSettings()
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        let delegate = CoreTextPageEngine(attributedBuilder: MockAttributedStringBuilder(texts: ["legacy"]), renderSettings: settings, offsetStore: store)
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto, showDebugOverlay: false)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto, showDebugOverlay: false)
         await engine.start(renderSize: CGSize(width: 320, height: 640), bookId: "media-parity")
         #expect(engine.choice(for: 0)?.isBrowser == true)
-        // The delegate no longer lays out chapter zero at startup (ba09b8f7), so
-        // lay it out the way a fallback would: browser metadata must remain the
-        // narration owner even while this legacy entry exists.
-        #expect(engine.layouts[0] == nil)
-        await delegate.preloadChapter(at: 0)
-        #expect(engine.layouts[0] != nil)
         let provider: any PageRenderingProvider = engine
         let text = try #require(provider.chapterText(forSpine: 0))
         #expect(provider.chapterPronunciationHints(forSpine: 0) == [

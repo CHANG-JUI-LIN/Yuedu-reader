@@ -192,13 +192,7 @@ struct LegacyOnlineTextTests {
         let adapter = OnlineBrowserLayoutResourceAdapter(provider: OneChapter(title: Self.title, html: html),
                                                          rules: { _ in rules })
         let additions = BrowserChapterAdditions(base: adapter, source: nil)
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["Legacy must not build this"]),
-            renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("legacy-online-text-\(UUID().uuidString)"))
-        )
-        let engine = BrowserLayoutPageEngine(resource: additions, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: additions, settings: settings, mode: .browserAuto)
         additions.settings = { [weak engine] in engine?.renderSettings }
         adapter.settings = { [weak engine] in engine?.renderSettings }
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)

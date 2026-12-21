@@ -71,6 +71,13 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     /// (a 段評 bubble, a review card): a theme change lays the chapter out again, where other
     /// pictures keep the colours they were drawn in.
     func drawsInThemeColors(forChapter index: Int) -> Bool
+    /// How the book's reading progress is counted (`BookReadingProgress`). No default: a
+    /// resource that wraps another passes its answer on, or the progress of a book counted by
+    /// chapter would be counted by sizes it never reads.
+    var progressBasis: BookReadingProgress.Basis { get }
+    /// A chapter's source size in bytes: the unit progress counts in for a book counted by size
+    /// (`BookReadingProgress.Basis.chapterSizes`), read for every chapter once counting starts.
+    func chapterDataSize(at index: Int) async -> Int
 }
 
 extension BrowserLayoutResourceProviding {

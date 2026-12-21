@@ -108,11 +108,7 @@ struct BrowserExternalEmbedTests {
         )])
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["x"]),
-            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: folder)
-        )
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await engine.start(renderSize: size, bookId: "browser-embed-theme")
         #expect(engine.choice(for: 0)?.isBrowser == true)
         #expect(engine.spokenText(forPage: 0).contains("x squared"))
@@ -139,11 +135,7 @@ struct BrowserExternalEmbedTests {
         )])
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["Area"]),
-            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: folder)
-        )
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         defer { engine.cancelPendingWork() }
         await engine.start(renderSize: size, bookId: "browser-embed-scroll")
         #expect(engine.choice(for: 0)?.isBrowser == true)

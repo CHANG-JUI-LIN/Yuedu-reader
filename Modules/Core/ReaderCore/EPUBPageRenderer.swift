@@ -562,9 +562,6 @@ final class EPUBPageRenderer: ObservableObject {
             return
         }
 
-        let progressDir = StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier)
-        let store = CharOffsetStore(directoryURL: progressDir)
-
         self.onlineBuilder = nil
         self.legacyTextSource = nil
         let builder = EPUBAttributedStringBuilder(
@@ -578,25 +575,16 @@ final class EPUBPageRenderer: ObservableObject {
         self.epubBuilder = builder
         self.contentBuilder = builder
         self.textSource = EPUBChapterTextSource(session: session)
-        let newEngine = CoreTextPageEngine(
-            attributedBuilder: builder,
-            renderSettings: settings,
-            chapterDocumentStore: chapterDocumentStore,
-            offsetStore: store
-        )
         self.scrollEngine = CoreTextScrollEngine(
             builder: builder,
             renderSettings: settings,
             chapterDocumentStore: chapterDocumentStore
         )
 
-        newEngine.applyThemeChange(textColor: settings.textColor, backgroundColor: settings.backgroundColor)
         let bookResource: any BrowserLayoutResourceProviding = resolved?.resource ?? EPUBBrowserLayoutResourceAdapter(session: session)
         let additions = BrowserChapterAdditions(base: bookResource, source: decorationSource)
         browserAdditions = additions
-        let browserEngine = BrowserLayoutPageEngine(
-            resource: additions, delegate: newEngine, settings: settings, mode: .browserAuto
-        )
+        let browserEngine = BrowserLayoutPageEngine(resource: additions, settings: settings, mode: .browserAuto)
         additions.settings = { [weak browserEngine] in browserEngine?.renderSettings }
         browserEngine.writingModes = resolved?.modes
         browserEngine.translationSource = translationSource
@@ -620,24 +608,17 @@ final class EPUBPageRenderer: ObservableObject {
 
     /// `spine`'s picture characters as this book's browser engine would read the chapter, for a
     /// reading position saved before 0.11 that must move before the reader restores it. Asks an
-    /// engine of its own, which lays out and publishes nothing; nil for a chapter the legacy
-    /// engine renders.
+    /// engine of its own, which lays out and publishes nothing; nil for a fixed-layout book or a
+    /// chapter that cannot be laid out.
     func savedPositionPictures(
-        publicationSession session: PublicationSession, bookIdentifier: String, renderSize: CGSize,
+        publicationSession session: PublicationSession, renderSize: CGSize,
         settings: ReaderRenderSettings, spine: Int
     ) async -> BrowserPictureOffsets? {
         guard session.layoutMode != .prePaginated, renderSize.width > 0, renderSize.height > 0 else { return nil }
-        let builder = EPUBAttributedStringBuilder(session: session, renderSize: renderSize)
-        // The same offset store `load` opens for this book; this engine never writes to it.
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: builder, renderSettings: settings,
-            chapterDocumentStore: ChapterDocumentStore(builder: builder),
-            offsetStore: CharOffsetStore(directoryURL: StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier))
-        )
         let resolved = writingModes?.session === session ? writingModes : nil
         let engine = BrowserLayoutPageEngine(
             resource: resolved?.resource ?? EPUBBrowserLayoutResourceAdapter(session: session),
-            delegate: delegate, settings: settings, mode: .browserAuto
+            settings: settings, mode: .browserAuto
         )
         engine.writingModes = resolved?.modes
         return await engine.pictureOffsets(forSpine: spine, renderSize: renderSize)
@@ -787,16 +768,10 @@ final class EPUBPageRenderer: ObservableObject {
         writingModes = nil
         bookDirection = nil
         scrollSegmentMode = nil
-        let store = CharOffsetStore(directoryURL: StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier))
         let chapterDocumentStore = ChapterDocumentStore(builder: builder)
         chapterDocumentStore.translationSource = translationSource
         chapterDocumentStore.decorationSource = decorationSource
         self.chapterDocumentStore = chapterDocumentStore
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: builder, renderSettings: settings,
-            chapterDocumentStore: chapterDocumentStore, offsetStore: store
-        )
-        delegate.applyThemeChange(textColor: settings.textColor, backgroundColor: settings.backgroundColor)
         self.epubBuilder = nil
         self.onlineBuilder = nil
         self.contentBuilder = builder
@@ -808,9 +783,7 @@ final class EPUBPageRenderer: ObservableObject {
         legacyTextSource = resource
         let additions = BrowserChapterAdditions(base: resource, source: decorationSource)
         browserAdditions = additions
-        let browserEngine = BrowserLayoutPageEngine(
-            resource: additions, delegate: delegate, settings: settings, mode: .browserAuto
-        )
+        let browserEngine = BrowserLayoutPageEngine(resource: additions, settings: settings, mode: .browserAuto)
         additions.settings = { [weak browserEngine] in browserEngine?.renderSettings }
         bindSettings(browserEngine)
         browserEngine.translationSource = translationSource
@@ -854,17 +827,14 @@ final class EPUBPageRenderer: ObservableObject {
         writingModes = nil
         bookDirection = nil
         scrollSegmentMode = nil
-        let progressDir = StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier)
-        let store = CharOffsetStore(directoryURL: progressDir)
         let resourceAdapter = UniversalBookResourceAdapter(
             contentProvider: contentProvider,
             chapterSourceHrefs: chapterSourceHrefs,
             customScheme: customScheme
         )
         let effectiveSizeForBuilder = renderSize.width > 0 ? renderSize : lastViewportSize
-        // The CoreText engine the browser engine is made with, as an EPUB's: it lays out no
-        // chapter (every one is the browser engine's), and the scroll engine is made on its
-        // builder.
+        // The scroll engine is made on the legacy builder; it lays out no chapter (every one is
+        // the browser engine's).
         let onlineBuilder = OnlineProviderAttributedStringBuilder(
             provider: contentProvider,
             renderSize: effectiveSizeForBuilder,
@@ -878,13 +848,6 @@ final class EPUBPageRenderer: ObservableObject {
         chapterDocumentStore.translationSource = translationSource
         chapterDocumentStore.decorationSource = decorationSource
         self.chapterDocumentStore = chapterDocumentStore
-        let newEngine = CoreTextPageEngine(
-            attributedBuilder: onlineBuilder,
-            renderSettings: settings,
-            chapterDocumentStore: chapterDocumentStore,
-            offsetStore: store
-        )
-        newEngine.applyThemeChange(textColor: settings.textColor, backgroundColor: settings.backgroundColor)
         self.onlineBuilder = onlineBuilder
         self.contentBuilder = onlineBuilder
         self.textSource = OnlineChapterTextSource(provider: contentProvider)
@@ -901,9 +864,7 @@ final class EPUBPageRenderer: ObservableObject {
         legacyTextSource = adapter
         let additions = BrowserChapterAdditions(base: adapter, source: decorationSource)
         browserAdditions = additions
-        let browserEngine = BrowserLayoutPageEngine(
-            resource: additions, delegate: newEngine, settings: settings, mode: .browserAuto
-        )
+        let browserEngine = BrowserLayoutPageEngine(resource: additions, settings: settings, mode: .browserAuto)
         additions.settings = { [weak browserEngine] in browserEngine?.renderSettings }
         adapter.settings = { [weak browserEngine] in browserEngine?.renderSettings }
         browserEngine.translationSource = translationSource
@@ -946,67 +907,51 @@ final class EPUBPageRenderer: ObservableObject {
     /// and keeps nothing; nil for a chapter not downloaded or a string that cannot be rebuilt
     /// (logged).
     func legacyOnlineChapter(
-        contentProvider: any BookContentProvider, chapterSourceHrefs: [String?], bookIdentifier: String,
+        contentProvider: any BookContentProvider, chapterSourceHrefs: [String?],
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
     ) async -> (legacy: LegacyText, engineText: String)? {
         guard renderSize.width > 0, renderSize.height > 0 else { return nil }
-        let builder = OnlineProviderAttributedStringBuilder(
-            provider: contentProvider, renderSize: renderSize,
-            resourceProvider: UniversalBookResourceAdapter(contentProvider: contentProvider,
-                                                          chapterSourceHrefs: chapterSourceHrefs),
-            chapterSourceHrefs: chapterSourceHrefs
-        )
         // Its own adapter, without a module's comments: they own no character of the chapter in
         // either engine (`OnlineBrowserLayoutResourceAdapter.legacyText`).
         let adapter = OnlineBrowserLayoutResourceAdapter(provider: contentProvider, chapterSourceHrefs: chapterSourceHrefs)
         return await legacyChapterApart(
-            builder: builder, resource: adapter, rebuilder: adapter, bookIdentifier: bookIdentifier,
-            renderSize: renderSize, settings: settings, spine: spine
+            resource: adapter, rebuilder: adapter, renderSize: renderSize, settings: settings, spine: spine
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
     }
 
     /// TXT chapter `spine` of `chapters` as an engine of its own lays it out, as
     /// `legacyOnlineChapter` does an online chapter.
     func legacyTXTChapter(
-        chapters: TXTBookChapters, bookIdentifier: String,
+        chapters: TXTBookChapters,
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
     ) async -> (legacy: LegacyText, engineText: String)? {
         guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         let adapter = TXTBrowserLayoutResourceAdapter(chapters: chapters)
         return await legacyChapterApart(
-            builder: TXTLazyAttributedStringBuilder(chapters: chapters), resource: adapter, rebuilder: adapter,
-            bookIdentifier: bookIdentifier, renderSize: renderSize, settings: settings, spine: spine
+            resource: adapter, rebuilder: adapter, renderSize: renderSize, settings: settings, spine: spine
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
     }
 
     /// Markdown section `spine` of `builder`'s book as an engine of its own lays it out, as
     /// `legacyOnlineChapter` does an online chapter.
     func legacyMarkdownChapter(
-        builder: MarkdownAttributedStringBuilder, bookIdentifier: String,
+        builder: MarkdownAttributedStringBuilder,
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
     ) async -> (legacy: LegacyText, engineText: String)? {
         guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         let adapter = MarkdownBrowserLayoutResourceAdapter(sections: builder.sections)
         return await legacyChapterApart(
-            builder: builder, resource: adapter, rebuilder: adapter, bookIdentifier: bookIdentifier,
-            renderSize: renderSize, settings: settings, spine: spine
+            resource: adapter, rebuilder: adapter, renderSize: renderSize, settings: settings, spine: spine
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
     }
 
     /// Chapter `spine` laid out by a browser engine of its own on `resource`, and the legacy
     /// string `rebuilder` makes over it. Lays out, publishes and keeps nothing.
     private func legacyChapterApart(
-        builder: any AttributedStringBuilding, resource: any BrowserLayoutResourceProviding,
-        rebuilder: any LegacyTextRebuilding, bookIdentifier: String, renderSize: CGSize,
+        resource: any BrowserLayoutResourceProviding, rebuilder: any LegacyTextRebuilding, renderSize: CGSize,
         settings: ReaderRenderSettings, spine: Int, bindSettings: (BrowserLayoutPageEngine) -> Void
     ) async -> (legacy: LegacyText, engineText: String)? {
-        // The same offset store the reader opens for this book; this engine never writes to it.
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: builder, renderSettings: settings,
-            chapterDocumentStore: ChapterDocumentStore(builder: builder),
-            offsetStore: CharOffsetStore(directoryURL: StorageLocations.epubCharOffsets.appendingPathComponent(bookIdentifier))
-        )
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         bindSettings(engine)
         defer { engine.cancelPendingWork() }
         guard let source = await engine.chapterSource(forSpine: spine, renderSize: renderSize) else { return nil }

@@ -114,10 +114,7 @@ struct ContinuousScrollPerformanceTests {
                 html: "<body>" + String(repeating: "<p>Chapter \(i) continuous scrolling contents 測試文字。</p>", count: 60) + "</body>", css: [])
         }
         let builder = MockAttributedStringBuilder(texts: chapters.map(\.html))
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters),
-            delegate: delegate, settings: settings, mode: .browserAuto)
+        let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
         engine.browserAutoEngine = browser
         let size = scene.coordinateSpace.bounds.size

@@ -123,11 +123,7 @@ struct TextConversionTests {
         )])
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["学习国语"]),
-            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: folder)
-        )
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await engine.start(renderSize: CGSize(width: 240, height: 500), bookId: "browser-text-conversion")
         #expect(engine.choice(for: 0)?.isBrowser == true)
         let text = try #require(engine.chapterText(forSpine: 0))
@@ -152,11 +148,7 @@ struct TextConversionTests {
         )])
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["学习国语"]),
-            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: folder)
-        )
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         let size = CGSize(width: 240, height: 500)
         await engine.start(renderSize: size, bookId: "browser-text-conversion-change")
         #expect(try #require(engine.chapterText(forSpine: 0)).contains("学习国语"))

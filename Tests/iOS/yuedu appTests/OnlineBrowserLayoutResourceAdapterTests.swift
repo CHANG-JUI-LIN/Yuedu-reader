@@ -57,13 +57,7 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         comments: (any ReaderChapterDecorationSource)? = nil
     ) async -> BrowserLayoutPageEngine {
         let additions = BrowserChapterAdditions(base: adapter, source: comments)
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["Legacy must not build this"]),
-            renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("online-adapter-\(UUID().uuidString)"))
-        )
-        let engine = BrowserLayoutPageEngine(resource: additions, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: additions, settings: settings, mode: .browserAuto)
         additions.settings = { [weak engine] in engine?.renderSettings }
         adapter.settings = { [weak engine] in engine?.renderSettings }
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
@@ -154,18 +148,8 @@ struct OnlineBrowserLayoutResourceAdapterTests {
             "第2章 回來": Self.cached("<p>第二章。</p>", title: "第2章 回來"),
         ])
         let size = CGSize(width: 300, height: 400)
-        // The delegate a reader makes for an online book (`EPUBPageRenderer.loadWithProvider`).
-        let builder = OnlineProviderAttributedStringBuilder(
-            provider: chapters, renderSize: size,
-            resourceProvider: UniversalBookResourceAdapter(contentProvider: chapters, chapterSourceHrefs: [nil, nil]),
-            chapterSourceHrefs: [nil, nil])
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: builder, renderSettings: Self.settings(),
-            chapterDocumentStore: ChapterDocumentStore(builder: builder),
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("online-progress-\(UUID().uuidString)")))
         let adapter = OnlineBrowserLayoutResourceAdapter(provider: chapters, rules: { _ in [] })
-        let engine = BrowserLayoutPageEngine(resource: adapter, delegate: delegate, settings: Self.settings(), mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: adapter, settings: Self.settings(), mode: .browserAuto)
         adapter.settings = { [weak engine] in engine?.renderSettings }
         await engine.start(renderSize: size, bookId: UUID().uuidString)
         defer { engine.cancelPendingWork() }
@@ -228,14 +212,14 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         let renderer = EPUBPageRenderer()
         let apart = try #require(await renderer.legacyOnlineChapter(
             contentProvider: StubOnlineChapters(["第1章 出發": html]), chapterSourceHrefs: [nil],
-            bookIdentifier: UUID().uuidString, renderSize: CGSize(width: 300, height: 400),
+            renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0))
         #expect(apart.engineText == text)
         #expect(apart.legacy.text == (try adapter.legacyText(forChapter: 0, engineText: text))?.text)
         #expect(renderer.engine == nil, "nothing published")
         #expect(await renderer.legacyOnlineChapter(
             contentProvider: StubOnlineChapters(["第1章 出發": nil]), chapterSourceHrefs: [nil],
-            bookIdentifier: UUID().uuidString, renderSize: CGSize(width: 300, height: 400),
+            renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0) == nil, "a chapter not downloaded")
     }
 

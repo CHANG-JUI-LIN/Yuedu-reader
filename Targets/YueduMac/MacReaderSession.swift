@@ -173,16 +173,7 @@ final class MacReaderSession {
             let colors = Self.pageColors(for: laidOutFor)
             var settings = Self.renderSettings(colors)
             settings.writingMode = modes.direction.principalMode
-            let behind = MacBookProgressEngine(chapterCount: resource.chapterCount) { index in
-                do {
-                    return try await session.chapterDataSize(at: index)
-                } catch {
-                    // Progress counts the chapter as empty; its pages still lay out.
-                    AppLogger.error("Chapter size could not be read for progress", error: error, context: ["spine": index])
-                    return 0
-                }
-            }
-            let engine = BrowserLayoutPageEngine(resource: resource, delegate: behind, settings: settings, mode: .browserAuto)
+            let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
             laidOutBy = engine
             engine.writingModes = modes
             engine.onChapterReady = { [weak self] spine in self?.chapterBecameReady(spine) }

@@ -32,10 +32,7 @@ struct BrowserScrollPlaceholderSwapTests {
         resource.pendingChapterHTML = [1]
         let settings = settings()
         let builder = MockAttributedStringBuilder(texts: ["Legacy must not build this", "Legacy must not build this"])
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("scroll-swap-\(UUID().uuidString)")))
-        let browser = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: UUID().uuidString)
         defer { browser.cancelPendingWork() }

@@ -133,13 +133,7 @@ struct LegacyTXTTextTests {
 
     /// The engine laying out `chapters` through the adapter, as the reader's does.
     func engine(_ adapter: TXTBrowserLayoutResourceAdapter, settings: ReaderRenderSettings) async -> BrowserLayoutPageEngine {
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["Legacy must not build this"]),
-            renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("legacy-txt-\(UUID().uuidString)"))
-        )
-        let engine = BrowserLayoutPageEngine(resource: adapter, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: adapter, settings: settings, mode: .browserAuto)
         adapter.settings = { [weak engine] in engine?.renderSettings }
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
         return engine
@@ -302,7 +296,7 @@ struct LegacyTXTTextTests {
 
         let renderer = EPUBPageRenderer()
         let apart = try #require(await renderer.legacyTXTChapter(
-            chapters: chapters, bookIdentifier: UUID().uuidString, renderSize: CGSize(width: 300, height: 400),
+            chapters: chapters, renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0))
         #expect(apart.engineText == text)
         #expect(apart.legacy.text == (try adapter.legacyText(forChapter: 0, engineText: text))?.text)
@@ -321,14 +315,13 @@ struct LegacyTXTTextTests {
 
         let renderer = EPUBPageRenderer()
         let moved = await LegacyPosition.convertSavedPosition(bookId: bookId, positions: folder.store) { spine in
-            await renderer.legacyTXTChapter(chapters: chapters, bookIdentifier: bookId,
-                                            renderSize: CGSize(width: 300, height: 400),
+            await renderer.legacyTXTChapter(chapters: chapters, renderSize: CGSize(width: 300, height: 400),
                                             settings: Self.settings(), spine: spine)?.legacy
         }
         #expect(moved)
         let place = try #require(folder.store.loadSync(for: bookId))
         let apart = try #require(await renderer.legacyTXTChapter(
-            chapters: chapters, bookIdentifier: bookId, renderSize: CGSize(width: 300, height: 400),
+            chapters: chapters, renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0))
         #expect(place.charOffset == (apart.engineText as NSString).range(of: "中間").location)
         #expect(place.charOffset != saved)

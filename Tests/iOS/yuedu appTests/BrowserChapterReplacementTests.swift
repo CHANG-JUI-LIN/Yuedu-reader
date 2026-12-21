@@ -25,6 +25,8 @@ struct BrowserChapterReplacementTests {
             waiting.forEach { $0.resume() }
         }
         var chapterCount: Int { base.chapterCount }
+        var progressBasis: BookReadingProgress.Basis { base.progressBasis }
+        func chapterDataSize(at index: Int) async -> Int { await base.chapterDataSize(at: index) }
         func chapterTitle(at index: Int) -> String { base.chapterTitle(at: index) }
         func chapterSourceHref(at index: Int) -> String? { base.chapterSourceHref(at: index) }
         func chapterHTML(at index: Int) async throws -> String { try await base.chapterHTML(at: index) }
@@ -56,10 +58,7 @@ struct BrowserChapterReplacementTests {
     func replacedMidLayout() async throws {
         let base = MockBrowserLayoutResource(chapters: [chapter("OLD content of the chapter.")])
         let resource = HeldAfterReadResource(base)
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("bl-replace-\(UUID().uuidString)"))
-        let delegate = CoreTextPageEngine(attributedBuilder: MockAttributedStringBuilder(texts: ["Chapter 0"]),
-                                          renderSettings: settings(), offsetStore: store)
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings(), mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings(), mode: .browserAuto)
         let starting = Task { await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: "test") }
         for _ in 0..<2_000 where resource.heldReaders == 0 { await Task.yield() }
         #expect(resource.heldReaders > 0, "the first layout read the old chapter and is in flight")

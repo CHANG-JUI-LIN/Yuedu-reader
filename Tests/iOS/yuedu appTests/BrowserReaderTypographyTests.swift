@@ -177,11 +177,7 @@ struct BrowserReaderTypographyTests {
         )])
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["測試"]),
-            renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: folder)
-        )
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await engine.start(renderSize: size, bookId: "browser-regex-refresh")
         let original = try #require(engine.renderSnapshot(forPage: 0))
         #expect(try countGreenPixels(original) > 100)

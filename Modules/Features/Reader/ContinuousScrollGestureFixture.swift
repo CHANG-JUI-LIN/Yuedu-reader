@@ -41,11 +41,7 @@ struct ContinuousScrollGestureFixture: UIViewControllerRepresentable {
             let size = view.bounds.size
             let engine = CoreTextScrollEngine(builder: resource, renderSettings: settings)
             if !usesTXT {
-                let delegate = CoreTextPageEngine(attributedBuilder: resource, renderSettings: settings,
-                    offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                        .appendingPathComponent("viewport-gesture-offsets")))
-                let browser = BrowserLayoutPageEngine(resource: resource, delegate: delegate,
-                                                      settings: settings, mode: .browserAuto)
+                let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
                 browser.usesViewportScrolling = true
                 await browser.start(renderSize: size, bookId: "viewport-gesture-fixture")
                 engine.browserAutoEngine = browser
@@ -113,6 +109,7 @@ struct ContinuousScrollGestureFixture: UIViewControllerRepresentable {
             return html
         }
         func chapterDataSize(at index: Int) async -> Int { html.utf8.count }
+        var progressBasis: BookReadingProgress.Basis { .chapterSizes }
         func cssFrontendInput(forChapter index: Int, html: String) async -> CSSFrontendInput {
             .currentCompatibility(html: html, cssTexts: [])
         }

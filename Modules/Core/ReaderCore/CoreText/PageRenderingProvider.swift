@@ -22,7 +22,6 @@ protocol LayoutLifecycle: AnyObject {
     var currentPage: Int { get }
     var layouts: [Int: CoreTextPaginator.ChapterLayout] { get }
     var renderSize: CGSize { get }
-    var offsetStore: CharOffsetStore { get }
 
     func start(renderSize: CGSize, bookId: String) async
     @discardableResult

@@ -16,9 +16,6 @@ enum BrowserChapterFailureReason: Equatable {
     case emptyRenderableContent
     case resourceFailure(String)
     case layoutFailure(String)
-    /// Admission refused the chapter on a device with no engine to hand it to (the Mac,
-    /// `RefusedChapterHandling.placeholderPage`).
-    case noFallbackEngine
 
     var description: String {
         switch self {
@@ -28,7 +25,6 @@ enum BrowserChapterFailureReason: Equatable {
         case .emptyRenderableContent: return "empty-renderable-content"
         case .resourceFailure(let r): return "resource-failure(\(r))"
         case .layoutFailure(let f): return "layout-failure(\(f))"
-        case .noFallbackEngine: return "no-fallback-engine"
         }
     }
 
@@ -37,8 +33,7 @@ enum BrowserChapterFailureReason: Equatable {
     /// Failure pages split accordingly (unsupported vs failed).
     var isUnsupportedKind: Bool {
         switch self {
-        case .unsupportedSVG, .unsupportedLayoutProperty, .imageOnlyDocument, .emptyRenderableContent,
-             .noFallbackEngine:
+        case .unsupportedSVG, .unsupportedLayoutProperty, .imageOnlyDocument, .emptyRenderableContent:
             return true
         case .resourceFailure, .layoutFailure:
             return false
@@ -59,26 +54,7 @@ struct BrowserChapterFailurePage: Equatable {
     let unsupportedFeatures: [UnsupportedFeature]
 
     /// What the page says, and what VoiceOver reads after the chapter's title.
-    var message: String {
-        reason == .noFallbackEngine ? localized("Reader.ChapterNotOnMac") : localized("章節載入失敗")
-    }
-}
-
-/// What becomes of a chapter the browser engine does not take: one under 整章翻譯.
-enum RefusedChapterHandling: Equatable {
-    /// The engine behind lays it out: on iOS, the legacy CoreText engine.
-    case fallbackEngine
-    /// It stands on one page of its own, saying it cannot be shown here: a device with no
-    /// engine behind (the Mac). Forced mode shows its failure page instead.
-    case placeholderPage
-
-    static var platformDefault: RefusedChapterHandling {
-        #if os(iOS)
-        .fallbackEngine
-        #else
-        .placeholderPage
-        #endif
-    }
+    var message: String { localized("章節載入失敗") }
 }
 
 /// Explicit per-chapter lifecycle state for browser-engine chapters. The state
@@ -117,26 +93,14 @@ enum ChapterLayoutState: Equatable {
     }
 }
 
-/// Per-chapter engine choice with structured reasons (never book content).
-///
-/// A chapter the browser engine fails on stays `.browser` and shows its failure
-/// page (`ChapterLayoutState.failedDiagnostic`), and so does one admission reports
-/// (laid out degraded). Nothing hands a chapter to the delegate since 整章翻譯 is laid
-/// out by the browser engine too; the route goes with the legacy engine (retirement
-/// plan, phase 5).
+/// A chapter admission decided: the browser engine lays it out. One it fails on stays
+/// `.browser` and shows its failure page (`ChapterLayoutState.failedDiagnostic`), and so does
+/// one admission reports (laid out degraded). The legacy engine, the other route, is gone
+/// (retirement plan, phase 5).
 enum ChapterEngineChoice {
     case browser
-    case legacyEngineFailure(BrowserChapterFailureReason)
 
-    var isBrowser: Bool {
-        if case .browser = self { return true }
-        return false
-    }
+    var isBrowser: Bool { true }
 
-    var debugLabel: String {
-        switch self {
-        case .browser: return "browser"
-        case .legacyEngineFailure(let reason): return "legacy: engineFailure \(reason.description)"
-        }
-    }
+    var debugLabel: String { "browser" }
 }

@@ -48,6 +48,9 @@ final class TXTBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, Leg
 
     var preparesChapterText: Bool { true }
     var chapterCount: Int { chapters.count }
+    var progressBasis: BookReadingProgress.Basis { .chapterSizes }
+    /// The chapter's bytes in the file.
+    func chapterDataSize(at index: Int) async -> Int { chapters.dataSize(at: index) }
 
     func chapterTitle(at index: Int) -> String { chapters.title(at: index) }
 

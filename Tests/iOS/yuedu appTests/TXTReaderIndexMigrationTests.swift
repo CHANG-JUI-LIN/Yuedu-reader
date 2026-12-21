@@ -394,7 +394,7 @@ struct TXTReaderIndexMigrationTests {
         #expect(store.holdsLegacyBookmarks(bookId: book.id, spine: 1))
 
         let apart = try #require(await EPUBPageRenderer().legacyTXTChapter(
-            chapters: chapters, bookIdentifier: id, renderSize: CGSize(width: 300, height: 400), settings: settings, spine: 1))
+            chapters: chapters, renderSize: CGSize(width: 300, height: 400), settings: settings, spine: 1))
         #expect(store.moveLegacyBookmarks(bookId: book.id, spine: 1, legacy: apart.legacy, engineText: apart.engineText))
 
         let moved = try #require(store.books.first?.bookmarks.first)

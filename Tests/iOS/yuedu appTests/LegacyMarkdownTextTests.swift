@@ -129,13 +129,7 @@ struct LegacyMarkdownTextTests {
     /// The engine laying out `sections` through the adapter, as the reader's does.
     func engine(_ adapter: MarkdownBrowserLayoutResourceAdapter, settings: ReaderRenderSettings) async
         -> BrowserLayoutPageEngine {
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["Legacy must not build this"]),
-            renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("legacy-markdown-\(UUID().uuidString)"))
-        )
-        let engine = BrowserLayoutPageEngine(resource: adapter, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: adapter, settings: settings, mode: .browserAuto)
         adapter.settings = { [weak engine] in engine?.renderSettings }
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
         return engine
@@ -277,7 +271,7 @@ struct LegacyMarkdownTextTests {
 
         let renderer = EPUBPageRenderer()
         let apart = try #require(await renderer.legacyMarkdownChapter(
-            builder: builder, bookIdentifier: UUID().uuidString, renderSize: CGSize(width: 300, height: 400),
+            builder: builder, renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0))
         #expect(apart.engineText == text)
         #expect(apart.legacy.text == (try adapter.legacyText(forChapter: 0, engineText: text))?.text)
@@ -296,14 +290,13 @@ struct LegacyMarkdownTextTests {
 
         let renderer = EPUBPageRenderer()
         let moved = await LegacyPosition.convertSavedPosition(bookId: bookId, positions: folder.store) { spine in
-            await renderer.legacyMarkdownChapter(builder: builder, bookIdentifier: bookId,
-                                                 renderSize: CGSize(width: 300, height: 400),
+            await renderer.legacyMarkdownChapter(builder: builder, renderSize: CGSize(width: 300, height: 400),
                                                  settings: Self.settings(), spine: spine)?.legacy
         }
         #expect(moved)
         let place = try #require(folder.store.loadSync(for: bookId))
         let apart = try #require(await renderer.legacyMarkdownChapter(
-            builder: builder, bookIdentifier: bookId, renderSize: CGSize(width: 300, height: 400),
+            builder: builder, renderSize: CGSize(width: 300, height: 400),
             settings: Self.settings(), spine: 0))
         #expect(place.charOffset == (apart.engineText as NSString).range(of: "引用一段").location)
         #expect(folder.store.offsetSpace(for: bookId) == OffsetSpace.browserText)

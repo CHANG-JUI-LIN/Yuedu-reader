@@ -157,3 +157,108 @@ struct BookContentUnits {
         return (max(0, chapterCount - 1), 0)
     }
 }
+
+/// A book's reading progress, as the progress bar, the bars' percentage and synced progress read
+/// it, and the place a progress figure falls on. It answers for every chapter, laid out or not;
+/// a chapter's own character count comes from the caller, the chapter as the engine laid it out
+/// (nil for one it has not).
+@MainActor
+final class BookReadingProgress {
+    /// How a book's progress is counted (`BrowserLayoutResourceProviding.progressBasis`).
+    enum Basis: Equatable {
+        /// By chapter: the chapter's index and how far into it, over the chapter count. An
+        /// online book: its chapters arrive one by one, and a count by size moved every place as
+        /// they did (chapter 4 read 80% before later chapters were fetched, 7% after).
+        case chapters
+        /// By each chapter's source size (`chapterDataSize(at:)`), read for every chapter in the
+        /// background once counting starts (`BookContentUnits`), and by chapter until then.
+        case chapterSizes
+    }
+
+    private let resource: any BrowserLayoutResourceProviding
+    private let basis: Basis
+    private var units = BookContentUnits()
+    private var sizeRead: Task<Void, Never>?
+    private var bookID: String?
+    /// Every chapter's size has been read: a place may now read as another percentage.
+    var onSizesRead: (() -> Void)?
+
+    init(resource: any BrowserLayoutResourceProviding) {
+        self.resource = resource
+        basis = resource.progressBasis
+    }
+
+    private var chapterCount: Int { resource.chapterCount }
+
+    /// Starts counting `bookID`: a book counted by size reads every chapter's size in the
+    /// background, in spine order, and counts by chapter until all are read. A book counted by
+    /// chapter reads nothing.
+    func start(bookID: String) {
+        sizeRead?.cancel()
+        sizeRead = nil
+        units = BookContentUnits()
+        self.bookID = bookID
+        guard basis == .chapterSizes else { return }
+        let count = chapterCount
+        let resource = resource
+        sizeRead = Task { [weak self] in
+            let sizes = await BookContentUnits.scan(chapterCount: count, size: { await resource.chapterDataSize(at: $0) })
+            guard let self, let sizes, !Task.isCancelled, self.bookID == bookID else { return }
+            self.units = BookContentUnits(scanned: sizes)
+            AppLogger.render("[BookProgress] chapter sizes read chapters=\(sizes.count) bytes=\(sizes.reduce(0, +))")
+            self.onSizesRead?()
+        }
+    }
+
+    /// The book closed: the size read stops.
+    func stop() {
+        sizeRead?.cancel()
+        sizeRead = nil
+    }
+
+    /// Progress through the book, 0...1, of `charOffset` in chapter `spineIndex`, whose
+    /// character count is `characterCount` where it is laid out.
+    func fraction(forSpine spineIndex: Int, charOffset: Int, characterCount: Int?) -> Double {
+        let total = max(chapterCount, 1)
+        let spine = min(max(spineIndex, 0), total - 1)
+        let count = spineIndex == spine ? characterCount : nil
+        switch basis {
+        case .chapters:
+            let length = count ?? 0
+            let inChapter = length > 0 ? min(1.0, max(0.0, Double(charOffset) / Double(length))) : 0
+            return min(1.0, (Double(spine) + inChapter) / Double(total))
+        case .chapterSizes:
+            if let metrics = metrics(forSpine: spineIndex, charOffset: charOffset, characterCount: characterCount),
+               metrics.totalUnitCount > 0 {
+                return min(1.0, Double(metrics.currentUnitOffset) / Double(metrics.totalUnitCount))
+            }
+            return units.progress(spineIndex: spineIndex, charOffset: charOffset, chapterCount: total,
+                                  characterCount: count).fraction
+        }
+    }
+
+    /// The book's size and the place in it, in the units progress counts; nil for a book counted
+    /// by chapter, and before every chapter's size is read.
+    func metrics(forSpine spineIndex: Int, charOffset: Int, characterCount: Int?) -> ReaderContentMetrics? {
+        guard basis == .chapterSizes else { return nil }
+        return units.metrics(spineIndex: spineIndex, charOffset: charOffset,
+                             currentChapterCharacterCount: characterCount)
+    }
+
+    /// The chapter and character offset `progress` (0...1) falls on. `characterCount` is a
+    /// chapter's, where it is laid out.
+    func place(forProgress progress: Double, characterCount: (Int) -> Int?) -> (spineIndex: Int, charOffset: Int) {
+        let total = chapterCount
+        guard total > 0 else { return (0, 0) }
+        switch basis {
+        case .chapters:
+            let scaled = progress * Double(total)
+            let spine = max(0, min(Int(scaled), total - 1))
+            let inChapter = max(0.0, min(1.0, scaled - Double(spine)))
+            let length = characterCount(spine) ?? 0
+            return (spine, length > 0 ? Int(inChapter * Double(length)) : 0)
+        case .chapterSizes:
+            return units.place(forProgress: progress, chapterCount: total, characterCount: characterCount)
+        }
+    }
+}

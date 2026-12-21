@@ -377,7 +377,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
     }
 
     /// `totalProgress(forSpine:charOffset:)` with the chapter's character count from the engine
-    /// that laid it out (`BrowserFallbackEngine`); this engine's own layout's where nil.
+    /// that laid it out; this engine's own layout's where nil.
     func totalProgress(forSpine spineIndex: Int, charOffset: Int, characterCount: Int?) -> Double {
         let totalChapters = max(chapterCount, 1)
         let clampedSpine = min(max(spineIndex, 0), totalChapters - 1)
@@ -433,7 +433,7 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
     }
 
     /// `position(forProgress:)` with each chapter's character count from the engine that laid
-    /// it out (`BrowserFallbackEngine`); this engine's own layout's where nil.
+    /// it out; this engine's own layout's where nil.
     func position(forProgress progress: Double, characterCount: (Int) -> Int?) -> (spineIndex: Int, charOffset: Int) {
         func count(_ spine: Int) -> Int? { characterCount(spine) ?? _layouts[spine]?.sourceLength }
         let totalChapters = chapterCount

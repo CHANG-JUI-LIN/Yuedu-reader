@@ -94,7 +94,7 @@ struct EPUBEngineLoadingBenchmarkTests {
         legacy.applyThemeChange(textColor: settings.textColor, backgroundColor: settings.backgroundColor)
         let resource = TimedResource(EPUBBrowserLayoutResourceAdapter(session: session))
         let auto = route.hasPrefix("auto")
-            ? BrowserLayoutPageEngine(resource: resource, delegate: legacy, settings: settings,
+            ? BrowserLayoutPageEngine(resource: resource, settings: settings,
                 mode: .browserAuto, showDebugOverlay: false) : nil
         var openingFirst: Double?
         var openingReturn: Double?
@@ -261,6 +261,8 @@ private final class TimedResource: BrowserLayoutResourceProviding {
     var milliseconds: [String: Double] = [:]
     init(_ base: EPUBBrowserLayoutResourceAdapter) { self.base = base }
     var chapterCount: Int { base.chapterCount }
+    var progressBasis: BookReadingProgress.Basis { base.progressBasis }
+    func chapterDataSize(at index: Int) async -> Int { await base.chapterDataSize(at: index) }
     func chapterTitle(at index: Int) -> String { base.chapterTitle(at: index) }
     func chapterSourceHref(at index: Int) -> String? { base.chapterSourceHref(at: index) }
     func fontResolver() -> BrowserFontResolver? { base.fontResolver() }

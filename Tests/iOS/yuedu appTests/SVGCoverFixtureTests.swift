@@ -49,19 +49,16 @@ struct SVGCoverFixtureTests {
             css: []
         )
         let resource = MockBrowserLayoutResource(chapters: [chapter, chapter2])
-        let builder = MockAttributedStringBuilder(texts: ["cover", "ch1"])
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("rc-\(UUID().uuidString)"))
         let settings = ReaderRenderSettings(
             theme: "paper", textColor: .black, backgroundColor: .white,
             fontSize: 17, lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: 6,
             letterSpacing: 0, marginH: 12, marginV: 12, footerHeight: 24,
             contentInsets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         )
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: store)
         // Mode is injected, not set on the shared global: these suites run in
         // parallel and a flipped `var` leaks into whatever else is mid-decision.
         let engine = BrowserLayoutPageEngine(
-            resource: resource, delegate: delegate, settings: settings, mode: .browserForced
+            resource: resource, settings: settings, mode: .browserForced
         )
         await engine.start(renderSize: CGSize(width: 390, height: 844), bookId: "t")
 
@@ -103,42 +100,6 @@ struct SVGCoverFixtureTests {
         }
         print("NAV2 choice1=\(String(describing: engine.choice(for: 1))) totalPages=\(engine.totalPages)")
         #expect(engine.totalPages >= 2, "preload must complete so the reader can turn to chapter one")
-    }
-
-    /// browserAuto keeps the legacy fallback: the same SVG-only cover falls
-    /// back to the delegate engine (the forced-mode diagnostic must NOT leak
-    /// into auto mode).
-    @Test func autoModeSVGCoverFallsBackToLegacy() async throws {
-        let chapter = MockBrowserLayoutResource.Chapter(
-            title: "cover", href: "c0.xhtml",
-            html: "<html><body><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><rect width=\"100\" height=\"100\"/></svg></body></html>",
-            css: []
-        )
-        let resource = MockBrowserLayoutResource(chapters: [chapter])
-        let builder = MockAttributedStringBuilder(texts: ["cover"])
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("rc-\(UUID().uuidString)"))
-        let settings = ReaderRenderSettings(
-            theme: "paper", textColor: .black, backgroundColor: .white,
-            fontSize: 17, lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: 6,
-            letterSpacing: 0, marginH: 12, marginV: 12, footerHeight: 24,
-            contentInsets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-        )
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: store)
-        let engine = BrowserLayoutPageEngine(
-            resource: resource, delegate: delegate, settings: settings, mode: .browserAuto
-        )
-        await engine.start(renderSize: CGSize(width: 390, height: 844), bookId: "t")
-
-        // Auto mode: capability fallback to legacy — the SVG cover renders from
-        // the delegate with >= 1 page, and NO diagnostic state is published.
-        if case .browser = engine.choice(for: 0) {
-            Issue.record("browserAuto must fall back to legacy for unsupported SVG")
-        }
-        #expect(delegate.layouts[0] != nil)
-        #expect(engine.totalPages >= 1)
-        #expect(engine.testChapterLayoutStates[0] == nil, "auto mode must not publish forced diagnostics")
-        let vc = engine.pageViewController(at: 0)
-        #expect(vc is CoreTextPageViewController, "auto-mode fallback page comes from the legacy engine")
     }
 
     /// Real EPUB spine=0 (unsupported-svg cover): does layoutNextPage hang?

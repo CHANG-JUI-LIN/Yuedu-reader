@@ -97,6 +97,8 @@ struct BrowserChapterAdditionsTests {
             self.picture = picture
         }
         var chapterCount: Int { base.chapterCount }
+        var progressBasis: BookReadingProgress.Basis { base.progressBasis }
+        func chapterDataSize(at index: Int) async -> Int { await base.chapterDataSize(at: index) }
         func chapterTitle(at index: Int) -> String { base.chapterTitle(at: index) }
         func chapterSourceHref(at index: Int) -> String? { base.chapterSourceHref(at: index) }
         func chapterHTML(at index: Int) async throws -> String { try await base.chapterHTML(at: index) }
@@ -128,10 +130,7 @@ struct BrowserChapterAdditionsTests {
         ])
         // Tall enough that the chapter's last cards cannot share a page with its text.
         let picture = BrowserLayoutTestSupport.makeImage(size: CGSize(width: 276, height: 260), color: .gray)
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("bl-added-\(UUID().uuidString)"))
-        let delegate = CoreTextPageEngine(attributedBuilder: MockAttributedStringBuilder(texts: ["第三章 風起", "下一章。"]),
-                                          renderSettings: settings, offsetStore: store)
-        let engine = BrowserLayoutPageEngine(resource: PictureResource(base, picture: picture), delegate: delegate,
+        let engine = BrowserLayoutPageEngine(resource: PictureResource(base, picture: picture),
                                              settings: settings, mode: .browserAuto)
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: "test")
         _ = await engine.preloadChapter(at: 1)

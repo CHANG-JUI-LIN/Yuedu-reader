@@ -22,11 +22,7 @@ struct BrowserChapterRetentionTests {
                 css: [])
         }
         let builder = MockAttributedStringBuilder(texts: Array(repeating: "Legacy must not build this", count: chapterCount))
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("bl-retention-\(UUID().uuidString)")))
-        let engine = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters),
-                                             delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
         return (engine, builder)
     }
@@ -101,11 +97,7 @@ struct BrowserChapterRetentionTests {
                 css: ["html { writing-mode: vertical-rl }"])
         }
         let builder = MockAttributedStringBuilder(texts: Array(repeating: "Legacy must not build this", count: 8))
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("bl-retention-\(UUID().uuidString)")))
-        let pages = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters),
-                                            delegate: delegate, settings: settings, mode: .browserAuto)
+        let pages = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
         await pages.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
         defer { pages.cancelPendingWork() }
         let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)

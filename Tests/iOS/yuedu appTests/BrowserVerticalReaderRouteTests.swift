@@ -49,8 +49,7 @@ struct BrowserVerticalReaderRouteTests {
         let resource = MockBrowserLayoutResource(chapters: [.init(title: "Vertical", href: "one.xhtml", html: html,
             css: ["html { writing-mode: vertical-rl } rt { font-size: 50% }"])])
         let builder = MockAttributedStringBuilder(texts: ["Legacy must not render this"])
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         defer { engine.cancelPendingWork() }
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         #expect(engine.choice(for: 0)?.isBrowser == true)
@@ -109,8 +108,7 @@ struct BrowserVerticalReaderRouteTests {
             html: "<html><body><p>「山路を登りながら考えた。」</p></body></html>",
             css: ["html { writing-mode: vertical-rl }"])])
         let builder = MockAttributedStringBuilder(texts: ["Legacy must not render this"])
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         defer { engine.cancelPendingWork() }
         await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
         let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
@@ -206,8 +204,7 @@ struct BrowserVerticalReaderRouteTests {
         let resource = MockBrowserLayoutResource(chapters: [.init(title: "Vertical", href: "one.xhtml", html: html,
             css: ["html { writing-mode: vertical-rl }"])])
         let builder = MockAttributedStringBuilder(texts: ["Legacy must not render this"])
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        let pages = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let pages = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await pages.start(renderSize: CGSize(width: 402, height: 874), bookId: UUID().uuidString)
         let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)
         engine.browserAutoEngine = pages
@@ -251,10 +248,7 @@ struct BrowserVerticalReaderRouteTests {
     @Test(arguments: [false, true])
     func cancelledPreparationDoesNotPoisonTheNextOpen(replaceBeforeOldTaskCompletes: Bool) async throws {
         let resource = PausedRubyResource()
-        let builder = MockAttributedStringBuilder(texts: ["Legacy ruby is not the accepted route"])
         let engine = BrowserLayoutPageEngine(resource: resource,
-            delegate: CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-                offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))),
             settings: settings, mode: .browserAuto)
         defer { engine.cancelPendingWork() }
         // The next open's restore transaction cancels an already-started preload
@@ -342,6 +336,8 @@ private final class PausedRubyResource: BrowserLayoutResourceProviding {
     private var preparationCount = 0
     let resume = RubyPreparationSignal()
     var chapterCount: Int { 1 }
+    var progressBasis: BookReadingProgress.Basis { .chapters }
+    func chapterDataSize(at index: Int) async -> Int { 0 }
     func chapterTitle(at index: Int) -> String { "Ruby" }
     func chapterSourceHref(at index: Int) -> String? { "ruby.xhtml" }
     func chapterHTML(at index: Int) async throws -> String { "<p><ruby>山路<rt>やまみち</rt></ruby>を登る。</p>" }

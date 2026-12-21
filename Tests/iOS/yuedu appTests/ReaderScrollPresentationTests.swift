@@ -25,8 +25,7 @@ struct ReaderScrollPresentationTests {
                 MockBrowserLayoutResource.Chapter(title: "Chapter \(index)", href: "\(index).xhtml",
                     html: "<body><p>" + text.replacingOccurrences(of: "\n", with: "</p><p>") + "</p></body>", css: [])
             }
-            let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters),
-                delegate: paged, settings: settings, mode: .browserAuto)
+            let browser = BrowserLayoutPageEngine(resource: MockBrowserLayoutResource(chapters: chapters), settings: settings, mode: .browserAuto)
             browser.usesViewportScrolling = true
             await browser.start(renderSize: size, bookId: UUID().uuidString)
             engine.browserAutoEngine = browser

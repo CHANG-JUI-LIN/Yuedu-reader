@@ -79,10 +79,7 @@ struct BrowserViewportTextlessChapterTests {
         let size = scene.coordinateSpace.bounds.size
         let session = try await PublicationSession.open(sourceURL: try await archive(bodies))
         let builder = EPUBAttributedStringBuilder(session: session, renderSize: size)
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-            offsetStore: CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        let browser = BrowserLayoutPageEngine(resource: EPUBBrowserLayoutResourceAdapter(session: session),
-            delegate: delegate, settings: settings, mode: .browserAuto)
+        let browser = BrowserLayoutPageEngine(resource: EPUBBrowserLayoutResourceAdapter(session: session), settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: "textless-\(UUID().uuidString)")
         let engine = CoreTextScrollEngine(builder: builder, renderSettings: settings)

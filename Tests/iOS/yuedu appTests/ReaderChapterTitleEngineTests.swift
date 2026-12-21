@@ -24,13 +24,7 @@ struct ReaderChapterTitleEngineTests {
         let resource = MockBrowserLayoutResource(chapters: [
             .init(title: "c", href: "c.xhtml", html: Self.html, css: [])
         ])
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-            .appendingPathComponent("title-\(UUID().uuidString)"))
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: MockAttributedStringBuilder(texts: ["c"]),
-            renderSettings: settings, offsetStore: store
-        )
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await engine.start(renderSize: Self.renderSize, bookId: "title")
         return try #require(engine.testLayout(for: 0))
     }

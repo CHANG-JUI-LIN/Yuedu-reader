@@ -2568,9 +2568,6 @@ final class CoreTextPageViewController: UIViewController, ReaderBookmarkRibbonHo
     private let pageView = CoreTextPageView()
     private(set) var globalPageIndex: Int = 0
     private(set) var coreTextReadingPosition: CoreTextReadingPosition?
-    /// Composite engines have their own page sequence. Rebase presentation
-    /// identity only; the displayed local page and source position stay intact.
-    func rebaseGlobalPageIndex(to index: Int) { globalPageIndex = index }
     var onInternalLinkTap: ((String) -> Void)? {
         didSet {
             if isViewLoaded {
@@ -3040,7 +3037,6 @@ final class PlaceholderPageViewController: UIViewController {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private(set) var globalPageIndex: Int
     private(set) var coreTextReadingPosition: CoreTextReadingPosition?
-    func rebaseGlobalPageIndex(to index: Int) { globalPageIndex = index }
     /// VoiceOver-originated reader commands — see `configureAccessibility`.
     var onAccessibilityAction: ((TouchAction) -> Void)?
     /// See `CoreTextPageViewController.voiceOverFocus`.

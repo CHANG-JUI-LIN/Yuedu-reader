@@ -277,12 +277,11 @@ extension ReaderView {
         let settings = readerRenderSettings(for: activeReaderDisplayMode)
         let size = sourceCountingSize
         let renderer = epubRenderer
-        let identifier = book.remoteEPUBRenderIdentifier ?? session.sourceURL.standardizedFileURL.path
         let moved = await PictureOffsetMigration.migrateSavedPosition(
             bookId: book.id.uuidString, positions: dependencies.readingPositionStore
         ) { spine in
-            await renderer.savedPositionPictures(publicationSession: session, bookIdentifier: identifier,
-                                                 renderSize: size, settings: settings, spine: spine)
+            await renderer.savedPositionPictures(publicationSession: session, renderSize: size,
+                                                 settings: settings, spine: spine)
         }
         guard moved, self.book?.id == book.id else { return }
         refreshInitialRestoreState()
@@ -378,8 +377,7 @@ extension ReaderView {
         let moved = await LegacyPosition.convertSavedPosition(
             bookId: book.id.uuidString, positions: dependencies.readingPositionStore
         ) { spine in
-            await renderer.legacyMarkdownChapter(builder: builder, bookIdentifier: book.id.uuidString,
-                                                 renderSize: size, settings: settings, spine: spine)?.legacy
+            await renderer.legacyMarkdownChapter(builder: builder, renderSize: size, settings: settings, spine: spine)?.legacy
         }
         guard moved, self.book?.id == book.id else { return }
         refreshInitialRestoreState()
@@ -397,8 +395,7 @@ extension ReaderView {
         _ = await LegacyPosition.convertSavedPosition(
             bookId: book.id.uuidString, positions: dependencies.readingPositionStore
         ) { spine in
-            await renderer.legacyTXTChapter(chapters: chapters, bookIdentifier: book.id.uuidString,
-                                            renderSize: size, settings: settings, spine: spine)?.legacy
+            await renderer.legacyTXTChapter(chapters: chapters, renderSize: size, settings: settings, spine: spine)?.legacy
         }
     }
 
@@ -424,7 +421,7 @@ extension ReaderView {
         ) { spine in
             await renderer.legacyOnlineChapter(
                 contentProvider: bundle.provider, chapterSourceHrefs: bundle.chapterSourceHrefs,
-                bookIdentifier: bundle.bookIdentifier, renderSize: size, settings: settings, spine: spine)?.legacy
+                renderSize: size, settings: settings, spine: spine)?.legacy
         }
         guard moved, self.book?.id == book.id else { return }
         refreshInitialRestoreState()
@@ -447,19 +444,17 @@ extension ReaderView {
         let settings = readerRenderSettings(for: activeReaderDisplayMode)
         if book.isMarkdown {
             guard let builder = epubRenderer.loadedMarkdownBuilder else { return nil }
-            return await epubRenderer.legacyMarkdownChapter(builder: builder, bookIdentifier: book.id.uuidString,
-                                                            renderSize: sourceCountingSize, settings: settings,
+            return await epubRenderer.legacyMarkdownChapter(builder: builder, renderSize: sourceCountingSize, settings: settings,
                                                             spine: spine)
         }
         if !book.isOnline {
             guard let chapters = epubRenderer.loadedTXTChapters else { return nil }
-            return await epubRenderer.legacyTXTChapter(chapters: chapters, bookIdentifier: book.id.uuidString,
-                                                       renderSize: sourceCountingSize, settings: settings, spine: spine)
+            return await epubRenderer.legacyTXTChapter(chapters: chapters, renderSize: sourceCountingSize, settings: settings, spine: spine)
         }
         guard let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: store) else { return nil }
         return await epubRenderer.legacyOnlineChapter(
             contentProvider: bundle.provider, chapterSourceHrefs: bundle.chapterSourceHrefs,
-            bookIdentifier: bundle.bookIdentifier, renderSize: sourceCountingSize, settings: settings, spine: spine)
+            renderSize: sourceCountingSize, settings: settings, spine: spine)
     }
 
     /// The size an engine of its own lays a chapter out in to count its source text. The box

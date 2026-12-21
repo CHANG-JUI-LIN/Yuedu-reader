@@ -470,15 +470,10 @@ private enum FidelityEngineCapture {
         let viewport = FidelityProfile.viewport(vertical: vertical)
         let screen = FidelityProfile.screen
         let builder = EPUBAttributedStringBuilder(session: session, renderSize: screen)
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        let legacy = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings,
-                                        offsetStore: CharOffsetStore(directoryURL: scratch))
-        legacy.applyThemeChange(textColor: settings.textColor, backgroundColor: settings.backgroundColor)
         let resource = EPUBBrowserLayoutResourceAdapter(session: session)
-        let auto = BrowserLayoutPageEngine(resource: resource, delegate: legacy, settings: settings,
+        let auto = BrowserLayoutPageEngine(resource: resource, settings: settings,
                                            mode: .browserAuto, showDebugOverlay: false)
-        defer { auto.cancelPendingWork(); legacy.cancelPendingWork() }
+        defer { auto.cancelPendingWork() }
         let scroll = CoreTextScrollEngine(builder: builder, renderSettings: settings)
         auto.usesViewportScrolling = true
         await auto.start(renderSize: screen, bookId: UUID().uuidString)

@@ -282,22 +282,14 @@ struct BrowserLayoutLinkInteractionTests {
                 html: "<html><body><p>Body<a href=\"#n1\">1</a>.</p></body></html>", css: []
             )
         ])
-        let builder = MockAttributedStringBuilder(texts: ["c"])
-        let store = CharOffsetStore(
-            directoryURL: FileManager.default.temporaryDirectory
-                .appendingPathComponent("fn-\(UUID().uuidString)")
-        )
         let settings = ReaderRenderSettings(
             theme: "paper", textColor: .black, backgroundColor: .white,
             fontSize: 17, lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: 6,
             letterSpacing: 0, marginH: 12, marginV: 12, footerHeight: 24,
             contentInsets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         )
-        let delegate = CoreTextPageEngine(
-            attributedBuilder: builder, renderSettings: settings, offsetStore: store
-        )
         let engine = BrowserLayoutPageEngine(
-            resource: resource, delegate: delegate, settings: settings, mode: .browserAuto
+            resource: resource, settings: settings, mode: .browserAuto
         )
 
         var navigated: [Int] = []

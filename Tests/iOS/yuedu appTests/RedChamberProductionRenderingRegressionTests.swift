@@ -102,15 +102,8 @@ struct RedChamberProductionRenderingRegressionTests {
             marginH: settings.marginH, marginV: settings.marginV, footerHeight: settings.footerHeight,
             contentInsets: settings.contentInsets
         )
-        let builder = MockAttributedStringBuilder(texts: [])
-        let store = CharOffsetStore(
-            directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("prod-\(UUID().uuidString)")
-        )
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: store)
-        // `mode:` is explicit: the shipping default is `.legacy`, which would
-        // route this whole test through the legacy delegate and pass vacuously.
         let engine = BrowserLayoutPageEngine(
-            resource: adapter, delegate: delegate, settings: settings, mode: .browserAuto
+            resource: adapter, settings: settings, mode: .browserAuto
         )
         await engine.start(renderSize: Self.viewport, bookId: "redchamber")
         await engine.preloadChapter(at: spine)
@@ -503,15 +496,8 @@ struct RedChamberProductionRenderingRegressionTests {
             marginH: settings.marginH, marginV: settings.marginV, footerHeight: settings.footerHeight,
             contentInsets: settings.contentInsets
         )
-        let builder = MockAttributedStringBuilder(texts: ["c"])
-        let store = CharOffsetStore(
-            directoryURL: FileManager.default.temporaryDirectory.appendingPathComponent("prod-\(UUID().uuidString)")
-        )
-        let delegate = CoreTextPageEngine(attributedBuilder: builder, renderSettings: settings, offsetStore: store)
-        // `mode:` is explicit: the shipping default is `.legacy`, which would
-        // route this whole test through the legacy delegate and pass vacuously.
         let engine = BrowserLayoutPageEngine(
-            resource: resource, delegate: delegate, settings: settings, mode: .browserAuto
+            resource: resource, settings: settings, mode: .browserAuto
         )
         await engine.start(renderSize: Self.viewport, bookId: "fixture")
         await engine.preloadChapter(at: 0)

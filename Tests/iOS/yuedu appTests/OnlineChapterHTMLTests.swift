@@ -211,11 +211,7 @@ struct OnlineChapterEngineTests {
                                                   rules: rules, titleArt: ChapterTitleArt.resolve(settings)).html
         let resource = MockBrowserLayoutResource(chapters: [.init(title: title, href: "c.xhtml", html: html, css: css)])
         resource.preparesChapterText = true
-        let store = CharOffsetStore(directoryURL: FileManager.default.temporaryDirectory
-            .appendingPathComponent("online-\(UUID().uuidString)"))
-        let delegate = CoreTextPageEngine(attributedBuilder: MockAttributedStringBuilder(texts: [title]),
-                                          renderSettings: settings, offsetStore: store)
-        let engine = BrowserLayoutPageEngine(resource: resource, delegate: delegate, settings: settings, mode: .browserAuto)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         await engine.start(renderSize: Self.renderSize, bookId: "online")
         return try #require(engine.testLayout(for: 0))
     }

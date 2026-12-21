@@ -104,6 +104,10 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
 
     var preparesChapterText: Bool { true }
     var chapterCount: Int { provider.totalChapters }
+    /// Chapters arrive one by one: progress counts by chapter.
+    var progressBasis: BookReadingProgress.Basis { .chapters }
+    /// Not read: progress counts by chapter (`progressBasis`).
+    func chapterDataSize(at index: Int) async -> Int { 0 }
 
     func chapterTitle(at index: Int) -> String {
         provider.chapterTitle(at: index)
