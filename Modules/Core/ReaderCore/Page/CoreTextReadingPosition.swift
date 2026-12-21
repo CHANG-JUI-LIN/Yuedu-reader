@@ -5,7 +5,7 @@ struct CoreTextReadingPosition: Codable, Equatable {
     let charOffset: Int
     /// A place inside a translation (整章翻譯): how far into the translation that hangs off
     /// `charOffset`. Nil for the book's own text — and read as the source character once the
-    /// translation is not on screen. See `ReaderTranslationLayout`.
+    /// translation is not on screen.
     var translationOffset: Int? = nil
 
     static func chapterStart(_ spineIndex: Int) -> Self {

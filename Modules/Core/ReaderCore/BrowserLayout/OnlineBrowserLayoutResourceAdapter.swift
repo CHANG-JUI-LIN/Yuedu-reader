@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 
 /// An online book for the browser engine (`BrowserLayoutResourceProviding`): the chapters a
-/// 來源配置 serves, as the legacy builder reads them (`OnlineProviderAttributedStringBuilder`).
+/// 來源配置 serves, as the legacy builder read them (`OnlineProviderAttributedStringBuilder`).
 ///
 /// - A chapter is the provider's cached payload, read afresh each time (a refreshed chapter
 ///   is new text), made into the HTML the package lays out by `OnlineChapterHTML`: the reader's

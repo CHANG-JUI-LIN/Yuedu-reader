@@ -3,8 +3,8 @@ import Foundation
 /// 套用書本間距 off, for the EPUB engine that cascades CSS: a last author stylesheet whose
 /// `!important` declarations put the reader's 行距, 段距 and 段首縮排 over the book's own.
 ///
-/// The legacy engine does the same on its node tree (`NodeAttributedStringRenderer
-/// .withoutBookSpacing`); the two carry one rule:
+/// The legacy engine did the same on its node tree (`NodeAttributedStringRenderer
+/// .withoutBookSpacing`), by one rule:
 /// - every element takes the reader's line height;
 /// - a `<p>` loses its vertical margins, so only the reader's 段距 separates paragraphs;
 /// - a `<p>` takes the reader's 段首縮排.

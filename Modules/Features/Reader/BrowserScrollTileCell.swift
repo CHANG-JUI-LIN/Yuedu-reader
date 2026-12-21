@@ -10,7 +10,7 @@ import UIKit
 /// rect; nothing is re-laid-out, and no per-tile display list is kept in sync
 /// with anything.
 ///
-/// Deliberately NOT built on `CoreTextChunk`. A chunk is a legacy *layout* unit
+/// Deliberately NOT built on the legacy engine's chunk. A chunk was a *layout* unit
 /// (a slice of an attributed string with its own `CTFrame`, because a CTFrame
 /// cannot be arbitrarily tall). Giving it an optional display list would have
 /// made one type mean two incompatible things and dragged the browser engine

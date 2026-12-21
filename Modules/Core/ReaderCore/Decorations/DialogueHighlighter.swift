@@ -4,12 +4,9 @@ import UIKit
 /// Decorates quoted dialogue in a chapter's attributed string — the "對話文字高亮"
 /// (text tint) and "對話底色框" (background box) reading decorations.
 ///
-/// Runs as the final step of `NodeAttributedStringRenderer.render`, after all
-/// typography processing, so ranges are stable against the string it marks.
-/// The text tint (`.foregroundColor`) is painted natively by CoreText — justified
-/// glyphs and both writing modes for free. The box marker (`boxColorAttribute`) is
-/// custom-drawn behind the glyphs by `CoreTextHorizontalLineDrawer` (horizontal
-/// modes). Copy/selection are unaffected — neither attribute carries text content.
+/// Its quote scanner (`dialogueRanges`) serves 對話氣泡 and 多角色朗讀. `apply` and
+/// `boxColorAttribute` are the legacy engine's attributed-string entry point; no
+/// reader path calls them now.
 enum DialogueHighlighter {
 
     /// Opening → closing quote characters treated as dialogue delimiters. Only
@@ -29,10 +26,7 @@ enum DialogueHighlighter {
     ]
 
     /// Attribute marking dialogue spans that get a background box (the "對話底色框").
-    /// A dedicated key — NOT `.backgroundColor`, which `CTLineDraw` does not paint in this
-    /// CoreText pipeline (inline backgrounds here are all custom-drawn). Consumed by
-    /// `CoreTextHorizontalLineDrawer`, which fills a rounded rect behind the dialogue glyphs.
-    /// Value is a `UIColor`.
+    /// A dedicated key, not `.backgroundColor`. Value is a `UIColor`.
     static let boxColorAttribute = NSAttributedString.Key("YDDialogueBoxColor")
 
     /// Applies the dialogue decoration across every quoted span:

@@ -495,7 +495,7 @@ final class EPUBPageRenderer: ObservableObject {
     /// often not the screen's size (a Stage Manager or Split View window), and an engine started
     /// at the screen's size lays the book out for a window it is not in.
     private var lastViewportSize: CGSize = .zero
-    /// bookId waiting for a valid viewport size before CoreTextPageEngine.start() can run.
+    /// bookId waiting for a valid viewport size before the page engine can start.
     private var pendingStartBookId: String?
 
     // MARK: - Load

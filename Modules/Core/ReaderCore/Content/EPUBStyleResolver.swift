@@ -9,7 +9,7 @@ import AppKit
 import ReadiumShared
 
 /// EPUB style resolver: encapsulates CSS @import inlining, @font-face fetching, and font registration logic.
-/// Keeps CoreTextPageEngine focused on layout without directly handling CSS or font downloads.
+/// Keeps the page engine focused on layout without directly handling CSS or font downloads.
 @MainActor
 final class EPUBStyleResolver {
 

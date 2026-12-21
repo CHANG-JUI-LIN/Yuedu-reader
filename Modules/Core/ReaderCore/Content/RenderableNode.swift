@@ -11,10 +11,6 @@ import YueduCoreTextTypography
 //   - All format parsers (TXT / EPUB / Web / Markdown / PDF) output this type
 //   - All renderers (CoreText paged / UIScrollView scrolling / future PDF export) consume this type
 //   - Format and rendering container are fully decoupled; adding a new format only requires a Converter, with zero renderer changes
-//
-// Migration strategy:
-//   `HTMLAttributedStringBuilder.ASTNode` is converted to RenderableNode via a bridging extension,
-//   allowing the HTML path to continue working during the transition without a big-bang rewrite.
 
 /// Rendering IR node. `indirect` supports nested containers (block containing inline, etc.).
 public indirect enum RenderableNode: Sendable {
@@ -87,7 +83,7 @@ public indirect enum RenderableNode: Sendable {
     /// EPUB forced page break (page-break-before / page-break-after).
     case pageBreak
 
-    /// Fallback node: unparseable HTML fragment, routed through the legacy HTMLAttributedStringBuilder path.
+    /// Fallback node: an HTML fragment the converter passes through as it is.
     case rawHTML(String)
 }
 
@@ -386,8 +382,7 @@ public struct RenderTextDecoration: Sendable, Equatable {
     }
 }
 
-/// `text-emphasis`, inherited: the marks one character after another takes
-/// (`ReaderTextEmphasis`).
+/// `text-emphasis`, inherited: the marks one character after another takes.
 public struct RenderTextEmphasis: Sendable, Equatable {
     public var style: TextEmphasisStyle
     /// nil is `currentColor`.

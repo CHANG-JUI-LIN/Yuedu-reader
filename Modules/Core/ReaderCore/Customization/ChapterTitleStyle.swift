@@ -96,9 +96,7 @@ enum ChapterTitleAlignment: String, Codable, CaseIterable, Sendable {
 /// fields) so that presets, "my presets", and file import/export are all just
 /// storage of this struct. Only the paged/scroll TXT and online builders honour
 /// the full set. An EPUB's `<h1>` takes `visible` always, and size, spacing and
-/// the name font only while 套用書本間距 is off (`ReaderChapterTitleStyleSheet`);
-/// the legacy engine, which lays out a chapter under 整章翻譯, applies size and
-/// spacing either way (`NodeAttributedStringRenderer`).
+/// the name font only while 套用書本間距 is off (`ReaderChapterTitleStyleSheet`).
 struct ChapterTitleStyle: Codable, Equatable, Sendable {
     /// "顯示標題": whether the in-content title is drawn at all.
     var visible: Bool
@@ -168,7 +166,7 @@ struct ChapterTitleStyle: Codable, Equatable, Sendable {
     /// `design` the renderer actually reads. Applied on decode and on preset/import/toggle apply
     /// so a malformed file can't poison layout.
     ///
-    /// The promotion is not cosmetic: `ChapterTitleAttributedBuilder` consults `design` and
+    /// The promotion is not cosmetic: the title's layout consults `design` and
     /// nothing else, so a style with advanced CSS on and `design == nil` appends no title at all —
     /// in the reader, not just in previews. Decoding used to be the only place that bridged the
     /// two, which left every style that never round-trips through a decoder silently blank: all

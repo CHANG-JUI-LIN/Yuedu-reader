@@ -11,7 +11,7 @@ import Foundation
 /// question through one owner is what later lets an *estimated* height answer them.
 ///
 /// Stage 1 keeps behaviour identical: heights recorded here come from real layout, so the store
-/// reports the same numbers `CoreTextChunk.height` always did. Estimates only start answering
+/// reports the same numbers the scroll items' own heights do. Estimates only start answering
 /// queries in stage 3.
 @MainActor
 final class FragmentGeometryStore {

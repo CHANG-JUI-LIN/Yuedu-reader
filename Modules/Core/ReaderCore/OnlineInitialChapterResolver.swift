@@ -24,7 +24,7 @@ enum OnlineInitialChapterResolver {
     /// The position file (`reading_positions_v1`) and the shelf record sync separately; after a
     /// reinstall the shelf can come back first. The reader then had nothing to restore, opened
     /// at chapter 1 and saved it, and that save went up over the synced position (FB-179).
-    /// `currentPosition` is what `CoreTextPageEngine.totalProgress` wrote,
+    /// `currentPosition` is what `BrowserLayoutPageEngine.totalProgress` writes,
     /// `(chapter + fraction) / chapterCount`, so its floor times the count is that chapter.
     /// `totalChapterCount` is the shelf's own count (`totalChapterNum`), the denominator the
     /// progress was written with, not a first page of a table of contents still loading.

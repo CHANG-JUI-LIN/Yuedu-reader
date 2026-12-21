@@ -1,6 +1,8 @@
 # 分頁閱讀器契約：頁面身分與頁堆疊所有權
 
 > 日期：2026-08-18　起因：使用者回報「滑動翻頁時，章末往前撥會連跳到下一章第二頁」
+>
+> 2026-12-21：三條不變量仍然成立。第 1 條已改寫成新引擎（`BrowserLayoutPageEngine`）的實作；其餘段落裡的 `CoreTextPageEngine`、`CoreTextPageView` 等是淘汰舊引擎第 5-6 步刪掉的舊引擎機制點，留作紀錄。
 
 ## 為什麼需要這份文件
 
@@ -18,12 +20,12 @@
 
 `viewControllerBefore` / `viewControllerAfter` 交給 UIKit 的每一頁，身分都是 `(spineIndex, charOffset)`。
 
-實作在 `CoreTextReadingPositionMapper.positionAfter/positionBefore`（[CoreTextReadingPosition.swift](../Modules/Core/ReaderCore/CoreText/CoreTextReadingPosition.swift)），由 `PagePositionWalking` 能力協定暴露。它只讀 `layouts[spine].pageRanges` 與 `chapterCount`：
+實作在 `BrowserLayoutPageEngine.positionAfter/positionBefore`（[BrowserLayoutPageEngine.swift](../Modules/Core/ReaderCore/BrowserLayout/BrowserLayoutPageEngine.swift)），由 `PagePositionWalking` 能力協定暴露（固定版面另由 `FixedLayoutPageEngine` 走索引，見下方例外）。它只讀各章已排好的頁與章數：
 
-- 章內：走到下／上一個 `pageRanges[...].location`。
-- 章界：`.chapterStart(spine+1)` / `.chapterEnd(spine-1)`——只需要 `chapterCount`，**對面那章不需要有 layout**。
-- 部分排版（`isPartial`）：走到第一個尚未量測的字元位移。那是一個真實錨點，全量排版落地後會解析到正確的下一頁，中間沒有任何索引會過期。
-- 書首書尾、或當前頁根本沒有 layout：回 `nil`。UIKit 讀 `nil` 為「那個方向沒有頁」，這是對一個沒人量過的鄰居唯一誠實的答案。
+- 章內：走到下／上一頁的起點位置。
+- 章界：往前是下一章章首；往回到一章還沒排完的章，回 `.chapterEnd(spine-1)`——**對面那章不需要有排版**，排好後才解析成真正的頁。
+- 部分排版（一章還在排後面的頁）：最後一頁之後走到第一個還沒排到的字元位移。那是真實錨點，那頁排好前顯示「載入中」，中間沒有任何索引會過期；沒有這樣的位置就回 `nil`，等那章排完。
+- 書首書尾、或當前頁根本沒有排版：回 `nil`。UIKit 讀 `nil` 為「那個方向沒有頁」，這是對一個沒人量過的鄰居唯一誠實的答案。
 
 **絕對頁碼降級成只供顯示**：頁尾「12/300」、進度條。任何把 `globalPageIndex` 存起來跨越一次排版的地方都是 bug。
 

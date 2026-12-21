@@ -1,5 +1,7 @@
 # Browser layout engine — 與 legacy 的功能差距
 
+> 歷史文件：legacy 引擎已在淘汰舊引擎第 5-6 步（2026-12-21）刪除，所有可重排章節都走新引擎（`docs/browser-layout/legacy-retirement/PLAN.md`）。下文的差距、狀態與路徑是當時的樣子。
+
 **適用範圍**：橫排、可重排（reflowable）EPUB 的**分頁**模式。直排 `.verticalRL`、固定版面 `.prePaginated`、捲動模式本來就整條走 `CoreTextPageEngine` / `CoreTextScrollEngine`，不在此列。
 
 **狀態（2026-09-08）**：依使用者回報，browserAuto 的翻頁與渲染仍有問題，EPUB 已全面撤回 legacy。`EPUBPageRenderer.load` 直接建立 `CoreTextPageEngine`；捲動與固定版面保留既有專用引擎。DEBUG／Release 的 `BrowserLayoutFeature.mode` 均固定為 `.legacy`，舊 `-browser-mode` 啟動參數不再切換引擎。Browser 實作與直接注入模式的測試保留，但不接入一般開書流程。以下記錄的是既有功能修補，不代表 browserAuto 已具備上線條件。

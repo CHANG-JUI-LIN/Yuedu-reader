@@ -36,9 +36,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
     /// The reader's own background artwork, when the user has chosen one.
     ///
     /// This is the reading surface, not a decoration behind an opaque page:
-    /// `CoreTextPageView` draws it per page and so must this view, or a book
-    /// whose chapters render on the browser engine loses the background the
-    /// moment it leaves a legacy chapter.
+    /// each page draws it itself.
     var readerBackgroundImage: UIImage?
     /// Scroll hosts paint the reader artwork once behind their collection.
     /// Their bounded tiles must suppress the authored canvas without repainting it.
@@ -247,16 +245,15 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
     /// The page's tap recognizer only RECEIVES touches that hit a link (or an
     /// active selection). Any other tap is NOT received, so this recognizer
     /// never blocks the reader's ancestor tap zones (page turn / panel toggle)
-    /// — mirror CoreTextPageView.gestureRecognizer(_:shouldReceive:).
+    /// (link and image taps only).
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer === tapRecognizer else { return true }
         let point = touch.location(in: self)
         if hasActiveSelection {
             return true  // selection handles/deselect need every tap
         }
-        // Taps on links AND on images are owned by this page view (mirror
-        // CoreTextPageView.shouldHandleTap, which also returns true for image
-        // attachments). Anything else falls through to the reader's zones.
+        // Taps on links AND on images are owned by this page view. Anything else
+        // falls through to the reader's zones.
         return textInteraction?.ownsTap(at: point) == true || interactionRegions.hitTest(point) != nil || imageTarget(at: point) != nil
     }
 
@@ -267,7 +264,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
 
     override func didMoveToSuperview() {
         super.didMoveToSuperview()
-        // Mirror CoreTextPageView.configureTapPriority: the READER's tap zones
+        // The READER's tap zones
         // live on UIPageViewController's view. This page's link tap must win
         // when it matches a link, and FAIL (letting the reader's tap zones
         // fire → toggle menu / page turn) when it does not. Without this, the
@@ -291,7 +288,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
 
     /// One `ReviewCardGlassView` per card with glass in the display list. Whatever paints the
     /// list under this view — `draw`, or the viewport's fragment bitmaps — leaves those cards
-    /// out (`ReviewCardGlassDrawing.liveViews`), as `CoreTextPageView` does.
+    /// out (`ReviewCardGlassDrawing.liveViews`).
     private func syncReviewCardGlass() {
         let cards = displayList.items.compactMap(\.reviewCardGlass)
         while reviewCardGlassViews.count > cards.count {
@@ -491,8 +488,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
 
     // MARK: - Accessibility
 
-    /// The browser engine draws straight into `draw(_:)`, exactly like
-    /// `CoreTextPageView`, so without this a browser-rendered page is an empty
+    /// The browser engine draws straight into `draw(_:)`, so without this a page is an empty
     /// `UIView` to VoiceOver: nothing to focus, and the reader's tap zones never
     /// fire because VoiceOver swallows the touch. Same contract as the legacy
     /// page — read the whole page as one element, activate → menu, accessibility
@@ -895,8 +891,8 @@ final class BrowserLayoutPageViewController: UIViewController,
     }
 
     /// Shows a note as an arrow popover anchored to the marker that was tapped —
-    /// the same `FootnotePopoverHost` the legacy paged and scroll readers use,
-    /// so all three modes present a note identically. `anchor` is the tapped
+    /// the same `FootnotePopoverHost` the scroll reader uses, so both modes
+    /// present a note identically. `anchor` is the tapped
     /// link region's page-local rect, which is the marker's exact geometry.
     func presentFootnote(_ text: String, anchor: CGRect) {
         FootnotePopoverHost.present(
@@ -907,12 +903,10 @@ final class BrowserLayoutPageViewController: UIViewController,
         )
     }
 
-    /// The comments a tapped bubble or card stands for, in the sheet a CoreText page shows them in
-    /// (`CoreTextPageViewController.presentReviewSheet`).
+    /// The comments a tapped bubble or card stands for, in the reader's comments sheet.
     ///
     /// A source that builds its review URL in its own script (同人小说网 signs it with the user's
-    /// token) is asked first, through its runtime, as the CoreText page and the scroll view ask
-    /// it; a failure is shown, since a bubble that does nothing when tapped looks broken.
+    /// token) is asked first, through its runtime, as the scroll view asks it; a failure is shown, since a bubble that does nothing when tapped looks broken.
     func presentReview(_ target: ReaderHTMLUtilities.ReviewTarget) {
         guard !target.requiresSourceJS else {
             Task { @MainActor in
@@ -962,7 +956,7 @@ final class BrowserLayoutPageViewController: UIViewController,
     var onAccessibilityAction: ((TouchAction) -> Void)? {
         didSet { pageView.onAccessibilityAction = onAccessibilityAction }
     }
-    /// See `CoreTextPageViewController.voiceOverFocus`.
+    /// Where VoiceOver lands when the page appears (`ReaderPageVoiceOverFocus`).
     weak var voiceOverFocus: ReaderPageVoiceOverFocus?
 
     var accessibilityUsesRTLPageOrder = false {
@@ -1064,7 +1058,7 @@ final class BrowserChapterFailureViewController: UIViewController,
     let coreTextReadingPosition: CoreTextReadingPosition?
     /// VoiceOver-originated reader commands, as on every reader page.
     var onAccessibilityAction: ((TouchAction) -> Void)?
-    /// See `CoreTextPageViewController.voiceOverFocus`.
+    /// Where VoiceOver lands when the page appears (`ReaderPageVoiceOverFocus`).
     weak var voiceOverFocus: ReaderPageVoiceOverFocus?
     let diagnosticPage: BrowserChapterFailurePage
     private let chapterTitle: String

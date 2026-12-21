@@ -89,7 +89,7 @@ final class Worker { func work() async -> Bool { onMainThread() } }
   ```
 
   Mark heavy async functions `@concurrent`, as `ReplaceRuleEngine`, `ReaderBookSearchMatcher`
-  and `CoreTextChunkSlicer` do. In the app target this changes nothing at runtime. It states
+  and the browser engine's resource adapters (`TXTBrowserLayoutResourceAdapter`) do. In the app target this changes nothing at runtime. It states
   the intent and keeps them off main if `NonisolatedNonsendingByDefault` is ever turned on.
   `Task.detached` around them is redundant.
 

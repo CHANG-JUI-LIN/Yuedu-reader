@@ -12,7 +12,7 @@ import CoreText
 /// | `.described` | `.none` | charRange |
 /// | `.estimated` | `.estimatedUsageBounds` | ＋ estimatedHeight |
 /// | `.measured` | `.calculatedUsageBounds` | ＋ actualHeight (laid out once, frame since dropped) |
-/// | `.laidOut` | `.layoutAvailable` | ＋ CTFrame ＋ renderables (held by `CoreTextChunk`) |
+/// | `.laidOut` | `.layoutAvailable` | ＋ the laid-out content (held by the scroll item) |
 ///
 /// `.measured` is the state TextKit 2 can be vague about and we cannot: once a fragment's real
 /// height is known it must never fall back to the estimate, or scrolling back up would make

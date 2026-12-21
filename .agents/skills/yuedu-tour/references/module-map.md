@@ -6,8 +6,8 @@ Paths below are relative to the repository root. Read only the section relevant 
 
 | Task area | Main folders |
 | --- | --- |
-| Reading rendering, layout, fonts, margins, paging | `Modules/Core/ReaderCore/`, `Modules/Core/ReaderCore/CoreText/`, `Modules/Features/Reader/` |
-| EPUB HTML/CSS layout engine (chosen per chapter by `BrowserLayoutFeature`) | App side `Modules/Core/ReaderCore/BrowserLayout/`; the engine itself is the YueduCoreText package, sibling checkout `../YueduCoreText` |
+| Reading rendering, layout, fonts, margins, paging | `Modules/Core/ReaderCore/` (`BrowserLayout`, `Scroll`, `Page`, `Annotations`, `Decorations`, `Fonts`, `FixedLayout`), `Modules/Features/Reader/` |
+| Layout engine for every reflowable book (EPUB, TXT, Markdown, online) | App side `Modules/Core/ReaderCore/BrowserLayout/`; the engine itself is the YueduCoreText package, sibling checkout `../YueduCoreText` |
 | Bookshelf, book CRUD, grouping, drag sorting | `Modules/Services/LibraryStore/`, `Modules/Features/Bookshelf/` |
 | Book sources, online books, rule engine | `Modules/Core/BookSource/`, `Modules/Services/Online/`, `Modules/Core/RuleEngine/`, `Modules/Features/BookSource/`, `Modules/Features/Explore/` |
 | Global settings, themes, DI | `Targets/Yuedu/SharedApp/`, `Modules/SharedUI/DesignSystem/` |
@@ -28,14 +28,12 @@ Paths below are relative to the repository root. Read only the section relevant 
 | Book model and store | `Modules/Services/LibraryStore/Models.swift` (`ReadingBook`, `Bookmark`), `Modules/Services/LibraryStore/BookStore.swift` (`BookStore`) |
 | Reader screen | `Modules/Features/Reader/ReaderView.swift`, `Modules/Features/Reader/ReaderViewFactory.swift` |
 | Reader state | `Modules/Features/Reader/ReaderViewModel.swift` |
-| Paged CoreText layout | `Modules/Core/ReaderCore/CoreText/CoreTextPaginator.swift` |
-| CoreText contributor docs | `docs/coretext/README.md` |
-| Vertical infinite scrolling | `Modules/Core/ReaderCore/CoreText/CoreTextScrollEngine.swift`, `Modules/Core/ReaderCore/CoreText/CoreTextChunkSlicer.swift`, `Modules/Features/Reader/CoreTextCollectionScrollViewController.swift` |
-| Single-page CoreText rendering | `Modules/Core/ReaderCore/CoreText/CoreTextPageView.swift` |
-| Scroll chunk rendering | `Modules/Features/Reader/CoreTextChunkCell.swift` |
-| EPUB CSS parsing | `Modules/Core/ReaderCore/CoreText/EPUBStyleResolver.swift` |
-| HTML/Markdown/TXT attributed strings | `Modules/Core/ReaderCore/CoreText/*AttributedStringBuilder.swift` |
-| Vertical text normalization & config | `Modules/Core/ReaderCore/CoreText/CoreTextCommon/String+VerticalNormalization.swift`, `Modules/Core/ReaderCore/CoreText/CoreTextCommon/VerticalLayoutConfig.swift` |
+| Paged layout and positions | `Modules/Core/ReaderCore/BrowserLayout/BrowserLayoutPageEngine.swift` |
+| Layout engine docs | `../YueduCoreText/docs/EngineIntegration.md`, `../YueduCoreText/docs/VerticalLayout.md` |
+| Vertical infinite scrolling | `Modules/Core/ReaderCore/Scroll/ReaderScrollEngine.swift`, `Modules/Features/Reader/ReaderScrollViewController.swift`, `Modules/Features/Reader/BrowserScrollTileCell.swift` |
+| Page drawing, selection, annotations | `Modules/Core/ReaderCore/BrowserLayout/BrowserLayoutPageView.swift` |
+| EPUB resources and stylesheets | `Modules/Core/ReaderCore/BrowserLayout/EPUBBrowserLayoutResourceAdapter.swift`, `Modules/Core/ReaderCore/BrowserLayout/EPUBStylesheetIngestion.swift` |
+| TXT / Markdown / online chapter HTML | `Modules/Core/ReaderCore/BrowserLayout/TXTChapterHTML.swift`, `MarkdownChapterHTML.swift`, `OnlineChapterHTML.swift` |
 | Settings | `Targets/Yuedu/SharedApp/GlobalSettings.swift` (`GlobalSettings.shared`), `Modules/Features/Settings/` |
 | Account row and sign-in | `Modules/Features/Settings/ProfileView.swift`, `Modules/Features/Settings/UserDetailView.swift`, `Modules/Features/Settings/LoginView.swift` |
 | Online reading and download | `Modules/Services/Online/OnlineReadingPipeline.swift`, `Modules/Services/Online/ChapterFetcher.swift`, `Modules/Features/Settings/DownloadManagementView.swift` |
@@ -67,11 +65,11 @@ rg -n "^protocol " "$ROOT"/Modules "$ROOT"/Targets -g '*.swift'
 | New file format | `BookParser` + `BookParserRegistry.parsers` in `Modules/Core/EPUB/BookParsing.swift` |
 | New rendered content type | `ChapterContent` in `Modules/Services/LibraryStore/UniversalBookInterfaces.swift` + `Modules/Features/Reader/ReaderViewFactory.swift` |
 | New chapter source | `BookContentProvider` in `Modules/Services/Online/BookContentProvider.swift` |
-| New layout engine | `PagedReaderEngine`/`ScrollReaderEngine`, `PageIndexProviding`, and `PageViewControllerVending` in `Modules/Core/ReaderCore/CoreText/PageRenderingProvider.swift` |
-| New attributed-string source | `AttributedStringBuilding` in `Modules/Core/ReaderCore/CoreText/AttributedStringBuilding.swift` |
+| New layout engine | `PagedReaderEngine`/`ScrollReaderEngine`, `PageIndexProviding`, and `PageViewControllerVending` in `Modules/Core/ReaderCore/Page/PageRenderingProvider.swift` |
+| New book format's chapters | `BrowserLayoutResourceProviding` in `Modules/Core/ReaderCore/BrowserLayout/BrowserLayoutResourceProviding.swift` |
 | New TTS engine | `TTSPlayable` in `Modules/Core/TTS/TTSPlayable.swift` |
 | New book-source fetch logic | `BookSource` + `Modules/Core/BookSource/BookSourceFetcher+*` extensions |
-| New CSS property | `HTMLCSSPropertyApplier` in `Modules/Core/ReaderCore/CoreText/CSSPropertyApplier.swift` |
+| New CSS property | The YueduCoreText package (`../YueduCoreText`, its `AGENTS.md`) |
 | New global service | Define a protocol, add it to `Targets/Yuedu/SharedApp/AppDependencies.swift`, inject via `EnvironmentValues` |
 | New page transition effect | `ProgrammaticPageTransitionControlling` in `Modules/Core/ReaderCore/ProgrammaticPageTransitionPerformer.swift` |
 | Format-gated reader settings | `book.resolvedPipelineKind`, `ReadingBook` capability fields, or a persisted `ReadingBook` field |

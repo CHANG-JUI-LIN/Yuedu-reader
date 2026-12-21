@@ -1677,10 +1677,10 @@ class ModernParserBridge {
         //
         // Legado re-adds a literal `　　` indent per line right after this; we deliberately do not.
         // The legado-lyc branch already gates that on `book.isOnLineTxt` (it is wrong for HTML /
-        // comic / audio content), and this reader indents through `firstLineHeadIndent` on purpose:
-        // a leading U+3000 makes CoreText resolve the whole paragraph run from a glyph that user
-        // fonts like WeReadType may lack, dropping the entire line to PingFang. See
-        // `NodeAttributedStringBuilder.convert`, which also trims U+3000 back off.
+        // comic / audio content), and this reader indents through the reader style sheet's
+        // `text-indent` on purpose: a leading U+3000 makes CoreText resolve the whole paragraph run
+        // from a glyph that user fonts like WeReadType may lack, dropping the entire line to
+        // PingFang. `OnlineChapterHTML` also strips the blanks a paragraph starts with.
         if !source.ruleContent.replaceRegex.isEmpty {
             content = content
                 .components(separatedBy: .newlines)

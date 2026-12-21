@@ -365,8 +365,8 @@ enum ReaderHTMLUtilities {
     /// N under N `<font>`s, and an unclosed `<div>` per paragraph does the same with blocks. Every
     /// stage after the parse then recurses once per level on a fixed-size thread stack: SwiftSoup's
     /// `outerHtmlFast` (Crashlytics 66f63f61 — `___chkstk_darwin` under `Element.html()` in the
-    /// chapter fetcher, on a 512KB cooperative-pool thread), and at display time the reader's
-    /// `HTMLStyledASTRenderableNodeConverter` and the AST walks around it on the main thread.
+    /// chapter fetcher, on a 512KB cooperative-pool thread), and at display time the walks over
+    /// the chapter's tree.
     /// Bounding the tree once, right after it is parsed, bounds all of them — they only ever see
     /// this tree or HTML serialized from it.
     ///

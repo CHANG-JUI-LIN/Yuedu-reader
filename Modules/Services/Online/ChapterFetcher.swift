@@ -40,14 +40,12 @@ struct ChapterFetcher {
     /// dozen levels (`div > table > tr > td > p > span > a > img`); deeper is the unclosed-tag
     /// pathology behind Crashlytics 66f63f61, not authored structure.
     ///
-    /// Blink allows 512, but its frames are small. Here the binding consumer is the reader's
-    /// `HTMLStyledASTRenderableNodeConverter`, which recurses once per level holding style values
-    /// by value on the main thread (1MB on device): `ElementNode.asRenderableNode` reserves ~40KB
-    /// per level in a Debug build (otool on the Debug-iphonesimulator object, 2026-10-18), against
-    /// ~464 bytes for SwiftSoup's `outerHtmlFast`. Release frame sizes have not been measured; 32
-    /// is chosen as ~3× real markup depth, not derived from them. A Debug build on a device can
-    /// still overflow the converter near this depth — that is the converter's frame size, not
-    /// something a lower limit here could fix without flattening authored markup.
+    /// Blink allows 512, but its frames are small. 32 was chosen as ~3× real markup depth against
+    /// the legacy engine's node converter, which recursed once per level on the main thread
+    /// (~40KB a level in a Debug build, otool on the Debug-iphonesimulator object, 2026-10-18,
+    /// against ~464 bytes for SwiftSoup's `outerHtmlFast`). That converter is gone; the browser
+    /// engine bounds the depth it lays out itself (YueduCoreText 0.51.0), so this limit now
+    /// bounds SwiftSoup's own walks over the tree.
     static let maxBodyNestingDepth = 32
 
     func validateResolvedContent(_ content: String) throws {
@@ -716,7 +714,7 @@ struct ChapterFetcher {
 
         // The user's global replace rules are NOT applied here either: the cache keeps the
         // source's text and the reader applies them at display time
-        // (`OnlineProviderAttributedStringBuilder.applyReplaceRules`), as legado's
+        // (`OnlineChapterHTML`), as legado's
         // `ContentProcessor` does. Baking them in here applied them twice to plain-text
         // chapters and kept an edited rule from reaching chapters already cached. Manga
         // pages and audio URLs are safe from text-cleanup rules for the same reason: the

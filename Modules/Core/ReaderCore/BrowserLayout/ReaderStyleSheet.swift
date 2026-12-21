@@ -27,8 +27,7 @@ enum ReaderStyleSheet {
 
     /// The reader's defaults for a chapter of its own, as the user sheet
     /// (`CSSFrontendInput.userStylesheet`, the CSS user origin), so every rule of the source's
-    /// wins, even a `*` rule (「所有样式都要遵守书源」): the legacy engine's defaults for one
-    /// (`HTMLAttributedStringBuilder.defaultStyles`). 段首縮排 on the root, inherited by every
+    /// wins, even a `*` rule (「所有样式都要遵守书源」): the legacy engine's defaults for one. 段首縮排 on the root, inherited by every
     /// paragraph the source does not indent itself; a `<p>` with no margins, so only the reader's
     /// 段距 separates paragraphs, where the engine's own defaults add WebKit's 1em; a body with
     /// none of WebKit's 8px around the text; and a picture on its own centred and not indented

@@ -222,5 +222,5 @@ extension ReaderView {
     // comment on them claimed the footer was "baked into the page texture" — it
     // never was; neither had a call site. Both are now real, and singular:
     // `ReaderView+PageBars.pageBarsContent(forGlobalPage:)` computes what a bar
-    // says on any page, and `CoreTextPageView.renderPage` bakes it in.
+    // says on any page, and the page's own drawing (`BrowserLayoutPageView.draw`) bakes it in.
 }

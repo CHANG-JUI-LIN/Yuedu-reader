@@ -99,7 +99,7 @@ final class BrowserLayoutPageEngine {
     /// The chapter the reader last settled on (`updateReadingPosition`).
     private var readingSpine: Int?
     /// Chapters held laid out either side of the one being read: five in all, as the legacy
-    /// engine's `LayoutCache` held. Every chapter read stayed laid out before (simulator,
+    /// engine held. Every chapter read stayed laid out before (simulator,
     /// 2026-12-20: 2.8 MB a chapter of Project Hail Mary, 113 MB after 40 chapters; 0.5 MB a
     /// chapter of a web novel, read hundreds of chapters at a sitting). A chapter let go is laid
     /// out again when it is next shown, on its 載入中 page like one never laid out.
@@ -1021,7 +1021,7 @@ final class BrowserLayoutPageEngine {
     /// page of nothing but such pictures is found by it (`BrowserChapterLayout.pageAddedStarts`).
     ///
     /// Exact, as `StablePositionResolving` asks: nil until the chapter's layout reaches the
-    /// position, the same answer `CoreTextPageEngine` gives. A chapter with no layout is one
+    /// position. A chapter with no layout is one
     /// 載入中 page and one with only its first page published clamps every offset to that
     /// page; answering for either named the chapter's start, so the reader settling there
     /// delivered the opening restore and a reopened book stayed on the chapter's first page
@@ -1230,7 +1230,7 @@ final class BrowserLayoutPageEngine {
 
     // MARK: - ThemeUpdatable / AnnotationApplying / SnapshotRenderable
 
-    /// Same one-entry cache as `CoreTextPageEngine`: the placeholder page needs the
+    /// A one-entry cache: the placeholder page needs the
     /// artwork a laid-out page draws for itself, and decoding it per page turn is not
     /// something a loading screen should pay for.
     private func currentReaderBackgroundImage() -> PlatformImage? {
@@ -1436,12 +1436,11 @@ final class BrowserLayoutPageEngine {
     /// It MUST carry `globalPage` and, where known, a reading position. A
     /// placeholder built with the memberwise defaults reports
     /// `globalPageIndex == 0` and `coreTextReadingPosition == nil`; when the
-    /// turn settles, `CoreTextPagedView.Coordinator.readingPosition(from:)`
+    /// turn settles, `CoreTextPageEngineView.Coordinator.readingPosition(from:)`
     /// falls back to that 0 and resolves it to spine 0 / offset 0, so turning a
     /// page inside a still-paginating chapter threw the reader back to the front
-    /// cover. Same contract as `CoreTextPageEngine.pageViewController(at:)`,
-    /// including the preload kick: nothing else drives layout for a chapter
-    /// entered through the page-index path.
+    /// cover. It also kicks the chapter's layout: nothing else drives layout for a
+    /// chapter entered through the page-index path.
     private func notYetLaidOutPlaceholder(
         spine: Int,
         localPage: Int,

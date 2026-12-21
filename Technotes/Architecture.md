@@ -29,22 +29,29 @@ Targets/Yuedu/             # SharedApp, iPhone/, iPad/ entry points
 
 ## Reader Pipeline
 
-The reader has two rendering modes, both backed by CoreText:
+Every reflowable book (EPUB, TXT, Markdown, online) is laid out by the YueduCoreText engine and
+drawn with CoreText. `EPUBPageRenderer` loads the book and picks the resource adapter that feeds
+the engine its chapters: `EPUBBrowserLayoutResourceAdapter`, `TXTBrowserLayoutResourceAdapter`,
+`MarkdownBrowserLayoutResourceAdapter` or `OnlineBrowserLayoutResourceAdapter`
+(`Modules/Core/ReaderCore/BrowserLayout/`).
 
 ### Paged Mode
 ```
-EPUBPageRenderer → CoreTextPageEngine → UIPageViewController → CoreTextPageView
+EPUBPageRenderer → BrowserLayoutPageEngine → CoreTextPageEngineView (UIPageViewController) → BrowserLayoutPageView
 ```
-- `CoreTextPaginator` handles margin flow, CJK typography, and frame-based pagination
-- `CoreTextPageView` draws each page via `CTFrameDraw` with line-by-line rendering
-- `HTMLAttributedStringBuilder` converts EPUB HTML chapters to NSAttributedString
+- `BrowserLayoutPageEngine` owns the chapters' layouts, page positions and whole-book progress
+- `BrowserLayoutPageView` draws a page's display list and hosts selection, links, annotations and the TTS highlight
 
 ### Scroll Mode
 ```
-EPUBPageRenderer → CoreTextScrollEngine → UITableView → CoreTextChunkCell
+EPUBPageRenderer → ReaderScrollEngine → ReaderScrollViewController (UICollectionView) → BrowserScrollTileCell
 ```
-- Vertical continuous scroll with dynamic chunk slicing
-- `CoreTextChunkSlicer` divides content into ~2000pt viewport chunks
+- Vertical continuous scroll; a chapter is laid out once and painted in tiles
+
+### Fixed Layout
+```
+EPUBPageRenderer → FixedLayoutPageEngine → FixedLayoutPageViewController
+```
 
 ## Online Reading Pipeline
 
@@ -66,7 +73,7 @@ BookSourceFetcher.searchBooks()
 ## Key Design Decisions
 
 - **Reading position identity**: Use `(spineIndex, charOffset)` not `globalPage`. Pages shift when chapters load.
-- **Margin flow**: `GlobalSettings.pageMarginH/V` → `currentContentInsets()` → `CoreTextPaginator.paginate(contentInsets:)` → `ChapterLayout.contentInsets` → `CoreTextPageView.draw()`
+- **Margin flow**: `ReaderView.pageMarginH(for:)` and the vertical margins → `ReaderRenderSettings.contentInsets` (safe area included) → `BrowserLayoutPageEngine` → the engine's layout config
 - **Dependency injection**: `AppDependencies` + `@Environment` for services; singletons for caches
 - **Localization**: All UI strings via `localized()`; keys in every `.lproj` (zh-Hant, zh-Hans, en, ja, ko), `InfoPlist.strings` included; `scripts/check_localizations.rb` enforces this
 

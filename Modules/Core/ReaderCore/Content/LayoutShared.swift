@@ -12,8 +12,7 @@ extension NSAttributedString: ImmutableAfterLayout {}
 extension CTFramesetter: ImmutableAfterLayout {}
 extension CTFrame: ImmutableAfterLayout {}
 
-/// The single escape hatch that lets layout values (`ChapterLayout`, `ChapterDocument`,
-/// `PageLayoutArtifact`, …) be checked `Sendable` while they hold Foundation / Core Text
+/// The single escape hatch that lets layout values be checked `Sendable` while they hold Foundation / Core Text
 /// objects the SDK does not mark `Sendable`.
 ///
 /// The promise: the wrapped object is never mutated after it is wrapped. Nothing is copied
@@ -21,7 +20,7 @@ extension CTFrame: ImmutableAfterLayout {}
 /// conformance) must stop mutating it before wrapping it.
 ///
 /// Caveat, unchanged by this type: the main thread and the background prerender
-/// (`CoreTextPageEngine.renderImage` from `prefetchPageImage` / `generateSnapshot`) already
+/// (page snapshots) already
 /// draw the same `CTFrame` / `CTFramesetter` concurrently, while Apple documents Core Text
 /// layout objects as belonging to one thread. Wrapping them here neither fixes nor worsens
 /// that; it only states, in one place, what the code already does. Measured 2026-10-18 in

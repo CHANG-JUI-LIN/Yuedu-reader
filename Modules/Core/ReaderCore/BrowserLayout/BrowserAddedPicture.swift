@@ -115,7 +115,7 @@ enum BrowserAddedPicture: Equatable {
     }
 
     /// How far above the baseline the middle of a line's text is, in ems: where a 段評 bubble is
-    /// centred in a chapter document (`CoreTextPaginator.textSizedImageBottom`).
+    /// centred in a chapter document, as the legacy engine centred it.
     nonisolated static let textMiddle: CGFloat = 0.38
 
     /// A wide `style:"TEXT"` bubble against a narrow one (`ChapterProvider.reviewCharWidth`).
@@ -147,7 +147,7 @@ enum BrowserAddedPicture: Equatable {
     }
 
     /// A bubble's width in ems: a full-width character's, by the reader's 氣泡大小, as in a
-    /// chapter document (`NodeAttributedStringRenderer.textSizedImageWidth`).
+    /// chapter document, as the legacy engine sized it.
     nonisolated static var bubbleWidthEm: CGFloat {
         let settings = GlobalSettingsSnapshot.current
         return settings.commentBubbleFollowsSourceSVG ? 1 : min(max(CGFloat(settings.commentBubbleScale), 0.5), 2)

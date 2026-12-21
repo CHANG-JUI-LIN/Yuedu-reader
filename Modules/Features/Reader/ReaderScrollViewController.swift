@@ -394,7 +394,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
 
     // MARK: - Gesture priority
 
-    /// Mirrors CoreTextPageView.configureTapPriority: makes all other tap recognizers
+    /// As `BrowserLayoutPageView` does for a page: makes all other tap recognizers
     /// in the view hierarchy require the link-tap gesture to fail first.
     private func configureTapPriority() {
         // Walk up from the collection view through its superview chain

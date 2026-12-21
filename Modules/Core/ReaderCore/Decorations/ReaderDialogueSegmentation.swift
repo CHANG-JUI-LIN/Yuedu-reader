@@ -3,12 +3,10 @@ import Foundation
 /// Splits a paragraph into alternating narration / speech runs, and works out who
 /// speaks each quoted run.
 ///
-/// This was private to `ReaderDialogueBubbleMarker`. 多角色朗讀 needs exactly the
-/// same answer, but must not go through the bubble pass to get it: that pass
-/// inserts paragraph breaks into the attributed string, and only runs when 對話氣泡
-/// is switched on and the writing mode is horizontal. None of those should decide
-/// how a chapter is read aloud, so the shared half moved here and both callers ask
-/// the same code rather than keeping two drifting copies of the heuristic.
+/// 對話氣泡 and 多角色朗讀 need exactly the same answer, and 對話氣泡 runs only when
+/// it is switched on and the writing mode is horizontal, which should not decide how
+/// a chapter is read aloud: both ask this code rather than keeping two drifting
+/// copies of the heuristic.
 enum ReaderDialogueSegmentation {
 
     /// One run of a paragraph: either narration or a quoted utterance.

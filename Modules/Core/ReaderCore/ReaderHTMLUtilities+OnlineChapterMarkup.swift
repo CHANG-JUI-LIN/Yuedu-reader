@@ -575,7 +575,7 @@ extension ReaderHTMLUtilities {
         )
     }
 
-    /// The href of a bubble or card a module's comments are behind (`ReaderCommentPieces`): the
+    /// The href of a bubble or card a module's comments are behind (`BrowserChapterAdditions`): the
     /// same anchor a source's are, naming the comments by `token` in place of a page.
     static func moduleReviewHref(count: String, title: String, token: String) -> String? {
         guard !token.isEmpty,

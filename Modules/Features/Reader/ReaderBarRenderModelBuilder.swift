@@ -6,7 +6,7 @@ import UIKit
 ///
 /// Everything that needs the main actor happens here — the presentation resolver,
 /// the SVG asset store, battery rasterization — so that the model handed to
-/// `CoreTextPageView.renderPage` is inert and can be drawn on the snapshot thread.
+/// the page (`BrowserLayoutPageView.draw`, `DisplayListRenderer.render`) is inert.
 ///
 /// Owns the image cache because imported batteries rasterize asynchronously. A
 /// field whose template has not landed yet resolves to the system battery rather

@@ -195,8 +195,8 @@ struct PageViewControllerPagingAdapterDescriptor: Equatable {
     }
 
     /// The strip between a spread's two pages. None around a mid spine: UIKit gives each
-    /// page exactly half the view, and a page laid out narrower than that would be drawn
-    /// stretched (`CoreTextPageView` scales its frame to its bounds). Each page's own
+    /// page exactly half the view, and a page laid out narrower than that would not match
+    /// the half it is given. Each page's own
     /// 左右邊距 frames the spine instead — on iPhone Duo, the fold (maintainer, 2026-10-27).
     var spreadGutter: CGFloat {
         spreadTurnsAroundMidSpine ? 0 : DSLayout.readerSpreadGutter

@@ -5,7 +5,7 @@ import YueduCoreText
 
 /// A module's comments in a chapter the browser engine lays out (a reflowable EPUB's): the
 /// chapter's HTML with a badge at the end of each commented paragraph and a card under it or
-/// after the chapter, as `ReaderCommentPieces` draws them into a chapter document.
+/// after the chapter.
 ///
 /// It stands between the engine and the book's own resource: every reader of a chapter's HTML
 /// sees the same additions, and the pictures they name are served beside the book's. The

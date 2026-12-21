@@ -4,7 +4,7 @@ import YueduCoreText
 
 /// An online chapter's cached HTML as the browser engine reads it: the reader's chapter title,
 /// the whitespace a paragraph starts with gone, 繁簡 and 替換規則 written into its text, and each
-/// 段評 an added picture. What the legacy builder does to its attributed string
+/// 段評 an added picture. What the legacy builder did to its attributed string
 /// (`OnlineProviderAttributedStringBuilder`), done to the document, so the package lays out
 /// the result like any chapter (PLAN 3-0, 3-4).
 ///

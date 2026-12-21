@@ -10,8 +10,7 @@ import YueduCoreText
 ///   background may not.
 /// - Its image is sized, placed and repeated against one screen, as paged mode
 ///   does against one page (`BrowserPageBackground.imageTiling`). A `fixed` one stays put while the text scrolls; otherwise one page of
-///   artwork per screen height scrolls with the chapter, as a CoreText chapter's
-///   does (`CoreTextChunkBackdropView`).
+///   artwork per screen height scrolls with the chapter.
 /// Layer contents only: nothing is drawn, and every layer shares the one decoded image.
 @MainActor
 final class BrowserChapterBackdropView: UIView {

@@ -31,8 +31,7 @@ enum LayoutInvalidationCause: String {
 /// last of those is the tell: the second attempt succeeds, so the layout was always
 /// buildable and the first attempt died somewhere unrecorded.
 ///
-/// Only `CoreTextPageEngine` distinguishes all of these today; the other engines
-/// answer with the two they can actually tell apart.
+/// An engine answers with the ones it can actually tell apart.
 enum ChapterLayoutOutcome: String, Sendable {
     /// A full (non-partial) layout was already installed.
     case alreadyLaidOut

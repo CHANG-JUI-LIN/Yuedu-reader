@@ -1,10 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// 對話氣泡's plan for a chapter, the same on both engines: which speech becomes a bubble, on
-/// which side, how each bubble looks, and which of its characters it hides. The legacy
-/// engine marks its attributed string with it (`ReaderDialogueBubbleMarker`); the browser
-/// engine splits its paragraphs with it (`ReaderDialogueBubbleSegmenter`).
+/// 對話氣泡's plan for a chapter: which speech becomes a bubble, on which side, how each
+/// bubble looks, and which of its characters it hides. The browser engine splits its
+/// paragraphs with it (`ReaderDialogueBubbleSegmenter`).
 ///
 /// Sides alternate per *utterance*, which is only meaningful because speech is split out of
 /// its narration first: `「甲。」張三道。「乙。」李四道。` yields two bubbles with their

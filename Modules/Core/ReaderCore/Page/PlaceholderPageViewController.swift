@@ -8,13 +8,13 @@ final class PlaceholderPageViewController: UIViewController {
     private(set) var coreTextReadingPosition: CoreTextReadingPosition?
     /// VoiceOver-originated reader commands — see `configureAccessibility`.
     var onAccessibilityAction: ((TouchAction) -> Void)?
-    /// See `CoreTextPageViewController.voiceOverFocus`.
+    /// Where VoiceOver lands when the page appears (`ReaderPageVoiceOverFocus`).
     weak var voiceOverFocus: ReaderPageVoiceOverFocus?
 
     private let themeBackgroundColor: UIColor
     private let themeTextColor: UIColor
     /// The reader background artwork, when one is set. A laid-out page draws it
-    /// itself (`CoreTextPageView.draw`), so without it here the 載入中 page was the
+    /// itself (`BrowserLayoutPageView.draw`), so without it here the 載入中 page was the
     /// one surface in the book still painted a flat colour.
     private let readerBackgroundImage: UIImage?
 
@@ -88,7 +88,7 @@ final class PlaceholderPageViewController: UIViewController {
     /// Read as one element so VoiceOver announces "<chapter> 載入中…" instead of
     /// landing on a silent spinner, and keep the reader commands reachable — a
     /// blind user must not be stranded on a loading page with no way back to the
-    /// toolbar. Mirrors `CoreTextPageView`'s accessibility contract.
+    /// toolbar. Mirrors `BrowserLayoutPageView`'s accessibility contract.
     private func configureAccessibility() {
         view.isAccessibilityElement = true
         view.accessibilityTraits = .staticText

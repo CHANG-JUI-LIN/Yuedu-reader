@@ -4,6 +4,14 @@ Translations are laid out inside the reader itself (the user chose this over a s
 translation page on 2026-09-25): side by side under each paragraph (雙語對照) or in its place
 (只看譯文). This note is the contract for keeping that from moving anything else.
 
+> Since 2026-12-21 (legacy-engine retirement, step 5-6) every chapter, translated or not, is
+> laid out by the browser engine: `BrowserReaderTranslation` hands the package each unit of
+> text's translation (`BrowserLayoutConfig.textSupplements`), laid out with it and taking no
+> character of the source text, so positions, bookmarks, highlights and speech stay in the
+> source text without a map. The two offset spaces, `ReaderTranslationLayout` and the
+> CoreText paths below describe the removed legacy engine and are kept as history; check the
+> code before relying on them.
+
 ## Two offset spaces
 
 A translated chapter has two texts:
@@ -80,6 +88,7 @@ measured batch to justify it.
 
 ## Tests
 
-`ReaderTranslationLayoutTests` (splice, round trip, annotations, selections, page turning
-through a real paginated chapter), `AIChapterTranslationTests` (order, batches, strict parse,
-run and storage), plus the existing `ReaderPositionWalkTests`.
+`ReaderTranslationLayoutTests` (the text a translation is stored under),
+`AIChapterTranslationTests` (order, batches, strict parse, run and storage) and
+`BrowserVerticalReaderRouteTests.placeInTranslationColumnsGoesBackToItsParagraph()` (a place in
+a translation on the browser engine).

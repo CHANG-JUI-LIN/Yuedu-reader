@@ -9,7 +9,7 @@ import UIKit
 /// sheet), request the chapter, prefetch the one after it, restart the speech engine. Nothing
 /// coalesces rapid taps, so six taps plausibly leave six pipelines racing — and with VoiceOver
 /// running, every page-controller appearance also posts `.screenChanged`
-/// (`CoreTextPageView.viewDidAppear`), which makes VoiceOver rebuild the screen's entire
+/// (`ReaderPageVoiceOverFocus`), which makes VoiceOver rebuild the screen's entire
 /// accessibility tree.
 ///
 /// That is a hypothesis, and this project measures before it optimizes. `span` records what

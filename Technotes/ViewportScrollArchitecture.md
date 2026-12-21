@@ -1,5 +1,7 @@
 # 把 TextKit 2 的 viewport layout 架構移植到 CoreText 捲動引擎
 
+> 歷史文件：本文分析的 CoreText 捲動引擎（`CoreTextScrollEngine`、`CoreTextChunk`、`CoreTextChunkSlicer`）已在淘汰舊引擎第 5-6 步（2026-12-21）刪除。現在的捲動模式是新引擎的 `ReaderScrollEngine` → `ReaderScrollViewController` → `BrowserScrollTileCell`（`Technotes/Architecture.md`）；`ChapterOutline`、`FragmentGeometryStore` 留在 `Modules/Core/ReaderCore/Scroll/` 和 `Content/`。
+
 分析階段文件。**不改動程式碼**，目的是決定架構後再動手。
 
 排版引擎仍然是 CoreText：`CTFramesetter` / `CTFrame` / `CTLine`、EPUB CSS、圖片與 attachment、float、直排、註解與選取全部保留。要移植的只是 TextKit 2 的**排版時機與幾何管理策略**。

@@ -6,9 +6,8 @@ import Foundation
 ///
 /// CSS cannot say it: a page's block axis is not a box the stylesheet can centre
 /// in. So the chapter says it on its body, as `zy-fontsize-adjust` does, with
-/// `zy-page-align: center`. Both engines read it: BrowserAuto through
-/// `BrowserLayoutConfig.centersSinglePage`, legacy through
-/// `CoreTextPaginator.paginate(centresSinglePage:)`. A chapter longer than a page,
+/// `zy-page-align: center`. The engine reads it through
+/// `BrowserLayoutConfig.centersSinglePage`. A chapter longer than a page,
 /// and scroll mode, lay out as without it.
 enum PublicationPageAlignment {
     static let property = "zy-page-align"

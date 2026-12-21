@@ -12,7 +12,7 @@ Swift sources live in `Modules/` and `Targets/`; resources in `Resources/`; regr
 ## References by Task
 
 - [Module map](references/module-map.md): find entry points, service owners, and extension points.
-- [CoreText](references/coretext.md): rendering, CSS, pagination, scrolling, and position invariants. Search for the affected property or engine; do not load all pitfalls by default.
+- [Reader](references/reader.md): the reader around the layout engine: TOC, reading positions, fonts, settings UI, overlay controls and TTS controls. Search for the affected area; do not load all pitfalls by default.
 - [Online reading](references/online-reading.md): book sources, rule extraction, and chapter flow.
 - [Library services](references/library-services.md): bookshelf persistence, account sign-in, or RSS; read the matching section.
 - [Localization](references/localization.md): adding or changing user-facing strings.

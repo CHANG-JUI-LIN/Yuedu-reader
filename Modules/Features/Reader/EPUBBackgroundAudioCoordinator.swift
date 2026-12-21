@@ -5,7 +5,7 @@ import SwiftSoup
 
 /// Plays an EPUB chapter's authored background soundtrack: a controls-less
 /// `<audio autoplay loop epub:type="media:background …">` element. Such audio has no visible UI per the
-/// HTML spec, so the reader draws nothing for it (see `HTMLAttributedStringBuilder.mediaAttachment`), but
+/// HTML spec, so the reader draws nothing for it, but
 /// the author still intends it to play — this coordinator fulfils that intent.
 ///
 /// Playback lives here (not on a page view), so it continues across page turns. It is keyed by source URL,

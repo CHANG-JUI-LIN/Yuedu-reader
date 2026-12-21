@@ -4,7 +4,7 @@ import Foundation
 /// On-disk store for the illustrations of an ONLINE book's chapters, keyed by image URL.
 ///
 /// Offline download fills it (`OfflineChapterStore.persistTextImages`), the reader reads it before
-/// touching the network (`OnlineProviderAttributedStringBuilder.loadImage`). Prose chapters used to
+/// touching the network (`OnlineBrowserLayoutResourceAdapter`). Prose chapters used to
 /// have nothing here at all — only comics downloaded their images — so a downloaded light novel
 /// still needed a live connection to show its 插图 pages, and re-opening the chapter re-downloaded
 /// every plate. Legado has always cached them per book (`BookHelp.saveImage` → `ImageProvider`).

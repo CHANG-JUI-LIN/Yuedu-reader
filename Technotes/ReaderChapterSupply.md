@@ -1,6 +1,8 @@
 # 章節供給契約：線上書的內容如何抵達畫面
 
 > 日期：2026-08-19　起因：使用者回報三個長期缺陷——「無限加載中」、「莫名其妙章節載入失敗」、「鎖屏聽書突然停止」
+>
+> 2026-12-21：文中的 `CoreTextPageEngine`、`CoreTextScrollEngine` 等舊引擎型別已在淘汰舊引擎第 5-6 步刪除；線上章節改由新引擎排（`OnlineBrowserLayoutResourceAdapter` → `BrowserLayoutPageEngine`，章節排好時一樣發 `onChapterReady`）。下文的機制點是舊引擎時的寫法，留作紀錄。
 
 ## 為什麼需要這份文件
 

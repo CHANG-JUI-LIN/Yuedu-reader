@@ -1,5 +1,7 @@
 # CoreText Reader Notes
 
+> History. The app's own CoreText layout engine this folder describes was removed in step 5-6 of the legacy-engine retirement (2026-12-21, `docs/browser-layout/legacy-retirement/PLAN.md`). Every reflowable chapter is now laid out by the YueduCoreText package (`../YueduCoreText/docs/`); the app side is `Modules/Core/ReaderCore/BrowserLayout/` (`Technotes/Architecture.md`). Paths and types below are kept as they were.
+
 This directory is the contributor entry point for the paged CoreText reader. It
 documents the code paths that are easiest to break when changing EPUB/TXT layout,
 vertical writing, links, selection, images, or annotation rendering.

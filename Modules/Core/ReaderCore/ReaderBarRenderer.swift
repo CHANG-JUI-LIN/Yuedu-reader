@@ -11,9 +11,9 @@ import AppKit
 /// already rasterized.
 ///
 /// Deliberately holds no SwiftUI, no reader state and no asset store, because the
-/// same value has to be drawable from two very different places — the live page on
-/// the main thread, and `CoreTextPageEngine.renderImage` on a detached snapshot
-/// thread. Resolving (which needs the presentation resolver and the battery
+/// same value has to be drawable from two very different places — the live page
+/// (`BrowserLayoutPageView.draw`) and the page snapshot a turn animates
+/// (`BrowserLayoutPageEngine.renderSnapshot`). Resolving (which needs the presentation resolver and the battery
 /// rasterizer) happens once, up front, in `ReaderBarRenderModelBuilder`.
 struct ReaderBarRenderModel: Equatable {
     /// Leading / centre / trailing. Always three, even when empty — the renderer
@@ -58,12 +58,11 @@ struct ReaderBarRenderModel: Equatable {
 
 /// Draws a bar into a `CGContext`.
 ///
-/// This is the only place a bar is turned into pixels. Paged mode draws it inside
-/// `CoreTextPageView.renderPage`, so the bar automatically appears on the live
-/// page, on curl back-pages, on cover-transition snapshots and on the auto-read
-/// reveal image — all four of those are `PlatformImage`s produced by that one function,
-/// which is why a UIKit subview on the page controller would have been invisible
-/// on three of them.
+/// This is the only place a bar is turned into pixels. Paged mode draws it with the
+/// page itself (`BrowserLayoutPageView.draw`, and `DisplayListRenderer` for the
+/// snapshots), so the bar appears on the live page, on curl back-pages, on
+/// cover-transition snapshots and on the auto-read reveal image; a UIKit subview on
+/// the page controller would be invisible on the snapshots.
 enum ReaderBarRenderer {
 
     /// 0.5pt, matching the SwiftUI bar and legado's `view_book_page.xml`.
@@ -103,8 +102,7 @@ enum ReaderBarRenderer {
     /// - Parameters:
     ///   - rect: the whole band, in UIKit coordinates (origin top-left).
     ///   - canvasHeight: height of the surface `ctx` is drawing into, used to flip
-    ///     into CoreText's y-up space for text. Same contract as
-    ///     `CoreTextPageView.drawBlockRenderableText`.
+    ///     into CoreText's y-up space for text.
     nonisolated static func draw(
         _ model: ReaderBarRenderModel,
         in rect: CGRect,
@@ -572,8 +570,8 @@ enum ReaderBatteryGlyph {
 /// The two bars as they belong to a single page, positioned in that page's own
 /// coordinate space.
 ///
-/// Paged mode hands this to `CoreTextPageView.renderPage`, which is what makes the
-/// bars part of the page: they turn, curl and slide with it, and the incoming page
+/// Paged mode draws this with the page (`BrowserLayoutPageView.draw`,
+/// `DisplayListRenderer.render`), which is what makes the bars part of the page: they turn, curl and slide with it, and the incoming page
 /// brings its own — the same thing legado gets for free by putting `ll_header` /
 /// `ll_footer` inside `PageView` and snapshotting the whole view.
 struct ReaderPageBars: Equatable {
