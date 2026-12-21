@@ -243,8 +243,10 @@ final class BrowserScrollTileCell: UICollectionViewCell {
     }
 
     func applyPlaybackHighlight(_ highlight: ReaderPlaybackHighlight?) {
-        guard let highlight, let tile = currentTile else {
-            interactiveView.setPlaybackHighlight(sourceRange: nil)
+        guard let highlight, let tile = currentTile,
+              let style = ReaderPlaybackHighlightStyle.resolve(isSearchHit: highlight.isSearchHit, settings: .current)
+        else {
+            interactiveView.setPlaybackHighlight(sourceRange: nil, style: nil)
             return
         }
         // Search chapter coordinates so a sentence crossing a tile seam still
@@ -264,7 +266,7 @@ final class BrowserScrollTileCell: UICollectionViewCell {
             guard found.location != NSNotFound, found.length > 0 else { break }
             if NSIntersectionRange(found, interactiveView.pageSourceRange).length > 0 {
                 guard let expected = highlight.expectedChapterOffset else {
-                    interactiveView.setPlaybackHighlight(sourceRange: found)
+                    interactiveView.setPlaybackHighlight(sourceRange: found, style: style)
                     return
                 }
                 let distance = abs(found.location - expected)
@@ -279,7 +281,7 @@ final class BrowserScrollTileCell: UICollectionViewCell {
             let next = NSMaxRange(found)
             searchRange = NSRange(location: next, length: source.length - next)
         }
-        interactiveView.setPlaybackHighlight(sourceRange: best)
+        interactiveView.setPlaybackHighlight(sourceRange: best, style: style)
     }
 
     func playbackHighlightBounds(in view: UIView) -> CGRect? {

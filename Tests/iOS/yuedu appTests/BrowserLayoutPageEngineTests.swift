@@ -276,15 +276,9 @@ struct BrowserLayoutPageEngineTests {
         #expect(actions == [.toggleMenu, .nextPage])
 
         view.setPlaybackHighlight(ReaderPlaybackHighlight(text: "quick brown fox"))
-        #expect(view.layer.sublayers?.contains {
-            guard let shape = $0 as? CAShapeLayer else { return false }
-            return !shape.isHidden && shape.path?.isEmpty == false
-        } == true)
+        #expect(view.playbackWash?.rects.isEmpty == false)
         view.setPlaybackHighlight(nil)
-        #expect(view.layer.sublayers?.allSatisfy {
-            guard let shape = $0 as? CAShapeLayer else { return true }
-            return shape.isHidden
-        } == true)
+        #expect(view.playbackWash == nil)
     }
 
     /// VoiceOver reads an ordered list's numbers where its items start and each

@@ -215,6 +215,58 @@ struct BrowserScrollTileCellTests {
         #expect(!cell.interactiveView.subviews.compactMap { $0 as? InteractionOverlayView }.contains { !$0.showsHandles })
     }
 
+    /// The sentence TTS is speaking is drawn as 朗讀高亮 sets it: its colour, its 底色框, or
+    /// nothing when it is off; a search hit shows whatever it says.
+    @Test func playbackFollowsTheTTSHighlightSetting() throws {
+        let settings = GlobalSettings.shared
+        let saved = (settings.ttsHighlightEnabled, settings.ttsHighlightColorHex, settings.ttsHighlightBoxEnabled,
+                     settings.ttsHighlightBoxStyleRaw, settings.ttsHighlightBoxColorHex)
+        defer {
+            (settings.ttsHighlightEnabled, settings.ttsHighlightColorHex, settings.ttsHighlightBoxEnabled,
+             settings.ttsHighlightBoxStyleRaw, settings.ttsHighlightBoxColorHex) = saved
+        }
+        let cell = BrowserScrollTileCell(frame: CGRect(x: 0, y: 0, width: 240, height: 100))
+        cell.configure(tile: secondTile(chapter()), horizontalInset: 20, leadingSpacing: 10)
+        let wash = try #require(cell.interactiveView.subviews.compactMap { $0 as? ReaderPlaybackWashView }.first)
+
+        settings.ttsHighlightEnabled = false
+        cell.applyPlaybackHighlight(ReaderPlaybackHighlight(text: "甲乙丙丁"))
+        #expect(cell.playbackHighlightBounds(in: cell) == nil)
+        cell.applyPlaybackHighlight(ReaderPlaybackHighlight(text: "甲乙丙丁", isSearchHit: true))
+        #expect(cell.interactiveView.playbackWash?.style.fillColor == DSUIColor.readerSearchHit)
+
+        settings.ttsHighlightEnabled = true
+        settings.ttsHighlightColorHex = 0xFF0000
+        settings.ttsHighlightBoxEnabled = false
+        cell.applyPlaybackHighlight(ReaderPlaybackHighlight(text: "甲乙丙丁"))
+        #expect(cell.interactiveView.playbackWash?.style.fillColor == UIColor(rgbHex: 0xFF0000).withAlphaComponent(0.28))
+        #expect(abs(Int(Self.centrePixel(of: wash).alpha) - 71) <= 1, "0.28 of the chosen red")
+
+        settings.ttsHighlightBoxEnabled = true
+        settings.ttsHighlightBoxStyleRaw = CoreTextDialogueBox.Style.solid.rawValue
+        settings.ttsHighlightBoxColorHex = 0x336699
+        cell.applyPlaybackHighlight(ReaderPlaybackHighlight(text: "甲乙丙丁"))
+        #expect(cell.interactiveView.playbackWash?.style.box?.style == .solid)
+        let box = Self.centrePixel(of: wash)
+        #expect([Int(box.red) - 0x33, Int(box.green) - 0x66, Int(box.blue) - 0x99, Int(box.alpha) - 255].allSatisfy { abs($0) <= 1 },
+                "the 底色框 in its own colour, opaque: \(box)")
+    }
+
+    /// The wash view's middle pixel as drawn, premultiplied RGBA at scale 1.
+    private static func centrePixel(of view: UIView) -> (red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8) {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                          bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            context.translateBy(x: -view.bounds.midX.rounded(.down), y: -view.bounds.midY.rounded(.down))
+            UIGraphicsPushContext(context)
+            view.draw(view.bounds)
+            UIGraphicsPopContext()
+        }
+        return (pixel[0], pixel[1], pixel[2], pixel[3])
+    }
+
     @Test func readerArtworkAndVoiceOverBelongToContinuousHost() {
         let cell = BrowserScrollTileCell(frame: CGRect(x: 0, y: 0, width: 200, height: 90))
         cell.configure(tile: secondTile(chapter(usesReaderBackground: true)), horizontalInset: 0, leadingSpacing: 0)

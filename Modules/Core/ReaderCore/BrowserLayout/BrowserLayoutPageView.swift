@@ -89,7 +89,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
     func resetContinuousBinding() {
         textInteraction?.resetBinding()
         cancelLinkPress()
-        setPlaybackHighlight(sourceRange: nil)
+        setPlaybackHighlight(sourceRange: nil, style: nil)
         highlightRects = []
         displayList = .empty
         interactionRegions = .empty
@@ -193,7 +193,6 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
         super.layoutSubviews()
         // The overlays span the page; their paths are already page-local.
         pressedHighlightLayer.frame = bounds
-        playbackHighlightLayer.frame = bounds
         bookmarkRibbonView.frame = ReaderBookmarkRibbon.frame(in: bounds)
         textInteraction?.layout()
         guard let spec = debugSpec else { return }
@@ -210,8 +209,8 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
     /// press costs a compositing pass and never a CoreGraphics redraw of the
     /// page's text.
     private let pressedHighlightLayer = CAShapeLayer()
-    /// TTS sentence wash — same reasoning, its own layer.
-    private let playbackHighlightLayer = CAShapeLayer()
+    /// TTS sentence wash, under the pressed-link wash.
+    private let playbackWashView = ReaderPlaybackWashView()
 
     private lazy var tapRecognizer: UITapGestureRecognizer = {
         let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
@@ -240,9 +239,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
         tapRecognizer.require(toFail: longPressRecognizer)
         pressedHighlightLayer.fillColor = linkPressedColor.cgColor
         pressedHighlightLayer.isHidden = true
-        playbackHighlightLayer.fillColor = UIColor.systemYellow.withAlphaComponent(0.28).cgColor
-        playbackHighlightLayer.isHidden = true
-        layer.addSublayer(playbackHighlightLayer)
+        addSubview(playbackWashView)
         layer.addSublayer(pressedHighlightLayer)
         addSubview(bookmarkRibbonView)
     }
@@ -594,11 +591,8 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
 
     private var playbackHighlight: ReaderPlaybackHighlight?
 
-    /// Washes the sentence TTS is speaking, matching `CoreTextPageView`.
-    ///
-    /// Its own `CAShapeLayer` rather than `highlightRects`: the wash changes once
-    /// per spoken sentence, and repainting every glyph of the page through
-    /// `draw(_:)` that often is a cost the reader can feel.
+    /// Washes the sentence TTS is speaking in the style 朗讀高亮 sets, or the line a search
+    /// jumped to in its own (`ReaderPlaybackHighlightStyle`).
     func setPlaybackHighlight(_ highlight: ReaderPlaybackHighlight?) {
         guard highlight != playbackHighlight else { return }
         playbackHighlight = highlight
@@ -607,50 +601,47 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
 
     private func updatePlaybackHighlight() {
         guard let playbackHighlight,
+              let style = ReaderPlaybackHighlightStyle.resolve(isSearchHit: playbackHighlight.isSearchHit,
+                                                               settings: .current),
               let range = sourceRange(ofSpoken: playbackHighlight) else {
             clearPlaybackHighlight()
             return
         }
-        paintPlaybackHighlight(sourceRange: range)
+        paintPlaybackHighlight(sourceRange: range, style: style)
     }
 
     /// A continuous document can supply a sentence spanning two paint tiles.
     /// Both tiles use its chapter range and paint only their own geometry.
-    func setPlaybackHighlight(sourceRange: NSRange?) {
+    func setPlaybackHighlight(sourceRange: NSRange?, style: ReaderPlaybackHighlightStyle?) {
         playbackHighlight = nil
-        guard let sourceRange else { clearPlaybackHighlight(); return }
-        paintPlaybackHighlight(sourceRange: sourceRange)
+        guard let sourceRange, let style else { clearPlaybackHighlight(); return }
+        paintPlaybackHighlight(sourceRange: sourceRange, style: style)
     }
 
     func playbackHighlightBounds(in view: UIView) -> CGRect? {
-        guard !playbackHighlightLayer.isHidden, let path = playbackHighlightLayer.path else { return nil }
-        let rect = path.boundingBoxOfPath.intersection(bounds)
+        guard !playbackWashView.isHidden else { return nil }
+        let rect = playbackWashView.frame.intersection(bounds)
         guard !rect.isNull, !rect.isEmpty else { return nil }
         return convert(rect, to: view)
     }
 
-    private func paintPlaybackHighlight(sourceRange range: NSRange) {
-        let path = UIBezierPath()
-        for rect in rects(intersectingSourceRange: range) {
-            path.append(UIBezierPath(roundedRect: rect.insetBy(dx: -1, dy: -1), cornerRadius: 3))
-        }
-        guard !path.isEmpty else {
+    /// The wash on screen, for tests.
+    var playbackWash: (rects: [CGRect], style: ReaderPlaybackHighlightStyle)? {
+        guard !playbackWashView.isHidden, let style = playbackWashView.style else { return nil }
+        return (playbackWashView.rects, style)
+    }
+
+    private func paintPlaybackHighlight(sourceRange range: NSRange, style: ReaderPlaybackHighlightStyle) {
+        let rects = rects(intersectingSourceRange: range).map { $0.insetBy(dx: -1, dy: -1) }
+        guard !rects.isEmpty else {
             clearPlaybackHighlight()
             return
         }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        playbackHighlightLayer.path = path.cgPath
-        playbackHighlightLayer.isHidden = false
-        CATransaction.commit()
+        playbackWashView.show(rects, style: style)
     }
 
     private func clearPlaybackHighlight() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        playbackHighlightLayer.isHidden = true
-        playbackHighlightLayer.path = nil
-        CATransaction.commit()
+        playbackWashView.clear()
     }
 
     /// The spoken sentence located in CHAPTER offset space. Searching this
