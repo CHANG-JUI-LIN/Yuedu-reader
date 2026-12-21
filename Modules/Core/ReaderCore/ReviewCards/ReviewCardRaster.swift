@@ -4,8 +4,8 @@ import UIKit
 import WebKit
 
 /// The one way a source review card (本章說 / 作者說 / 神評論) becomes an image, whichever
-/// route it took into the reader — `<img src="data:…svg">` or an inline `<svg>`
-/// (`OnlineImageLoader`).
+/// route it took into the reader: a source's `<img src="data:…svg">` through `OnlineImageLoader`,
+/// or a module's card as an added picture (`BrowserAddedPicture`).
 ///
 /// When the reader wears a template for the card's kind (氣泡設定), the card is redrawn from
 /// it, in the reading font, size and colour. Otherwise the source's card is drawn as authored,
