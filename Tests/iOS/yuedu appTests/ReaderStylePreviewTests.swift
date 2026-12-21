@@ -45,6 +45,35 @@ struct ReaderStylePreviewTests {
         #expect(three.height > one.height * 2)
     }
 
+    @Test("九宮格's preview frames both quotes of its sample as the page lays them out")
+    func framePreviewDecoratesBothQuotes() async throws {
+        let model = RegexHighlightRuleEditorModel(rule: .custom(name: "Frame", pattern: "x")) { _ in }
+        model.lightStyle.decoration.backgroundColorHex = 0xFFE1C7
+        let configuration = try model.framePreviewConfiguration(appearance: .light)
+        let text = RegexHighlightRuleEditorModel.framePreviewText
+        let preview = try await ReaderStylePreview.layout(
+            title: nil, text: text,
+            settings: RegexHighlightRuleEditorModel.previewSettings(
+                configuration: configuration, appearance: .light, textColor: .black,
+                backgroundColor: .white, displayScale: 1),
+            width: 240)
+
+        var decorated = ""
+        for case .text(let item) in preview.displayList.items {
+            let attributed = item.attributedText
+            attributed.enumerateAttribute(RegexHighlightDecoration.attributeKey,
+                                          in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
+                if value is RegexHighlightDecoration { decorated += attributed.attributedSubstring(from: range).string }
+            }
+        }
+        let expression = try NSRegularExpression(pattern: RegexHighlightRuleEditorModel.framePreviewPattern)
+        let quotes = expression.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+            .map { (text as NSString).substring(with: $0.range) }
+        #expect(quotes.count == 2)
+        let squeezed = { (s: String) in s.filter { !$0.isWhitespace } }
+        #expect(squeezed(decorated) == squeezed(quotes.joined()))
+    }
+
     private func settings(title: ChapterTitleStyle) -> ReaderRenderSettings {
         ReaderRenderSettings(
             theme: "preview-test", textColor: .black, backgroundColor: .white, fontSize: 17,
