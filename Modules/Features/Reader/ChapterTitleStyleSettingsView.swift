@@ -1,12 +1,11 @@
 import Combine
-import CoreText
 import SwiftUI
 import UIKit
 
 /// "章節標題樣式" — the sub-page reached from reader settings. Two modes:
 ///
 /// - 高級 CSS 樣式 ON: preset picker (all built-ins are HTML/CSS templates),
-///   "my presets", a live preview rendered through the real CoreText pipeline
+///   "my presets", a live preview laid out by the reader's own engine
 ///   (so borders/dividers/ornaments look exactly like the reader), and the
 ///   shared layout sliders (title size anchors the template's 1em).
 /// - OFF: the manual typographic controls (visibility/size/spacing/alignment/
@@ -429,63 +428,40 @@ enum ChapterTitleDesignerEntryDesign {
     }
 }
 
-// MARK: - Live preview (real CoreText pipeline)
+// MARK: - Live preview (the reader's own layout)
 
-/// Renders the sample title through `ChapterTitleAttributedBuilder` (the exact
-/// path the reader uses — plain or CSS-template depending on the style), then
-/// draws it with the same two-phase CoreText drawing as the scroll reader:
-/// block decorations (borders/backgrounds) in UIKit coordinates, text via
-/// `CoreTextHorizontalLineDrawer`. This is why 豎線/分隔線/裝飾 show up exactly
-/// as they will on the page — SwiftUI Text or UILabel cannot draw them.
+/// The sample title laid out as a chapter's heading is on a page (`ReaderStylePreview`): plain
+/// or 高級 CSS 樣式, its 豎線, 分隔線 and ornaments drawn by the same engine as the reader's.
 private struct ChapterTitlePreviewCard: View {
     let style: ChapterTitleStyle
     let isDark: Bool
-
-    @State private var rendered: NSAttributedString?
 
     /// Sample stays CJK regardless of UI language: the number/name splitter
     /// only recognises 第X章-style prefixes, so a translated sample would
     /// demo a degraded single-line layout.
     private static let sampleTitle = "第一章 初入江湖"
 
-    private struct RenderKey: Equatable {
-        let style: ChapterTitleStyle
-        let isDark: Bool
-    }
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        Group {
-            if let rendered, rendered.length > 0 {
-                ChapterTitleCoreTextPreview(attributed: rendered)
-            } else if rendered != nil {
-                // Built but empty: the title is hidden by the style.
-                Text(localized("標題已隱藏"))
-                    .font(DSFont.caption)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .padding(.vertical, DSSpacing.xl)
-            } else {
-                ProgressView()
-                    .padding(.vertical, DSSpacing.xl)
-            }
+        ReaderStylePreviewBox(request: request) {
+            // Laid out to nothing: the title is hidden by the style.
+            Text(localized("標題已隱藏"))
+                .font(DSFont.caption)
+                .foregroundStyle(DSColor.textSecondary)
+                .padding(.vertical, DSSpacing.xl)
         }
-        .frame(maxWidth: .infinity)
         .padding(.horizontal, DSSpacing.lg)
         .padding(.vertical, DSSpacing.xl)
-        .background(cardBackground)
+        .background(Color(uiColor: backgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: DSRadius.lg, style: .continuous))
         .padding(.vertical, DSSpacing.sm)
-        .task(id: RenderKey(style: style, isDark: isDark)) {
-            await render()
-        }
     }
 
-    private var cardBackground: Color {
-        isDark ? Color(uiColor: UIColor(white: 0.11, alpha: 1)) : Color(uiColor: .white)
-    }
+    private var textColor: UIColor { isDark ? UIColor(white: 0.95, alpha: 1) : UIColor(white: 0.11, alpha: 1) }
+    private var backgroundColor: UIColor { isDark ? UIColor(white: 0.11, alpha: 1) : .white }
 
-    private func render() async {
-        let textColor: UIColor = isDark ? UIColor(white: 0.95, alpha: 1) : UIColor(white: 0.11, alpha: 1)
-        let backgroundColor: UIColor = isDark ? UIColor(white: 0.11, alpha: 1) : .white
+    private var request: ReaderStylePreviewRequest {
         // The card previews the title block itself, vertically centered with
         // symmetric padding. 上方間距/與正文間距 are page-flow whitespace (and
         // asymmetric), so they are zeroed here — their effect belongs to the
@@ -493,10 +469,9 @@ private struct ChapterTitlePreviewCard: View {
         var previewStyle = style
         previewStyle.topSpacing = 0
         previewStyle.bottomSpacing = 0
-        // Only theme colors and the title style matter to the builder; the rest
-        // is a neutral stand-in. renderWidth is nominal — none of the built-in
-        // templates use %-widths, and alignment re-centers at the actual width.
-        let renderSettings = ReaderRenderSettings(
+        // Only theme colors and the title style matter to the title; the rest
+        // is a neutral stand-in.
+        let settings = ReaderRenderSettings(
             theme: "title-preview",
             textColor: textColor,
             backgroundColor: backgroundColor,
@@ -509,132 +484,10 @@ private struct ChapterTitlePreviewCard: View {
             marginV: 0,
             footerHeight: 0,
             contentInsets: .zero,
-            chapterTitleStyle: previewStyle
+            chapterTitleStyle: previewStyle,
+            displayScale: displayScale
         )
-        let attr = NSMutableAttributedString()
-        await ChapterTitleAttributedBuilder.append(
-            title: Self.sampleTitle,
-            style: previewStyle,
-            settings: renderSettings,
-            renderWidth: 320,
-            themeTextColor: textColor,
-            themeBackgroundColor: backgroundColor,
-            letterSpacing: 0,
-            to: attr
-        )
-        rendered = attr
-    }
-}
-
-private struct ChapterTitleCoreTextPreview: UIViewRepresentable {
-    let attributed: NSAttributedString
-
-    func makeUIView(context: Context) -> ChapterTitlePreviewDrawView {
-        ChapterTitlePreviewDrawView()
-    }
-
-    func updateUIView(_ view: ChapterTitlePreviewDrawView, context: Context) {
-        view.attributed = attributed
-    }
-}
-
-/// Lays out the attributed title in a single CTFrame sized to fit, extracts the
-/// block decorations with `CoreTextChunkSlicer.extractBlockRenderables`, and
-/// draws both phases exactly like `CoreTextChunkDrawView`.
-private final class ChapterTitlePreviewDrawView: UIView {
-    var attributed: NSAttributedString = NSAttributedString() {
-        didSet { rebuild() }
-    }
-
-    private var frameRef: CTFrame?
-    private var renderables: [CoreTextPaginator.RenderedBlockRenderable] = []
-    private var suppressedRanges: [NSRange] = []
-    private var layoutWidth: CGFloat = 0
-    private var layoutHeight: CGFloat = 0
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        contentMode = .redraw
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: layoutHeight)
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if abs(bounds.width - layoutWidth) > 0.5 {
-            rebuild()
-        }
-    }
-
-    private func rebuild() {
-        let width = bounds.width
-        layoutWidth = width
-        guard width > 1, attributed.length > 0 else {
-            frameRef = nil
-            renderables = []
-            suppressedRanges = []
-            layoutHeight = 0
-            invalidateIntrinsicContentSize()
-            setNeedsDisplay()
-            return
-        }
-        let fullRange = CFRange(location: 0, length: attributed.length)
-        let framesetter = CTFramesetterCreateWithAttributedString(attributed)
-        var size = CTFramesetterSuggestFrameSizeWithConstraints(
-            framesetter,
-            fullRange,
-            nil,
-            CGSize(width: width, height: .greatestFiniteMagnitude),
-            nil
-        )
-        size.height = ceil(size.height) + 2
-        let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: size.height), transform: nil)
-        let frame = CTFramesetterCreateFrame(framesetter, fullRange, path, nil)
-        frameRef = frame
-        renderables = CoreTextChunkSlicer.extractBlockRenderables(
-            frame: frame,
-            chunkSize: CGSize(width: width, height: size.height),
-            attributedString: attributed,
-            charRange: fullRange
-        )
-        suppressedRanges = renderables.flatMap { $0.attributedText != nil ? $0.sourceRanges : [] }
-        layoutHeight = size.height
-        invalidateIntrinsicContentSize()
-        setNeedsDisplay()
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let frameRef, let ctx = UIGraphicsGetCurrentContext() else { return }
-
-        // Phase 1: block decorations (backgrounds, borders) in UIKit coordinates.
-        CoreTextPageView.drawBlockRenderables(
-            renderables,
-            in: ctx,
-            boundsHeight: bounds.height
-        )
-
-        // Phase 2: text, flipped to CoreText coordinates.
-        ctx.saveGState()
-        ctx.textMatrix = .identity
-        ctx.translateBy(x: 0, y: bounds.height)
-        ctx.scaleBy(x: 1.0, y: -1.0)
-        CoreTextHorizontalLineDrawer.drawLines(
-            of: frameRef,
-            contentWidth: bounds.width,
-            contentMinX: 0,
-            contentMinY: 0,
-            attrStr: attributed,
-            suppressedRanges: suppressedRanges,
-            hrDividerKey: HTMLAttributedStringBuilder.hrDividerAttribute,
-            in: ctx
-        )
-        ctx.restoreGState()
+        return ReaderStylePreviewRequest(title: Self.sampleTitle, text: "", settings: settings)
     }
 }
 

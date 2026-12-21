@@ -69,8 +69,8 @@ struct ReaderDialogueBubbleSettingsView: View {
         .interfaceSectionSurface()
     }
 
-    /// Drawn by the reader's own pipeline — the marker and the bubble painter —
-    /// rather than by a SwiftUI lookalike. A preview that approximates the
+    /// Laid out and drawn by the reader's own engine — its bubble segmentation and
+    /// painter — rather than by a SwiftUI lookalike. A preview that approximates the
     /// renderer drifts from it exactly where it matters (tails, skins, how the
     /// box hugs a short line), which is worse than no preview at all.
     private var previewSection: some View {
@@ -474,138 +474,46 @@ struct ReaderDialogueBubbleSettingsView: View {
 }
 
 
-/// Bridges the reader's CoreText bubble painter into the settings list.
-private struct DialogueBubblePreview: UIViewRepresentable {
+/// Two lines of speech laid out as a reader page lays them out (`ReaderStylePreview`), at the
+/// reader's size, font and spacing, so the bubbles are the page's.
+private struct DialogueBubblePreview: View {
     let style: ReaderDialogueBubbleStyle
 
-    func makeUIView(context: Context) -> ReaderDialogueBubblePreviewView {
-        ReaderDialogueBubblePreviewView()
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        ReaderStylePreviewBox(request: request)
     }
 
-    func updateUIView(_ view: ReaderDialogueBubblePreviewView, context: Context) {
-        view.style = style
-    }
-}
-
-final class ReaderDialogueBubblePreviewView: UIView {
-    var style: ReaderDialogueBubbleStyle = .default {
-        didSet {
-            guard style != oldValue else { return }
-            rebuild(force: true)
-        }
-    }
-
-    private var frameRef: CTFrame?
-    private var attributed = NSAttributedString()
-    private var layoutHeight: CGFloat = 0
-    private var builtWidth: CGFloat = 0
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        // Without this a custom-drawn view scrolled out of a List and back gets
-        // its layer contents stretched or dropped instead of redrawn — the
-        // preview comes back blank.
-        contentMode = .redraw
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    /// Seeded before the first build: a zero intrinsic height makes SwiftUI lay
-    /// the row out at zero, `layoutSubviews` then sees a zero width, and the
-    /// view never builds anything — a blank preview that never recovers.
-    override var intrinsicContentSize: CGSize {
-        CGSize(
-            width: UIView.noIntrinsicMetric,
-            height: layoutHeight > 0 ? layoutHeight : ReaderConfig.shared.fontSize * 6
-        )
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        rebuild(force: false)
-    }
-
-    /// Rebuilt only on a real change: `invalidateIntrinsicContentSize` triggers
-    /// another layout pass, and rebuilding unconditionally from `layoutSubviews`
-    /// turns that into a loop.
-    private func rebuild(force: Bool) {
-        let width = bounds.width
-        guard width > 1 else { return }
-        guard force || frameRef == nil || abs(width - builtWidth) > 0.5 else { return }
-        builtWidth = width
-
-        let fontSize = ReaderConfig.shared.fontSize
-        let font = UserReaderFontResolver.bodyFont(size: fontSize, isBold: false)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = fontSize * 0.2
-
+    private var request: ReaderStylePreviewRequest {
+        let config = ReaderConfig.shared
+        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
         let lines = [
             "「" + localized("你今天怎麼這麼早？") + "」",
             "「" + localized("睡不著，就先過來了。") + "」",
         ]
-        let text = NSMutableAttributedString(
-            string: lines.joined(separator: "\n"),
-            attributes: [
-                .font: font,
-                .foregroundColor: UIColor.label,
-                .paragraphStyle: paragraph,
-            ]
+        let settings = ReaderRenderSettings(
+            theme: "dialogue-bubble-preview",
+            textColor: UIColor.label.resolvedColor(with: traits),
+            backgroundColor: UIColor.secondarySystemGroupedBackground.resolvedColor(with: traits),
+            fontSize: config.fontSize,
+            lineHeightMultiple: max(1.0, config.lineHeightMultiple),
+            lineSpacing: config.lineSpacing,
+            paragraphSpacing: config.paragraphSpacing,
+            letterSpacing: config.letterSpacing,
+            marginH: 0,
+            marginV: 0,
+            footerHeight: 0,
+            contentInsets: .zero,
+            fontPostScriptName: UserReaderFontResolver.selectedPostScriptName,
+            isBold: config.readerFontBold,
+            bodyFontWeight: config.readerFontWeight,
+            dialogueBubbleStyle: style,
+            firstLineIndentEm: CGFloat(GlobalSettings.shared.readerFirstLineIndent),
+            displayScale: displayScale
         )
-        ReaderDialogueBubbleMarker.apply(
-            style: style,
-            columnWidth: width,
-            bodyFontSize: fontSize,
-            to: text
-        )
-        attributed = text
-
-        let framesetter = CTFramesetterCreateWithAttributedString(text)
-        let fullRange = CFRange(location: 0, length: text.length)
-        let size = CTFramesetterSuggestFrameSizeWithConstraints(
-            framesetter,
-            fullRange,
-            nil,
-            CGSize(width: width, height: .greatestFiniteMagnitude),
-            nil
-        )
-        // The bubble is drawn *around* the glyphs, so the view needs padding on
-        // both sides of the text — and the text has to start that far down, or
-        // the top of the first bubble is cut off by the view's own edge.
-        let inset = fontSize * CGFloat(style.verticalPaddingEm) + 4
-        let height = ceil(size.height) + inset * 2
-        frameRef = CTFramesetterCreateFrame(
-            framesetter,
-            fullRange,
-            CGPath(
-                rect: CGRect(x: 0, y: 0, width: width, height: height - inset),
-                transform: nil
-            ),
-            nil
-        )
-        layoutHeight = height
-        invalidateIntrinsicContentSize()
-        setNeedsDisplay()
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let frameRef, let ctx = UIGraphicsGetCurrentContext() else { return }
-        ctx.saveGState()
-        ctx.textMatrix = .identity
-        ctx.translateBy(x: 0, y: bounds.height)
-        ctx.scaleBy(x: 1, y: -1)
-        CoreTextHorizontalLineDrawer.drawLines(
-            of: frameRef,
-            contentWidth: bounds.width,
-            contentMinX: 0,
-            contentMinY: 0,
-            attrStr: attributed,
-            hrDividerKey: HTMLAttributedStringBuilder.hrDividerAttribute,
-            in: ctx
-        )
-        ctx.restoreGState()
+        return ReaderStylePreviewRequest(title: nil, text: lines.joined(separator: "\n"), settings: settings)
     }
 }
 

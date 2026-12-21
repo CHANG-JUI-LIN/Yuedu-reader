@@ -1,5 +1,6 @@
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 @Suite("Regex highlight rule editor")
@@ -99,7 +100,7 @@ struct RegexHighlightRuleEditorModelTests {
     }
 
     @Test("live preview applies the current draft text and gradient style")
-    func livePreviewUsesDraftStyle() throws {
+    func livePreviewUsesDraftStyle() async throws {
         let model = RegexHighlightRuleEditorModel(
             rule: .custom(name: "Rule", pattern: "Sample"),
             testText: "Sample text"
@@ -114,11 +115,16 @@ struct RegexHighlightRuleEditorModelTests {
             ]
         )
 
-        let preview = try model.previewAttributedString(appearance: .light, baseTextColor: .label)
-        let color = try #require(preview.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor)
-        let font = try #require(preview.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+        let preview = try await model.laidOutPreview(width: 320, textColor: .label)
+        let first = try #require(preview.displayList.items.lazy.compactMap { item -> DisplayTextItem? in
+            guard case .text(let text) = item, text.sourceRange.location == 0 else { return nil }
+            return text
+        }.first)
+        let attributed = first.attributedText
+        let color = try #require(attributed.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor)
+        let font = try #require(attributed.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let decoration = try #require(
-            preview.attribute(RegexHighlightDecoration.attributeKey, at: 0, effectiveRange: nil)
+            attributed.attribute(RegexHighlightDecoration.attributeKey, at: 0, effectiveRange: nil)
                 as? RegexHighlightDecoration
         )
 

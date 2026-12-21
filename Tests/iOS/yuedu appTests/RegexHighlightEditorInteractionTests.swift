@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import UIKit
+import YueduCoreText
 @testable import yuedu_app
 
 @Suite("Regex highlight editor interactions", .serialized)
@@ -54,7 +55,7 @@ struct RegexHighlightEditorInteractionTests {
             }
             return sliders.count == 2 ? sliders : nil
         })
-        let preview = try #require(await find(in: host.view) { $0 as? RegexHighlightLivePreviewView })
+        let preview = try #require(await find(in: host.view) { $0 as? ReaderStylePreviewView })
         let initial = try paintedBounds(preview)
         try savePreview(preview, name: "before")
 
@@ -63,8 +64,8 @@ struct RegexHighlightEditorInteractionTests {
                 slider.value = slider.minimumValue + Float((value + 48) / 96) * (slider.maximumValue - slider.minimumValue)
                 slider.sendActions(for: .valueChanged)
             }
-            let updated = await find(in: host.view) { view -> RegexHighlightLivePreviewView? in
-                guard let view = view as? RegexHighlightLivePreviewView,
+            let updated = await find(in: host.view) { view -> ReaderStylePreviewView? in
+                guard let view = view as? ReaderStylePreviewView,
                       let decoration = try? decoration(in: view),
                       (decoration.style.backgroundImageOffsetX ?? 0) == x,
                       (decoration.style.backgroundImageOffsetY ?? 0) == y else { return nil }
@@ -84,7 +85,7 @@ struct RegexHighlightEditorInteractionTests {
     }
 
     @Test("moving a later line's image upwards cannot cover earlier text")
-    func imageStaysBehindEarlierText() throws {
+    func imageStaysBehindEarlierText() async throws {
         let id = UUID()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -94,16 +95,18 @@ struct RegexHighlightEditorInteractionTests {
         }
         ReaderStyleAssetImageCache.shared.insert(image, for: id)
         defer { ReaderStyleAssetImageCache.shared.remove(id) }
+        // The second line's text: the reader's text of a chapter holds no line breaks between its
+        // paragraphs, so a pattern finds a later line by its own text.
         let model = RegexHighlightRuleEditorModel(
-            rule: .custom(name: "Image", pattern: "(?<=\\n)AAAA"), testText: "AAAA\nAAAA"
+            rule: .custom(name: "Image", pattern: "BBBB"), testText: "AAAA\nBBBB"
         ) { _ in }
         model.lightStyle.decoration.backgroundImage = .init(assetID: id)
-        let view = RegexHighlightLivePreviewView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        let view = ReaderStylePreviewView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
         view.contentInset = 52
-        view.attributed = try model.previewAttributedString(appearance: .light, baseTextColor: .black)
+        view.preview = try await model.laidOutPreview(width: 300 - 52 * 2)
         let initial = try paintedBounds(view)
         model.lightStyle.decoration.backgroundImageOffsetY = -20
-        view.attributed = try model.previewAttributedString(appearance: .light, baseTextColor: .black)
+        view.preview = try await model.laidOutPreview(width: 300 - 52 * 2)
         let moved = try paintedBounds(view)
         expectSameTextBounds(moved.text, initial.text)
         #expect(abs(moved.image.minY - initial.image.minY + 20) <= 1)
@@ -163,8 +166,20 @@ struct RegexHighlightEditorInteractionTests {
         #expect(abs(actual.maxY - expected.maxY) <= 1)
     }
 
-    private func decoration(in view: RegexHighlightLivePreviewView) throws -> RegexHighlightDecoration {
-        try #require(view.attributed.attribute(RegexHighlightDecoration.attributeKey, at: 0, effectiveRange: nil) as? RegexHighlightDecoration)
+    /// The rule's decoration as the preview's lines carry it.
+    private func decoration(in view: ReaderStylePreviewView) throws -> RegexHighlightDecoration {
+        let decorations = (view.preview?.displayList.items ?? []).lazy.compactMap { item -> RegexHighlightDecoration? in
+            guard case .text(let text) = item else { return nil }
+            let attributed = text.attributedText
+            guard attributed.length > 0 else { return nil }
+            var found: RegexHighlightDecoration?
+            attributed.enumerateAttribute(RegexHighlightDecoration.attributeKey,
+                                          in: NSRange(location: 0, length: attributed.length)) { value, _, stop in
+                if let value = value as? RegexHighlightDecoration { found = value; stop.pointee = true }
+            }
+            return found
+        }
+        return try #require(decorations.first)
     }
 
     private func find<T>(in root: UIView, matching: (UIView) -> T?) async -> T? {

@@ -1,4 +1,3 @@
-import CoreText
 import SwiftUI
 import UIKit
 
@@ -38,6 +37,7 @@ struct RegexHighlightRuleEditorView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.displayScale) private var displayScale
     @Bindable private var settings = GlobalSettings.shared
     @StateObject private var model: RegexHighlightRuleEditorModel
     @State private var selectedTab = Tab.basic
@@ -322,11 +322,8 @@ struct RegexHighlightRuleEditorView: View {
     /// 九宮格 is judged on a short quote and a long one, not on the rule's test text.
     private var framePreviewSection: some View {
         Section(localized("預覽")) {
-            highlightedPreview {
-                try model.framePreviewAttributedString(
-                    appearance: appearance,
-                    baseTextColor: UIColor(previewTheme.previewTextColor)
-                )
+            highlightedPreview(text: RegexHighlightRuleEditorModel.framePreviewText) {
+                try model.framePreviewConfiguration(appearance: appearance)
             }
         }
         .interfaceSectionSurface()
@@ -536,6 +533,16 @@ struct RegexHighlightRuleEditorView: View {
 
     // Keep the text anchored while either offset slider moves in both directions.
     // Padding outside the UIView cannot prevent its own backing layer from clipping.
+    private func previewRequest(text: String, configuration: RegexHighlightConfiguration) -> ReaderStylePreviewRequest {
+        ReaderStylePreviewRequest(title: nil, text: text, settings: RegexHighlightRuleEditorModel.previewSettings(
+            configuration: configuration,
+            appearance: appearance,
+            textColor: UIColor(previewTheme.previewTextColor),
+            backgroundColor: UIColor(previewTheme.previewBackgroundColor),
+            displayScale: displayScale
+        ))
+    }
+
     private var previewImageInset: CGFloat {
         guard activeStyle.decoration.backgroundImage != nil else { return 0 }
         let edges = RegexHighlightDecorationGeometry.combinedEdges(
@@ -546,27 +553,33 @@ struct RegexHighlightRuleEditorView: View {
     }
 
     private var highlightedPreview: some View {
-        highlightedPreview {
-            try model.previewAttributedString(
-                appearance: appearance,
-                baseTextColor: UIColor(previewTheme.previewTextColor)
-            )
+        highlightedPreview(text: model.testText) {
+            try model.previewConfiguration(appearance: appearance)
         }
     }
 
+    /// `text` laid out as a reader page lays it out (`ReaderStylePreview`) on the previewed
+    /// appearance's page, under the rule alone.
     @ViewBuilder
-    private func highlightedPreview(_ build: () throws -> NSAttributedString) -> some View {
+    private func highlightedPreview(
+        text: String,
+        _ build: () throws -> RegexHighlightConfiguration
+    ) -> some View {
         switch Result(catching: build) {
-        case .success(let attributed):
-            RegexHighlightLivePreview(attributed: attributed, contentInset: previewImageInset)
-                .frame(minHeight: DSLayout.minimumTapTarget * 3 + previewImageInset * 2)
-                .padding(DSSpacing.md)
-                .background(
-                    previewTheme.previewBackgroundColor,
-                    in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
-                )
-                .padding(.vertical, DSSpacing.sm)
-                .accessibilityLabel(attributed.string)
+        case .success(let configuration):
+            ReaderStylePreviewBox(
+                request: previewRequest(text: text, configuration: configuration),
+                contentInset: previewImageInset
+            )
+            .frame(minHeight: DSLayout.minimumTapTarget * 3 + previewImageInset * 2, alignment: .top)
+            .padding(DSSpacing.md)
+            .background(
+                previewTheme.previewBackgroundColor,
+                in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+            )
+            .padding(.vertical, DSSpacing.sm)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
         case .failure(let error):
             Label(localized("預覽失敗"), systemImage: "exclamationmark.triangle")
                 .foregroundStyle(DSColor.warning)
@@ -867,71 +880,6 @@ struct RegexHighlightRuleEditorView: View {
 
     private var defaultTextHex: UInt32 { appearance == .light ? 0x1C1C1E : 0xF2F2F7 }
     private var defaultBackgroundHex: UInt32 { appearance == .light ? 0xFFFFFF : 0x1C1C1E }
-}
-
-private struct RegexHighlightLivePreview: UIViewRepresentable {
-    let attributed: NSAttributedString
-    let contentInset: CGFloat
-
-    func makeUIView(context: Context) -> RegexHighlightLivePreviewView {
-        RegexHighlightLivePreviewView()
-    }
-
-    func updateUIView(_ view: RegexHighlightLivePreviewView, context: Context) {
-        view.contentInset = contentInset
-        view.attributed = attributed
-    }
-}
-
-final class RegexHighlightLivePreviewView: UIView {
-    var contentInset: CGFloat = 0 {
-        didSet { if contentInset != oldValue { setNeedsDisplay() } }
-    }
-    var attributed = NSAttributedString() {
-        didSet { setNeedsDisplay() }
-    }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        contentMode = .redraw
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func draw(_ rect: CGRect) {
-        guard attributed.length > 0,
-              bounds.width > 1,
-              bounds.height > 1,
-              let context = UIGraphicsGetCurrentContext() else { return }
-
-        let framesetter = CTFramesetterCreateWithAttributedString(attributed)
-        let contentRect = bounds.insetBy(dx: contentInset, dy: contentInset)
-        guard contentRect.width > 0, contentRect.height > 0 else { return }
-        let path = CGPath(rect: CGRect(origin: .zero, size: contentRect.size), transform: nil)
-        let frame = CTFramesetterCreateFrame(
-            framesetter,
-            CFRange(location: 0, length: attributed.length),
-            path,
-            nil
-        )
-
-        context.saveGState()
-        context.textMatrix = .identity
-        context.translateBy(x: 0, y: bounds.height)
-        context.scaleBy(x: 1, y: -1)
-        CoreTextHorizontalLineDrawer.drawLines(
-            of: frame,
-            contentWidth: contentRect.width,
-            contentMinX: contentRect.minX,
-            contentMinY: contentRect.minY,
-            attrStr: attributed,
-            hrDividerKey: HTMLAttributedStringBuilder.hrDividerAttribute,
-            in: context
-        )
-        context.restoreGState()
-    }
 }
 
 private extension ReaderStyleEdge {

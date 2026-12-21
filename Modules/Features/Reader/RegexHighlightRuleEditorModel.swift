@@ -103,61 +103,73 @@ final class RegexHighlightRuleEditorModel: ObservableObject {
         )
     }
 
-    /// - Parameter baseTextColor: Colour for the text the rule does *not* match.
-    ///   The caller passes the previewed appearance's reading text colour, not
-    ///   `UIColor.label`: the preview sits on a page-coloured backdrop, so a
-    ///   trait-derived label colour renders dark-on-dark whenever the previewed
-    ///   appearance differs from the device's.
-    func previewAttributedString(
+    /// What 即時測試 previews the test text under (`ReaderStylePreview`): the rule as drafted,
+    /// alone. Throws what its pattern does.
+    func previewConfiguration(appearance: ReaderStyleAppearance) throws -> RegexHighlightConfiguration {
+        try configuration(for: draftRule(), text: testText, appearance: appearance)
+    }
+
+    /// What a preview lays its text out under (`ReaderStylePreview`): the size of body text in
+    /// the reader's font at its normal line height (a multiple of 0 sets none), on the previewed
+    /// appearance's page (`textColor` on `backgroundColor`), with nothing of the reader's
+    /// paragraph layout between the text and the rule.
+    static func previewSettings(
+        configuration: RegexHighlightConfiguration,
         appearance: ReaderStyleAppearance,
-        baseTextColor: UIColor
-    ) throws -> NSAttributedString {
-        try preview(testText, rule: draftRule(), appearance: appearance, baseTextColor: baseTextColor)
+        textColor: UIColor,
+        backgroundColor: UIColor,
+        displayScale: CGFloat
+    ) -> ReaderRenderSettings {
+        ReaderRenderSettings(
+            theme: "regex-highlight-preview",
+            textColor: textColor,
+            backgroundColor: backgroundColor,
+            fontSize: UIFont.preferredFont(forTextStyle: .body).pointSize,
+            lineHeightMultiple: 0,
+            lineSpacing: 0,
+            paragraphSpacing: 0,
+            letterSpacing: 0,
+            marginH: 0,
+            marginV: 0,
+            footerHeight: 0,
+            contentInsets: .zero,
+            fontPostScriptName: UserReaderFontResolver.selectedPostScriptName,
+            regexHighlightConfiguration: configuration,
+            readerStyleAppearance: appearance,
+            firstLineIndentEm: 0,
+            bodyTextAlignment: .start,
+            displayScale: displayScale
+        )
     }
 
     /// 九宮格's own preview: a short quote and one that wraps, whatever the rule's
     /// pattern matches — the corners are judged on the first, the stretched edges on
     /// the second.
-    func framePreviewAttributedString(
-        appearance: ReaderStyleAppearance,
-        baseTextColor: UIColor
-    ) throws -> NSAttributedString {
+    static var framePreviewText: String {
+        localized("他說：「好。」\n她回答：「我知道你一定會回來，所以一直在這裡等著，從天亮等到天黑。」")
+    }
+
+    /// What `framePreviewText` is previewed under: the rule as drafted, matching the quotes.
+    func framePreviewConfiguration(appearance: ReaderStyleAppearance) throws -> RegexHighlightConfiguration {
         var rule = draftRule()
         rule.pattern = Self.framePreviewPattern
-        return try preview(
-            localized("他說：「好。」\n她回答：「我知道你一定會回來，所以一直在這裡等著，從天亮等到天黑。」"),
-            rule: rule,
-            appearance: appearance,
-            baseTextColor: baseTextColor
-        )
+        return try configuration(for: rule, text: Self.framePreviewText, appearance: appearance)
     }
 
     /// The quotes of every localisation of the frame preview's sample text.
     static let framePreviewPattern = "[「“][^」”]*[」”]"
 
-    private func preview(
-        _ text: String,
-        rule: RegexHighlightRule,
-        appearance: ReaderStyleAppearance,
-        baseTextColor: UIColor
-    ) throws -> NSAttributedString {
-        let attributed = NSMutableAttributedString(
-            string: text,
-            attributes: [
-                .font: UIFont.preferredFont(forTextStyle: .body),
-                .foregroundColor: baseTextColor,
-            ]
-        )
-        _ = try RegexHighlightEngine.apply(
-            configuration: RegexHighlightConfiguration(
-                isEnabled: true,
-                rules: [rule],
-                customRules: []
-            ),
-            appearance: appearance,
-            to: attributed
-        )
-        return attributed
+    private func configuration(
+        for rule: RegexHighlightRule,
+        text: String,
+        appearance: ReaderStyleAppearance
+    ) throws -> RegexHighlightConfiguration {
+        let configuration = RegexHighlightConfiguration(isEnabled: true, rules: [rule], customRules: [])
+        // The reader logs a pattern that does not compile and draws the text plain; the editor
+        // shows the error instead.
+        _ = try RegexHighlightEngine.evaluate(text: text, rules: configuration.evaluationRules,
+                                              appearance: appearance)
+        return configuration
     }
 
     @discardableResult
