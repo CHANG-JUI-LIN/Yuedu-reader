@@ -27,12 +27,14 @@ struct BrowserLayoutTextIndentTests {
         #expect(CSSTextIndent.parse("2rem") == .length(.rem(2)))
         #expect(CSSTextIndent.parse("10%") == .length(.percent(0.1)))
         #expect(CSSTextIndent.parse("  2EM  ") == .length(.em(2)))
+        // 段首縮排 with 字距 (`ReaderStyleSheet.firstLineIndent`, FB-354).
+        #expect(CSSTextIndent.parse("calc(2.000em + 6.000px)") != .unsupported)
     }
 
     @Test func parserRejectsOutsideSubset() {
         for value in [
             "hanging", "each-line",
-            "2em hanging", "calc(100% - 1em)", "min(2em, 10%)",
+            "2em hanging", "calc(2em * 3)", "min(2em, 10%)",
             "max(1em, 12px)", "clamp(1em, 2em, 3em)",
             "2", "auto", "inherit", "bogus",
         ] {

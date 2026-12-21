@@ -35,7 +35,7 @@ enum ReaderStyleSheet {
     static func defaultsCSS(for settings: ReaderRenderSettings) -> String {
         let standalone = standalonePictureClass
         return """
-        html { text-indent: \(number(settings.firstLineIndentEm))em; }
+        html { text-indent: \(firstLineIndent(for: settings)); }
         body { margin: 0; }
         p { margin-block-start: 0; margin-block-end: 0; }
         .\(standalone) { text-align: center; text-indent: 0; }
@@ -70,6 +70,17 @@ enum ReaderStyleSheet {
             media: nil,
             isAlternate: false
         )
+    }
+
+    /// 段首縮排 as a `text-indent` value: N characters. Every character advances its font size
+    /// plus 字距 (`BrowserLayoutConfig.letterSpacing`, applied to each character as kerning), so
+    /// N em alone leaves the first line off the grid of the lines below it (FB-354); the sum
+    /// adds the spacing of N characters, and its em term still follows each paragraph's size.
+    static func firstLineIndent(for settings: ReaderRenderSettings) -> String {
+        let indent = settings.firstLineIndentEm
+        let spacing = indent * settings.letterSpacing
+        guard spacing != 0 else { return "\(number(indent))em" }
+        return "calc(\(number(indent))em + \(number(spacing))px)"
     }
 
     /// Locale-independent, so a decimal comma never reaches the CSS.

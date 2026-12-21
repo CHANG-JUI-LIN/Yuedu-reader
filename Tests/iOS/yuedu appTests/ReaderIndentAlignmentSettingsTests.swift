@@ -103,6 +103,41 @@ struct ReaderIndentAlignmentSettingsTests {
         }
     }
 
+    /// Every character advances its size plus 字距, so an indent of two characters is
+    /// 2 × (20 + 3): the first line starts where the next line's third character does (FB-354).
+    @Test func aTXTParagraphIndentCountsTheLetterSpacing() async throws {
+        var settings = Self.settings(fontSize: 20, letterSpacing: 3)
+        settings.firstLineIndentEm = 2
+        let lines = try await Self.txtBodyLineStarts(settings)
+        try #require(lines.count >= 2, "the paragraph wraps")
+        let indent: CGFloat = lines[0] - lines[1]
+        #expect(abs(indent - 46) < 0.5, "first line at \(lines[0]), next at \(lines[1])")
+    }
+
+    /// 套用書本間距 off puts the same indent over a book's paragraphs, its em term still
+    /// following each paragraph's own size; with no 字距 it stays plain em.
+    @Test func theIndentSumsTheLetterSpacingOfItsCharacters() {
+        var spaced = Self.settings(fontSize: 20, letterSpacing: 3)
+        spaced.firstLineIndentEm = 2
+        spaced.usesBookSpacing = false
+        #expect(ReaderStyleSheet.firstLineIndent(for: spaced) == "calc(2.000em + 6.000px)")
+        #expect(ReaderBookSpacingStyleSheet.css(for: spaced)?.contains("text-indent: calc(2.000em + 6.000px) !important") == true)
+        #expect(ReaderStyleSheet.defaultsCSS(for: spaced).contains("html { text-indent: calc(2.000em + 6.000px); }"))
+        var tight = Self.settings(fontSize: 20, letterSpacing: -1)
+        tight.firstLineIndentEm = 2
+        #expect(ReaderStyleSheet.firstLineIndent(for: tight) == "calc(2.000em + -2.000px)")
+        var plain = Self.settings(fontSize: 20, letterSpacing: 0)
+        plain.firstLineIndentEm = 2
+        #expect(ReaderStyleSheet.firstLineIndent(for: plain) == "2.000em")
+    }
+
+    private static func settings(fontSize: CGFloat, letterSpacing: CGFloat) -> ReaderRenderSettings {
+        ReaderRenderSettings(
+            theme: "test", textColor: .black, backgroundColor: .white, fontSize: fontSize,
+            lineHeightMultiple: 1.5, lineSpacing: 0, paragraphSpacing: 8, letterSpacing: letterSpacing,
+            marginH: 0, marginV: 0, footerHeight: 0, contentInsets: .zero, writingMode: .horizontal)
+    }
+
     /// 對齊 reaches the engine as the default every paragraph without a `text-align` of its
     /// own takes, TXT's included (`BrowserLayoutConfigInputs`).
     @Test func aTXTParagraphIsRaggedWhenAskedTo() {
