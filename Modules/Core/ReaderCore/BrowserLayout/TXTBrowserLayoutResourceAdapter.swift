@@ -47,6 +47,7 @@ final class TXTBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, Leg
     }
 
     var preparesChapterText: Bool { true }
+    var honorsPageBreaks: Bool { true }
     var chapterCount: Int { chapters.count }
     var progressBasis: BookReadingProgress.Basis { .chapterSizes }
     /// The chapter's bytes in the file.

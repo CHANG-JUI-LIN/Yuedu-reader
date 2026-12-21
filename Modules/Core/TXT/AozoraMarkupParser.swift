@@ -65,6 +65,24 @@ enum AozoraMarkupParser {
     /// this reader's own: notes are hidden, ruby shown, and nothing else converted (no gaiji,
     /// accent or くの字点). The displayed text is the one this reader has always shown, which
     /// stored positions index.
+    /// Whether `line` holds nothing but notes, one of them a page break
+    /// (`AozoraCommandTable.pageBreak`): 改ページ, 改丁 or 改見開き. 改段 breaks a column, and the
+    /// reader's page has one.
+    static func isPageBreakLine(_ line: String) -> Bool {
+        guard line.hasPrefix("［＃") else { return false }
+        let (shown, notes) = AozoraTokenizer.txtNotes(in: line)
+        guard shown.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        let ns = line as NSString
+        return notes.contains { note in
+            // A note is ［＃command］: two units before the command, one after.
+            let command = ns.substring(with: NSRange(location: note.location + 2, length: note.length - 3))
+            switch AozoraCommandTable.pageBreak(command) {
+            case .page, .leaf, .spread: return true
+            case .column, nil: return false
+            }
+        }
+    }
+
     static func parse(_ source: String) -> Result {
         guard source.contains("《") || source.contains("［＃") else {
             return Result(nodes: source.isEmpty ? [] : [.text(source)], plainText: source,

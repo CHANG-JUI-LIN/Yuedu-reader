@@ -30,6 +30,9 @@ struct BrowserLayoutConfigInputs: Sendable {
     var publicationFontResolver: BrowserFontResolver?
     /// The chapter asks to sit in the middle of its page (`PublicationPageAlignment`). Paged only.
     var centresSinglePage = false
+    /// The chapter's page breaks are the reader's own (`BrowserLayoutResourceProviding.honorsPageBreaks`).
+    /// Paged only: the engine ignores them in a scroll column.
+    var honorsPageBreaks = false
     /// 整章翻譯's translations, read when the chapter is laid out; nil with translation off.
     var translation: BrowserReaderTranslation? = nil
     /// The chapter's text comes already converted by 繁簡轉換, the reader's replace rules applied
@@ -93,7 +96,8 @@ struct BrowserLayoutConfigInputs: Sendable {
             cjkTypographyStyle: cjkTypographyStyle,
             // Scroll settings always carry false: a scroll column has no page bottom.
             bottomJustify: settings.bottomJustify,
-            centersSinglePage: centresSinglePage
+            centersSinglePage: centresSinglePage,
+            honorsPageBreaks: honorsPageBreaks
         )
         #if os(iOS)
         configuration.supportedExternalEmbeds = BrowserExternalEmbedPreparer.supportedKinds

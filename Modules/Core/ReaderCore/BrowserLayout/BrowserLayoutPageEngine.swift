@@ -714,6 +714,7 @@ final class BrowserLayoutPageEngine {
             // A scroll column has no page to sit in the middle of.
             centresSinglePage: scrollSettings == nil
                 && PublicationPageAlignment.centresSinglePage(bodyInlineStyle: bodyInlineStyle),
+            honorsPageBreaks: resource.honorsPageBreaks,
             translation: browserTranslation(settings),
             textIsPrepared: textIsPrepared
         )

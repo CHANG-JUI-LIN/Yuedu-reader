@@ -15,30 +15,69 @@ import YueduCoreText
 ///   after another (`bodyText`): what a re-split of the chapter index reads a place by
 ///   (`TXTReaderIndexMigrationService`), with no layout.
 /// - A line that held only a note is an empty paragraph, which the engine lays out as nothing;
-///   the legacy builder left a blank line there.
+///   the legacy builder left a blank line there. A line of 改ページ, 改丁 or 改見開き
+///   (`AozoraMarkupParser.isPageBreakLine`) is one too, and the paragraph after it starts a new
+///   page (`pageBreakClass`), where the reader turns pages: the book asks for one there.
 enum TXTChapterHTML {
-    /// The chapter's paragraphs, from its text: each one's text and rubies.
+    /// The class of a paragraph that starts a new page: the first with text after a line of
+    /// 改ページ, 改丁 or 改見開き.
+    static let pageBreakClass = "yd-page-break"
+
+    /// The chapter's paragraphs, from its text: each one's text and rubies, and `[.pageBreak]`
+    /// for a line of 改ページ, 改丁 or 改見開き. Each line is one paragraph, as it was before
+    /// page breaks were read: the lines between them are read as one text each.
     nonisolated static func paragraphs(of text: String) -> [[RenderableNode]] {
-        let body = TXTChapterParser.paragraphsForChapterContent(text)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) + "\n" }.joined()
-        return AozoraMarkupParser.parse(body).paragraphs
+        var paragraphs: [[RenderableNode]] = []
+        var run = ""
+        func readRun() {
+            guard !run.isEmpty else { return }
+            paragraphs += AozoraMarkupParser.parse(run).paragraphs
+            run = ""
+        }
+        for line in TXTChapterParser.paragraphsForChapterContent(text) {
+            let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if AozoraMarkupParser.isPageBreakLine(line) {
+                readRun()
+                paragraphs.append([.pageBreak])
+            } else {
+                run += line + "\n"
+            }
+        }
+        readRun()
+        return paragraphs
     }
 
     /// The chapter's HTML: `titleHTML` (`OnlineChapterHTML.titleHTML`, empty for no title), then
-    /// a `<p>` for each paragraph.
+    /// a `<p>` for each paragraph, the first with text after a page break in `pageBreakClass`.
     nonisolated static func html(titleHTML: String, paragraphs: [[RenderableNode]]) -> String {
         var html = "<html><body>" + titleHTML
         html.reserveCapacity(paragraphs.reduce(html.utf8.count + 32) { $0 + $1.count * 16 })
+        var breaksPage = false
         for paragraph in paragraphs {
-            html += "<p>"
+            if isPageBreak(paragraph) {
+                breaksPage = true
+                html += "<p></p>"
+                continue
+            }
+            if breaksPage, !paragraph.isEmpty {
+                html += "<p class=\"\(pageBreakClass)\">"
+                breaksPage = false
+            } else {
+                html += "<p>"
+            }
             for node in paragraph { write(node, into: &html) }
             html += "</p>"
         }
         return html + "</body></html>"
     }
 
+    private nonisolated static func isPageBreak(_ paragraph: [RenderableNode]) -> Bool {
+        guard paragraph.count == 1, case .pageBreak = paragraph[0] else { return false }
+        return true
+    }
+
     /// What the engine's text holds of the chapter after its title: each paragraph's text,
-    /// with nothing between them, a ruby's base without its reading.
+    /// with nothing between them, a ruby's base without its reading, nothing for a page break.
     nonisolated static func bodyText(_ paragraphs: [[RenderableNode]]) -> String {
         var text = ""
         for paragraph in paragraphs {
@@ -47,8 +86,10 @@ enum TXTChapterHTML {
         return text
     }
 
-    /// Every paragraph's white space as the file has it; the reader's own styles set the rest.
-    static let stylesheet = "p { white-space: pre-wrap; }"
+    /// Every paragraph's white space as the file has it, and a page before each paragraph a
+    /// page break starts (`BrowserLayoutResourceProviding.honorsPageBreaks`); the reader's own
+    /// styles set the rest.
+    static let stylesheet = "p { white-space: pre-wrap; } p.\(pageBreakClass) { break-before: page; }"
 
     /// The heading a chapter titled `title` starts with, as the reader shows it (converted and
     /// trimmed, as the legacy builder showed it), and the 進階樣式 it is written with.
@@ -86,6 +127,9 @@ enum TXTChapterHTML {
             html += "<ruby>"
             for part in base { write(part, into: &html) }
             html += "<rt>" + ReaderHTMLUtilities.escapeHTML(reading) + "</rt></ruby>"
+        case .pageBreak:
+            // A paragraph of its own (`html`), never inside one.
+            break
         default:
             // The 青空文庫 reader of TXT makes text and rubies only.
             AppLogger.render("TXT chapter paragraph holds a node it does not write",

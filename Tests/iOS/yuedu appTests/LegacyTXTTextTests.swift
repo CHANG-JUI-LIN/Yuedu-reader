@@ -261,6 +261,44 @@ struct LegacyTXTTextTests {
         #expect(bare.engineOffset(forLinedOffset: 2) == 1)
     }
 
+    @Test("a line of 改ページ, 改丁 or 改見開き starts the paragraph after it on a new page; other notes start none")
+    func pageBreakLines() async throws {
+        let paragraphs = TXTChapterHTML.paragraphs(of: "一\n［＃改ページ］\n［＃ここから２字下げ］\n二\n［＃改段］\n三\n［＃改丁］\n")
+        #expect(paragraphs.map { TXTChapterHTML.bodyText([$0]) } == ["一", "", "", "二", "", "三", ""])
+        let breaks = paragraphs.map { paragraph -> Bool in
+            guard paragraph.count == 1, case .pageBreak = paragraph[0] else { return false }
+            return true
+        }
+        #expect(breaks == [false, true, false, false, false, false, true])
+        #expect(TXTChapterHTML.html(titleHTML: "", paragraphs: paragraphs) ==
+            "<html><body><p>一</p><p></p><p></p><p class=\"yd-page-break\">二</p><p></p><p>三</p><p></p></body></html>")
+        #expect(AozoraMarkupParser.isPageBreakLine("［＃改見開き］"))
+        #expect(!AozoraMarkupParser.isPageBreakLine("文字［＃改ページ］"), "a line with text is no page break")
+        // Read in runs between the breaks, a block opened before one reads after it as across 改段.
+        let spanning = TXTChapterHTML.paragraphs(of: "［＃ここから２字下げ］\n一《いち》\n［＃改ページ］\n｜二《に》\n［＃ここで字下げ終わり］\n")
+        let across = TXTChapterHTML.paragraphs(of: "［＃ここから２字下げ］\n一《いち》\n［＃改段］\n｜二《に》\n［＃ここで字下げ終わり］\n")
+        #expect(spanning.map { String(describing: $0) } == across.enumerated().map {
+            String(describing: $0.offset == 2 ? [RenderableNode.pageBreak] : $0.element)
+        })
+        let crlf = TXTChapterHTML.paragraphs(of: "一\r\n［＃改ページ］\r\n二\r\n")
+        #expect(TXTChapterHTML.html(titleHTML: "", paragraphs: crlf).contains("<p class=\"yd-page-break\">二</p>"))
+
+        // Laid out, a page starts there, also when the paragraph is a 對話氣泡, under every title
+        // style and in vertical writing.
+        let text = "第一章 換頁\n換頁之前。\n［＃改ページ］\n［＃ここから２字下げ］\n「換頁之後。」他說。\n［＃改段］\n最後一段。\n"
+        let chapters = TXTBookChapters(text: text, chapterIndexes: TXTChapterParser.parseChapterIndexes(text, bookTitle: "書名"))
+        for variant in [Variant.plain, .bubbles, .vertical, .hidden, .template, .design, .designBubbles] {
+            let adapter = TXTBrowserLayoutResourceAdapter(chapters: chapters, rules: { [] })
+            let engine = await engine(adapter, settings: Self.settings(variant))
+            defer { engine.cancelPendingWork() }
+            _ = await engine.preloadChapter(at: 0)
+            let laidOut = try #require(engine.chapterText(forSpine: 0)) as NSString
+            let page = { (words: String) in engine.pageIndex(forSpine: 0, charOffset: laidOut.range(of: words).location) }
+            #expect(page("換頁之後") == page("換頁之前") + 1, "\(variant)")
+            #expect(page("最後一段") == page("換頁之後"), "\(variant): 改段 starts no page")
+        }
+    }
+
     // MARK: - The book
 
     @Test("the reader's renderer lays the book out with the browser engine, its text for search and AI from the file")

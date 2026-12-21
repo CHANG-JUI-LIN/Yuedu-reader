@@ -74,6 +74,10 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     /// engine converts nothing again and sets the reader's title and defaults over the source's
     /// styling (`ReaderStyleSheet`, `readerChapters`). False for a publication's own chapters.
     var preparesChapterText: Bool { get }
+    /// A page breaks where the chapter's styles ask for one (`break-before: page`): only where
+    /// the resource wrote the break itself (TXT's 改ページ, `TXTChapterHTML`). A publication's own
+    /// page breaks are not honoured, nor an online source's.
+    var honorsPageBreaks: Bool { get }
     /// True when a picture the chapter was last laid out with is drawn in the theme's colours
     /// (a 段評 bubble, a review card): a theme change lays the chapter out again, where other
     /// pictures keep the colours they were drawn in.
@@ -90,6 +94,7 @@ protocol BrowserLayoutResourceProviding: AnyObject {
 extension BrowserLayoutResourceProviding {
     var declaredLanguage: String? { nil }
     var preparesChapterText: Bool { false }
+    var honorsPageBreaks: Bool { false }
     func drawsInThemeColors(forChapter index: Int) -> Bool { false }
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment { media }
     /// Providers without embedded fonts have no asynchronous resources to prepare.

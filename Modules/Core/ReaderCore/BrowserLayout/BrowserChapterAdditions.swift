@@ -33,6 +33,7 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
     var chapterCount: Int { base.chapterCount }
     var declaredLanguage: String? { base.declaredLanguage }
     var preparesChapterText: Bool { base.preparesChapterText }
+    var honorsPageBreaks: Bool { base.honorsPageBreaks }
     /// A comment adds no character to the chapter's source: its size is the book's.
     var progressBasis: BookReadingProgress.Basis { base.progressBasis }
     func chapterDataSize(at index: Int) async -> Int { await base.chapterDataSize(at: index) }
