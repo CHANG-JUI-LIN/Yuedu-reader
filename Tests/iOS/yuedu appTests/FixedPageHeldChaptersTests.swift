@@ -12,17 +12,17 @@ struct FixedPageHeldChaptersTests {
     func appendingKeepsTheTopEnd() {
         var held = FixedPageHeldChapters()
         held.reset(to: 3, pageCount: 5)
-        #expect(held.nextToAppend == 4)
-        #expect(held.previousToPrepend == 2)
+        #expect(held.chapters.last?.index == 3)
+        #expect(held.chapters.first?.index == 3)
 
         held.append(4, pageCount: 3)
-        #expect(held.nextToAppend == 5)
-        // The chapter above the strip is still 2 — not 3, which is already held.
-        #expect(held.previousToPrepend == 2)
+        #expect(held.chapters.last?.index == 4)
+        // The strip's top end has not moved: the chapter to prepend is still the one above 3.
+        #expect(held.chapters.first?.index == 3)
 
         held.prepend(2, pageCount: 4)
-        #expect(held.previousToPrepend == 1)
-        #expect(held.nextToAppend == 5)
+        #expect(held.chapters.first?.index == 2)
+        #expect(held.chapters.last?.index == 4)
         #expect(held.chapters.map(\.index) == [2, 3, 4])
     }
 
@@ -73,24 +73,32 @@ struct FixedPageHeldChaptersTests {
         #expect(held.surplusChapter(atStart: true) == nil)
         // Pages count from the first chapter still held.
         #expect(held.position(ofHeldPage: 0) == .init(chapter: 3, page: 0, chapterPageCount: 5))
-        #expect(held.previousToPrepend == 2)
+        #expect(held.chapters.first?.index == 3)
 
         held.prepend(2, pageCount: 4)
         held.drop(atStart: false)
         #expect(held.chapters.map(\.index) == [2, 3, 4])
-        #expect(held.nextToAppend == 5)
+        #expect(held.chapters.last?.index == 4)
+    }
+
+    @Test("chapters held on both sides of a volume heading keep their own indices (FB-264)")
+    func headingsLeaveAGap() {
+        var held = FixedPageHeldChapters()
+        held.reset(to: 2, pageCount: 5)
+        held.append(5, pageCount: 3)
+        #expect(held.position(ofHeldPage: 5) == .init(chapter: 5, page: 0, chapterPageCount: 3))
+        #expect(held.heldPage(forPage: 1, inChapter: 5) == 6)
+        #expect(held.heldPage(forPage: 0, inChapter: 3) == nil)
     }
 
     @Test("a single held chapter counts its pages as they are")
     func singleChapterIsItself() {
         var held = FixedPageHeldChapters()
         #expect(held.position(ofHeldPage: 0) == nil)
-        #expect(held.nextToAppend == nil)
+        #expect(held.chapters.isEmpty)
 
         held.reset(to: 0, pageCount: 3)
         #expect(held.position(ofHeldPage: 2) == .init(chapter: 0, page: 2, chapterPageCount: 3))
         #expect(held.heldPage(forPage: 2, inChapter: 0) == 2)
-        // Nothing above the first chapter; the container checks the book's bounds.
-        #expect(held.previousToPrepend == -1)
     }
 }

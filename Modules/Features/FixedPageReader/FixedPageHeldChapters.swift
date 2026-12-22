@@ -5,7 +5,7 @@ import Foundation
 // The paged reader holds one chapter at a time; the webtoon strip holds a run of them,
 // growing at both ends as it scrolls, and numbers its pages straight through the run.
 // This is what tells the container which chapter a strip page belongs to, and which
-// chapter to load next at either end.
+// chapter each end stops at (`FixedPageReadableChapters` says what comes past it).
 //
 // The container used to keep one `chapterIndex` for all of it. Appending the next chapter
 // moved that index forward while the reader was still on the chapter before, so scrolling
@@ -35,16 +35,6 @@ struct FixedPageHeldChapters: Equatable {
 
     mutating func clear() {
         chapters = []
-    }
-
-    /// The chapter to load below the last one held.
-    var nextToAppend: Int? {
-        chapters.last.map { $0.index + 1 }
-    }
-
-    /// The chapter to load above the first one held.
-    var previousToPrepend: Int? {
-        chapters.first.map { $0.index - 1 }
     }
 
     mutating func append(_ index: Int, pageCount: Int) {

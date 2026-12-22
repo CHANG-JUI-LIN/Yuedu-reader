@@ -3359,6 +3359,7 @@
 "目錄地址為空" = "The contents URL is empty.";
 "已含目錄地址" = "Already has a contents URL";
 "目錄只有分卷標題" = "The contents list only has volume headings";
+"「%@」是分卷標題，沒有內容" = "“%@” is a volume heading with no content";
 "解鎖" = "Unlock";
 "輸入分組名稱（留空＝未分組）" = "Enter a group name (leave blank for Ungrouped)";
 "返回" = "Back";
