@@ -813,7 +813,7 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
     }
 
     private func syncCookiesToWebView(_ webView: WKWebView, for url: URL) async {
-        let sharedCookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
+        let sharedCookies = (HTTPCookieStorage.shared.cookies(for: url) ?? []).fittingOneRequest()
         guard !sharedCookies.isEmpty else { return }
         let store = webView.configuration.websiteDataStore.httpCookieStore
         for cookie in sharedCookies {
@@ -826,7 +826,7 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
     }
 
     private func cookieHeader(for url: URL) -> String? {
-        let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
+        let cookies = (HTTPCookieStorage.shared.cookies(for: url) ?? []).fittingOneRequest()
         guard !cookies.isEmpty else { return nil }
         return HTTPCookie.requestHeaderFields(with: cookies)["Cookie"]
     }

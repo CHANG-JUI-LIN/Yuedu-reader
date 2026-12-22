@@ -46,7 +46,7 @@ final class WebViewCookieMirror: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard isPrimed else { return nil }
-        return snapshot.filter { $0.isSent(to: url) }
+        return snapshot.filter { $0.isSent(to: url) }.fittingOneRequest()
     }
 
     // MARK: - Priming / refresh

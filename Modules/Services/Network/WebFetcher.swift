@@ -312,7 +312,8 @@ actor WebFetcher {
     }
 
     nonisolated private func cookieHeader(for url: URL) -> String? {
-        let cookies = session.configuration.httpCookieStorage?.cookies(for: url) ?? HTTPCookieStorage.shared.cookies(for: url) ?? []
+        let cookies = (session.configuration.httpCookieStorage?.cookies(for: url)
+            ?? HTTPCookieStorage.shared.cookies(for: url) ?? []).fittingOneRequest()
         guard !cookies.isEmpty else { return nil }
         return HTTPCookie.requestHeaderFields(with: cookies)["Cookie"]
     }

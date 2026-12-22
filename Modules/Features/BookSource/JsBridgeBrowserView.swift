@@ -996,7 +996,7 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
         }
 
         static func cookiesForInitialLoad(url: URL) -> [HTTPCookie] {
-            HTTPCookieStorage.shared.cookies(for: url) ?? []
+            (HTTPCookieStorage.shared.cookies(for: url) ?? []).fittingOneRequest()
         }
     }
 }

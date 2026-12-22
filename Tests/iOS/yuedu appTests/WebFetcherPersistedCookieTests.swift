@@ -67,6 +67,44 @@ struct WebFetcherPersistedCookieTests {
         await jar.deleteCookie(language)
         CookieStore.shared.remove(url: url.absoluteString)
     }
+
+    /// The repair of FB-312 cuts an oversized login header down but leaves the cookie store alone,
+    /// and a page load copies the store into the browser: the copies must not come back from there.
+    @Test("copies too large for any server do not join the request", .timeLimit(.minutes(1)))
+    func oversizedCopiesStayOut() async throws {
+        PersistedCookieURLProtocol.reset()
+        let site = "copies-\(UUID().uuidString.lowercased()).com"
+        let url = try #require(URL(string: "https://www.\(site)/chapter"))
+        CookieStore.shared.set(url: url.absoluteString, cookie: "sid=mine; " + (0..<20).map {
+            "bank\($0)=" + String(repeating: "x", count: 1000)
+        }.joined(separator: "; "))
+        let copies = HTTPCookieStorage.shared.cookies(for: url) ?? []
+        try #require(copies.count == 21)
+        let jar = await WKWebsiteDataStore.default().httpCookieStore
+        for copy in copies { await jar.setCookie(copy) }
+        let language = try #require(HTTPCookie(properties: [
+            .name: "lang", .value: "zh", .domain: ".\(site)", .path: "/",
+            .expires: Date(timeIntervalSinceNow: 3600),
+        ]))
+        await jar.setCookie(language)
+        while await !WebViewCookieMirror.shared.cookies(for: url).contains(where: { $0.name == "lang" }) {
+            await Task.yield()
+        }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PersistedCookieURLProtocol.self]
+        _ = try await WebFetcher(session: URLSession(configuration: configuration)).fetchHTML(
+            url: url, method: "GET", body: nil, headers: ["Cookie": "sid=mine"],
+            baseURL: "https://www.\(site)"
+        )
+
+        let sent = PersistedCookieURLProtocol.cookieHeader ?? ""
+        #expect(sent.utf8.count < 100, "sent \(sent.utf8.count) bytes")
+        #expect(Set(sent.components(separatedBy: "; ")) == ["sid=mine", "lang=zh"])
+        for copy in copies { await jar.deleteCookie(copy) }
+        await jar.deleteCookie(language)
+        CookieStore.shared.remove(url: url.absoluteString)
+    }
 }
 
 private final class PersistedCookieURLProtocol: URLProtocol {

@@ -26,6 +26,18 @@ extension HTTPCookie {
     }
 }
 
+extension [HTTPCookie] {
+    /// The cookies to send with one request. More than any server accepts are cut down to those
+    /// sites set themselves: the copies `CookieStore` wrote are what 3.0.3's web logins filled
+    /// with other sites' cookies (FB-312), and `repair` leaves the ones it cannot prove foreign,
+    /// as another source may read its session there. Can be deleted together with `repair`.
+    func fittingOneRequest() -> [HTTPCookie] {
+        let bytes = reduce(0) { $0 + $1.name.utf8.count + $1.value.utf8.count + 3 }
+        guard bytes > SourceWebLoginCookies.largestUsableHeader else { return self }
+        return filter { !SourceWebLoginCookies.isStoreCopy($0) }
+    }
+}
+
 /// What a web login leaves behind for its source: the cookies of the in-app browser that belong
 /// to it, saved where its requests read them.
 ///
@@ -67,7 +79,7 @@ enum SourceWebLoginCookies {
 
         /// The cookies sent to `page`, one per name, the most specific first.
         func cookies(for page: URL) -> [HTTPCookie] {
-            SourceWebLoginCookies.firstOfEachName(cookies.filter { $0.isSent(to: page) }.sorted {
+            SourceWebLoginCookies.firstOfEachName(cookies.filter { $0.isSent(to: page) }.fittingOneRequest().sorted {
                 ($0.path.count, $0.domain.count) > ($1.path.count, $1.domain.count)
             })
         }
@@ -132,13 +144,14 @@ enum SourceWebLoginCookies {
 
     /// A longer Cookie header is one no common server accepts by default: nginx, Apache and
     /// Tomcat stop at 8 KB, Node and IIS at 16. Between the two the session may be working.
-    private static let largestUsableHeader = 16_384
+    fileprivate static let largestUsableHeader = 16_384
 
     /// Takes other sites' cookies out of what web logins saved while they stored the whole jar
     /// (3.0.3 and earlier). They were saved in the login header and, through `CookieStore`, as
     /// host-only cookies of the login page's own host — which reach the in-app browser again.
     ///
-    /// A pair the browser still holds for another site is removed. A pair it no longer knows may
+    /// A pair of 16 characters or more that the browser still holds for another site, and that
+    /// the login header and the store agree on, is removed from both. A pair it no longer knows may
     /// be the source's own session, which the browser forgets at quit, so it stays and nobody is
     /// signed out — unless the header is still too large for any server: then it signs nobody in,
     /// and it keeps only the names the browser holds for the source. The store is left as it is

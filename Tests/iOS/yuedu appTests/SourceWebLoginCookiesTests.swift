@@ -198,6 +198,19 @@ struct SourceWebLoginCookiesTests {
         #expect(SourceWebLogin(bookSource: source) == nil)
     }
 
+    @Test("signing in again does not collect copies too large for any server")
+    func newLoginLeavesOversizedCopies() throws {
+        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
+        defer { forget(login) }
+        var cookies = try (0..<20).map {
+            try cookie("bank\($0)", String(repeating: "x", count: 1000), domain: "www.\(site)", expires: nil)
+        }
+        cookies.append(try cookie("sid", "mine", domain: ".\(site)"))
+        SourceWebLoginCookies.save(.init(cookies: cookies), for: login, landedOn: login.url, userAgent: nil)
+
+        #expect(savedHeader(login) == ["sid=mine"])
+    }
+
     // MARK: - Logins saved before the fix
 
     @Test("a short value another site also has proves nothing")
