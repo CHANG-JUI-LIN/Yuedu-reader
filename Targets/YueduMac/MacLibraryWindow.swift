@@ -99,8 +99,8 @@ struct MacLibraryWindow: View {
         for book in books {
             MacReaderSession.closeBook(book.id.uuidString)
             dismissWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book.id))
-            library.delete(bookId: book.id)
         }
+        library.delete(bookIds: books.map(\.id))
     }
 
     /// Copies each picked or dropped file into the library, one at a time; the files that could not

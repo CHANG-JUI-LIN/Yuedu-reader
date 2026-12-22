@@ -293,6 +293,9 @@ struct HomeView: View {
     /// The group whose folder was opened from 全部, its page pushed over the shelf.
     @State private var openedFolder: String?
     @State private var selectedBookIds: Set<UUID> = []
+    /// What 分享 can hand on, found off the main thread while 選取 is on.
+    @State private var shareableFiles = ShelfShareableFiles()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showBulkDeleteAlert = false
     /// 加入分組: the 選取 selection from the bottom bar, or one book from its •••.
     @State private var groupingTarget: BookshelfGroupingTarget?
@@ -685,12 +688,26 @@ struct HomeView: View {
         !sortedFilteredBooks.isEmpty && selectedBookIds.count == sortedFilteredBooks.count
     }
 
-    /// Local file URLs of the currently selected books, for the share sheet. Online books (no local file)
-    /// are skipped.
-    private var selectedShareableURLs: [URL] {
-        selectedBookIds
-            .compactMap { id in store.books.first(where: { $0.id == id }) }
-            .compactMap { store.shareableFileURL(for: $0) }
+    private var shareableFilesRequest: ShelfShareableFiles.Request {
+        ShelfShareableFiles.Request(
+            isSelecting: editMode == .active,
+            revision: store.mutationRevision,
+            isSceneActive: scenePhase == .active
+        )
+    }
+
+    /// Finds the shelf's files again for `shareableFilesRequest`. Until the answer is in, the
+    /// last one stands, so 分享 does not blink when a store change asks again.
+    private func refreshShareableFiles() async {
+        guard editMode == .active else {
+            if shareableFiles != ShelfShareableFiles() { shareableFiles = ShelfShareableFiles() }
+            return
+        }
+        guard scenePhase == .active else { return }
+        let store = store
+        guard let found = await ShelfShareableFiles.lookUp(store.books, locate: { store.shareableFileURL(for: $0) }),
+              !Task.isCancelled else { return }
+        if found != shareableFiles { shareableFiles = found }
     }
 
     var body: some View {
@@ -859,14 +876,10 @@ struct HomeView: View {
             }
             .alert(localized("確認刪除"), isPresented: $showBulkDeleteAlert) {
                 Button(localized("刪除"), role: .destructive) {
-                    let ids = selectedBookIds
+                    let books = store.books.filter { selectedBookIds.contains($0.id) }
                     withAnimation(reduceMotion ? nil : DSAnimation.standard) {
-                        ids.forEach { id in
-                            if let book = store.readingBook(id: id) {
-                                SourceCallBackService.notify(.delBookShelf, book: book)
-                            }
-                            store.delete(bookId: id)
-                        }
+                        books.forEach { SourceCallBackService.notify(.delBookShelf, book: $0) }
+                        store.delete(bookIds: books.map(\.id))
                         selectedBookIds = []
                     }
                 }
@@ -888,6 +901,8 @@ struct HomeView: View {
                     #endif
             }
         }
+        // On the stack, not the shelf in it: a group's page pushed over the shelf has 選取 too.
+        .task(id: shareableFilesRequest) { await refreshShareableFiles() }
         // The iPad shell and videos retain their original modal presentation, and so does an
         // audiobook tapped while something covers the tabs (`NowPlayingHub.openIfAudiobook`).
         .fullScreenCover(
@@ -1113,10 +1128,11 @@ struct HomeView: View {
 
                 Spacer()
 
-                ShareLink(items: selectedShareableURLs) {
+                let files = shareableFiles.urls(for: selectedBookIds)
+                ShareLink(items: files) {
                     Image(systemName: "square.and.arrow.up")
                 }
-                .disabled(selectedShareableURLs.isEmpty)
+                .disabled(files.isEmpty)
                 .accessibilityLabel(localized("分享"))
             }
         } else {

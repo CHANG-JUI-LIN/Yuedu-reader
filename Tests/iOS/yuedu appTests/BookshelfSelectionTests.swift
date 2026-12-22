@@ -83,7 +83,7 @@ struct BookshelfSelectionTests {
         selection.click(order[1], .toggle, in: order)
         let picked = selection.picked(from: books)
         #expect(picked.map(\.id) == [order[1], order[3]])
-        #expect(selection.targets(of: books[3], picked: picked).map(\.id) == [order[1], order[3]])
-        #expect(selection.targets(of: books[4], picked: picked).map(\.id) == [order[4]])
+        #expect(selection.targets(of: books[3], picked: picked) { [$0] }.map(\.id) == [order[1], order[3]])
+        #expect(selection.targets(of: books[4], picked: picked) { [$0] }.map(\.id) == [order[4]])
     }
 }

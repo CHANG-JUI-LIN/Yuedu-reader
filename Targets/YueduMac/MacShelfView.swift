@@ -38,6 +38,8 @@ struct MacShelfView: View {
         let books = scope.books(from: shelf, order: MacShelfSortPicker.order(sortOrder))
         let order = books.map(\.id)
         let picked = selection.picked(from: books)
+        // Worked out once for every selected book's two menus.
+        let pickedTargets = MacShelfMenuTargets(picked)
         Group {
             if shelf.isEmpty {
                 ContentUnavailableView {
@@ -52,7 +54,7 @@ struct MacShelfView: View {
                               spacing: 28) {
                         ForEach(books) { book in
                             let isSelected = selection.ids.contains(book.id)
-                            let targets = selection.targets(of: book, picked: picked)
+                            let targets = selection.targets(of: book, picked: pickedTargets) { MacShelfMenuTargets([$0]) }
                             MacShelfBookCell(book: book, isSelected: isSelected) {
                                 bookMenu(for: targets)
                             }
@@ -62,7 +64,7 @@ struct MacShelfView: View {
                             .onTapGesture { clicked(book, in: order) }
                             .contextMenu { bookMenu(for: targets) }
                             // Dragged onto a group in the sidebar: the books it would act on.
-                            .draggable(MacShelfDrag.payload(targets.map(\.id)))
+                            .draggable(MacShelfDrag.payload(targets.ids))
                             .accessibilityAction { onOpen(book) }
                             // ⌘-click's selection, for VoiceOver.
                             .accessibilityAction(named: localized(isSelected ? "取消選取" : "選取")) {
@@ -147,31 +149,31 @@ struct MacShelfView: View {
         }
     }
 
-    /// The menu of a book's ••• and of its right-click, for `targets` (the selection, or the one
+    /// The menu of a book's ••• and of its right-click, for `menuTargets` (the selection, or the one
     /// book): the same items as the iOS shelf's book menu that work on the Mac.
     @ViewBuilder
-    private func bookMenu(for picked: [ReadingBook]) -> some View {
-        let targets = picked.map(\.id)
-        let pins = picked.contains { !$0.isPinned }
-        Button(localized("開始閱讀")) { picked.forEach(onOpen) }
+    private func bookMenu(for menuTargets: MacShelfMenuTargets) -> some View {
+        let targets = menuTargets.ids
+        let pins = menuTargets.pins
+        Button(localized("開始閱讀")) { menuTargets.books.forEach(onOpen) }
         Button(BookshelfPinLabel.title(isPinned: !pins)) {
-            picked.forEach { library.setPinned(pins, bookId: $0.id) }
+            library.setPinned(pins, bookIds: targets)
         }
         Menu(localized("加入分組")) {
             ForEach(library.allGroups, id: \.self) { group in
                 Button(group) { library.setGroups(Dictionary(uniqueKeysWithValues: targets.map { ($0, group) })) }
-                    .disabled(picked.allSatisfy { $0.group == group })
+                    .disabled(menuTargets.sharedGroup == group)
             }
             if !library.allGroups.isEmpty { Divider() }
             Button(localized("Mac.NewGroup")) { askForNewGroup(targets) }
         }
-        if picked.contains(where: { !$0.group.isEmpty }) {
+        if menuTargets.hasGroup {
             Button(localized("移出分組")) {
                 library.setGroups(Dictionary(uniqueKeysWithValues: targets.map { ($0, "") }))
             }
         }
         Divider()
-        Button(localized("刪除書籍"), role: .destructive) { booksToDelete = picked }
+        Button(localized("刪除書籍"), role: .destructive) { booksToDelete = menuTargets.books }
     }
 
     private func askForNewGroup(_ books: [UUID]) {
@@ -190,6 +192,28 @@ struct MacShelfView: View {
         }
         let flags = event?.modifierFlags ?? NSEvent.modifierFlags
         selection.click(book.id, flags.contains(.command) ? .toggle : flags.contains(.shift) ? .range : .only, in: order)
+    }
+}
+
+/// The books a book's menu acts on, and what its items say about them. Every cell in view builds
+/// its menus with the shelf, so with the whole shelf selected nothing here is read per cell.
+private struct MacShelfMenuTargets {
+    let books: [ReadingBook]
+    let ids: [UUID]
+    /// 置頂 pins them: one of them is not pinned yet.
+    let pins: Bool
+    /// One of them is in a group, for 移出分組.
+    let hasGroup: Bool
+    /// The group all of them are in already; nil when they differ.
+    let sharedGroup: String?
+
+    init(_ books: [ReadingBook]) {
+        self.books = books
+        ids = books.map(\.id)
+        pins = books.contains { !$0.isPinned }
+        hasGroup = books.contains { !$0.group.isEmpty }
+        let first = books.first?.group
+        sharedGroup = books.allSatisfy { $0.group == first } ? first : nil
     }
 }
 

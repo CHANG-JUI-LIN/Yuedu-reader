@@ -44,7 +44,7 @@ struct BookReaderSettingsStoreTests {
         store.setFixedPageConfiguration(configuration, for: removed)
         store.setFixedPageConfiguration(configuration, for: kept)
 
-        store.removeSettings(for: removed)
+        store.removeSettings(for: [removed])
 
         let reopened = BookReaderSettingsStore(fileURL: fileURL)
         #expect(reopened.fixedPageConfiguration(for: removed) == FixedPageReadingMode.rtl.recommendedConfiguration)

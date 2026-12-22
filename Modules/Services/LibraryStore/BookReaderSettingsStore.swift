@@ -110,8 +110,10 @@ final class BookReaderSettingsStore {
 
     // MARK: Book lifecycle
 
-    func removeSettings(for bookID: UUID) {
-        guard settingsByBook.removeValue(forKey: bookID) != nil else { return }
+    func removeSettings(for bookIDs: Set<UUID>) {
+        let stored = bookIDs.filter { settingsByBook[$0] != nil }
+        guard !stored.isEmpty else { return }
+        for bookID in stored { settingsByBook.removeValue(forKey: bookID) }
         save()
     }
 

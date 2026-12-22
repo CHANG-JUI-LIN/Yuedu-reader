@@ -58,9 +58,9 @@ struct BookshelfSelection: Equatable, Sendable {
         books.filter { ids.contains($0.id) }
     }
 
-    /// The books a right-click or a book's ••• acts on: the whole selection (`picked`, worked
-    /// out once for every book's menu) when the book is in it, otherwise that book alone.
-    func targets(of book: ReadingBook, picked: [ReadingBook]) -> [ReadingBook] {
-        ids.contains(book.id) ? picked : [book]
+    /// What a right-click or a book's ••• acts on: the whole selection (`picked`, worked out
+    /// once for every book's menu) when the book is in it, otherwise that book `alone`.
+    func targets<Targets>(of book: ReadingBook, picked: Targets, alone: (ReadingBook) -> Targets) -> Targets {
+        ids.contains(book.id) ? picked : alone(book)
     }
 }
