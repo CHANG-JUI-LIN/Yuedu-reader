@@ -149,6 +149,8 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
     private var appliedLanding: (target: CoreTextReadingPosition, fromRow: (head: CGFloat, tail: CGFloat))?
     private var hasKickedOffEngine = false
     private var pendingInitialChapter: Int = 0
+    /// A relayout asked for before the first layout pass: the first layout of the book is this one.
+    private var resliceBeforeLayout: (position: CoreTextReadingPosition, completion: ((Bool) -> Void)?)?
     /// Set once a gesture has crossed into another segment, until the next gesture begins.
     private var hasCrossedSegmentThisGesture = false
     /// The chapter a backward crossing enters: it opens at its end, not its start.
@@ -535,7 +537,8 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
                 detail: "axisChange"
             )
         } else if abs(newExtent - oldExtent) > 0.5 || abs(newTileExtent - oldTileExtent) > 0.5 {
-            requestReslice(at: restoreChapter)
+            // Before the first layout pass there is nothing to lay out again, and a refresh may wait for it.
+            if hasKickedOffEngine { requestReslice(at: restoreChapter) }
         } else if !awaitsAxisReset {
             displayedCount = engine.chunks.count
             collectionView.reloadData()
@@ -628,6 +631,12 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         let extent = currentContentExtent
         let viewportExtent = currentViewportExtent
         guard extent > 0 else { return }
+        guard hasKickedOffEngine else {
+            // SwiftUI updates the host before laying it out: the view still has the screen's size,
+            // which is not its own in Split View or Stage Manager.
+            resliceBeforeLayout = (position, completion)
+            return
+        }
         resliceTask?.cancel()
         pendingVisibleRefreshCompletion = completion
         resliceTask = Task { [weak self] in
@@ -793,6 +802,11 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         let viewportExtent = currentViewportExtent
         guard extent > 0 else { return }
         hasKickedOffEngine = true
+        if let first = resliceBeforeLayout {
+            resliceBeforeLayout = nil
+            requestReslice(to: first.position, completion: first.completion)
+            return
+        }
         Task { [weak self] in
             guard let self = self else { return }
             await self.engine.start(

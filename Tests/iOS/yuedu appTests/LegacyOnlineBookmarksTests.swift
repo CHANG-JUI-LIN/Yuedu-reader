@@ -279,6 +279,56 @@ struct LegacyOnlineBookmarksTests {
         #expect(moved.length == (engine as NSString).length, "to the end of what was marked, no further")
     }
 
+    /// A paid chapter fetched again without its login: the preview holds a long highlight's opening,
+    /// and a notice, or nothing, where its end was.
+    @Test("a highlight the chapter holds only the opening of keeps its excerpt and its end")
+    func partlyHeldHighlight() throws {
+        let first = String(String(repeating: "天地玄黃宇宙洪荒", count: 7).prefix(50))
+        func chapter(_ second: String?) throws -> Chapter {
+            let html = "<html><body><article><p>\(first)</p>\(second.map { "<p>\($0)</p>" } ?? "")</article></body></html>"
+            let engine = first + (second ?? "")
+            return Chapter(legacy: try LegacyOnlineText.rebuilt(html: html, engineText: engine, settings: Text.settings(),
+                                                                rules: []), engine: engine)
+        }
+        let whole = try chapter("乙段落的文字。")
+        let text = whole.legacy.text as NSString
+        let start = text.range(of: first).location
+        let saved = Self.highlight(NSRange(location: start, length: NSMaxRange(text.range(of: "乙段落")) - start), in: whole.legacy.text)
+        #expect(saved.excerpt.hasSuffix("乙段落"))
+
+        // Another text where its end was: its opening is there, and the excerpt still says the rest.
+        let noticed = try #require(Self.moved([saved], try chapter("請登入後閱讀全文。"))?.first)
+        #expect(noticed.position.charOffset == 0)
+        #expect(noticed.excerpt == saved.excerpt)
+        // A page bookmark's excerpt likewise.
+        let page = Self.page(at: start, in: whole.legacy.text)
+        #expect(Self.moved([page], try chapter("請登入後閱讀全文。"))?.first?.excerpt == page.excerpt)
+
+        // Nothing there: left as saved, and moved whole once the chapter is.
+        #expect(Self.moved([saved], try chapter(nil)) == nil)
+        let moved = try #require(Self.moved([saved], whole)?.first)
+        #expect(moved.length == first.count + 3)
+        #expect(moved.excerpt == first + "乙段落")
+    }
+
+    /// The excerpt is cut at its length limit, and the preview ends past the cut: what the excerpt
+    /// says is all there, and the highlight's end is not.
+    @Test("a highlight longer than its excerpt waits for a chapter that ends inside it")
+    func previewEndsPastTheExcerpt() throws {
+        let text = String((0..<150).map { Character(UnicodeScalar(0x4E00 + $0 * 7)!) })
+        func chapter(_ length: Int) throws -> Chapter {
+            let held = String(text.prefix(length))
+            let html = "<html><body><article><p>\(held)</p></article></body></html>"
+            return Chapter(legacy: try LegacyOnlineText.rebuilt(html: html, engineText: held, settings: Text.settings(),
+                                                                rules: []), engine: held)
+        }
+        let whole = try chapter(150)
+        let saved = Self.highlight((whole.legacy.text as NSString).range(of: String(text.prefix(140))), in: whole.legacy.text)
+        #expect(saved.length == 140 && saved.excerpt.count == Bookmark.highlightExcerptLength)
+        #expect(Self.moved([saved], try chapter(100)) == nil)
+        #expect(Self.moved([saved], whole)?.first?.length == 140)
+    }
+
     @Test("a place inside a translation goes back to its paragraph")
     func translation() throws {
         let chapter = try walked()

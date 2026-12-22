@@ -13,16 +13,16 @@ import Foundation
 ///   legacy string's own characters (對話氣泡, the title's) changed since, or the chapter did;
 /// - none, where it reads nowhere or is too short to tell.
 ///
-/// One whose text the chapter does not hold now is not moved: its place is past the end of
-/// the rebuilt string and its excerpt reads nowhere (a paid chapter fetched again without its
-/// login, only the preview left). It stays as it was saved, unstamped, and moves once the chapter
+/// One whose text the chapter does not hold now is not moved: it ends past the end of the
+/// rebuilt string and its excerpt does not read there to its end (a paid chapter fetched again
+/// without its login, only the preview left). It stays as it was saved, unstamped, and moves once the chapter
 /// is whole again; nothing done on a page changes it until then (`ReadingBook.bookmarksOnPages`).
 ///
 /// A moved bookmark takes the engine's text at its new place as its excerpt, as one made
 /// there does, and the stamp `OffsetSpace.browserText`; one whose place does not change takes
 /// only the stamp, so the chapter's legacy string is rebuilt for it once, not at every layout.
-/// One whose excerpt does not read in the rebuilt string keeps it: what the reader marked, and
-/// nothing else says it any more.
+/// One whose excerpt does not read whole in the rebuilt string keeps it: what the reader marked,
+/// and nothing else says it any more.
 /// An older build drops the stamp when it writes the record again: the excerpt then still
 /// reads at its place in the engine's text, and the bookmark stays. One whose new
 /// place has nothing but white space after it (the chapter's end, a 段評 card the engine has no
@@ -94,15 +94,21 @@ enum LegacyBookmarks {
     private static func outcome(of bookmark: Bookmark, legacy: LegacyText, texts: Texts) -> Outcome {
         let saved = bookmark.position.charOffset
         let length = bookmark.length
-        guard saved >= 0 else { return .stays }
+        // A chapter's end (`chapterEnd`) reads the same in both texts, as in `LegacyPosition`.
+        guard saved >= 0, saved != CoreTextReadingPosition.chapterEnd(bookmark.position.spineIndex).charOffset
+        else { return .stays }
         let excerpt = bookmark.excerpt as NSString
         if isEnginePlace(bookmark, excerpt: excerpt, in: texts.engine) {
             // An older build wrote the record again without its stamp.
             return .stays
         }
         let found = shift(of: bookmark, excerpt: excerpt, texts: texts)
-        let (savedEnd, overflow) = saved.addingReportingOverflow(length)
-        if found.occurrence == nil, overflow || savedEnd > texts.legacy.length { return .notInChapter }
+        // `shift` finds the excerpt by its opening. The chapter may hold that and not the rest (a
+        // preview that ends inside the highlight).
+        let readsWhole = found.occurrence.map { texts.legacyVisible.end(of: excerpt, at: $0) != nil } ?? found.reads
+        let saysItsEnd = found.occurrence.map { spans(excerpt, length: length, at: $0, texts: texts) } ?? false
+        let (foundEnd, overflow) = (saved + found.shift).addingReportingOverflow(length)
+        if !saysItsEnd, overflow || foundEnd > texts.legacy.length { return .notInChapter }
         var start = max(0, saved + found.shift)
         var end = start + length
         if length > 0, let index = found.occurrence {
@@ -120,7 +126,7 @@ enum LegacyBookmarks {
         }
         guard location != saved || newLength != length || bookmark.position.translationOffset != nil else { return .stays }
         let text: String
-        if !found.reads {
+        if !readsWhole {
             text = bookmark.excerpt
         } else if length > 0 {
             text = String(texts.engine.substring(with: NSRange(location: location, length: newLength))
@@ -138,6 +144,19 @@ enum LegacyBookmarks {
             annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor,
             textVersion: bookmark.textVersion, txtIndex: bookmark.txtIndex, offsetSpace: OffsetSpace.browserText
         ))
+    }
+
+    /// Whether the excerpt, reading whole at the visible character `index`, is all of a highlight of
+    /// `length` but the white space around it. One cut at its length limit, or a merged highlight's
+    /// newest selection, is not: the text past it may be missing from the chapter.
+    private static func spans(_ excerpt: NSString, length: Int, at index: Int, texts: Texts) -> Bool {
+        let visible = texts.legacyVisible
+        guard let end = visible.end(of: excerpt, at: index) else { return false }
+        let extra = length - excerpt.length
+        guard extra > 0 else { return true }
+        let first = visible.offsets[index] - VisibleText.leadingInvisible(in: excerpt)
+        return extra <= VisibleText.invisibleRun(in: texts.legacy, from: first, backwards: true, limit: extra)
+            + VisibleText.invisibleRun(in: texts.legacy, from: end, backwards: false, limit: extra)
     }
 
     /// The range of the rebuilt string a highlight takes, its excerpt reading at the visible

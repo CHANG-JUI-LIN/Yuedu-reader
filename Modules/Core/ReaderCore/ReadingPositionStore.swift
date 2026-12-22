@@ -421,6 +421,9 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     /// them, and returns how many it wrote. One already saved here as it is, or one of a text
     /// version other than this device's saved position, is left: each version indexes its own
     /// text, and this device can read only its own.
+    ///
+    /// `held(after:over:)` says beforehand what it leaves: a place it keeps is one the sync must
+    /// know this device kept.
     @discardableResult
     func applySyncItems(_ items: [ReadingPositionSyncItem]) -> Int {
         var written = 0
@@ -441,7 +444,7 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
                         AppLogger.cache("[PositionSync] synced position kept with its stamps bookId=\(item.bookId)")
                         continue
                     }
-                    if (saved.textVersion ?? ConvertedTextVersions.unstamped) != (item.textVersion ?? ConvertedTextVersions.unstamped) {
+                    if mine.indexesAnotherText(than: item) {
                         AppLogger.cache("[ConvertedText] synced position of another text version kept apart bookId=\(item.bookId) saved=\(saved.textVersion.map(String.init) ?? "none") synced=\(item.textVersion.map(String.init) ?? "none")", level: .notice)
                         continue
                     }
@@ -464,6 +467,17 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             }
         }
         return written
+    }
+
+    /// What a device that holds `saved` holds once `synced` are applied (`applySyncItems`).
+    static func held(after synced: [ReadingPositionSyncItem],
+                     over saved: [ReadingPositionSyncItem]) -> [ReadingPositionSyncItem] {
+        let mine = Dictionary(saved.map { ($0.bookId, $0) }, uniquingKeysWith: { _, last in last })
+        return synced.map { item in
+            guard let own = mine[item.bookId], own.keepsStamps(over: item) || own.indexesAnotherText(than: item)
+            else { return item }
+            return own
+        }
     }
 }
 
@@ -536,6 +550,12 @@ struct ReadingPositionSyncItem: Codable, Equatable, Sendable {
         taken.txtIndex = txtIndex
         taken.offsetSpace = offsetSpace
         return taken == self
+    }
+
+    /// Whether this item, as saved here, indexes another converted text than `synced`: each device
+    /// keeps the place of its own.
+    func indexesAnotherText(than synced: ReadingPositionSyncItem) -> Bool {
+        (textVersion ?? ConvertedTextVersions.unstamped) != (synced.textVersion ?? ConvertedTextVersions.unstamped)
     }
 
     /// The item as the iCloud merge hashes it: without `offsetSpace`. A build that does not know

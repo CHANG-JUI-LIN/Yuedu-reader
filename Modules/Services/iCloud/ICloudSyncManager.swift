@@ -1198,6 +1198,7 @@ final class ICloudSyncManager: ObservableObject {
             id: { $0.bookId },
             hash: { Self.syncHash($0) },
             fallbackUpdatedAt: { savedAt[$0.bookId] ?? .distantPast },
+            kept: { JSONFileReadingPositionStore.held(after: $0, over: saved.map(\.item)) },
             firstMergeKeepsRemote: Self.unsyncedPositionYieldsToCloud,
             applyLocally: { merged in
                 let written = positionStore.applySyncItems(merged)
@@ -1379,6 +1380,8 @@ final class ICloudSyncManager: ObservableObject {
     /// Everything `mergeType` decides between the download and the upload, apart
     /// from the network so it can be tested.
     ///
+    /// - Parameter kept: what the local store holds once a merged list is applied. The shadow
+    ///   takes its hashes: an item the store keeps its own copy of is not one edited here.
     /// - Parameter firstMergeKeepsRemote: on this device's first merge of the blob (no shadow
     ///   at all: a fresh install, or the first sync), a local item the cloud also holds is
     ///   dropped in favour of the cloud's copy when this says so, whatever their clocks. Without
@@ -1397,7 +1400,7 @@ final class ICloudSyncManager: ObservableObject {
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         now: Date = Date()
     ) -> (values: [T], shadow: [String: SyncShadowEntry], shouldApplyLocally: Bool) {
-        let localFingerprint = collectionFingerprint(allLocal, id: id, hash: hash)
+        let localFingerprint = allLocal.map { collectionFingerprint((id: id($0), hash: hash($0))) }
         var local = allLocal
         if let firstMergeKeepsRemote, loadedShadow.isEmpty {
             var held: [String: T] = [:]
@@ -1451,8 +1454,13 @@ final class ICloudSyncManager: ObservableObject {
         // store drops a second copy of a URL (`BookSourceStore.dedupedByURL`), so a merge that
         // brings another device's copy of a source this device has looked like a change, and
         // its apply rewrote the whole library — tens of megabytes — to what it already held.
-        let shouldApplyLocally = localFingerprint != collectionFingerprint(kept(result.values), id: id, hash: hash)
-        return (result.values, result.shadow, shouldApplyLocally)
+        let held = kept(result.values).map { (id: id($0), hash: hash($0)) }
+        // With the merged copy's hash, a copy the store kept over it (a reading position's stamps
+        // an older build dropped) looked edited at the next sync, was stamped `now` and went up
+        // over the place read on another device since.
+        var agreed = result.shadow
+        for item in held where agreed[item.id]?.deleted == false { agreed[item.id]?.hash = item.hash }
+        return (result.values, agreed, localFingerprint != held.map(collectionFingerprint))
     }
 
     /// Reads a cloud blob into sync records. Understands the current envelope
@@ -1598,12 +1606,8 @@ final class ICloudSyncManager: ObservableObject {
         return stableHash(data)
     }
 
-    nonisolated private static func collectionFingerprint<T>(
-        _ values: [T],
-        id: (T) -> String,
-        hash: (T) -> String
-    ) -> [String] {
-        values.map { "\(id($0)):\(hash($0))" }
+    nonisolated private static func collectionFingerprint(_ item: (id: String, hash: String)) -> String {
+        "\(item.id):\(item.hash)"
     }
 
     /// Advances a single item's sync shadow from its current local state.

@@ -148,8 +148,8 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
 
     /// Chapters currently being laid out (deduplication)
     private var slicingChapters: [Int: UUID] = [:]
-    /// Chapters whose last load ended with its preparation retired, not laid out or failed.
-    private var retiredLoads: Set<Int> = []
+    /// Relayouts of this engine still preparing.
+    private var reslicesUnderWay = 0
     /// Resumed when the last in-flight `loadChapter` returns, so `waitForViewportIdle`
     /// covers a chapter that is still arriving — from a boundary, a restart or a
     /// retry — not only one that is already laying out.
@@ -188,26 +188,33 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
     // MARK: - Lifecycle
 
     /// Prepare the starting chapter and adjacent content; Browser text remains demand-driven.
-    /// `isStillWanted` false: a newer relayout took this start's place, and it prepares no more.
+    /// `isStillWanted` false: a newer relayout took this start's place, or is to come with settings
+    /// this engine does not hold. It prepares no more.
+    /// - Returns: false where the starting chapter's preparation was retired: nothing is shown.
+    @discardableResult
     func start(
         initialChapter: Int,
         contentWidth: CGFloat,
         viewportExtent: CGFloat = 0,
         loadAdjacentChapters: Bool = true,
         isStillWanted: () -> Bool = { true }
-    ) async {
+    ) async -> Bool {
         let generation = resliceGeneration
         self.contentWidth = contentWidth
         self.viewportExtent = viewportExtent
         let clamped = max(0, min(initialChapter, max(0, chapterCount - 1)))
-        // The page engine retires every preparation when the app leaves the foreground
-        // (`cancelPendingWork`), this start still wanted: the chapter is prepared again. Not after
-        // new settings retired it: this start holds the old ones, and would give them back to the
-        // page engine.
-        repeat { await loadChapter(clamped) } while retiredLoads.contains(clamped)
+        // The page engine retires every preparation when the app leaves the foreground and at every
+        // refresh (`cancelPendingWork`), this start still wanted: the chapter is prepared again,
+        // under this engine's settings. The page engine's may differ from them: a refresh carries
+        // the book's writing mode, and the segment on screen may be of the other. Taken for new
+        // settings, a neighbour's arrival there left the reader on 載入中. Not once the reader closed,
+        // nor under a relayout: at another size, each would retire the other's preparation in turn.
+        var retired: Bool
+        repeat { retired = await loadChapter(clamped) == .retired } while retired
             && generation == resliceGeneration && !Task.isCancelled && isStillWanted()
-            && pages.renderSettings == renderSettings
-        guard generation == resliceGeneration, !Task.isCancelled else { return }
+            && reslicesUnderWay == 0 && !pages.isReaderClosed
+        guard !retired else { return false }
+        guard generation == resliceGeneration, !Task.isCancelled else { return true }
         if segmentBoundaries.contains(clamped) {
             // Whoever started this engine skipped `EPUBPageRenderer.enterScrollSegment`, the one way
             // to scroll to a chapter of another mode. Laying it out in this segment's mode would be
@@ -215,17 +222,18 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
             AppLogger.render("Scroll engine started on a chapter outside its segment", context: [
                 "spine": clamped, "segmentMode": String(describing: renderSettings.writingMode),
             ], level: .error)
-            return
+            return true
         }
         isReady = true
-        guard loadAdjacentChapters else { return }
+        guard loadAdjacentChapters else { return true }
         if clamped + 1 < chapterCount {
             await loadChapter(clamped + 1)
         }
-        guard generation == resliceGeneration, !Task.isCancelled else { return }
+        guard generation == resliceGeneration, !Task.isCancelled else { return true }
         if clamped - 1 >= 0 {
             await loadChapter(clamped - 1)
         }
+        return true
     }
 
     /// Called when near the bottom; appends the next chapter
@@ -279,25 +287,29 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
         restorePosition: CoreTextReadingPosition? = nil
     ) async -> Bool {
         resliceGeneration &+= 1
+        reslicesUnderWay += 1
+        defer { reslicesUnderWay -= 1 }
         let generation = resliceGeneration
         let resolvedViewportExtent = viewportExtent ?? self.viewportExtent
 
         let replacement = ReaderScrollEngine(pages: pages, renderSettings: renderSettings)
         replacement.writingModes = writingModes
         replacement.onChapterContentRequired = onChapterContentRequired
-        await replacement.start(
+        let prepared = await replacement.start(
             initialChapter: chapterIndex,
             contentWidth: contentWidth,
             viewportExtent: resolvedViewportExtent,
             loadAdjacentChapters: false,
-            isStillWanted: { generation == self.resliceGeneration }
+            // New settings reach this engine, not the replacement: prepared again, it would give
+            // its old ones back to the page engine.
+            isStillWanted: { generation == self.resliceGeneration && self.renderSettings == replacement.renderSettings }
         )
 
         guard generation == resliceGeneration, !Task.isCancelled else {
             return false
         }
         // Its preparation was retired: it holds nothing, and the text on screen stays.
-        guard !replacement.retiredLoads.contains(chapterIndex) else { return false }
+        guard prepared else { return false }
         // Loads may start on the displayed engine while the replacement is building.
         // They also belong to the old viewport, even though they began after this reslice.
         resliceGeneration &+= 1
@@ -383,16 +395,23 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
 
     // MARK: - Internal load
 
+    private enum LoadEnd {
+        /// Laid out, on a placeholder, or no longer this load's to place.
+        case ended
+        /// Its preparation was retired under it (`cancelPendingWork`, new settings).
+        case retired
+    }
+
     /// Lays a single chapter out, placing it in chapter order (see `insertionIndex`).
-    private func loadChapter(_ chapterIndex: Int) async {
-        guard chapterIndex >= 0, chapterIndex < chapterCount else { return }
+    @discardableResult
+    private func loadChapter(_ chapterIndex: Int) async -> LoadEnd {
+        guard chapterIndex >= 0, chapterIndex < chapterCount else { return .ended }
         guard !Task.isCancelled,
               !loadedChapters.contains(chapterIndex), !failedChapters.contains(chapterIndex),
-              slicingChapters[chapterIndex] == nil else { return }
+              slicingChapters[chapterIndex] == nil else { return .ended }
         let generation = resliceGeneration
         let loadID = UUID()
         slicingChapters[chapterIndex] = loadID
-        retiredLoads.remove(chapterIndex)
         inFlightLoads += 1
         defer {
             // Reslice can replace this chapter's owner while the old layout is suspended.
@@ -412,10 +431,10 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
             // A segment's mode changes only by a reslice, whose new engine finds its own boundaries:
             // the chapters it was asked to load and are of another mode.
             let mode = await writingModes.scrollWritingMode(forSpine: chapterIndex)
-            guard generation == resliceGeneration, !Task.isCancelled else { return }
+            guard generation == resliceGeneration, !Task.isCancelled else { return .ended }
             guard mode == renderSettings.writingMode else {
                 segmentBoundaries.insert(chapterIndex)
-                return
+                return .ended
             }
             segmentBoundaries.remove(chapterIndex)
         }
@@ -427,7 +446,7 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
                 contentSize: renderSettings.writingMode.isVertical
                     ? CGSize(width: max(1, viewportExtent), height: contentWidth)
                     : CGSize(width: contentWidth, height: max(1, viewportExtent)))
-            guard generation == resliceGeneration, !Task.isCancelled else { return }
+            guard generation == resliceGeneration, !Task.isCancelled else { return .ended }
             chapterCharacterCounts[chapterIndex] = (chapter.document.sourceText as NSString).length
             chapterAnchorOffsets[chapterIndex] = chapter.facts?.anchorOffsets ?? chapter.document.anchorOffsets
             let vacatedIndex = removeLoadingPlaceholder(for: chapterIndex)
@@ -440,17 +459,17 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
             SourcePerfTrace.record("browser.scroll.loadChapter", "spine=\(chapterIndex) height=\(chapter.document.contentHeight)",
                                    since: loadStart, thresholdMs: 0)
         } catch is BrowserChapterContentPending {
-            guard generation == resliceGeneration, !Task.isCancelled else { return }
+            guard generation == resliceGeneration, !Task.isCancelled else { return .ended }
             requireContent(of: chapterIndex)
         } catch is CancellationError {
             // A superseded preparation (a newer layout generation took over), not a failure.
-            retiredLoads.insert(chapterIndex)
-            return
+            return .retired
         } catch {
-            guard generation == resliceGeneration, !Task.isCancelled else { return }
+            guard generation == resliceGeneration, !Task.isCancelled else { return .ended }
             AppLogger.render("[ScrollEngine] buildChapter error chapter=\(chapterIndex) error=\(error)")
             insertFailurePlaceholder(for: chapterIndex)
         }
+        return .ended
     }
 
     /// The chapter's content has not arrived: it stands on its 載入中 placeholder, and the

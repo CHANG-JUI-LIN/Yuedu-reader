@@ -479,6 +479,47 @@ struct ReaderScrollTests {
         #expect(!engine.chunks.isEmpty)
     }
 
+    /// Entering scroll mode, SwiftUI hands the host its refresh before laying it out: the view is
+    /// still the screen's size. In Split View that is another size than its own, and the first
+    /// layout and the refresh retired each other's preparation without end.
+    @Test("a refresh before the first layout pass lays the book out at the view's own size", .timeLimit(.minutes(1)))
+    @MainActor
+    func refreshBeforeTheFirstLayout() async throws {
+        let (engine, pages) = await Self.engines([Self.longChapter], settings: Self.renderSettings)
+        defer { pages.cancelPendingWork() }
+        let controller = ReaderScrollViewController(
+            engine: engine, axis: .vertical, sideInsets: .init(left: 12, right: 12), verticalInset: 20,
+            backgroundColor: .white
+        )
+        controller.setInitialPosition(chapter: 0, charOffset: 0)
+        controller.loadViewIfNeeded()
+        try #require(controller.view.bounds.width > 300)
+        let outcomes = AsyncStream<ReaderVisibleRefreshOutcome>.makeStream()
+        controller.applyVisibleRefresh(.init(transactionID: 4, mode: .scroll,
+                                             position: CoreTextReadingPosition(spineIndex: 0, charOffset: 40))) {
+            outcomes.continuation.yield($1)
+        }
+        // SwiftUI may update the host again before the layout pass, with other margins.
+        controller.update(axis: .vertical, sides: .init(left: 10, right: 10), vertical: 20)
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 500)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        controller.view.layoutIfNeeded()
+
+        var outcome: ReaderVisibleRefreshOutcome?
+        for await reported in outcomes.stream {
+            outcome = reported
+            break
+        }
+        #expect(outcome == .applied)
+        #expect(engine.isReady)
+        #expect(engine.contentWidth == CGFloat(280))
+    }
+
     @Test("scroll controller applies a visible refresh commit")
     @MainActor
     func scrollControllerAppliesVisibleRefreshCommit() async throws {

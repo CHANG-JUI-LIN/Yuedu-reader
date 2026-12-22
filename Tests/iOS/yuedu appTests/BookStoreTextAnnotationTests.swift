@@ -33,13 +33,21 @@ struct BookStoreTextAnnotationTests {
         saved = try bookmarks(in: store, bookId: bookId)
         #expect(saved == [unmoved])
 
+    }
+
+    @Test("a page bookmark not moved from the legacy engine's offsets yet is not the page's")
+    @MainActor
+    func unmovedPageBookmarkIsLeftAlone() throws {
+        // Seeded: `addBookmark` stamps what it adds.
+        let unmoved = Bookmark(chapterIndex: 0, chapterTitle: "第1章", position: .init(spineIndex: 0, charOffset: 0),
+                               excerpt: "舊引擎的頁首")
+        #expect(unmoved.offsetSpace == nil)
+        let (store, bookId, directory) = try makeStore(bookmarks: [unmoved])
+        defer { try? FileManager.default.removeItem(at: directory) }
         let page = ReaderPageBookmarkRange(spineIndex: 0, startOffset: 0)
-        var pageBookmark = Bookmark(chapterIndex: 0, chapterTitle: "第1章", position: .init(spineIndex: 0, charOffset: 0),
-                                    excerpt: "舊引擎的頁首")
-        pageBookmark.offsetSpace = nil
-        store.addBookmark(bookId: bookId, bookmark: pageBookmark)
-        #expect(!store.isPageBookmarked(bookId: bookId, range: page) || store.pageBookmarks(bookId: bookId, in: page)
-            .allSatisfy { $0.offsetSpace == OffsetSpace.browserText })
+        #expect(!store.isPageBookmarked(bookId: bookId, range: page))
+        #expect(store.pageBookmarks(bookId: bookId, in: page).isEmpty)
+        #expect(try bookmarks(in: store, bookId: bookId) == [unmoved])
     }
 
     @Test("adding an annotation leaves every other annotation untouched")

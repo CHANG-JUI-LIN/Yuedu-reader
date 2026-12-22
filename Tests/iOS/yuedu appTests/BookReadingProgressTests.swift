@@ -77,6 +77,9 @@ struct BookReadingProgressTests {
         let count = try #require(scroll.characterCount(forChapter: 0))
         let half = engine.totalProgress(forSpine: 0, charOffset: count / 2)
         #expect(abs(half - 0.5) < 0.01, "\(half)")
+        // The app left and came back: the text is still on screen, its layout let go here.
+        engine.cancelPendingWork(cause: .appPhaseChange)
+        #expect(engine.totalProgress(forSpine: 0, charOffset: count / 2) == half)
     }
 
     @Test("a Markdown book counts by each section's bytes")

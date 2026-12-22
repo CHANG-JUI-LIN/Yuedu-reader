@@ -231,6 +231,11 @@ struct SourceKeyValueStoreTests {
         #expect(store.sourceValue(for: url, key: "年代") == "九零", "put since the copy: the source's own")
         #expect(store.sourceValue(for: url, key: "線路") == "二", "seen as a filter, never chosen: the source's own")
         #expect(store.sourceValue(for: url, key: "排序") == "评分", "written since the choice: the source's own")
+
+        // The source's script puts what the page had chosen, after the reset took that back.
+        store.setSourceValue("连载", for: url, key: "sort")
+        _ = model.resetFilterValuesForTesting()
+        #expect(store.sourceValue(for: url, key: "sort") == "连载", "put since the reset: the source's own")
     }
 
     @MainActor

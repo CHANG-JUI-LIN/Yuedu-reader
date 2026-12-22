@@ -31,6 +31,19 @@ struct BookContentUnitsTests {
         #expect(abs(progress.fraction - 0.625) < 0.0001)
     }
 
+    /// `chapterEnd`: a reader closed on the 載入中 page of the chapter before saves that place, and
+    /// the bars ask for its progress before the chapter is laid out. Its `Int.max` trapped.
+    @Test("the end of a chapter not laid out counts the whole chapter", arguments: [[4096, 100], [5000, 7000, 9000], [0, 10]])
+    func chapterEndOfAChapterNotLaidOut(_ sizes: [Int]) {
+        let units = BookContentUnits(scanned: sizes)
+        let total = Double(sizes.reduce(0, +))
+        for spine in sizes.indices {
+            let end = CoreTextReadingPosition.chapterEnd(spine)
+            let progress = units.progress(spineIndex: spine, charOffset: end.charOffset, chapterCount: sizes.count, characterCount: nil)
+            #expect(abs(progress.fraction - Double(sizes[...spine].reduce(0, +)) / total) < 0.0001, "\(spine)")
+        }
+    }
+
     @Test("before any size is known, progress counts by chapter, clamped to the book")
     func unscannedBookCountsByChapter() {
         let units = BookContentUnits()

@@ -147,6 +147,12 @@ final class BrowserLayoutPageEngine {
     /// Chapters with some of their pages published whose layout was cancelled before the rest
     /// (`cancelPendingWork`): laid out again when next asked for, and not whole until then.
     private var cutShortSpines: Set<Int> = []
+    /// Each chapter's source text length as last laid out, kept once the layout is let go: the
+    /// reader goes on showing a scrolled chapter `cancelPendingWork` discarded, and progress is
+    /// counted in it by this. By its bytes instead, a Chinese book's half read as a sixth.
+    private var sourceLengths: [Int: Int] = [:]
+    /// The reader left for good (`.readerTeardown`): work it retired is not started again.
+    private(set) var isReaderClosed = false
     private var backgroundFinishTasks: [Int: Task<Void, Never>] = [:]
     private var spinePageOffsets: [Int] = []
     private var chapterPageCounts: [Int] = []
@@ -260,6 +266,7 @@ final class BrowserLayoutPageEngine {
     func start(renderSize: CGSize, bookId: String) async {
         self.renderSize = renderSize
         startBookID = bookId
+        isReaderClosed = false
         // Scrolled or paged: the shelf's progress is written from it in both. Counted only once
         // pages were laid out, a book scrolled from the start was saved at its chapter's index,
         // a TXT of one chapter at 0% wherever it was read to.
@@ -366,6 +373,8 @@ final class BrowserLayoutPageEngine {
         await layoutBrowserChapter(spineIndex, admitted: admission.evaluation)
         guard isCurrentWork(generation) else { return }
         rebuildOffsets()
+        // Its content was gone when the layout read it: it waits as above, and is not ready.
+        guard chapterLayoutStates[spineIndex] != nil else { return }
         onChapterReady?(spineIndex)
     }
 
@@ -604,6 +613,7 @@ final class BrowserLayoutPageEngine {
             layout.diagnosticGeneration = generation
             layout.recordLifecycleBytes(nodeCount: facts.nodeCount, boxCount: facts.boxCount)
             browserChapters[spineIndex] = layout
+            sourceLengths[spineIndex] = (layout.sourceText as NSString).length
             chapterLayoutStates[spineIndex] = .ready
             engineStatus[spineIndex] = degradedFeatures[spineIndex].map {
                 "browser (degraded: \($0.map(\.description).joined(separator: ",")))"
@@ -629,6 +639,12 @@ final class BrowserLayoutPageEngine {
             // relayout): back to unsettled, on its 載入中 page.
             guard isCurrentWork(generation) else { return }
             chapterLayoutStates.removeValue(forKey: spineIndex)
+            if cutShortSpines.remove(spineIndex) != nil {
+                // The pages it was cut short at go too: the rest cannot follow, and taken for the
+                // chapter they answered every request for one of its later pages as laid out.
+                browserChapters.removeValue(forKey: spineIndex)?.releaseLifecycleBytes()
+                evictAllDisplayLists()
+            }
             noteContentPending(spineIndex)
         } catch {
             guard isCurrentWork(generation) else { return }
@@ -925,7 +941,10 @@ final class BrowserLayoutPageEngine {
         for session in browserSessions.values { session.cancel() }
         browserSessions.removeAll()
         cutShortSpines.formUnion(unfinishedSpines)
-        if cause == .readerTeardown { readingProgress.stop() }
+        if cause == .readerTeardown {
+            isReaderClosed = true
+            readingProgress.stop()
+        }
         for task in preloadTasks.values { task.cancel() }
         preloadTasks.removeAll()
         for task in backgroundFinishTasks.values { task.cancel() }
@@ -1221,11 +1240,8 @@ final class BrowserLayoutPageEngine {
                                  characterCount: characterCount(ofSpine: spineIndex))
     }
 
-    /// The chapter's source text length as this engine laid it out; nil for one it did not.
-    private func characterCount(ofSpine spineIndex: Int) -> Int? {
-        scrollChapters[spineIndex].map { ($0.document.sourceText as NSString).length }
-            ?? browserChapters[spineIndex].map { ($0.sourceText as NSString).length }
-    }
+    /// The chapter's source text length as this engine laid it out; nil for one it never did.
+    private func characterCount(ofSpine spineIndex: Int) -> Int? { sourceLengths[spineIndex] }
 
     func contentMetrics(
         forSpine spineIndex: Int,
@@ -1923,6 +1939,7 @@ extension BrowserLayoutPageEngine {
                     throw CancellationError()
                 }
                 self.scrollChapters[spine] = chapter
+                self.sourceLengths[spine] = (chapter.document.sourceText as NSString).length
                 self.scrollPreparations.removeValue(forKey: spine)
                 self.onBrowserChapterText?(spine, chapter.document.sourceText)
                 self.reportPictures(spine, sourceText: chapter.document.sourceText, pictures: chapter.pictureOffsets)
@@ -1936,6 +1953,11 @@ extension BrowserLayoutPageEngine {
             guard generation == layoutGeneration, scrollPreparationIDs[spine] == owner,
                   let chapter = scrollChapters[spine] else { throw CancellationError() }
             return chapter
+        } catch HTMLLayoutError.cancelled {
+            // Retired inside the layout, which says so in its own error: retired work all the same.
+            // Passed on as it is, the chapter stood on its 章節載入失敗 row.
+            if scrollPreparationIDs[spine] == owner { scrollPreparations.removeValue(forKey: spine) }
+            throw CancellationError()
         } catch {
             if scrollPreparationIDs[spine] == owner { scrollPreparations.removeValue(forKey: spine) }
             throw error

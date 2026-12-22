@@ -78,12 +78,11 @@ struct BookContentUnits {
         // Convert the current chapter's charOffset proportionally to bytes
         let currentChapterBytes = chapterByteSizes.indices.contains(spineIndex) ? chapterByteSizes[spineIndex] : 0
         let currentChapterChars = characterCount ?? currentChapterBytes
-        let scaledOffset: Int
-        if currentChapterChars > 0 {
-            scaledOffset = Int(Double(charOffset) / Double(currentChapterChars) * Double(currentChapterBytes))
-        } else {
-            scaledOffset = charOffset
-        }
+        // No further than the chapter: the end of one not laid out is `Int.max`
+        // (`CoreTextReadingPosition.chapterEnd`), more than its bytes in an `Int`.
+        let offset = min(charOffset, currentChapterChars)
+        let scaledOffset = currentChapterChars > 0
+            ? Int(Double(offset) / Double(currentChapterChars) * Double(currentChapterBytes)) : 0
         return min(1.0, Double(prior + scaledOffset) / Double(total))
     }
 

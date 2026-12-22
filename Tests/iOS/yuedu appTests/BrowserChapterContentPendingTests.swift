@@ -132,6 +132,117 @@ struct BrowserChapterContentPendingTests {
         #expect(scroll.chapterText(forSpine: 0)?.contains("第一章的內容") == true)
     }
 
+    /// The neighbour's load is retired as the app leaves the foreground, 目錄 goes to it, and the
+    /// scroll host is built again for the same engine (pages and back). Kept as a mark on the
+    /// chapter, the retired load had `start` ask for the laid-out chapter forever, on the main thread.
+    @Test("an engine started again on a chapter laid out since its load was retired shows it", .timeLimit(.minutes(1)))
+    func startAgainAfterARetiredLoad() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        let settings = settings()
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        var retired = false
+        resource.onChapterHTMLRead = { [unowned browser] index in
+            guard index == 1, !retired else { return }
+            retired = true
+            browser.cancelPendingWork(cause: .appPhaseChange)
+        }
+        await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400)
+        try #require(retired && scroll.browserChapter(at: 1) == nil)
+        #expect(await scroll.reslice(restoreAt: 1, contentWidth: 276, viewportExtent: 400))
+        let shown = scroll.chunks.count
+        #expect(await scroll.start(initialChapter: 1, contentWidth: 276, viewportExtent: 400, loadAdjacentChapters: false))
+        #expect(scroll.isReady && scroll.chunks.count == shown)
+    }
+
+    /// The scroll host's first layout and a refresh come together, at two sizes.
+    @Test("a start and a relayout of another size do not retire each other in turn", .timeLimit(.minutes(1)))
+    func startYieldsToARelayout() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        let settings = settings()
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        var started: Task<Bool, Never>?
+        resource.onChapterHTMLRead = { [unowned scroll] _ in
+            guard started == nil else { return }
+            started = Task {
+                await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400, loadAdjacentChapters: false)
+            }
+        }
+        #expect(await scroll.reslice(restoreAt: 0, contentWidth: 200, viewportExtent: 400))
+        _ = await started?.value
+        #expect(scroll.isReady && scroll.browserChapter(at: 0) != nil)
+        #expect(resource.chapterHTMLReads[0, default: 0] < 10, "\(resource.chapterHTMLReads)")
+    }
+
+    /// Cancelled inside the layout, the package throws its own error, not `CancellationError`. The
+    /// moments swept reach every step of the preparation.
+    @Test("a chapter whose layout is cancelled part-way is prepared again, not shown as failed", .timeLimit(.minutes(1)))
+    func cancelledLayoutIsNotAFailure() async throws {
+        let long = MockBrowserLayoutResource.Chapter(
+            title: "第一章", href: "c0.xhtml",
+            html: "<html><body>" + String(repeating: "<p>一行接著一行的內容。</p>", count: 1_500) + "</body></html>", css: [])
+        let settings = settings()
+        for moment in 0..<40 {
+            let resource = MockBrowserLayoutResource(chapters: [long])
+            let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+            defer { browser.cancelPendingWork() }
+            let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+            async let started = scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400)
+            while resource.chapterHTMLReads[0, default: 0] < 2, !Task.isCancelled { await Task.yield() }
+            let cancelAt = ContinuousClock.now + .microseconds(700 * moment)
+            while ContinuousClock.now < cancelAt { await Task.yield() }
+            browser.cancelPendingWork(cause: .appPhaseChange)
+            #expect(await started)
+            #expect(scroll.browserChapter(at: 0) != nil, "cancelled at moment \(moment)")
+        }
+    }
+
+    @Test("a start whose reader closed prepares nothing more", .timeLimit(.minutes(1)))
+    func closedReaderIsNotLaidOutAgain() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        let settings = settings()
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        resource.onChapterHTMLRead = { [unowned browser] _ in browser.cancelPendingWork(cause: .readerTeardown) }
+        #expect(await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400) == false)
+        #expect(resource.chapterHTMLReads == [0: 1])
+        #expect(!scroll.isReady && scroll.chunks.isEmpty)
+    }
+
+    /// Cut short at its first page, then its download removed: the rest cannot be laid out.
+    @Test("a chapter cut short whose content is gone waits for it, and is not announced as ready")
+    func cutShortChapterWaitsForItsContent() async throws {
+        let long = MockBrowserLayoutResource.Chapter(
+            title: "第二章", href: "c1.xhtml",
+            html: "<html><body>" + String(repeating: "<p>一行接著一行的內容。</p>", count: 200) + "</body></html>", css: [])
+        let resource = MockBrowserLayoutResource(chapters: [chapters()[0], long])
+        let engine = await makeEngine(resource: resource, settings: settings())
+        defer { engine.cancelPendingWork() }
+        var cut = false
+        engine.onChapterReady = { [unowned engine] spine in
+            guard spine == 1, !cut, !engine.chapterIsLaidOut(1) else { return }
+            cut = true
+            engine.cancelPendingWork(cause: .appPhaseChange)
+        }
+        _ = await engine.preloadChapter(at: 1)
+        try #require(cut, "the first page was not published before the rest")
+        let next = try #require(engine.positionAfter(.chapterStart(1)))
+
+        resource.pendingChapterHTML = [1]
+        var announced: [Int?] = []
+        engine.onChapterReady = { announced.append($0) }
+        #expect(await engine.preloadChapter(at: 1) == .contentUnavailable)
+        #expect(announced.isEmpty)
+        #expect(engine.pageViewController(for: next) is PlaceholderPageViewController)
+
+        resource.pendingChapterHTML = []
+        #expect(await engine.notifyChapterDataAvailable(at: 1) == .laidOut)
+        #expect(engine.chapterIsLaidOut(1) && engine.pageIndex(for: next) != nil)
+    }
+
     /// A newer relayout with other settings retires the one before it. That one must not prepare
     /// its chapter again: it would hand the page engine its old settings and retire the newer.
     @Test("a relayout a newer one replaced prepares nothing more")
@@ -174,15 +285,44 @@ struct BrowserChapterContentPendingTests {
         let shown = scroll.chunks.count
         let new = settings(fontSize: 30)
         var changed = false
-        resource.onChapterHTMLRead = { [unowned browser] _ in
+        resource.onChapterHTMLRead = { [unowned browser, unowned scroll] _ in
             guard !changed else { return }
             changed = true
+            // As `EPUBPageRenderer.updateRenderSettings`.
             browser.updateRenderSettings(new)
+            scroll.updateRenderSettings(new)
         }
         #expect(await scroll.reslice(restoreAt: 0, contentWidth: 200, viewportExtent: 400) == false)
         #expect(changed)
         #expect(browser.renderSettings.fontSize == 30, "the old settings went back to the page engine")
         #expect(scroll.chunks.count == shown && scroll.browserChapter(at: 0) != nil)
+    }
+
+    /// A segment of the other writing mode is on screen (`EPUBPageRenderer.scrollSegmentMode`), and
+    /// a neighbour's arrival refreshes the reader with the book's: the page engine takes it, the
+    /// scroll engine keeps the segment's, and no relayout follows.
+    @Test("a refresh in the book's writing mode does not end a segment's layout", .timeLimit(.minutes(1)))
+    func segmentSurvivesARefreshInTheBooksMode() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        let segment = settings()
+        let browser = await makeEngine(resource: resource, settings: segment, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: segment)
+        let book = settings(vertical: true)
+        var refreshes = 1
+        resource.onChapterHTMLRead = { [unowned browser] _ in
+            guard refreshes > 0 else { return }
+            refreshes -= 1
+            browser.cancelPendingWork(cause: .refreshTransaction)
+            browser.updateRenderSettings(book)
+        }
+        #expect(await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400, loadAdjacentChapters: false))
+        #expect(refreshes == 0 && scroll.isReady && scroll.browserChapter(at: 0) != nil)
+
+        refreshes = 1
+        #expect(await scroll.reslice(restoreAt: 0, contentWidth: 200, viewportExtent: 400))
+        #expect(refreshes == 0 && scroll.browserChapter(at: 0) != nil)
+        #expect(browser.renderSettings.writingMode == .horizontal)
     }
 
     @Test("horizontal scrolling stands a chapter not downloaded on 載入中 and asks for it")

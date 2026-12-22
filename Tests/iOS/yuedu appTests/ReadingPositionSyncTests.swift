@@ -46,6 +46,7 @@ struct ReadingPositionSyncTests {
             id: { $0.bookId },
             hash: hash,
             fallbackUpdatedAt: { savedAt[$0.bookId] ?? .distantPast },
+            kept: { JSONFileReadingPositionStore.held(after: $0, over: saved.map(\.item)) },
             firstMergeKeepsRemote: ICloudSyncManager.unsyncedPositionYieldsToCloud,
             now: now
         )
@@ -122,6 +123,53 @@ struct ReadingPositionSyncTests {
         try await reinstalled.read(bookId, to: further, at: lastSync.addingTimeInterval(90_000))
         _ = sync(reinstalled, cloud: &cloud, now: lastSync.addingTimeInterval(90_060))
         #expect(cloud.first { $0.id == bookId }?.value?.spineIndex == 41)
+    }
+
+    /// An older build writes every item back without the stamps it cannot name. The place kept
+    /// here over such a copy is not one read here: taken for one, the next sync sent it up over
+    /// the place read on since on the older device.
+    @Test func aPlaceKeptOverAnOlderBuildsCopyDoesNotBeatOneReadSince() async throws {
+        let device = try Device()
+        let bookId = UUID().uuidString
+        let mine = ReadingPositionSyncItem(bookId: bookId, position: CoreTextReadingPosition(spineIndex: 3, charOffset: 150),
+                                           countsPictures: true, txtIndex: "index-a", offsetSpace: OffsetSpace.browserText)
+        #expect(device.store.applySyncItems([mine]) == 1)
+        var cloud: [FirestoreSyncRecord<ReadingPositionSyncItem>] = []
+        _ = sync(device, cloud: &cloud, now: lastSync)
+        let uploaded = try #require(cloud.first)
+
+        cloud = [FirestoreSyncRecord(id: bookId, value: ReadingPositionSyncItem(bookId: bookId, position: mine.position),
+                                     updatedAt: uploaded.updatedAt, deleted: false)]
+        #expect(!sync(device, cloud: &cloud, now: lastSync.addingTimeInterval(60)).shouldApply, "nothing to write")
+        #expect(device.store.syncItems().map(\.item) == [mine])
+        #expect(cloud.first?.updatedAt == uploaded.updatedAt, "not sent up as an edit")
+
+        let further = ReadingPositionSyncItem(bookId: bookId, position: CoreTextReadingPosition(spineIndex: 9, charOffset: 20))
+        cloud = [FirestoreSyncRecord(id: bookId, value: further, updatedAt: uploaded.updatedAt.addingTimeInterval(3_600),
+                                     deleted: false)]
+        #expect(sync(device, cloud: &cloud, now: uploaded.updatedAt.addingTimeInterval(7_200)).written == 1)
+        #expect(device.store.loadSync(for: bookId) == further.position)
+        #expect(cloud.first?.value == further)
+    }
+
+    /// The same for a converted book: each device keeps the place in its own text version, and
+    /// neither sends its own up again for having kept it.
+    @Test func aPlaceKeptInItsOwnTextVersionIsNotSentUpAgain() async throws {
+        let device = try Device()
+        let bookId = UUID().uuidString
+        let mine = ReadingPositionSyncItem(bookId: bookId, position: .chapterStart(3), countsPictures: true, textVersion: 2)
+        #expect(device.store.applySyncItems([mine]) == 1)
+        var cloud: [FirestoreSyncRecord<ReadingPositionSyncItem>] = []
+        _ = sync(device, cloud: &cloud, now: lastSync)
+        let later = try #require(cloud.first?.updatedAt).addingTimeInterval(3_600)
+
+        let other = ReadingPositionSyncItem(bookId: bookId, position: .chapterStart(8), countsPictures: true, textVersion: 1)
+        cloud = [FirestoreSyncRecord(id: bookId, value: other, updatedAt: later, deleted: false)]
+        for round in 1...2 {
+            #expect(!sync(device, cloud: &cloud, now: later.addingTimeInterval(Double(round) * 60)).shouldApply)
+            #expect(cloud.first?.value == other, "round \(round)")
+            #expect(device.store.syncItems().map(\.item) == [mine], "round \(round)")
+        }
     }
 
     @Test func onlyBookPositionFilesAreSynced() async throws {

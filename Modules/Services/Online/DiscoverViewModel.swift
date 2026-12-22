@@ -1200,6 +1200,8 @@ final class DiscoverViewModel: ObservableObject {
             return copied.contains(key) && stored == dict[key] as? String
         }
         var changed = runtimeStore.removeSourceValues(owned, for: source.bookSourceUrl)
+        // Nothing stored under these keys is the page's now: a value the script puts next is its own.
+        UserDefaults.standard.set(chosen.filter { !keys.contains($0.key) }, forKey: chosenValuesPrefix + source.bookSourceUrl)
         var variableChanged = false
         for key in keys where dict[key] != nil {
             dict.removeValue(forKey: key)
