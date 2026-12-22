@@ -336,8 +336,40 @@ struct SourceWebLoginCookiesTests {
         #expect(await SourceWebLoginCookies.repair([login], in: store))
 
         #expect(savedHeader(login) == ["sid=mine"])
-        #expect(CookieStore.shared.persistedCookies(host: "www.\(site)") == ["sid": "mine"])
-        #expect(pairs(CookieStore.shared.get(url: login.url.absoluteString)) == ["sid=mine"])
+        // Other sources on the host read the store, where one of these may be their session.
+        #expect(CookieStore.shared.persistedCookies(host: "www.\(site)").count == 21)
+    }
+
+    /// The source's script saved a partner's session as its login header; the store holds another
+    /// cookie of that name.
+    @Test("a script's header value is not judged by a stored cookie of the same name")
+    func repairLeavesScriptHeaderSharingAName() async throws {
+        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
+        defer { forget(login) }
+        let store = WKWebsiteDataStore.nonPersistent()
+        await store.httpCookieStore.setCookie(try cookie("sid", secret, domain: ".other-\(site)"))
+        CookieStore.shared.set(url: login.url.absoluteString, cookie: "sid=old")
+        LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": "sid=\(secret)"])
+
+        #expect(await SourceWebLoginCookies.repair([login], in: store))
+
+        #expect(savedHeader(login) == ["sid=\(secret)"])
+    }
+
+    /// Two sites' cookies of one name: the header has both, the store only the last.
+    @Test("a leaked cookie is found though another of its name was stored over it")
+    func repairFindsLeakWithRepeatedName() async throws {
+        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
+        defer { forget(login) }
+        let store = WKWebsiteDataStore.nonPersistent()
+        await store.httpCookieStore.setCookie(try cookie("sid", secret, domain: ".other-\(site)"))
+        let whole = "sid=\(secret); sid=mine"
+        CookieStore.shared.set(url: login.url.absoluteString, cookie: whole)
+        LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": whole])
+
+        #expect(await SourceWebLoginCookies.repair([login], in: store))
+
+        #expect(savedHeader(login) == ["sid=mine"])
     }
 
     /// `cookie.setCookie(hostB, cookie.getCookie(hostA))` in a source that never used a web login.

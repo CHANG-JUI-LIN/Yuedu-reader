@@ -141,7 +141,8 @@ enum SourceWebLoginCookies {
     /// A pair the browser still holds for another site is removed. A pair it no longer knows may
     /// be the source's own session, which the browser forgets at quit, so it stays and nobody is
     /// signed out — unless the header is still too large for any server: then it signs nobody in,
-    /// and only the names the browser holds for the source are kept.
+    /// and it keeps only the names the browser holds for the source. The store is left as it is
+    /// then: other sources on the host read it, and a request with a header of its own does not.
     ///
     /// Returns false when the browser has no cookies to judge by. Can be deleted once no one
     /// updates from 3.0.3 or earlier.
@@ -153,20 +154,26 @@ enum SourceWebLoginCookies {
         var storedByHost: [String: [String: String]] = [:]
 
         for login in logins {
-            // The bug wrote the header and the store together. Without a header, or for a name
-            // the store never had, the cookie is one the source's own script put there.
+            // The bug wrote the header and the store together, and of a name the header repeats
+            // the store has one value. A name without its stored value in the header, like a
+            // source without a header, holds what the source's own script put there.
             let saved = pairs(in: LoginManager.shared.getLoginHeaders(sourceUrl: login.storageKey)["Cookie"])
             guard !saved.isEmpty, let host = login.url.host?.lowercased() else { continue }
             let stored = storedByHost[host] ?? CookieStore.shared.persistedCookies(host: host)
             storedByHost[host] = stored
 
+            let fromLogin = Set(saved.filter { stored[$0.name] == $0.value }.map(\.name))
+
             let hosts = login.cookiePages.compactMap { $0.host?.lowercased() }
-            var kept = saved.filter { stored[$0.name] == nil || !jar.isForeign($0, to: hosts, originals) }
+            let foreign = Set(saved.filter {
+                fromLogin.contains($0.name) && jar.isForeign($0, to: hosts, originals)
+            })
+            var kept = saved.filter { !foreign.contains($0) }
             if header(kept).utf8.count > largestUsableHeader {
                 let own = Set(login.cookiePages.flatMap { page in
                     jar.cookies.filter { !isStoreCopy($0) && $0.isSent(to: page) }.map(\.name)
                 })
-                kept = kept.filter { stored[$0.name] == nil || own.contains($0.name) }
+                kept = kept.filter { !fromLogin.contains($0.name) || own.contains($0.name) }
             }
             guard kept.count < saved.count else { continue }
 
@@ -176,9 +183,9 @@ enum SourceWebLoginCookies {
                 let left = pairs(in: headers["Cookie"]).filter { !removed.contains($0) }
                 headers["Cookie"] = left.isEmpty ? nil : header(left)
             }
-            CookieStore.shared.removeCopies(host: host) { removed.contains(Pair(name: $0, value: $1)) }
+            CookieStore.shared.removeCopies(host: host) { foreign.contains(Pair(name: $0, value: $1)) }
             for cookie in jar.cookies
-            where isStoreCopy(cookie) && cookie.domain.lowercased() == host && removed.contains(Pair(cookie)) {
+            where isStoreCopy(cookie) && cookie.domain.lowercased() == host && foreign.contains(Pair(cookie)) {
                 await store.httpCookieStore.deleteCookie(cookie)
             }
             AppLogger.parse("⟐ web login: other sites' cookies removed", context: [

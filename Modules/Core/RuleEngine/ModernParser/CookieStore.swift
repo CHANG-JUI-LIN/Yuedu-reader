@@ -24,7 +24,7 @@ final class CookieStore: Sendable {
     private let store: OSAllocatedUnfairLock<[String: String]>
     private let fileURL: URL
     /// How many times the file has been rewritten — read by tests to prove an unchanged
-    /// merge costs no disk write.
+    /// merge costs no disk write. Its lock is held for a whole `save()`, so saves run in turn.
     private let writeCount = OSAllocatedUnfairLock(initialState: 0)
     var persistedWriteCount: Int { writeCount.withLock { $0 } }
 
@@ -252,17 +252,21 @@ final class CookieStore: Sendable {
         }
     }
 
+    /// One save at a time, each with the cookies as they are when its turn comes: a save that
+    /// read them earlier but wrote later would put the older ones back.
     private func save() {
-        let snapshot = store.withLock { $0 }
-        do {
-            let data = try JSONEncoder().encode(snapshot)
-            try data.write(to: fileURL, options: .atomic)
-            writeCount.withLock { $0 += 1 }
-        } catch {
-            AppLogger.cache("cookie store save failed", error: error, context: [
-                "file": fileURL.lastPathComponent,
-                "domains": snapshot.count
-            ])
+        writeCount.withLock { count in
+            let snapshot = store.withLock { $0 }
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                try data.write(to: fileURL, options: .atomic)
+                count += 1
+            } catch {
+                AppLogger.cache("cookie store save failed", error: error, context: [
+                    "file": fileURL.lastPathComponent,
+                    "domains": snapshot.count
+                ])
+            }
         }
     }
 

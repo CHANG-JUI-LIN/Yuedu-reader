@@ -55,6 +55,28 @@ struct CookieStorePersistenceWriteTests {
         #expect(modified == modifiedAfter)
     }
 
+    /// A save that took its snapshot first but wrote last put the older cookies back on disk,
+    /// where the next launch reads them.
+    @Test("the file ends up with the newest cookies however saves overlap")
+    func overlappingSavesKeepTheNewest() async throws {
+        let (store, url) = makeStore()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let host = "overlap-\(UUID().uuidString.lowercased()).example.com"
+        let page = "https://\(host)"
+        defer { store.remove(url: page) }
+
+        for round in 0..<60 {
+            await withTaskGroup(of: Void.self) { group in
+                for writer in 0..<4 {
+                    group.addTask { store.set(url: page, cookie: "w\(writer)=\(round)") }
+                }
+            }
+            let saved = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+            let values = Set((saved[host] ?? "").components(separatedBy: "; "))
+            try #require(values == Set((0..<4).map { "w\($0)=\(round)" }), "round \(round)")
+        }
+    }
+
     @Test("set(url:cookie:) skips the write when the merged value is unchanged")
     func singleSetSkipsUnchanged() {
         let (store, url) = makeStore()
