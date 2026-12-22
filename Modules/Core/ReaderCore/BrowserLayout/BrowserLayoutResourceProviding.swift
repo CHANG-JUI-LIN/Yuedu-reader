@@ -74,9 +74,10 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     /// engine converts nothing again and sets the reader's title and defaults over the source's
     /// styling (`ReaderStyleSheet`, `readerChapters`). False for a publication's own chapters.
     var preparesChapterText: Bool { get }
-    /// A page breaks where the chapter's styles ask for one (`break-before: page`): only where
-    /// the resource wrote the break itself (TXT's 改ページ, `TXTChapterHTML`). A publication's own
-    /// page breaks are not honoured, nor an online source's.
+    /// A page breaks where the chapter's styles ask for one (`break-before: page`,
+    /// `page-break-after: always`): a publication's own breaks, and TXT's 改ページ, which
+    /// `TXTChapterHTML` writes as one. Not an online source's: its page was written for a
+    /// browser window, which has none.
     var honorsPageBreaks: Bool { get }
     /// True when a picture the chapter was last laid out with is drawn in the theme's colours
     /// (a 段評 bubble, a review card): a theme change lays the chapter out again, where other

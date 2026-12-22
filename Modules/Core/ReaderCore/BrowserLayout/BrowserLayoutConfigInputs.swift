@@ -30,7 +30,7 @@ struct BrowserLayoutConfigInputs: Sendable {
     var publicationFontResolver: BrowserFontResolver?
     /// The chapter asks to sit in the middle of its page (`PublicationPageAlignment`). Paged only.
     var centresSinglePage = false
-    /// The chapter's page breaks are the reader's own (`BrowserLayoutResourceProviding.honorsPageBreaks`).
+    /// Pages break where the chapter's styles ask for it (`BrowserLayoutResourceProviding.honorsPageBreaks`).
     /// Paged only: the engine ignores them in a scroll column.
     var honorsPageBreaks = false
     /// 整章翻譯's translations, read when the chapter is laid out; nil with translation off.

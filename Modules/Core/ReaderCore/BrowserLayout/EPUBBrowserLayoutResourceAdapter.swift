@@ -13,6 +13,7 @@ import AppKit
 @MainActor
 final class EPUBBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
     var declaredLanguage: String? { session.language }
+    var honorsPageBreaks: Bool { true }
 
     private let session: PublicationSession
     private let resourceAdapter: ReadiumBookResourceAdapter

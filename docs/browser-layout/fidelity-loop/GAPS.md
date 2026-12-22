@@ -563,11 +563,13 @@ tags: [yuedu, browser-layout, fidelity-loop]
 - 還不知道的事：是不是刻意的設計；捲動模式是否一樣
 - 狀態：未查
 
-### 書裡寫的強制換頁（`page-break-before`／`break-before`）
-- 看到的事：舊引擎照書的 `page-break-before` 與 `page-break-after` 換頁（`HTMLAttributedStringBuilder` 插分頁記號、`CoreTextPaginator` 在記號處斷頁），Sigil 目錄小節標題（`id` 以 `sigil_toc_id` 開頭的標題）前面也換頁；新引擎從 EPUB 改走它起就不認這兩個屬性，一章裡標了換頁的地方接著排在同一頁。2026-12-22 淘汰舊引擎後的收尾時讀程式發現，語料裡有幾章這樣寫還沒數
-- 已經有的：套件 0.53.0 支援 `break-before: page`（含 `page-break-before: always`），只在主機開 `BrowserLayoutConfig.honorsPageBreaks` 時照做，App 只對 TXT 的［＃改ページ］開（`TXTBrowserLayoutResourceAdapter.honorsPageBreaks`）
-- 還沒做：EPUB 和線上章節要不要開（看得到的改變，要使用者決定）；`break-after`／`page-break-after`；Sigil 目錄小節標題的換頁（閱讀器自己的做法，不是 CSS）；浮動、表格、flex 裡面的換頁（現在不換）。Codex 兩輪審查留下、TXT 碰不到的：換頁後保留的 block-start margin 大到第一行放不下時，第一行移到再下一頁、中間留下一頁沒有字；和 `centersSinglePage` 一起開時，置中照沒換頁的整章算、每頁都往下移（EPUB 的青空文庫標題頁會遇到）；定位容器裡換頁之後的絕對定位盒跟著移、可能移出頁面（非強制分頁本來就有）。開之前先跑分頁普查數有幾章會變
-- 狀態：EPUB 未開
+### 書裡寫的強制換頁（`page-break-before`／`page-break-after`）
+- 看到的事：舊引擎照書的 `page-break-before` 與 `page-break-after` 換頁，新引擎從 EPUB 改走它起就不認這兩個屬性，一章裡標了換頁的地方接著排在同一頁
+- 修法（套件 0.53.0、0.55.0）：`BrowserLayoutConfig.honorsPageBreaks` 打開時照 `break-before`、`break-after` 和 CSS 2.1 的 `page-break-*` 換頁。換頁不會留下沒有內容的頁；換頁後的上邊距放得下才留。App 對 EPUB（MOBI、AZW3 轉成的也是）和 TXT 的［＃改ページ］開；線上章節（來源的網頁是給瀏覽器視窗看的）和 Markdown 不開。捲動模式不換頁
+- 普查：36 本裡寫了換頁的章節 16,011 種版面，281 種、95 章會變（sherlock 71 章、harry-potter 16 章、book-ce879db4 5 章，另有 3 本各 1 章），換頁沒有留下空白頁，沒有內容跑出頁面（book-ce879db4 一章的最後多一頁只有底色：盒子 10% 的下內距溢到下一頁，沒有換頁的版面也有 43 處這樣）。多數換頁寫在章首，本來就在新的一頁
+- 還沒做：寫在行內元素、浮動、表格、flex、inline-block 裡面的換頁不換（語料的行內樣式只寫在 `p` 和 `div`；寫在行內元素上的舊引擎會換）；舊引擎在 Sigil 目錄小節標題（`id` 以 `sigil_toc_id` 開頭）前面換頁，那是閱讀器自己的規則、書沒有寫，新引擎沒有，要不要要使用者決定；`page-break-inside: avoid` 不認
+- 已知但語料裡沒遇到（Codex 第二輪的建議，沒修）：換頁後的上邊距接近一整頁高，第一塊內容又藏在內層時，會多出一頁空白（內層第一個是浮動；邊距寫在有內距的盒子裡面的段落上；換頁後同一個父盒只剩空盒，內容在父盒外面）；章末 `break-after` 之後只剩一個空的浮動盒，而外層有底色和內距時，會多一頁只有底色
+- 狀態：**已修**（套件 0.55.0）
 
 ## 舊引擎
 
