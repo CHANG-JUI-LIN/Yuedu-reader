@@ -51,26 +51,24 @@ enum SourceWebLoginCookies {
             sites.first { SourceWebLoginCookies.host(host, isWithin: $0) }
         }
 
-        /// The cookies sent to `page`, one per name, the most specific first. A login that ended
-        /// on another host of the same site (`www.` sent a phone to `m.`) counts that page's too,
-        /// as Legado does; one that ended on another site does not, or the cookies of a sign-in
-        /// provider would go to the source.
-        func cookies(for page: URL, landedOn: URL?) -> [HTTPCookie] {
-            var pages = [page]
-            if let landedOn, let landedHost = landedOn.host?.lowercased(),
-               let pageHost = page.host?.lowercased(), let site = site(of: landedHost),
-               SourceWebLoginCookies.host(pageHost, isWithin: site) {
-                pages.append(landedOn)
-            }
-            let originals = originals()
-            let hosts = pages.compactMap { $0.host?.lowercased() }
-            return SourceWebLoginCookies.firstOfEachName(pages.flatMap { url in
-                cookies.filter {
-                    $0.isSent(to: url)
-                        && !(SourceWebLoginCookies.isStoreCopy($0) && isForeign(Pair($0), to: hosts, originals))
-                }.sorted {
-                    ($0.path.count, $0.domain.count) > ($1.path.count, $1.domain.count)
-                }
+        /// The pages whose cookies a login of `pages` counts. One that ended on another host of
+        /// the same site (`www.` sent a phone to `m.`) counts that page too, as Legado does; one
+        /// that ended on another site does not, or the cookies of a sign-in provider would go to
+        /// the source.
+        func pages(_ pages: [URL], landedOn: URL?) -> [URL] {
+            guard let landedOn, let landedHost = landedOn.host?.lowercased(),
+                  let site = site(of: landedHost),
+                  pages.contains(where: {
+                      $0.host.map { SourceWebLoginCookies.host($0.lowercased(), isWithin: site) } ?? false
+                  })
+            else { return pages }
+            return pages + [landedOn]
+        }
+
+        /// The cookies sent to `page`, one per name, the most specific first.
+        func cookies(for page: URL) -> [HTTPCookie] {
+            SourceWebLoginCookies.firstOfEachName(cookies.filter { $0.isSent(to: page) }.sorted {
+                ($0.path.count, $0.domain.count) > ($1.path.count, $1.domain.count)
             })
         }
 
@@ -83,10 +81,11 @@ enum SourceWebLoginCookies {
         }
 
         /// Whether the browser holds this pair for other sites than those of `hosts`, and only so.
+        /// Two sites hold a short value (`lang=zh`, `login=1`) by chance, so it proves nothing.
         fileprivate func isForeign(
             _ pair: Pair, to hosts: [String], _ originals: [Pair: [HTTPCookie]]
         ) -> Bool {
-            guard let holders = originals[pair] else { return false }
+            guard pair.value.utf8.count >= 16, let holders = originals[pair] else { return false }
             return holders.allSatisfy { cookie in
                 guard let site = site(of: SourceWebLoginCookies.bareDomain(cookie)) else { return false }
                 return !hosts.contains { SourceWebLoginCookies.host($0, isWithin: site) }
@@ -100,9 +99,10 @@ enum SourceWebLoginCookies {
         // Each keeps its own domain there, so URLSession sends it only where it belongs.
         jar.cookies.forEach { HTTPCookieStorage.shared.setCookie($0) }
 
-        // By page, not one string for all: `CookieStore` files a string under the page's host.
-        let byPage = login.cookiePages.map { page in
-            (url: page.absoluteString, cookies: jar.cookies(for: page, landedOn: landedOn))
+        // By page, not one string for all: `CookieStore` files a string under the page's host,
+        // where every source on that host reads it.
+        let byPage = jar.pages(login.cookiePages, landedOn: landedOn).map { page in
+            (url: page.absoluteString, cookies: jar.cookies(for: page))
         }
         let own = firstOfEachName(byPage.flatMap(\.cookies))
         guard !own.isEmpty else { return }
@@ -130,8 +130,9 @@ enum SourceWebLoginCookies {
         }
     }
 
-    /// A longer Cookie header is one common servers refuse: nginx and Apache read 8 KB a line.
-    private static let largestUsableHeader = 8_000
+    /// A longer Cookie header is one no common server accepts by default: nginx, Apache and
+    /// Tomcat stop at 8 KB, Node and IIS at 16. Between the two the session may be working.
+    private static let largestUsableHeader = 16_384
 
     /// Takes other sites' cookies out of what web logins saved while they stored the whole jar
     /// (3.0.3 and earlier). They were saved in the login header and, through `CookieStore`, as
@@ -139,12 +140,11 @@ enum SourceWebLoginCookies {
     ///
     /// A pair the browser still holds for another site is removed. A pair it no longer knows may
     /// be the source's own session, which the browser forgets at quit, so it stays and nobody is
-    /// signed out — unless the header is still too large to be accepted: then it signs nobody in,
+    /// signed out — unless the header is still too large for any server: then it signs nobody in,
     /// and only the names the browser holds for the source are kept.
     ///
     /// Returns false when the browser has no cookies to judge by. Can be deleted once no one
     /// updates from 3.0.3 or earlier.
-    @MainActor
     static func repair(_ logins: [SourceWebLogin], in store: WKWebsiteDataStore) async -> Bool {
         let jar = await Jar.read(from: store)
         guard !jar.cookies.isEmpty else { return false }
@@ -155,8 +155,7 @@ enum SourceWebLoginCookies {
         for login in logins {
             // The bug wrote the header and the store together. Without a header, or for a name
             // the store never had, the cookie is one the source's own script put there.
-            var headers = LoginManager.shared.getLoginHeaders(sourceUrl: login.storageKey)
-            let saved = pairs(in: headers["Cookie"])
+            let saved = pairs(in: LoginManager.shared.getLoginHeaders(sourceUrl: login.storageKey)["Cookie"])
             guard !saved.isEmpty, let host = login.url.host?.lowercased() else { continue }
             let stored = storedByHost[host] ?? CookieStore.shared.persistedCookies(host: host)
             storedByHost[host] = stored
@@ -171,14 +170,17 @@ enum SourceWebLoginCookies {
             }
             guard kept.count < saved.count else { continue }
 
+            // Scripts run meanwhile: each step takes `removed` out of what is there by then.
             let removed = Set(saved).subtracting(kept)
+            LoginManager.shared.updateLoginHeaders(sourceUrl: login.storageKey) { headers in
+                let left = pairs(in: headers["Cookie"]).filter { !removed.contains($0) }
+                headers["Cookie"] = left.isEmpty ? nil : header(left)
+            }
             CookieStore.shared.removeCopies(host: host) { removed.contains(Pair(name: $0, value: $1)) }
             for cookie in jar.cookies
             where isStoreCopy(cookie) && cookie.domain.lowercased() == host && removed.contains(Pair(cookie)) {
                 await store.httpCookieStore.deleteCookie(cookie)
             }
-            headers["Cookie"] = kept.isEmpty ? nil : header(kept)
-            LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: headers)
             AppLogger.parse("⟐ web login: other sites' cookies removed", context: [
                 "source": login.name, "removed": saved.count - kept.count, "kept": kept.count,
                 "headerBytes": header(kept).utf8.count,

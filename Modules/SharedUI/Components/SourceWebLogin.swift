@@ -32,9 +32,10 @@ extension SourceWebLogin {
 
     /// A book source's web login. `loginUrl` may be a plain URL or a `@js:` expression with the
     /// page URL inside it; an absent or unusable one falls back to the site itself, which is
-    /// where a sign-in link normally lives.
+    /// where a sign-in link normally lives. A source with its own login form (`loginUi`) has none.
     init?(bookSource source: BookSource) {
-        guard let url = Self.pageURL(
+        guard source.loginUi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let url = Self.pageURL(
             loginUrl: source.loginUrl,
             fallback: source.bookSourceUrl
         ) else { return nil }

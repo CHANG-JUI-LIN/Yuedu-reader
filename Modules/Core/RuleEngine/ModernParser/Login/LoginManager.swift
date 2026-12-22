@@ -557,8 +557,11 @@ final class LoginManager: Sendable {
     /// Retrieve login headers as a map (Legado `getLoginHeaderMap()`):
     /// `nil` unless the stored payload is a JSON object of string values.
     func getLoginHeaderMap(sourceUrl: String) -> [String: String]? {
-        guard let raw = getLoginHeader(sourceUrl: sourceUrl),
-              let data = raw.data(using: .utf8),
+        getLoginHeader(sourceUrl: sourceUrl).flatMap(Self.headerMap)
+    }
+
+    private static func headerMap(_ raw: String) -> [String: String]? {
+        guard let data = raw.data(using: .utf8),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String],
               !dict.isEmpty
         else { return nil }
@@ -587,6 +590,28 @@ final class LoginManager: Sendable {
         guard let data = try? JSONSerialization.data(withJSONObject: headers),
               let json = String(data: data, encoding: .utf8) else { return }
         storeLoginHeader(sourceUrl: sourceUrl, raw: json)
+    }
+
+    /// Changes the stored headers in one step, so a header written meanwhile is not lost and one
+    /// removed meanwhile does not come back. A source without stored headers is left alone.
+    func updateLoginHeaders(sourceUrl: String, _ change: @Sendable (inout [String: String]) -> Void) {
+        let changed = state.withLock { state -> Bool in
+            guard let raw = state.headerCache[sourceUrl], let headers = Self.headerMap(raw) else { return false }
+            var updated = headers
+            change(&updated)
+            guard updated != headers else { return false }
+            do {
+                let data = try JSONSerialization.data(withJSONObject: updated)
+                let json = String(decoding: data, as: UTF8.self)
+                state.headerCache[sourceUrl] = json
+                persistHeader(sourceUrl: sourceUrl, raw: json)
+                return true
+            } catch {
+                AppLogger.parse("login header update failed", error: error)
+                return false
+            }
+        }
+        if changed { markLoginInfoChanged(sourceUrl: sourceUrl) }
     }
 
     /// Remove all login data for a source (Legado `removeLoginHeader`).

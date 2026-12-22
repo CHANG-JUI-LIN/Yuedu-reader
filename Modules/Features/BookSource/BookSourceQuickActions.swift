@@ -123,8 +123,7 @@ struct BookSourceLoginSheet: View {
     let onDone: () -> Void
 
     var body: some View {
-        if source.loginUi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let webLogin = SourceWebLogin(bookSource: source) {
+        if let webLogin = SourceWebLogin(bookSource: source) {
             SourceLoginWebView(login: webLogin, onDismiss: onDone)
         } else {
             BookSourceFormLoginView(source: source, onDismiss: onDone)

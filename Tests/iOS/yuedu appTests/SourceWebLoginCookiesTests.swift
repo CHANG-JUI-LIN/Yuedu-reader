@@ -12,6 +12,9 @@ struct SourceWebLoginCookiesTests {
     /// Hosts of one test, so no saved state is shared with another.
     private let site = "s\(UUID().uuidString.prefix(8).lowercased()).com"
 
+    /// A session id, long enough that two sites do not hold it by chance.
+    private let secret = "9f8e7d6c5b4a39281706"
+
     private func cookie(
         _ name: String, _ value: String, domain: String, path: String = "/",
         secure: Bool = false, expires: Date? = Date(timeIntervalSinceNow: 86_400)
@@ -51,7 +54,7 @@ struct SourceWebLoginCookiesTests {
         let jar = SourceWebLoginCookies.Jar(cookies: [
             try cookie("sid", "host", domain: "www.\(site)"),
             try cookie("uid", "parent", domain: ".\(site)"),
-            try cookie("bank", "secret", domain: ".other-\(site)"),
+            try cookie("bank", secret, domain: ".other-\(site)"),
             try cookie("prefix", "x", domain: "evil-www.\(site)"),
             try cookie("suffix", "x", domain: "www.\(site).evil.net"),
             try cookie("sibling", "x", domain: "m.\(site)"),
@@ -64,7 +67,7 @@ struct SourceWebLoginCookiesTests {
         #expect(LoginManager.shared.getLoginHeaders(sourceUrl: login.storageKey)["User-Agent"] == "UA")
         let stored = pairs(CookieStore.shared.get(url: login.url.absoluteString))
         #expect(stored.isSuperset(of: ["sid=host", "uid=parent"]))
-        #expect(!stored.contains("bank=secret"))
+        #expect(!stored.contains("bank=\(secret)"))
         #expect(!stored.contains("suffix=x"))
     }
 
@@ -74,7 +77,7 @@ struct SourceWebLoginCookiesTests {
         defer { forget(login) }
         let jar = SourceWebLoginCookies.Jar(cookies: [
             try cookie("token", "mine", domain: ".\(site)"),
-            try cookie("bank", "secret", domain: ".other-\(site)"),
+            try cookie("bank", secret, domain: ".other-\(site)"),
         ])
 
         SourceWebLoginCookies.save(jar, for: login, landedOn: login.url, userAgent: nil)
@@ -150,7 +153,124 @@ struct SourceWebLoginCookiesTests {
         CookieStore.shared.remove(url: login.storageKey)
     }
 
+    /// `CookieStore` turns what it is given into cookies of that very host, read by every source
+    /// on it, so a page's cookies are filed under the host that set them.
+    @Test("the page the login ended on keeps its cookies under its own host")
+    func landingPageCookiesStayOnTheirHost() throws {
+        let login = try login("https://login.\(site)/", source: "https://api.\(site)")
+        defer {
+            forget(login)
+            CookieStore.shared.remove(url: login.storageKey)
+            CookieStore.shared.remove(url: "https://m.\(site)")
+        }
+        SourceWebLoginCookies.save(.init(cookies: [
+            try cookie("sso", "1", domain: "login.\(site)"),
+            try cookie("mobile", "2", domain: "m.\(site)"),
+            try cookie("api", "3", domain: "api.\(site)"),
+        ], sites: [site]), for: login, landedOn: URL(string: "https://m.\(site)/home"), userAgent: nil)
+
+        #expect(savedHeader(login) == ["sso=1", "mobile=2", "api=3"])
+        #expect(CookieStore.shared.persistedCookies(host: "api.\(site)") == ["api": "3"])
+        #expect(CookieStore.shared.persistedCookies(host: "login.\(site)") == ["sso": "1"])
+        #expect(CookieStore.shared.persistedCookies(host: "m.\(site)") == ["mobile": "2"])
+    }
+
+    /// A plain session cookie looks just like one `CookieStore` wrote.
+    @Test("a site's own session cookie is saved though another site holds the same pair")
+    func ownSessionCookieSharedByAnotherSite() throws {
+        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
+        defer { forget(login) }
+        SourceWebLoginCookies.save(.init(cookies: [
+            try cookie("signed", "1", domain: "www.\(site)", expires: nil),
+            try cookie("signed", "1", domain: ".other-\(site)"),
+        ], sites: [site, "other-\(site)"]), for: login, landedOn: login.url, userAgent: nil)
+
+        #expect(savedHeader(login) == ["signed=1"])
+    }
+
+    @Test("only a source that signs in on a web page has a web login")
+    func formSourcesHaveNoWebLogin() {
+        var source = BookSource()
+        source.bookSourceUrl = "https://www.\(site)"
+        source.loginUrl = "https://www.\(site)/login"
+        #expect(SourceWebLogin(bookSource: source) != nil)
+        source.loginUi = #"[{"name":"密码","type":"password"}]"#
+        #expect(SourceWebLogin(bookSource: source) == nil)
+    }
+
     // MARK: - Logins saved before the fix
+
+    @Test("a short value another site also has proves nothing")
+    func repairKeepsCommonValues() async throws {
+        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
+        defer { forget(login) }
+        let store = WKWebsiteDataStore.nonPersistent()
+        await store.httpCookieStore.setCookie(try cookie("signed", "1", domain: ".other-\(site)"))
+        CookieStore.shared.set(url: login.url.absoluteString, cookie: "signed=1")
+        LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": "signed=1"])
+
+        #expect(await SourceWebLoginCookies.repair([login], in: store))
+
+        #expect(savedHeader(login) == ["signed=1"])
+        #expect(CookieStore.shared.persistedCookies(host: "www.\(site)") == ["signed": "1"])
+    }
+
+    /// Some servers read lines longer than 8 KB: the session may be working.
+    @Test("a long header a server may still accept keeps the session the browser forgot")
+    func repairKeepsLongUsableHeader() async throws {
+        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
+        defer { forget(login) }
+        let store = WKWebsiteDataStore.nonPersistent()
+        await store.httpCookieStore.setCookie(try cookie("bank", secret, domain: ".other-\(site)"))
+        let whole = (0..<3).map { "part\($0)=" + String(repeating: "x", count: 3000) }.joined(separator: "; ")
+        CookieStore.shared.set(url: login.url.absoluteString, cookie: whole)
+        LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": whole])
+
+        #expect(await SourceWebLoginCookies.repair([login], in: store))
+
+        #expect(savedHeader(login) == pairs(whole))
+        #expect(CookieStore.shared.persistedCookies(host: "www.\(site)").count == 3)
+    }
+
+    @Test("a login header a script writes while the repair waits for the browser is kept")
+    func repairKeepsHeaderWrittenMeanwhile() async throws {
+        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
+        defer { forget(login) }
+        let store = WKWebsiteDataStore.nonPersistent()
+        await store.httpCookieStore.setCookie(try cookie("bank", secret, domain: ".other-\(site)"))
+        await store.httpCookieStore.setCookie(try cookie("bank", secret, domain: "www.\(site)", expires: nil))
+        let whole = "sid=old; bank=\(secret)"
+        CookieStore.shared.set(url: login.url.absoluteString, cookie: whole)
+        LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": whole])
+
+        let host = "www.\(site)"
+        // The store is cleaned right before the browser is asked to delete its copies.
+        let script = Task { @MainActor in
+            while CookieStore.shared.persistedCookies(host: host)["bank"] != nil { await Task.yield() }
+            LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": "sid=new"])
+        }
+        #expect(await SourceWebLoginCookies.repair([login], in: store))
+        await script.value
+
+        #expect(savedHeader(login) == ["sid=new"])
+    }
+
+    @Test("a cookie stored while copies are removed is not lost")
+    func removingCopiesKeepsConcurrentWrites() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(site).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = CookieStore(fileURL: file)
+        let url = "https://www.\(site)"
+        let host = "www.\(site)"
+        defer { store.remove(url: url) }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { for i in 0..<300 { store.set(url: url, cookie: "keep\(i)=1; drop\(i)=1") } }
+            group.addTask {
+                for _ in 0..<300 { store.removeCopies(host: host) { name, _ in name.hasPrefix("drop") } }
+            }
+        }
+        #expect(store.persistedCookies(host: host).keys.filter { $0.hasPrefix("keep") }.count == 300)
+    }
 
     @Test("a header saved with every site's cookies keeps only what may be the source's")
     func repairsSavedLogin() async throws {
@@ -161,10 +281,10 @@ struct SourceWebLoginCookiesTests {
         // browser too. `gone` is the source's session cookie, which the browser forgot at quit.
         for cookie in [
             try cookie("sid", "mine", domain: ".\(site)"),
-            try cookie("bank", "secret", domain: ".other-\(site)"),
-            try cookie("bank", "secret", domain: "www.\(site)", expires: nil),
+            try cookie("bank", secret, domain: ".other-\(site)"),
+            try cookie("bank", secret, domain: "www.\(site)", expires: nil),
         ] { await store.httpCookieStore.setCookie(cookie) }
-        let whole = "sid=mine; bank=secret; gone=session"
+        let whole = "sid=mine; bank=\(secret); gone=session"
         CookieStore.shared.set(url: login.url.absoluteString, cookie: whole)
         LoginManager.shared.storeLoginHeaders(
             sourceUrl: login.storageKey, headers: ["Cookie": whole, "User-Agent": "UA"])
@@ -174,7 +294,7 @@ struct SourceWebLoginCookiesTests {
         #expect(savedHeader(login) == ["sid=mine", "gone=session"])
         #expect(LoginManager.shared.getLoginHeaders(sourceUrl: login.storageKey)["User-Agent"] == "UA")
         #expect(CookieStore.shared.persistedCookies(host: "www.\(site)") == ["sid": "mine", "gone": "session"])
-        #expect(!pairs(CookieStore.shared.get(url: login.url.absoluteString)).contains("bank=secret"))
+        #expect(!pairs(CookieStore.shared.get(url: login.url.absoluteString)).contains("bank=\(secret)"))
         let left = await store.httpCookieStore.allCookies().filter { $0.name == "bank" }.map(\.domain)
         #expect(left == [".other-\(site)"])
     }
@@ -208,7 +328,7 @@ struct SourceWebLoginCookiesTests {
         let store = WKWebsiteDataStore.nonPersistent()
         await store.httpCookieStore.setCookie(try cookie("sid", "mine", domain: ".\(site)"))
         await store.httpCookieStore.setCookie(try cookie("bank0", "rotated", domain: ".other-\(site)"))
-        let whole = "sid=mine; " + (0..<10).map { "bank\($0)=" + String(repeating: "x", count: 1000) }
+        let whole = "sid=mine; " + (0..<20).map { "bank\($0)=" + String(repeating: "x", count: 1000) }
             .joined(separator: "; ")
         CookieStore.shared.set(url: login.url.absoluteString, cookie: whole)
         LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": whole])
@@ -232,23 +352,6 @@ struct SourceWebLoginCookiesTests {
         #expect(await SourceWebLoginCookies.repair([login], in: store))
 
         #expect(CookieStore.shared.persistedCookies(host: "www.\(site)") == ["token": "1"])
-    }
-
-    @Test("a new login does not collect a copy of another site's cookie")
-    func newLoginSkipsLeakedCopy() async throws {
-        let login = try login("https://www.\(site)/login", source: "https://www.\(site)")
-        defer { forget(login) }
-        let store = WKWebsiteDataStore.nonPersistent()
-        for cookie in [
-            try cookie("sid", "mine", domain: "www.\(site)", expires: nil),
-            try cookie("bank", "secret", domain: ".other-\(site)"),
-            try cookie("bank", "secret", domain: "www.\(site)", expires: nil),
-        ] { await store.httpCookieStore.setCookie(cookie) }
-
-        SourceWebLoginCookies.save(
-            await .read(from: store), for: login, landedOn: login.url, userAgent: nil)
-
-        #expect(savedHeader(login) == ["sid=mine"])
     }
 
     // MARK: - The login screen itself

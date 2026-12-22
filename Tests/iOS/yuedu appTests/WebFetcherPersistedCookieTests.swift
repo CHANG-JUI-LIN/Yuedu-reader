@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import Testing
+import WebKit
 @testable import yuedu_app
 
 @Suite("WebFetcher persisted cookies", .serialized)
@@ -33,6 +34,38 @@ struct WebFetcherPersistedCookieTests {
         )
 
         #expect(PersistedCookieURLProtocol.cookieHeader?.contains("admin_session=session-token") == true)
+    }
+
+    /// After a cold launch the browser has forgotten the session cookie but still holds a parent
+    /// domain's lasting one, which must not stand in for the whole login.
+    @Test("a parent domain's browser cookie joins the saved login instead of replacing it",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    func browserCookieJoinsSavedLogin(inLoginHeader: Bool) async throws {
+        PersistedCookieURLProtocol.reset()
+        let site = "joined-\(UUID().uuidString.lowercased()).com"
+        let url = try #require(URL(string: "https://www.\(site)/chapter"))
+        let language = try #require(HTTPCookie(properties: [
+            .name: "lang", .value: "zh", .domain: ".\(site)", .path: "/",
+            .expires: Date(timeIntervalSinceNow: 3600),
+        ]))
+        let jar = await WKWebsiteDataStore.default().httpCookieStore
+        await jar.setCookie(language)
+        while await WebViewCookieMirror.shared.cookies(for: url).isEmpty { await Task.yield() }
+        if !inLoginHeader { CookieStore.shared.set(url: url.absoluteString, cookie: "sid=mine; lang=old") }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PersistedCookieURLProtocol.self]
+        let fetcher = WebFetcher(session: URLSession(configuration: configuration))
+        _ = try await fetcher.fetchHTML(
+            url: url, method: "GET", body: nil,
+            headers: inLoginHeader ? ["Cookie": "sid=mine; lang=old"] : [:],
+            baseURL: "https://www.\(site)"
+        )
+
+        let sent = Set((PersistedCookieURLProtocol.cookieHeader ?? "").components(separatedBy: "; "))
+        #expect(sent == ["sid=mine", "lang=zh"])
+        await jar.deleteCookie(language)
+        CookieStore.shared.remove(url: url.absoluteString)
     }
 }
 

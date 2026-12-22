@@ -213,18 +213,21 @@ final class CookieStore: Sendable {
 
     /// Removes the cookies `matching` accepts from what this store wrote for `host`: the saved
     /// entry, and the host-only copies in `HTTPCookieStorage`. A cookie a site set stays.
-    func removeCopies(host: String, matching: (_ name: String, _ value: String) -> Bool) {
+    func removeCopies(host: String, matching: @Sendable (_ name: String, _ value: String) -> Bool) {
         let host = host.lowercased()
         for cookie in HTTPCookieStorage.shared.cookies ?? []
         where cookie.domain.lowercased() == host && SourceWebLoginCookies.isStoreCopy(cookie)
             && matching(cookie.name, cookie.value) {
             HTTPCookieStorage.shared.deleteCookie(cookie)
         }
-        let saved = persistedCookies(host: host)
-        let kept = saved.filter { !matching($0.key, $0.value) }
-        guard kept.count < saved.count else { return }
-        store.withLock { $0[host] = kept.isEmpty ? nil : Self.cookieString(kept) }
-        save()
+        let changed = store.withLock { store -> Bool in
+            let saved = Self.cookiePairs(store[host])
+            let kept = saved.filter { !matching($0.key, $0.value) }
+            guard kept.count < saved.count else { return false }
+            store[host] = kept.isEmpty ? nil : Self.cookieString(kept)
+            return true
+        }
+        if changed { save() }
     }
 
     /// Wipes all persisted cookies and clears HTTPCookieStorage.
