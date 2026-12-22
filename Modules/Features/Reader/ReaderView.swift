@@ -1839,8 +1839,7 @@ struct ReaderView: View {
                 .navigationBarBackButtonHidden(true)
                 .toolbar { modernToolbarContent }
                 .toolbar(showBars ? .visible : .hidden, for: .navigationBar)
-                .toolbarBackground(.hidden, for: .navigationBar)
-                .toolbarColorScheme(readerColorScheme, for: .navigationBar)
+                .readerTopBarBackground(readerColorScheme)
         }
         // What this reader's capsule cover opens, over this reader: another book's narration
         // reopens that book, whose reader takes the narration over (`ReaderView.init`); an

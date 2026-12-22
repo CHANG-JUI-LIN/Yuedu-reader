@@ -5,7 +5,7 @@ extension ReaderView {
 
     /// Only the bottom panel is drawn here — the top chrome is a real `.toolbar`
     /// (`modernToolbarContent`), which on iOS 26 already renders as floating glass
-    /// controls.
+    /// controls and before it stands on the bar's own background (`readerTopBarBackground`).
     ///
     /// The glass follows the *system* appearance, not the reader theme, so a
     /// night-theme page under a light system would get light chrome. Pin the
@@ -623,7 +623,8 @@ extension ReaderView {
 ///
 /// It draws its own Liquid Glass because a `.principal` toolbar item is the bar's
 /// title view and never gets the treatment on its own. Before iOS 26 there is no
-/// glass at all, so the title keeps the plain look it has always had there.
+/// glass: the bar's background is behind it, as behind the buttons beside it
+/// (`readerTopBarBackground`).
 private struct ReaderTitleCapsuleButtonStyle: PrimitiveButtonStyle {
     /// Nil when there is nothing to do on a long press.
     let onLongPress: (() -> Void)?
@@ -671,6 +672,37 @@ private struct ReaderTitleCapsuleButtonBody: View {
         } else {
             capsule.onTapGesture { configuration.trigger() }
         }
+    }
+}
+
+extension View {
+    /// What the reading menu's top bar stands on, in the reader theme's appearance.
+    ///
+    /// From iOS 26 each control carries its own glass, so the bar has no background. Older
+    /// systems draw the controls bare, and with the background hidden there too the page's
+    /// text ran through 書名, the source and 返回 (FB-299): they get the material the
+    /// bottom bar's capsules are made of there (`FrostedGlassBackground`). The bar's default
+    /// background is near white over a coloured page and did not match them. Inline, because
+    /// a reader opened full screen (iPad) otherwise keeps an empty large-title row, 52pt of
+    /// background over the page's first lines.
+    @ViewBuilder
+    func readerTopBarBackground(_ colorScheme: ColorScheme) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            toolbarBackground(.hidden, for: .navigationBar)
+                .toolbarColorScheme(colorScheme, for: .navigationBar)
+        } else {
+            toolbarBackground(.regularMaterial, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(colorScheme, for: .navigationBar)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        #else
+        toolbarBackground(.regularMaterial, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(colorScheme, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 }
 

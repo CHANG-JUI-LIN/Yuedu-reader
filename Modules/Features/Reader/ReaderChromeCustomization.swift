@@ -312,7 +312,8 @@ final class ReaderChromeIconStorage: Sendable {
 /// never disagree about what a picked colour looks like. Do not re-derive a
 /// fallback at a call site.
 struct ReaderChromePalette {
-    /// Top bar symbols. The bar itself is system glass with no fill of ours.
+    /// Top bar symbols. The bar itself is system glass, or the system bar material before
+    /// iOS 26 (`readerTopBarBackground`), with no fill of ours.
     let topIcon: Color
 
     /// Bottom bar: the scrubber capsule and the tool capsule under it.
