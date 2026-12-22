@@ -27,7 +27,6 @@ struct BrowserLayoutTextIndentTests {
         #expect(CSSTextIndent.parse("2rem") == .length(.rem(2)))
         #expect(CSSTextIndent.parse("10%") == .length(.percent(0.1)))
         #expect(CSSTextIndent.parse("  2EM  ") == .length(.em(2)))
-        // 段首縮排 with 字距 (`ReaderStyleSheet.firstLineIndent`, FB-354).
         #expect(CSSTextIndent.parse("calc(2.000em + 6.000px)") != .unsupported)
     }
 

@@ -16,10 +16,10 @@ enum ReaderBookSpacingStyleSheet {
     static func css(for settings: ReaderRenderSettings) -> String? {
         guard !settings.usesBookSpacing else { return nil }
         let lineHeight = ReaderStyleSheet.number(max(1, settings.lineHeightMultiple))
-        let indent = ReaderStyleSheet.firstLineIndent(for: settings)
+        let indent = ReaderStyleSheet.number(settings.firstLineIndentEm)
         return """
         * { line-height: \(lineHeight) !important; }
-        p { margin-top: 0 !important; margin-bottom: 0 !important; text-indent: \(indent) !important; }
+        p { margin-top: 0 !important; margin-bottom: 0 !important; text-indent: \(indent)em !important; }
         """
     }
 }

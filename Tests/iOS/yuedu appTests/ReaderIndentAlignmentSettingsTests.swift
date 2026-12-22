@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import UIKit
-import YueduCoreText
+@testable import YueduCoreText
 import YueduCoreTextTypography
 @testable import yuedu_app
 
@@ -114,21 +114,26 @@ struct ReaderIndentAlignmentSettingsTests {
         #expect(abs(indent - 46) < 0.5, "first line at \(lines[0]), next at \(lines[1])")
     }
 
-    /// 套用書本間距 off puts the same indent over a book's paragraphs, its em term still
-    /// following each paragraph's own size; with no 字距 it stays plain em.
-    @Test func theIndentSumsTheLetterSpacingOfItsCharacters() {
-        var spaced = Self.settings(fontSize: 20, letterSpacing: 3)
-        spaced.firstLineIndentEm = 2
-        spaced.usesBookSpacing = false
-        #expect(ReaderStyleSheet.firstLineIndent(for: spaced) == "calc(2.000em + 6.000px)")
-        #expect(ReaderBookSpacingStyleSheet.css(for: spaced)?.contains("text-indent: calc(2.000em + 6.000px) !important") == true)
-        #expect(ReaderStyleSheet.defaultsCSS(for: spaced).contains("html { text-indent: calc(2.000em + 6.000px); }"))
-        var tight = Self.settings(fontSize: 20, letterSpacing: -1)
-        tight.firstLineIndentEm = 2
-        #expect(ReaderStyleSheet.firstLineIndent(for: tight) == "calc(2.000em + -2.000px)")
-        var plain = Self.settings(fontSize: 20, letterSpacing: 0)
-        plain.firstLineIndentEm = 2
-        #expect(ReaderStyleSheet.firstLineIndent(for: plain) == "2.000em")
+    /// A book's paragraphs, by its own indent and, with 套用書本間距 off, by the reader's: the
+    /// em still follows each paragraph's own size, and 字距 0 leaves the book as written.
+    @Test(arguments: [(true, 3.0, 66.0), (false, 3.0, 66.0), (true, 0.0, 60.0), (false, 0.0, 60.0)])
+    func anEPUBIndentCountsTheLetterSpacing(usesBookSpacing: Bool, letterSpacing: Double, expected: Double) async throws {
+        var settings = Self.settings(fontSize: 20, letterSpacing: letterSpacing)
+        settings.firstLineIndentEm = 2
+        settings.usesBookSpacing = usesBookSpacing
+        let paragraph = String(repeating: "書本自己寫了縮排的段落。", count: 6)
+        let html = "<html><head></head><body><p>\(paragraph)</p></body></html>"
+        let resource = MockBrowserLayoutResource(chapters: [
+            .init(title: "c", href: "c.xhtml", html: html, css: ["p { font-size: 1.5em; text-indent: 2em }"]),
+        ])
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
+        defer { engine.cancelPendingWork() }
+        await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
+        let layout = try #require(engine.testLayout(for: 0))
+        let lines = Self.lineStarts(of: paragraph, in: layout.sourceText, pages: layout.pages)
+        try #require(lines.count >= 2, "the paragraph wraps")
+        let indent = Double(lines[0] - lines[1])
+        #expect(abs(indent - expected) < 0.5, "first line at \(lines[0]), next at \(lines[1])")
     }
 
     private static func settings(fontSize: CGFloat, letterSpacing: CGFloat) -> ReaderRenderSettings {
@@ -170,11 +175,15 @@ struct ReaderIndentAlignmentSettingsTests {
         await engine.start(renderSize: CGSize(width: 300, height: 400), bookId: UUID().uuidString)
         _ = await engine.preloadChapter(at: 0)
         let layout = try #require(engine.testLayout(for: 0))
-        let text = layout.sourceText as NSString
-        let range = NSRange(location: text.range(of: paragraph).location, length: (paragraph as NSString).length)
-        try #require(range.location != NSNotFound, "the paragraph is in the laid-out text")
+        try #require(layout.sourceText.contains(paragraph), "the paragraph is in the laid-out text")
+        return lineStarts(of: paragraph, in: layout.sourceText, pages: layout.pages)
+    }
+
+    /// Each line's left edge in `paragraph`, top to bottom.
+    private static func lineStarts(of paragraph: String, in sourceText: String, pages: [PageFragments]) -> [CGFloat] {
+        let range = (sourceText as NSString).range(of: paragraph)
         var lines: [CGFloat: CGFloat] = [:]
-        for fragment in BrowserLayoutTestSupport.allTextFragments(layout.pages)
+        for fragment in BrowserLayoutTestSupport.allTextFragments(pages)
         where NSIntersectionRange(fragment.sourceRange, range).length > 0 {
             let top = fragment.documentRect.minY.rounded()
             lines[top] = min(lines[top] ?? .infinity, fragment.documentRect.minX)

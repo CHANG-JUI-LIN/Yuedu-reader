@@ -99,6 +99,9 @@ struct BrowserLayoutConfigInputs: Sendable {
             centersSinglePage: centresSinglePage,
             honorsPageBreaks: honorsPageBreaks
         )
+        // Every character advances its size plus 字距, so an indent of N characters, 段首縮排 or
+        // the book's own, counts it too, or the first line leaves the grid (FB-354).
+        configuration.letterSpacesTextIndent = true
         #if os(iOS)
         configuration.supportedExternalEmbeds = BrowserExternalEmbedPreparer.supportedKinds
         // A video plays in place, an audio opens the player sheet, a frame's page loads in
