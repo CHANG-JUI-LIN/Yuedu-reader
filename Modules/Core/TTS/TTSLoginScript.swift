@@ -45,6 +45,17 @@ final class TTSLoginScript: @unchecked Sendable {
         LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
     }
 
+    /// Stores the login form's `values` as the source's login info. What an earlier build put is
+    /// moved first, and marked so for a source that had stored nothing: the script this form's
+    /// button runs next would otherwise take the token or password just typed for one of its puts,
+    /// and `source.get` would go on reading it after the login info changed.
+    static func storeForm(_ values: [String: String], sourceId: String) {
+        moveEarlierSourceValues(sourceId: sourceId)
+        var info = keepingSourceValues(values, from: LoginManager.shared.getLoginInfo(sourceUrl: sourceId))
+        info[earlierValuesMovedKey] = "1"
+        LoginManager.shared.storeLoginInfo(sourceUrl: sourceId, info: info)
+    }
+
     /// `info` as `source.putLoginInfo` stores it, with the source's `source.put` values from
     /// `previous` kept: they are not login info, and Legado keeps them elsewhere.
     static func keepingSourceValues(_ info: [String: String], from previous: [String: String]?) -> [String: String] {

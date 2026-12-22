@@ -31,7 +31,8 @@ struct LegacyText: Equatable, Sendable {
     let divergences: Int
 
     enum Failure: Error, Equatable {
-        /// The engine's text is not the chapter the HTML holds: they disagree almost throughout.
+        /// The engine's text is not the chapter the HTML holds: they disagree almost throughout,
+        /// or, in a short one, throughout.
         case unrelatedText
     }
 
@@ -166,6 +167,10 @@ extension LegacyText {
             }
             if engine[position...].contains(where: { !Self.isBlank($0) }) { divergences += 1 }
             position = engine.count
+            // Both ending is agreeing for good (`agreement`), so two short texts with nothing in
+            // common line up at their ends for one divergence.
+            guard cells.contains(where: { $0.engine != nil && !Self.isBlank($0.unit) })
+                    || !engine.contains(where: { !Self.isBlank($0) }) else { throw Failure.unrelatedText }
         }
 
         private mutating func take(_ character: UInt16) throws {

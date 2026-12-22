@@ -332,6 +332,14 @@ struct LegacyOnlineTextTests {
         #expect((0...(Self.walkedLegacy as NSString).length).allSatisfy { rebuilt.offset(forLegacy: $0) == 0 })
     }
 
+    @Test("a short chapter with nothing in common is no chapter to map onto either")
+    func unrelatedShortText() throws {
+        let html = "<html><body><p>天地玄黃</p></body></html>"
+        #expect(throws: LegacyText.Failure.unrelatedText) {
+            try LegacyOnlineText.rebuilt(html: html, engineText: "請先登入", settings: Self.settings(), rules: [])
+        }
+    }
+
     @Test("another chapter's text is no chapter to map onto")
     func unrelatedText() throws {
         let walked = "　天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏閏餘成歲律呂調陽雲騰致雨露結為霜"

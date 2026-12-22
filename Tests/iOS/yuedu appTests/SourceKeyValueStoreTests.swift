@@ -203,10 +203,17 @@ struct SourceKeyValueStoreTests {
             UserDefaults.standard.removeObject(forKey: "discover.chosenValues." + url)
             UserDefaults.standard.removePersistentDomain(forName: store.suiteName(for: url))
         }
-        UserDefaults.standard.set(["sort", "線路", "排序", "频道"], forKey: "discover.filterKeys." + url)
-        // An earlier build's choice: the variable's value, which the store took over.
-        store.setSourceVariableJSON(#"{"频道":"女"}"#, for: url)
-        store.setSourceValue("女", for: url, key: "频道")
+        UserDefaults.standard.set(["sort", "線路", "排序", "频道", "地区", "年代"], forKey: "discover.filterKeys." + url)
+        // An earlier build's choice: the variable's value, which the store took over as its suite
+        // opened. 地区 it held already, put there by the source's own script: the same value, not a copy.
+        let seeded = try #require(UserDefaults(suiteName: store.suiteName(for: url)))
+        // 年代 was copied, and a script of the source's has put the same value since.
+        seeded.set(#"{"频道":"女","地区":"日本","年代":"九零"}"#, forKey: "sourceVariableJSON")
+        seeded.set(["地区": "日本"], forKey: "sourceKeyValues")
+        #expect(store.keysCopiedFromVariable(for: url) == ["频道", "年代"])
+        #expect(store.sourceValue(for: url, key: "频道") == "女")
+        store.setSourceValue("九零", for: url, key: "年代")
+        #expect(store.keysCopiedFromVariable(for: url) == ["频道"])
         store.setSourceValue("二", for: url, key: "線路")
         let model = DiscoverViewModel(source: source)
         model.filters = [
@@ -220,6 +227,8 @@ struct SourceKeyValueStoreTests {
         #expect(model.resetFilterValuesForTesting())
         #expect(store.sourceValue(for: url, key: "sort") == nil, "the page's own choice")
         #expect(store.sourceValue(for: url, key: "频道") == nil, "an earlier build's choice")
+        #expect(store.sourceValue(for: url, key: "地区") == "日本", "the source's own, though the variable says the same")
+        #expect(store.sourceValue(for: url, key: "年代") == "九零", "put since the copy: the source's own")
         #expect(store.sourceValue(for: url, key: "線路") == "二", "seen as a filter, never chosen: the source's own")
         #expect(store.sourceValue(for: url, key: "排序") == "评分", "written since the choice: the source's own")
     }

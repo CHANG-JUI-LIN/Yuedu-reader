@@ -13,9 +13,16 @@ import Foundation
 ///   legacy string's own characters (對話氣泡, the title's) changed since, or the chapter did;
 /// - none, where it reads nowhere or is too short to tell.
 ///
+/// One whose text the chapter does not hold now is not moved: its place is past the end of
+/// the rebuilt string and its excerpt reads nowhere (a paid chapter fetched again without its
+/// login, only the preview left). It stays as it was saved, unstamped, and moves once the chapter
+/// is whole again; nothing done on a page changes it until then (`ReadingBook.bookmarksOnPages`).
+///
 /// A moved bookmark takes the engine's text at its new place as its excerpt, as one made
 /// there does, and the stamp `OffsetSpace.browserText`; one whose place does not change takes
 /// only the stamp, so the chapter's legacy string is rebuilt for it once, not at every layout.
+/// One whose excerpt does not read in the rebuilt string keeps it: what the reader marked, and
+/// nothing else says it any more.
 /// An older build drops the stamp when it writes the record again: the excerpt then still
 /// reads at its place in the engine's text, and the bookmark stays. One whose new
 /// place has nothing but white space after it (the chapter's end, a 段評 card the engine has no
@@ -26,7 +33,7 @@ import Foundation
 /// by that much. A legacy page excerpt
 /// that reads at its own offset in the engine's text by chance (repeated text) leaves its
 /// bookmark unmoved. A merged highlight made on the engine, its excerpt not at its start, moves
-/// again once an older build drops its stamp.
+/// again once an older build drops its stamp, as does one that kept an excerpt that reads nowhere.
 enum LegacyBookmarks {
     /// The book's bookmarks with the legacy engine's in `spine` moved and stamped, or nil when
     /// the chapter holds none.
@@ -46,11 +53,21 @@ enum LegacyBookmarks {
         let result = bookmarks.map { bookmark -> Bookmark in
             guard bookmark.position.spineIndex == spine, bookmark.offsetSpace == nil, indexesReadText(bookmark)
             else { return bookmark }
-            changed = true
-            if let moved = moved(bookmark, legacy: legacy, texts: texts) { return moved }
-            var stamped = bookmark
-            stamped.offsetSpace = OffsetSpace.browserText
-            return stamped
+            switch outcome(of: bookmark, legacy: legacy, texts: texts) {
+            case .moved(let moved):
+                changed = true
+                return moved
+            case .stays:
+                changed = true
+                var stamped = bookmark
+                stamped.offsetSpace = OffsetSpace.browserText
+                return stamped
+            case .notInChapter:
+                AppLogger.render("LegacyBookmarks text not in the chapter now; left as saved",
+                                 context: ["spine": spine, "offset": bookmark.position.charOffset, "length": bookmark.length,
+                                           "legacy": legacyText.length])
+                return bookmark
+            }
         }
         return changed ? result : nil
     }
@@ -61,21 +78,31 @@ enum LegacyBookmarks {
         let engine: NSString
     }
 
+    private enum Outcome {
+        case moved(Bookmark)
+        /// Its place reads the same in the engine's text: only the stamp is new.
+        case stays
+        /// The chapter as it is now does not hold its text.
+        case notInChapter
+    }
+
     /// The fewest visible characters an excerpt needs to say where its text went.
     private static let evidence = 8
     /// How much of an excerpt is read: enough to tell one place from another.
     private static let readLength = 48
 
-    private static func moved(_ bookmark: Bookmark, legacy: LegacyText, texts: Texts) -> Bookmark? {
+    private static func outcome(of bookmark: Bookmark, legacy: LegacyText, texts: Texts) -> Outcome {
         let saved = bookmark.position.charOffset
         let length = bookmark.length
-        guard saved >= 0 else { return nil }
+        guard saved >= 0 else { return .stays }
         let excerpt = bookmark.excerpt as NSString
         if isEnginePlace(bookmark, excerpt: excerpt, in: texts.engine) {
             // An older build wrote the record again without its stamp.
-            return nil
+            return .stays
         }
         let found = shift(of: bookmark, excerpt: excerpt, texts: texts)
+        let (savedEnd, overflow) = saved.addingReportingOverflow(length)
+        if found.occurrence == nil, overflow || savedEnd > texts.legacy.length { return .notInChapter }
         var start = max(0, saved + found.shift)
         var end = start + length
         if length > 0, let index = found.occurrence {
@@ -91,9 +118,11 @@ enum LegacyBookmarks {
             location = mapped
             newLength = 0
         }
-        guard location != saved || newLength != length || bookmark.position.translationOffset != nil else { return nil }
+        guard location != saved || newLength != length || bookmark.position.translationOffset != nil else { return .stays }
         let text: String
-        if length > 0 {
+        if !found.reads {
+            text = bookmark.excerpt
+        } else if length > 0 {
             text = String(texts.engine.substring(with: NSRange(location: location, length: newLength))
                 .prefix(Bookmark.highlightExcerptLength))
         } else {
@@ -101,14 +130,14 @@ enum LegacyBookmarks {
         }
         // `CoreTextReadingPosition(spineIndex:charOffset:)` has no translation: a place the legacy
         // engine saved inside one goes back to its paragraph in the book's own text.
-        return Bookmark(
+        return .moved(Bookmark(
             chapterIndex: bookmark.chapterIndex, chapterTitle: bookmark.chapterTitle,
             position: CoreTextReadingPosition(spineIndex: bookmark.position.spineIndex, charOffset: location),
             length: newLength, kind: bookmark.kind, note: bookmark.note, excerpt: text,
             id: bookmark.id, date: bookmark.date,
             annotationStyle: bookmark.annotationStyle, annotationColor: bookmark.annotationColor,
             textVersion: bookmark.textVersion, txtIndex: bookmark.txtIndex, offsetSpace: OffsetSpace.browserText
-        )
+        ))
     }
 
     /// The range of the rebuilt string a highlight takes, its excerpt reading at the visible
@@ -140,18 +169,23 @@ enum LegacyBookmarks {
 
     /// How far the legacy string the bookmark was saved in is from the rebuilt one where it
     /// is, from where its excerpt reads in the rebuilt one (`occurrence`, the index of its first
-    /// visible character there); 0 where that cannot tell.
-    private static func shift(of bookmark: Bookmark, excerpt: NSString, texts: Texts) -> (shift: Int, occurrence: Int?) {
+    /// visible character there); 0 where that cannot tell. `reads` is false where the excerpt has
+    /// visible characters and the rebuilt string has them neither at the place nor, for one long
+    /// enough to tell, anywhere.
+    private static func shift(of bookmark: Bookmark, excerpt: NSString, texts: Texts)
+        -> (shift: Int, occurrence: Int?, reads: Bool) {
         let saved = bookmark.position.charOffset
         let length = bookmark.length
         let visible = texts.legacyVisible
         if length > 0, NSMaxRange(NSRange(location: saved, length: length)) <= texts.legacy.length,
            visible.firstIndex(atOrAfter: saved) >= visible.firstIndex(atOrAfter: saved + length) {
             // Selected white space only: the reader saved the page's opening as its excerpt.
-            return (0, nil)
+            return (0, nil, true)
         }
         let key = VisibleText.key(of: excerpt, length: readLength)
-        guard key.count >= evidence else { return (0, nil) }
+        guard key.count >= evidence else {
+            return (0, nil, key.isEmpty || visible.reads(key, at: visible.firstIndex(atOrAfter: saved)))
+        }
         // Where the excerpt's first visible character was in the string it was cut from: as far
         // past the bookmark's start as in the excerpt, and for a highlight up to as many more
         // characters as the excerpt is shorter than it (the white space trimmed off a
@@ -162,10 +196,10 @@ enum LegacyBookmarks {
         for index in visible.occurrences(of: key) {
             let offset = visible.offsets[index]
             let delta = offset < low ? offset - low : (offset > high ? offset - high : 0)
-            if delta == 0 { return (0, index) }
+            if delta == 0 { return (0, index, true) }
             if abs(delta) < nearest?.distance ?? .max { nearest = (abs(delta), delta, index) }
         }
-        return nearest.map { ($0.shift, $0.occurrence) } ?? (0, nil)
+        return nearest.map { ($0.shift, $0.occurrence, true) } ?? (0, nil, false)
     }
 
     /// Whether the bookmark's place is already the engine's: its excerpt is the engine's text
@@ -181,10 +215,11 @@ enum LegacyBookmarks {
             || bookmark.excerpt.count >= Bookmark.highlightExcerptLength
     }
 
-    /// Whether `text` at `offset` reads as `excerpt` begins, white space for white space and
-    /// a curled quote for a straight one; never for an excerpt of white space alone.
+    /// Whether `text` at `offset` reads as `excerpt`, white space for white space and a curled
+    /// quote for a straight one; never for an excerpt of white space alone. All of it: a legacy
+    /// highlight across paragraphs reads as the engine's up to the first break only it has.
     private static func reads(_ excerpt: NSString, in text: NSString, at offset: Int) -> Bool {
-        let count = min(excerpt.length, readLength)
+        let count = excerpt.length
         guard count > 0, offset + count <= text.length else { return false }
         var shows = false
         for index in 0..<count {
@@ -288,13 +323,14 @@ private struct VisibleText {
         return offsets[index + all.count - 1] + 1 + trailing
     }
 
+    /// Whether the visible characters from `index` on are `key`.
+    func reads(_ key: [UInt16], at index: Int) -> Bool {
+        index + key.count <= units.count && key.indices.allSatisfy { units[index + $0] == key[$0] }
+    }
+
     /// Where `key` starts, in order.
     func occurrences(of key: [UInt16]) -> [Int] {
         guard let head = key.first, key.count <= units.count else { return [] }
-        var found: [Int] = []
-        for index in 0...(units.count - key.count) where units[index] == head {
-            if key.indices.allSatisfy({ units[index + $0] == key[$0] }) { found.append(index) }
-        }
-        return found
+        return (0...(units.count - key.count)).filter { units[$0] == head && reads(key, at: $0) }
     }
 }

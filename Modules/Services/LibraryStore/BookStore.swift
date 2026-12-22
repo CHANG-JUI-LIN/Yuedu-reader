@@ -801,7 +801,7 @@ class BookStore: @MainActor ObservableObject {
         // Prevent duplicate bookmarks at the same stable position.
         // Top-bar bookmarks write chapter-start positions, so they share one per chapter.
         // One of another text version or chapter index stands at other words: no duplicate of it.
-        if records[idx].bookmarks.indexingReadText(of: bookId).contains(where: { $0.hasSameStableLocation(as: bookmark) }) { return }
+        if records[idx].bookmarksOnPages.contains(where: { $0.hasSameStableLocation(as: bookmark) }) { return }
         records[idx].bookmarks.append(bookmark)
         records[idx].bookmarks = records[idx].bookmarks.sortedByStablePosition()
         saveMeta()
@@ -817,7 +817,7 @@ class BookStore: @MainActor ObservableObject {
     /// mark other words, and belong to no page here.
     func pageBookmarks(bookId: UUID, in range: ReaderPageBookmarkRange) -> [Bookmark] {
         guard let book = records.first(where: { $0.id == bookId }) else { return [] }
-        return range.pageBookmarks(in: book.bookmarks.indexingReadText(of: bookId))
+        return range.pageBookmarks(in: book.bookmarksOnPages)
     }
 
     /// 一頁一個書籤：這頁沒有就加一個（位置記在頁首），已經有就把整頁範圍內的書籤都移除。
@@ -831,7 +831,7 @@ class BookStore: @MainActor ObservableObject {
         range: ReaderPageBookmarkRange, excerpt: String
     ) -> Bool {
         guard let idx = records.firstIndex(where: { $0.id == bookId }) else { return false }
-        let existing = range.pageBookmarks(in: records[idx].bookmarks.indexingReadText(of: bookId))
+        let existing = range.pageBookmarks(in: records[idx].bookmarksOnPages)
         if existing.isEmpty {
             records[idx].bookmarks.append(Bookmark(
                 chapterIndex: chapterIndex,
@@ -875,7 +875,7 @@ class BookStore: @MainActor ObservableObject {
         guard let book = records.first(where: { $0.id == bookId }) else { return nil }
         let start = range.location
         let end = range.location + range.length
-        return book.bookmarks.indexingReadText(of: bookId).first { bm in
+        return book.bookmarksOnPages.first { bm in
             guard bm.kind == .underline || bm.kind == .highlight else { return false }
             guard bm.position.spineIndex == spineIndex else { return false }
             return bm.position.charOffset <= start
@@ -893,7 +893,7 @@ class BookStore: @MainActor ObservableObject {
     }
 
     func isBookmark(bookId: UUID, position: CoreTextReadingPosition) -> Bool {
-        records.first(where: { $0.id == bookId })?.bookmarks.indexingReadText(of: bookId).contains(where: {
+        records.first(where: { $0.id == bookId })?.bookmarksOnPages.contains(where: {
             $0.position == position
         }) ?? false
     }

@@ -151,6 +151,30 @@ struct LegacyOnlinePositionTests {
         #expect(folder.store.offsetSpace(for: bookId) == nil)
     }
 
+    @Test("a TXT closed unread keeps its record, whichever of the reader's stamps it lacks")
+    func unreadCloseKeepsATXTRecord() async throws {
+        let folder = try Folder()
+        // Saved by a build before 3.0.3 (no index), and by one before the browser engine, its
+        // conversion failed: the reader rests where the record says, with stamps it has not.
+        for stamp in ["", #","txtIndex":"index-a""#] {
+            let bookId = UUID().uuidString
+            let record = #"{"spineIndex":3,"charOffset":120,"countsPictures":true\#(stamp)}"#
+            try Data(record.utf8).write(to: folder.url.appendingPathComponent("\(bookId).json"))
+            TXTIndexIdentities.shared.open(bookId: bookId, stamp: "index-a")
+            defer { TXTIndexIdentities.shared.close(bookId: bookId) }
+            let before = try folder.record(bookId)
+
+            await folder.store.save(Self.place(120), for: bookId, arrival: .resting, offsetSpace: Self.browserText)
+            #expect(try folder.record(bookId) == before)
+            #expect(folder.store.offsetSpace(for: bookId) == nil, "still to be converted")
+
+            await folder.store.save(Self.place(150), for: bookId, arrival: .read, offsetSpace: Self.browserText)
+            #expect(folder.store.loadSync(for: bookId) == Self.place(150))
+            #expect(folder.store.txtIndexStamp(for: bookId) == "index-a")
+            #expect(folder.store.offsetSpace(for: bookId) == Self.browserText)
+        }
+    }
+
     @Test("the saved place converts once, before the reader restores it; one that needs no text needs no layout")
     func convertSavedPosition() async throws {
         let folder = try Folder()
@@ -213,6 +237,12 @@ struct LegacyOnlinePositionTests {
         #expect(!mine.keepsStamps(over: ReadingPositionSyncItem(bookId: "b", position: Self.place(151))))
         #expect(!mine.keepsStamps(over: ReadingPositionSyncItem(bookId: "b", position: Self.place(150), textVersion: 2)))
         #expect(!mine.keepsStamps(over: ReadingPositionSyncItem(bookId: "b", position: Self.place(150), offsetSpace: 2)))
+        // A TXT's, which a build before 3.0.3 writes without either stamp.
+        let txt = ReadingPositionSyncItem(bookId: "b", position: Self.place(150), countsPictures: true,
+                                          txtIndex: "index-a", offsetSpace: Self.browserText)
+        #expect(txt.keepsStamps(over: ReadingPositionSyncItem(bookId: "b", position: Self.place(150))))
+        #expect(!txt.keepsStamps(over: ReadingPositionSyncItem(bookId: "b", position: Self.place(150), txtIndex: "index-b")))
+        #expect(!mine.keepsStamps(over: ReadingPositionSyncItem(bookId: "b", position: Self.place(150), txtIndex: "index-b")))
         #expect(ICloudSyncManager.syncHash(mine)
             == ICloudSyncManager.syncHash(ReadingPositionSyncItem(bookId: "b", position: Self.place(150), countsPictures: true)))
     }

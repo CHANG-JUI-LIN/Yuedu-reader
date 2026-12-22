@@ -17,8 +17,9 @@ extension BookStore {
         guard let idx = records.firstIndex(where: { $0.id == bookId }) else { return }
         let safeLength = max(1, length)
         let targetRange = NSRange(location: position.charOffset, length: safeLength)
-        // Another text version's highlights index other words; they neither merge nor move.
-        let existingAnnotations = records[idx].bookmarks.indexingReadText(of: bookId).compactMap(\.coreTextTextAnnotation)
+        // Only what counts in the page's text: another text version's highlights, and those still in the
+        // legacy engine's offsets, index other words; they neither merge nor move.
+        let existingAnnotations = records[idx].bookmarksOnPages.compactMap(\.coreTextTextAnnotation)
         // 改顏色／樣式時範圍不變，舊標註會被下面的 removeExact 拿掉。新標註要接手它的身分
         // （id、筆記、建立時間、摘錄），否則「換個顏色」等於刪掉重畫一條新的。
         let replaced = existingAnnotations.first {
@@ -96,7 +97,7 @@ extension BookStore {
             spineIndex: position.spineIndex,
             range: range,
             // Only what the page draws: a highlight kept apart can share this range (FB-296).
-            from: records[idx].bookmarks.indexingReadText(of: bookId).compactMap(\.coreTextTextAnnotation)
+            from: records[idx].bookmarksOnPages.compactMap(\.coreTextTextAnnotation)
         )
         guard !removedIDs.isEmpty else {
             AppLogger.cache("劃線：要刪除的範圍沒有完全相同的標註 spine=\(position.spineIndex) range=\(range)")

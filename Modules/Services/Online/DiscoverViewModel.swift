@@ -1189,13 +1189,15 @@ final class DiscoverViewModel: ObservableObject {
         // `selectFilter` stores each choice in the variable and for `source.get`. A value in the
         // key/value store is the page's while it is still the one the page stored: the one it
         // chose, or, for a choice an earlier build made, the copy of the variable's value the
-        // store took over (`splitKeyValuesFromVariable`). A value written since — a login
-        // script's own `source.put` / `java.put` under the same key — stays.
+        // store took over (`keysCopiedFromVariable`). A value written since, or one the store
+        // held before beside the same value in the variable — a login script's own `source.put` /
+        // `java.put` under the same key — stays.
         let chosen = chosenValues(for: source)
+        let copied = runtimeStore.keysCopiedFromVariable(for: source.bookSourceUrl)
         let owned = keys.filter { key in
             guard let stored = runtimeStore.sourceValue(for: source.bookSourceUrl, key: key) else { return false }
             if let choice = chosen[key] { return stored == choice }
-            return stored == dict[key] as? String
+            return copied.contains(key) && stored == dict[key] as? String
         }
         var changed = runtimeStore.removeSourceValues(owned, for: source.bookSourceUrl)
         var variableChanged = false
@@ -1220,6 +1222,8 @@ final class DiscoverViewModel: ObservableObject {
         if runtimeStore.sourceValue(for: source.bookSourceUrl, key: key) == "番茄",
            let platform = repaired[key] as? String {
             runtimeStore.setSourceValue(platform, for: source.bookSourceUrl, key: key)
+            // Still the page's value, for a reset to clear.
+            rememberChosenValues([key: platform], for: source)
         }
     }
 

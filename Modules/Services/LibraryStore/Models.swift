@@ -682,6 +682,17 @@ extension ReadingBook {
         return resolvedPipelineKind == .txt ? OffsetSpace.browserText : nil
     }
 
+    /// The bookmarks a page of this book compares with and changes by range: those whose place
+    /// counts in the text on it (`Bookmark.indexesReadText`), moved already where the book's
+    /// places moved engines (`LegacyBookmarks`). One still in the legacy engine's offsets marks
+    /// other words than the page has there: a highlight made on the page would merge with it or
+    /// replace it, and the passage it marked would be gone. The list shows every bookmark.
+    var bookmarksOnPages: [Bookmark] {
+        let readable = bookmarks.indexingReadText(of: id)
+        guard let currentOffsetSpace else { return readable }
+        return readable.filter { $0.offsetSpace == currentOffsetSpace }
+    }
+
     /// A local Markdown file: read as TXT's kind, laid out from its own sections.
     var isMarkdown: Bool {
         guard !isOnline, resolvedPipelineKind == .txt else { return false }

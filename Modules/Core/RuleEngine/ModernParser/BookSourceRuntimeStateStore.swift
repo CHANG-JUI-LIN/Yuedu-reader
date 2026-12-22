@@ -40,6 +40,8 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
     /// Set once the variable's strings were copied into the key/value store, or once this
     /// build wrote a variable (`splitKeyValuesFromVariable`).
     private static let keyValuesSplitKey = "keyValuesSplitFromVariable"
+    /// The keys `splitKeyValuesFromVariable` copied out of the variable.
+    private static let keysCopiedFromVariableKey = "keysCopiedFromVariable"
     private static let userValueRevisionKey = "userValueRevision"
 
     /// The one suite every source shared until 2026-10-29, emptied into the per-source suites
@@ -123,6 +125,10 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
     func setSourceValue(_ value: String, for sourceUrl: String, key entryKey: String) {
         queue.sync {
             let defaults = defaults(for: sourceUrl)
+            // Written now, the value is the writer's, the same as the copied one or not.
+            if let copied = defaults.stringArray(forKey: Self.keysCopiedFromVariableKey), copied.contains(entryKey) {
+                defaults.set(copied.filter { $0 != entryKey }, forKey: Self.keysCopiedFromVariableKey)
+            }
             var values = defaults.dictionary(forKey: Self.keyValuesKey) as? [String: String] ?? [:]
             guard values[entryKey] != value else { return }
             values[entryKey] = value
@@ -152,6 +158,13 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
     /// list was built from, since its rules may read them with `source.get`.
     func userValueRevision(for sourceUrl: String) -> Int {
         queue.sync { defaults(for: sourceUrl).integer(forKey: Self.userValueRevisionKey) }
+    }
+
+    /// The keys whose value the key/value store took over from the variable, where earlier builds
+    /// kept it (`splitKeyValuesFromVariable`), and nothing has written since; one the store held
+    /// on its own is not among them, the variable's value the same or not.
+    func keysCopiedFromVariable(for sourceUrl: String) -> Set<String> {
+        queue.sync { Set(defaults(for: sourceUrl).stringArray(forKey: Self.keysCopiedFromVariableKey) ?? []) }
     }
 
     /// Removes `entryKeys` from the source's key/value store. Returns whether any was there.
@@ -237,13 +250,14 @@ final class BookSourceRuntimeStateStore: @unchecked Sendable {
             // An opaque token or a broken payload: earlier builds put nothing into it.
             return
         }
-        let strings = object.compactMapValues { $0 as? String }
-        guard !strings.isEmpty else { return }
         var values = defaults.dictionary(forKey: Self.keyValuesKey) as? [String: String] ?? [:]
-        values.merge(strings) { stored, _ in stored }
+        let copied = object.compactMapValues { $0 as? String }.filter { values[$0.key] == nil }
+        guard !copied.isEmpty else { return }
+        values.merge(copied) { stored, _ in stored }
         defaults.set(values, forKey: Self.keyValuesKey)
+        defaults.set(copied.keys.sorted(), forKey: Self.keysCopiedFromVariableKey)
         AppLogger.parse("⟐ source.put values moved out of the variable", context: [
-            "suite": suiteName, "keys": "\(strings.count)"
+            "suite": suiteName, "keys": "\(copied.count)"
         ])
     }
 

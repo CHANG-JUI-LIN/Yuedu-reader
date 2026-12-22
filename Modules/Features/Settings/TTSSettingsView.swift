@@ -1034,7 +1034,7 @@ struct TTSSourceLoginView: View {
     }
 
     private func saveLoginInfo() {
-        LoginManager.shared.storeLoginInfo(sourceUrl: source.id, info: resolvedFormValues)
+        TTSLoginScript.storeForm(resolvedFormValues, sourceId: source.id)
         saved = true
     }
 
@@ -1066,7 +1066,7 @@ struct TTSSourceLoginView: View {
     private func handleButtonAction(_ field: LoginField) {
         guard let action = field.action else { return }
         let values = resolvedFormValues
-        LoginManager.shared.storeLoginInfo(sourceUrl: source.id, info: values)
+        TTSLoginScript.storeForm(values, sourceId: source.id)
         let script = loginScript()
         let sourceId = source.id
         Task {

@@ -236,9 +236,47 @@ struct LegacyOnlineBookmarksTests {
                                 position: .init(spineIndex: Self.spine, charOffset: start), excerpt: "完全不同的一段文字內容")
         let moved = try #require(Self.moved([bookmark], chapter)?.first)
         #expect(moved.position.charOffset == (Self.engine as NSString).range(of: "乙").location)
-        // The engine's text at its new place, so an older build that drops the stamp cannot move it again.
-        #expect(moved.excerpt.hasPrefix("乙段落的文字。"))
-        #expect(Self.placesMoved(Self.stripped([moved]), chapter) == nil)
+        #expect(moved.excerpt == bookmark.excerpt, "what the reader marked, which nothing else says any more")
+        #expect(moved.offsetSpace == OffsetSpace.browserText)
+    }
+
+    @Test("a chapter that holds only its preview leaves what is past it as saved, and moves it once whole again")
+    func previewOnly() throws {
+        let html = "<html><body><article><h1 class=\"yd-chapter-title\">第1章</h1><p>甲段落的文字。</p></article></body></html>"
+        let engine = "第1章甲段落的文字。"
+        let preview = Chapter(legacy: try LegacyOnlineText.rebuilt(html: html, engineText: engine,
+                                                                   settings: Text.settings(), rules: []),
+                              engine: engine)
+        let start = (Text.walkedLegacy as NSString).range(of: "丙").location
+        let past = [Self.highlight(NSRange(location: start, length: 7), in: Text.walkedLegacy),
+                    Self.page(at: start, in: Text.walkedLegacy)]
+        #expect(Self.moved(past, preview) == nil, "no change to save: not clamped, not stamped")
+
+        // Beside one the preview does hold, which moves.
+        let held = Self.highlight((Text.walkedLegacy as NSString).range(of: "甲段落的文字。"), in: Text.walkedLegacy)
+        let beside = try #require(Self.moved([held] + past, preview))
+        #expect(beside[0].offsetSpace == OffsetSpace.browserText)
+        #expect(Array(beside[1...]) == past)
+
+        let whole = try #require(Self.moved(past, try walked()))
+        #expect(whole[0].position.charOffset == (Self.engine as NSString).range(of: "丙").location)
+        #expect(whole[0].excerpt == "丙段落的文字。")
+        #expect(whole.allSatisfy { $0.offsetSpace == OffsetSpace.browserText })
+    }
+
+    @Test("a highlight across paragraphs that opens like the engine's text there is still the legacy engine's")
+    func longExcerptAcrossParagraphs() throws {
+        let first = String(repeating: "天地玄黃宇宙洪荒", count: 7)
+        let html = "<html><body><article><p>\(first)</p><p>乙段落的文字。</p></article></body></html>"
+        let engine = first + "乙段落的文字。"
+        let legacy = try LegacyOnlineText.rebuilt(html: html, engineText: engine, settings: Text.settings(), rules: [])
+        let text = legacy.text as NSString
+        let start = text.range(of: first).location
+        let end = NSMaxRange(text.range(of: "乙段落的文字。"))
+        let highlight = Self.highlight(NSRange(location: start, length: end - start), in: legacy.text)
+        let moved = try #require(Self.moved([highlight], Chapter(legacy: legacy, engine: engine))?.first)
+        #expect(moved.position.charOffset == 0)
+        #expect(moved.length == (engine as NSString).length, "to the end of what was marked, no further")
     }
 
     @Test("a place inside a translation goes back to its paragraph")

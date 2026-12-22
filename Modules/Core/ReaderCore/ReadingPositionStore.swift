@@ -119,18 +119,17 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         let url = fileURL(for: bookId)
         if arrival == .resting, !replacesApart, txtIndex != nil || offsetSpace != nil, let data = try? Data(contentsOf: url),
            let saved = try? decoder.decode(StoredPosition.self, from: data) {
-            // A stamped place saved again where it stands is not reading: the reader saves as
-            // it closes, read or not. Written, an unstamped place would carry this device's
-            // stamp and a new time, and one taken from another device because it fits this
-            // index (FB-296) would go back to that device as one it cannot read; a place a
-            // re-split or the browser engine converted (`convertSavedPosition`) would go out as
-            // read now. Either is written when a place read to replaces it. So is an online
-            // place the engine has not converted yet, a reader closed before its chapter came:
-            // the place it rests at is the record's own, in the legacy engine's offsets.
+            // The reader saves as it closes, read or not, so a place saved again where the record
+            // reads is not reading, and stamps are not put on it: an unstamped place would carry
+            // this device's index, one taken from another device because it fits this index
+            // (FB-296) would go back as one that device cannot read, and one the browser engine
+            // could not convert, still in the legacy engine's offsets, would say it counts in the
+            // engine's text. Nor does a converted place (`convertSavedPosition`) go out as read
+            // now. A place read to replaces the record; one with these stamps already is an
+            // ordinary save.
             let reading = localReading(of: data, bookId: bookId)
-            if let reading, reading.txtIndex == txtIndex, reading.offsetSpace == offsetSpace,
-               reading.position == position { return true }
-            if reading == nil, saved.txtIndex == nil, saved.offsetSpace == nil, saved.position == position { return true }
+            let changesStamps = saved.txtIndex != txtIndex || saved.offsetSpace != offsetSpace
+            if (reading?.position ?? saved.position) == position, reading != nil || changesStamps { return true }
             // A sync replaced the record while the reader stayed open, with a place another
             // device read through another index: what the open found apart no longer says so.
             // Where the reader rests is the older place, and not reading.
@@ -436,8 +435,8 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
                     // know the stamp synced it back (an iCloud upload re-encodes every item; a
                     // Firestore write leaves out what it cannot name). Taken, the place would be
                     // read as unstamped and moved again — by its pictures (`countsPictures`),
-                    // from legacy offsets (`offsetSpace`). Delete once no build from before
-                    // 3-5 (2026-12) syncs.
+                    // from legacy offsets (`offsetSpace`) — or read through whichever index is
+                    // here (`txtIndex`). Delete once no build from before 3-5 (2026-12) syncs.
                     if mine.keepsStamps(over: item) {
                         AppLogger.cache("[PositionSync] synced position kept with its stamps bookId=\(item.bookId)")
                         continue
@@ -525,13 +524,16 @@ struct ReadingPositionSyncItem: Codable, Equatable, Sendable {
     }
 
     /// Whether this item, as saved here, stays over `synced`: the same place, and every stamp
-    /// `synced` lacks of the two a build may not know (`countsPictures`, `offsetSpace`) one this
-    /// item has, the others equal.
+    /// `synced` lacks of those a build may not know (`countsPictures`; `txtIndex`, before 3.0.3;
+    /// `offsetSpace`) one this item has, the others equal. A build before 3.0.3 drops the last
+    /// two together from a TXT place.
     func keepsStamps(over synced: ReadingPositionSyncItem) -> Bool {
         guard synced.countsPictures == nil || synced.countsPictures == countsPictures,
+              synced.txtIndex == nil || synced.txtIndex == txtIndex,
               synced.offsetSpace == nil || synced.offsetSpace == offsetSpace else { return false }
         var taken = synced
         taken.countsPictures = countsPictures
+        taken.txtIndex = txtIndex
         taken.offsetSpace = offsetSpace
         return taken == self
     }

@@ -104,6 +104,26 @@ struct TTSLoginScriptTests {
         #expect(LoginManager.shared.getLoginInfo(sourceUrl: id)?[TTSLoginScript.sourceValueKey("token")] == "newer", "once only")
     }
 
+    @Test("what a new source's login form stores is no earlier build's put")
+    func formIsNotAPut() {
+        let id = "tts-form-\(UUID().uuidString)"
+        defer { LoginManager.shared.clearLogin(sourceUrl: id) }
+        TTSLoginScript.storeForm(["token": "typed"], sourceId: id)
+        TTSLoginScript.moveEarlierSourceValues(sourceId: id)
+        let info = LoginManager.shared.getLoginInfo(sourceUrl: id)
+        #expect(info?["token"] == "typed")
+        #expect(info?[TTSLoginScript.sourceValueKey("token")] == nil)
+
+        // A source an earlier build put into keeps what it put, and moves it before the form's.
+        let earlier = "tts-form-\(UUID().uuidString)"
+        defer { LoginManager.shared.clearLogin(sourceUrl: earlier) }
+        LoginManager.shared.storeLoginInfo(sourceUrl: earlier, info: ["session": "put"])
+        TTSLoginScript.storeForm(["token": "typed"], sourceId: earlier)
+        let kept = LoginManager.shared.getLoginInfo(sourceUrl: earlier)
+        #expect(kept?[TTSLoginScript.sourceValueKey("session")] == "put")
+        #expect(kept?[TTSLoginScript.sourceValueKey("token")] == nil)
+    }
+
     @Test("dynamic labels resolve in the engine that loaded loginUrl")
     func labelsUseLoginUrlFunctions() async throws {
         let source = Self.source(loginUrl: "function status() { return '已登入'; }")
