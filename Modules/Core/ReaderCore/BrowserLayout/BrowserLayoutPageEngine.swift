@@ -144,14 +144,17 @@ final class BrowserLayoutPageEngine {
     private(set) var testStaleAdmissionSpines: [Int] = []
     /// Chapters with pages left to lay out, each on its own layout owner.
     private var browserSessions: [Int: BrowserPageLayoutOwner] = [:]
+    /// Chapters with some of their pages published whose layout was cancelled before the rest
+    /// (`cancelPendingWork`): laid out again when next asked for, and not whole until then.
+    private var cutShortSpines: Set<Int> = []
     private var backgroundFinishTasks: [Int: Task<Void, Never>] = [:]
     private var spinePageOffsets: [Int] = []
     private var chapterPageCounts: [Int] = []
     var usesViewportScrolling = false
     private var startBookID: String?
-    /// Whether the book's reading progress has started counting: when paged reading starts, as
-    /// it always has (a book opened in horizontal scroll mode counts by chapter until then).
-    private var progressStarted = false
+    /// Whether paged reading has started: a book opened in horizontal scroll mode lays out no
+    /// page until it does.
+    private var pagedLayoutStarted = false
     private var scrollChapters: [Int: BrowserScrollChapter] = [:]
     private var scrollSizes: [Int: CGSize] = [:]
     private var scrollPreparationIDs: [Int: UUID] = [:]
@@ -159,9 +162,8 @@ final class BrowserLayoutPageEngine {
 
     func activatePagedLayout() async {
         usesViewportScrolling = false
-        if !progressStarted, let startBookID {
-            readingProgress.start(bookID: startBookID)
-            progressStarted = true
+        if !pagedLayoutStarted, startBookID != nil {
+            pagedLayoutStarted = true
             await preloadChapter(at: 0)
         }
     }
@@ -258,9 +260,12 @@ final class BrowserLayoutPageEngine {
     func start(renderSize: CGSize, bookId: String) async {
         self.renderSize = renderSize
         startBookID = bookId
-        if usesViewportScrolling { rebuildOffsets(); return }
+        // Scrolled or paged: the shelf's progress is written from it in both. Counted only once
+        // pages were laid out, a book scrolled from the start was saved at its chapter's index,
+        // a TXT of one chapter at 0% wherever it was read to.
         readingProgress.start(bookID: bookId)
-        progressStarted = true
+        if usesViewportScrolling { rebuildOffsets(); return }
+        pagedLayoutStarted = true
         await preloadChapter(at: 0)
         #if DEBUG
         // Diagnostics hook: `-warmup-chapters <N>` preloads chapters 0..<N at
@@ -578,6 +583,7 @@ final class BrowserLayoutPageEngine {
                                           fragments: [])
             }
             browserSessions[spineIndex] = owner
+            cutShortSpines.remove(spineIndex)
             var layout = BrowserChapterLayout(
                 spineIndex: spineIndex,
                 pages: [firstPage],
@@ -664,7 +670,8 @@ final class BrowserLayoutPageEngine {
     /// Extends a browser chapter's layout to cover `sourceOffset` on demand
     /// (the caller may then resolve the offset to an exact page).
     func extendLayout(spineIndex: Int, toSourceOffset offset: Int) async {
-        // A chapter whose owner is gone has every page laid out already.
+        // A chapter whose owner is gone has every page laid out already, or was cut short and is
+        // laid out again when one of its pages is asked for.
         guard let owner = browserSessions[spineIndex] else { return }
         let pages: [PageFragments]
         do {
@@ -871,6 +878,7 @@ final class BrowserLayoutPageEngine {
         for layout in browserChapters.values { layout.releaseLifecycleBytes() }
         browserChapters.removeAll()
         browserSessions.removeAll()
+        cutShortSpines.removeAll()
         evictAllDisplayLists()
         for task in backgroundFinishTasks.values { task.cancel() }
         backgroundFinishTasks.removeAll()
@@ -916,6 +924,7 @@ final class BrowserLayoutPageEngine {
         let unfinishedSpines = Set(browserSessions.keys)
         for session in browserSessions.values { session.cancel() }
         browserSessions.removeAll()
+        cutShortSpines.formUnion(unfinishedSpines)
         if cause == .readerTeardown { readingProgress.stop() }
         for task in preloadTasks.values { task.cancel() }
         preloadTasks.removeAll()
@@ -999,6 +1008,9 @@ final class BrowserLayoutPageEngine {
     /// online book it is the ordinary state of a neighbour preloaded ahead of its fetch.
     private func noteContentPending(_ spineIndex: Int) {
         contentPendingSpines.insert(spineIndex)
+        // The first chapter asked for, and nothing laid out yet: every chapter counts as its one
+        // 載入中 page, so a reader whose first chapter fails to load can turn past it.
+        if spinePageOffsets.isEmpty { rebuildOffsets() }
         AppLogger.render("⟐ browser preload contentUnavailable spine=\(spineIndex) generation=\(layoutGeneration)",
                          level: .notice)
     }
@@ -1043,15 +1055,21 @@ final class BrowserLayoutPageEngine {
     }
 
     /// Whether the chapter's layout covers `position`: laid out, or its failure page, or — while
-    /// the rest of its pages are still being laid out (`browserSessions` holds its owner until
-    /// `finishBrowserChapter`) — the pages published so far reach the offset.
+    /// the rest of its pages are still to be laid out (`hasPagesToCome`) — the pages published
+    /// so far reach the offset.
     private func layoutReaches(_ position: CoreTextReadingPosition) -> Bool {
         let spine = position.spineIndex
         if chapterLayoutStates[spine]?.diagnosticPage != nil { return true }
         guard let layout = browserChapters[spine], !layout.pages.isEmpty else { return false }
-        guard browserSessions[spine] != nil else { return true }
+        guard hasPagesToCome(spine) else { return true }
         let coveredEnd = layout.pageSourceRanges.last.map { $0.location + $0.length } ?? 0
         return position.charOffset < coveredEnd
+    }
+
+    /// Whether chapter `spine` has pages published and more to come: its layout is under way
+    /// (`browserSessions` holds its owner until `finishBrowserChapter`) or was cut short.
+    fileprivate func hasPagesToCome(_ spine: Int) -> Bool {
+        browserChapters[spine] != nil && (browserSessions[spine] != nil || cutShortSpines.contains(spine))
     }
 
     func readingPosition(forPage page: Int) -> CoreTextReadingPosition? {
@@ -1112,14 +1130,20 @@ final class BrowserLayoutPageEngine {
     /// that page lands. Only when it is ahead of `position`: handed back to a reader standing
     /// on it, the next page would be the page on screen. With text left and no such place,
     /// the turn waits for the chapter (nil), as the legacy engine's walker did. A chapter whose
-    /// text is all laid out goes on to the next one.
+    /// text is all laid out goes on to the next one, unless 整章翻譯 is on: a translation takes
+    /// no source text, so the last one's pages can be still to come, and the turn waits.
     func positionAfter(_ position: CoreTextReadingPosition) -> CoreTextReadingPosition? {
         guard let page = pageIndex(for: position) else { return nil }
         let spine = position.spineIndex
-        if browserSessions[spine] != nil, page == lastPageIndex(ofChapter: spine), let layout = browserChapters[spine] {
+        if hasPagesToCome(spine), page == lastPageIndex(ofChapter: spine), let layout = browserChapters[spine] {
             let coveredEnd = layout.pageSourceRanges.last.map { $0.location + $0.length } ?? 0
             if coveredEnd < layout.sourceText.utf16.count {
                 return coveredEnd > position.charOffset ? CoreTextReadingPosition(spineIndex: spine, charOffset: coveredEnd) : nil
+            }
+            if settings.translation.isActive {
+                // Nothing else lays out a chapter cut short while the reader stands in it.
+                if cutShortSpines.contains(spine) { Task { [weak self] in await self?.preloadChapter(at: spine) } }
+                return nil
             }
         }
         guard page + 1 < totalPages else { return nil }
@@ -2098,7 +2122,7 @@ extension BrowserLayoutPageEngine {
     /// first page is published (`onChapterReady`) before the rest is laid out.
     func chapterIsLaidOut(_ spineIndex: Int) -> Bool {
         chapterLayoutStates[spineIndex]?.diagnosticPage != nil
-            || (browserChapters[spineIndex] != nil && browserSessions[spineIndex] == nil)
+            || (browserChapters[spineIndex] != nil && !hasPagesToCome(spineIndex))
     }
 
     /// What VoiceOver reads for global page `index`, as iOS reads its page

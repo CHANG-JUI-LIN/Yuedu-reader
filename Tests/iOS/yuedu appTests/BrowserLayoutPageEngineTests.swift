@@ -484,6 +484,51 @@ struct BrowserLayoutPageEngineTests {
         #expect(stepsInPart.first == .some(.chapterStart(2)))
     }
 
+    /// The app leaving the foreground cancels a chapter part-way. Counted as whole, it ended at
+    /// the pages published so far, and the next turn skipped the rest of it.
+    @Test func turnFromAChapterCutShortGoesOnInIt() async throws {
+        let long = MockBrowserLayoutResource.Chapter(
+            title: "Long", href: "long.xhtml",
+            html: "<html><body>" + String(repeating: "<p>Reading page, line after line.</p>", count: 120)
+                + "</body></html>", css: [])
+        let (engine, _) = await makeEngine(chapters: [plainChapter("First chapter text.", index: 0), long,
+                                                      plainChapter("Third chapter text.", index: 2)])
+        var cut = false
+        engine.onChapterReady = { spine in
+            guard spine == 1, !cut, !engine.chapterIsLaidOut(1) else { return }
+            cut = true
+            engine.cancelPendingWork(cause: .appPhaseChange)
+        }
+        _ = await engine.preloadChapter(at: 1)
+        try #require(cut, "the first page was not published before the rest")
+        #expect(!engine.chapterIsLaidOut(1))
+        let step = try #require(engine.positionAfter(.chapterStart(1)))
+        #expect(step.spineIndex == 1)
+        #expect(step.charOffset > 0)
+        #expect(engine.pageIndex(for: step) == nil, "that page is still to be laid out")
+
+        _ = await engine.preloadChapter(at: 1)
+        #expect(engine.chapterIsLaidOut(1))
+        #expect(engine.pageIndex(for: step) == engine.pageIndex(for: .chapterStart(1)).map { $0 + 1 })
+    }
+
+    /// 整章翻譯: the text of a short chapter all fits on its first page and its translation runs
+    /// on. The turn waits for those pages instead of leaving the chapter.
+    @Test func turnFromATranslationStillLayingOutStaysInTheChapter() async throws {
+        let translation = String(repeating: "很長的一段譯文，一行接著一行。", count: 120)
+        let (engine, _) = await makeEngine(chapters: (0..<3).map { plainChapter("Chapter text \($0).", index: $0) },
+                                           translated: true, translations: ["Chapter text 1.": translation])
+        var stepsInPart: [CoreTextReadingPosition?] = []
+        engine.onChapterReady = { spine in
+            guard spine == 1, !engine.chapterIsLaidOut(1), stepsInPart.isEmpty else { return }
+            stepsInPart.append(engine.positionAfter(.chapterStart(1)))
+        }
+        _ = await engine.preloadChapter(at: 1)
+        try #require(!stepsInPart.isEmpty, "the first page was not published before the rest")
+        #expect(stepsInPart.first == .some(nil))
+        #expect(engine.positionAfter(.chapterStart(1))?.spineIndex == 1, "the translation goes on to a second page")
+    }
+
     /// Back from a chapter's first page into one not laid out yet, the turn lands on that
     /// chapter's end. It counts as one page until it is laid out, which named its start.
     @Test func turnBackIntoAChapterNotLaidOutLandsOnItsEnd() async throws {

@@ -53,6 +53,32 @@ struct BookReadingProgressTests {
         Self.expect(aozora, [(0, 0, nil, 0.0), (1, 100, 2000, 0.951807), (1, 5, nil, 0.971888)])
     }
 
+    /// The shelf's progress is saved from the scroll engine's place: a TXT of one chapter was
+    /// saved at 0% wherever it was read to.
+    @Test("a book opened in horizontal scroll mode counts by size as a paged one does")
+    func scrolledBookCountsBySize() async throws {
+        let chapter = ScrollTestSupport.chapter("全文", (0..<40).map { "第\($0)段，捲動閱讀的內容。" })
+        let resource = MockBrowserLayoutResource(chapters: [chapter])
+        let settings = ReaderRenderSettings(theme: "paper", textColor: .black, backgroundColor: .white, fontSize: 18,
+                                            lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: 8, letterSpacing: 0,
+                                            marginH: 16, marginV: 16, footerHeight: 0, contentInsets: .zero,
+                                            writingMode: .horizontal)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
+        engine.usesViewportScrolling = true
+        defer { engine.cancelPendingWork(cause: .readerTeardown) }
+        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
+        // Bounded: an engine that never reads the sizes fails here instead of hanging the run.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while engine.contentMetrics(forSpine: 0, charOffset: 0, currentChapterCharacterCount: 1) == nil,
+              ContinuousClock.now < deadline { await Task.yield() }
+        #expect(resource.chapterHTMLReads.isEmpty, "a scrolled book lays out no page")
+        let scroll = ReaderScrollEngine(pages: engine, renderSettings: settings)
+        await scroll.start(initialChapter: 0, contentWidth: 288, viewportExtent: 480, loadAdjacentChapters: false)
+        let count = try #require(scroll.characterCount(forChapter: 0))
+        let half = engine.totalProgress(forSpine: 0, charOffset: count / 2)
+        #expect(abs(half - 0.5) < 0.01, "\(half)")
+    }
+
     @Test("a Markdown book counts by each section's bytes")
     func markdownBySize() async throws {
         let sections = try LegacyMarkdownTextTests.sections("basic")

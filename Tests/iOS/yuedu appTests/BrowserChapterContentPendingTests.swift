@@ -10,9 +10,9 @@ import YueduCoreText
 @Suite(.serialized)
 @MainActor
 struct BrowserChapterContentPendingTests {
-    private func settings(vertical: Bool = false) -> ReaderRenderSettings {
+    private func settings(vertical: Bool = false, fontSize: CGFloat = 17) -> ReaderRenderSettings {
         var settings = ReaderRenderSettings(
-            theme: "paper", textColor: .black, backgroundColor: .white, fontSize: 17, lineHeightMultiple: 1.4,
+            theme: "paper", textColor: .black, backgroundColor: .white, fontSize: fontSize, lineHeightMultiple: 1.4,
             lineSpacing: 0, paragraphSpacing: 6, letterSpacing: 0, marginH: 12, marginV: 12, footerHeight: 24,
             contentInsets: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12))
         if vertical { settings.writingMode = .verticalRTL }
@@ -92,6 +92,97 @@ struct BrowserChapterContentPendingTests {
                                      html: "<html><body><p>換過的內容。</p></body></html>", css: [])
         await engine.notifyChapterDataChanged(at: 0)
         #expect(engine.chapterText(forSpine: 0)?.contains("換過的內容") == true)
+    }
+
+    /// A book of no pages offers no turn, so a reader whose first chapter failed to load could
+    /// not step over it.
+    @Test("a book whose first chapter never came still has a page for each chapter")
+    func firstChapterPendingLeavesPagesToTurn() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        resource.pendingChapterHTML = [0, 1]
+        // As an online book counts: a scan of chapter sizes would number the pages itself.
+        resource.progressBasis = .chapters
+        let engine = await makeEngine(resource: resource, settings: settings())
+        defer { engine.cancelPendingWork() }
+        #expect(engine.totalPages == 2)
+        #expect(engine.estimatedGlobalPage(for: .chapterStart(1)) == 1)
+        #expect(engine.localPosition(for: 1).spineIndex == 1)
+    }
+
+    /// The app leaving the foreground retires the preparation (`cancelPendingWork`) while a
+    /// font change lays the text out again: the empty engine took the place of the text.
+    @Test("a relayout whose preparation is retired prepares the chapter again")
+    func retiredRelayoutKeepsText() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        let settings = settings()
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400, loadAdjacentChapters: false)
+        try #require(scroll.browserChapter(at: 0) != nil)
+
+        var retired = false
+        resource.onChapterHTMLRead = { [unowned browser] _ in
+            guard !retired else { return }
+            retired = true
+            browser.cancelPendingWork(cause: .appPhaseChange)
+        }
+        #expect(await scroll.reslice(restoreAt: 0, contentWidth: 240, viewportExtent: 400))
+        #expect(retired, "the relayout read the chapter without being retired")
+        #expect(scroll.chapterText(forSpine: 0)?.contains("第一章的內容") == true)
+    }
+
+    /// A newer relayout with other settings retires the one before it. That one must not prepare
+    /// its chapter again: it would hand the page engine its old settings and retire the newer.
+    @Test("a relayout a newer one replaced prepares nothing more")
+    func replacedRelayoutDoesNotComeBack() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        let old = settings()
+        let browser = await makeEngine(resource: resource, settings: old, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: old)
+        await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400, loadAdjacentChapters: false)
+        let readsBefore = resource.chapterHTMLReads[0, default: 0]
+
+        // The first relayout's read is held; the second starts from inside it, and is waited for.
+        var second: Task<Bool, Never>?
+        let new = settings(fontSize: 30)
+        resource.holdChapterHTMLRead = { [unowned scroll] _ in
+            guard second == nil else { return }
+            scroll.updateRenderSettings(new)
+            let task = Task { await scroll.reslice(restoreAt: 0, contentWidth: 240, viewportExtent: 400) }
+            second = task
+            _ = await task.value
+        }
+        #expect(await scroll.reslice(restoreAt: 0, contentWidth: 200, viewportExtent: 400) == false)
+        #expect(await second?.value == true)
+        #expect(browser.renderSettings.fontSize == 30)
+        #expect(scroll.chapterText(forSpine: 0)?.contains("第一章的內容") == true)
+        #expect(resource.chapterHTMLReads[0, default: 0] == readsBefore + 2, "one read each")
+    }
+
+    /// Settings changed while a relayout prepares, its own relayout still to come: the one under
+    /// way ends, and the text on screen stays until the next.
+    @Test("a relayout new settings retired keeps the text on screen")
+    func relayoutRetiredBySettingsKeepsText() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        let old = settings()
+        let browser = await makeEngine(resource: resource, settings: old, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: old)
+        await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400, loadAdjacentChapters: false)
+        let shown = scroll.chunks.count
+        let new = settings(fontSize: 30)
+        var changed = false
+        resource.onChapterHTMLRead = { [unowned browser] _ in
+            guard !changed else { return }
+            changed = true
+            browser.updateRenderSettings(new)
+        }
+        #expect(await scroll.reslice(restoreAt: 0, contentWidth: 200, viewportExtent: 400) == false)
+        #expect(changed)
+        #expect(browser.renderSettings.fontSize == 30, "the old settings went back to the page engine")
+        #expect(scroll.chunks.count == shown && scroll.browserChapter(at: 0) != nil)
     }
 
     @Test("horizontal scrolling stands a chapter not downloaded on 載入中 and asks for it")
