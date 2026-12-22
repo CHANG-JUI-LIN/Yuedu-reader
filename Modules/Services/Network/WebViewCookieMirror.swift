@@ -31,22 +31,22 @@ final class WebViewCookieMirror: @unchecked Sendable {
 
     // MARK: - Reads
 
-    /// Cookies whose domain matches `host`, priming the mirror on first use.
-    func cookies(for host: String) async -> [HTTPCookie] {
-        if let mirrored = mirroredCookies(for: host) { return mirrored }
+    /// The cookies a browser would send to `url`, priming the mirror on first use.
+    func cookies(for url: URL) async -> [HTTPCookie] {
+        if let mirrored = mirroredCookies(for: url) { return mirrored }
         await primeIfNeeded()
-        return mirroredCookies(for: host) ?? []
+        return mirroredCookies(for: url) ?? []
     }
 
     /// Mirror lookup. `nil` means "not primed yet" — distinct from "primed, and this
-    /// host has no cookies", so a cold-launch caller knows to prime instead of
+    /// URL has no cookies", so a cold-launch caller knows to prime instead of
     /// silently sending no Cookie header (which turns an authenticated source into
     /// an HTTP 401).
-    private func mirroredCookies(for host: String) -> [HTTPCookie]? {
+    private func mirroredCookies(for url: URL) -> [HTTPCookie]? {
         lock.lock()
         defer { lock.unlock() }
         guard isPrimed else { return nil }
-        return snapshot.filter { $0.domain.contains(host) }
+        return snapshot.filter { $0.isSent(to: url) }
     }
 
     // MARK: - Priming / refresh

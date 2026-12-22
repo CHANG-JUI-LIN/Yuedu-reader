@@ -231,12 +231,7 @@ actor WebFetcher {
         bodyCharset: String?,
         client: LegadoOutgoingHeaders.Client?
     ) async -> URLRequest {
-        let allCookies: [HTTPCookie]
-        if let host = url.host {
-            allCookies = await WebViewCookieMirror.shared.cookies(for: host)
-        } else {
-            allCookies = []
-        }
+        let allCookies = await WebViewCookieMirror.shared.cookies(for: url)
 
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = method

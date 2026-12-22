@@ -236,40 +236,19 @@ struct SourceLoginWebViewRepresentable: UIViewRepresentable {
             Task { @MainActor in progressBridge?.progress = 0 }
         }
 
-        /// Pull all WKWebView cookies (including async-set Cloudflare `cf_clearance`)
-        /// into CookieStore, HTTPCookieStorage, and LoginManager. Calls `completion`
-        /// after the async cookie fetch completes.
+        /// Saves the source's cookies (including async-set Cloudflare `cf_clearance`) where its
+        /// requests read them (`SourceWebLoginCookies.save`). Calls `completion` once saved.
         func syncCookies(from webView: WKWebView, completion: (() -> Void)?) {
             // The identity the session was established under. A site that hands out a cookie to a
             // desktop browser and then sees a phone asking with it is entitled to refuse, so the
             // user-agent travels with the cookie rather than being left to whatever the request
             // path happens to send.
             let userAgent = webView.customUserAgent
-            webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [login] cookies in
-                guard !cookies.isEmpty else { completion?(); return }
-
-                // (1) Push every cookie into HTTPCookieStorage for URLSession auto-handling
-                cookies.forEach { HTTPCookieStorage.shared.setCookie($0) }
-
-                let cookieString = cookies
-                    .map { "\($0.name)=\($0.value)" }
-                    .joined(separator: "; ")
-
-                // (2) CookieStore keyed by the page that was opened (JS bridge access)
-                CookieStore.shared.set(url: login.url.absoluteString, cookie: cookieString)
-
-                // (3) LoginManager keyed by the source's own key — read by applyLoginHeaders()
-                //    when the rule engine builds a request, and merged into every TTS synthesis
-                //    request by `CustomHTTPProvider.buildJSRequestOrThrow`.
-                var headers = LoginManager.shared.getLoginHeaders(sourceUrl: login.storageKey)
-                headers["Cookie"] = cookieString
-                if let userAgent, !userAgent.isEmpty {
-                    headers["User-Agent"] = userAgent
-                }
-                LoginManager.shared.storeLoginHeaders(
-                    sourceUrl: login.storageKey, headers: headers
-                )
-
+            let landedOn = webView.url
+            let store = webView.configuration.websiteDataStore
+            Task { @MainActor [login] in
+                let jar = await SourceWebLoginCookies.Jar.read(from: store)
+                SourceWebLoginCookies.save(jar, for: login, landedOn: landedOn, userAgent: userAgent)
                 completion?()
             }
         }
