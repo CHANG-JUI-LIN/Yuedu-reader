@@ -322,6 +322,125 @@ struct ModuleScriptAndCommentsTests {
         #expect(none.phase == .unavailable)
     }
 
+    /// Pages of two comments, each held until the test lets it go, and given up as a request is
+    /// when the task that asked is cancelled.
+    @MainActor
+    private final class HeldPages {
+        private(set) var asked: [String] = []
+        private var held: [String: CheckedContinuation<Void, Never>] = [:]
+        private var arrivals: [String: CheckedContinuation<Void, Never>] = [:]
+
+        func read(sort: String?, page: Int) async throws -> [WorkReview] {
+            let name = "\(sort ?? "")\(page)"
+            asked.append(name)
+            await withCheckedContinuation { held[name] = $0; arrivals.removeValue(forKey: name)?.resume() }
+            try Task.checkCancellation()
+            return (1...2).map { WorkReview(text: "\(name)-\($0)", author: "甲") }
+        }
+
+        func arrival(of name: String) async {
+            guard held[name] == nil else { return }
+            await withCheckedContinuation { arrivals[name] = $0 }
+        }
+
+        func answer(_ name: String) async {
+            await arrival(of: name)
+            held.removeValue(forKey: name)?.resume()
+        }
+    }
+
+    /// The module's orders are `hot`, the first, and `new`: a page is named by its order and number.
+    private func heldModel(_ pages: HeldPages) throws -> ChapterCommentsModel {
+        let module = try RuleModuleValidator.validate(module(["comments": comments(), "search": search]), appVersion: "3.0.2")
+        let thread = ChapterCommentThread(
+            module: module,
+            record: RuleListItem(name: "長夜", author: "", bookUrl: "", coverUrl: "", intro: "", wordCount: "", lastChapter: "", kind: ""),
+            chapter: ModuleCommentChapter(id: "a3", title: "第3章 風起"))
+        return ChapterCommentsModel(heading: "第三章 風起", findThread: { thread },
+                                    readPage: { _, _, sort, page in try await pages.read(sort: sort, page: page) })
+    }
+
+    /// Loads page one of `model`.
+    private func loadFirst(_ model: ChapterCommentsModel, _ pages: HeldPages) async {
+        async let loaded: Void = model.load()
+        await pages.answer("hot1")
+        await loaded
+    }
+
+    @Test("a page being read is read to its end when the row that asked for it leaves the screen (FB-308)")
+    func pageOutlivesItsRow() async throws {
+        let pages = HeldPages()
+        let model = try heldModel(pages)
+        await loadFirst(model, pages)
+        let row = Task { await model.loadMore() }
+        await pages.arrival(of: "hot2")
+        row.cancel()
+        await pages.answer("hot2")
+        await row.value
+        #expect(model.comments.map(\.text) == ["hot1-1", "hot1-2", "hot2-1", "hot2-2"])
+        #expect(model.hasMore && !model.isLoadingMore)
+        #expect(pages.asked == ["hot1", "hot2"], "one arrival at the end reads one page")
+    }
+
+    @Test("a last row that appears before its page's read is over still has the next page read (FB-308)")
+    func lastRowAppearsDuringRead() async throws {
+        let pages = HeldPages()
+        let model = try heldModel(pages)
+        await loadFirst(model, pages)
+        // The list draws the new rows as they are published, inside the read that brought them.
+        var wasReading = false
+        let drawing = model.$comments.dropFirst().sink { comments in
+            guard comments.count == 4 else { return }
+            wasReading = model.isLoadingMore
+            model.rowAppeared(at: 3)
+        }
+        defer { drawing.cancel() }
+        async let second: Void = model.loadMore()
+        await pages.answer("hot2")
+        await second
+        #expect(wasReading)
+        try #require(model.isLoadingMore, "the next page was never asked for")
+        async let third: Void = model.loadMore()
+        await pages.answer("hot3")
+        await third
+        #expect(model.comments.count == 6)
+        #expect(pages.asked == ["hot1", "hot2", "hot3"])
+    }
+
+    @Test("starting to read a page redraws nothing: List would make every card on screen again (FB-289)")
+    func pageStartPublishesNothing() async throws {
+        let pages = HeldPages()
+        let model = try heldModel(pages)
+        await loadFirst(model, pages)
+        var changes = 0
+        let watching = model.objectWillChange.sink { changes += 1 }
+        defer { watching.cancel() }
+        async let second: Void = model.loadMore()
+        await pages.arrival(of: "hot2")
+        #expect(model.isLoadingMore && changes == 0)
+        await pages.answer("hot2")
+        await second
+        #expect(changes > 0 && model.comments.count == 4)
+    }
+
+    @Test("another order chosen while a page is read lists that order, not nothing (FB-308)")
+    func sortDuringRead() async throws {
+        let pages = HeldPages()
+        let model = try heldModel(pages)
+        await loadFirst(model, pages)
+        let old = Task { await model.loadMore() }
+        await pages.arrival(of: "hot2")
+        let chosen = Task { await model.choose(sort: "new") }
+        while model.sort != "new" { await Task.yield() }
+        await pages.answer("hot2")
+        await old.value
+        try #require(pages.asked.contains("new1") || model.isLoadingMore, "the new order was never asked for")
+        await pages.answer("new1")
+        await chosen.value
+        #expect(model.phase == .loaded && !model.isLoadingMore)
+        #expect(model.comments.map(\.text) == ["new1-1", "new1-2"])
+    }
+
     // MARK: - 段評, 熱評, 作者說 in the text
 
     private func notesBlock() -> [String: Any] {

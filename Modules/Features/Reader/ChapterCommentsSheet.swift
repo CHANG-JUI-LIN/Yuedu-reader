@@ -209,10 +209,9 @@ private struct ChapterCommentsList: View {
                         .commentVoiceAction(comment, shown: !hidden.contains(.voice))
                         .accessibilityIdentifier("chapterComments.card")
                         .reviewRow()
-                        .task {
-                            // The last row on screen: the next page.
-                            if index == model.comments.count - 1 { await model.loadMore() }
-                        }
+                        // The last row on screen: the next page.
+                        .onAppear { model.rowAppeared(at: index) }
+                        .onDisappear { model.rowDisappeared(at: index) }
                     // A row of its own: inside the card, which VoiceOver reads as one, it
                     // could not be reached.
                     if model.parent == nil, let thread = model.thread,
@@ -229,7 +228,9 @@ private struct ChapterCommentsList: View {
                         .reviewRow()
                     }
                 }
-                if model.isLoadingMore {
+                // There for as long as the thread goes on, not put in when a page's read starts:
+                // `ChapterCommentsModel.isLoadingMore`.
+                if model.hasMore {
                     ProgressView()
                         .accessibilityLabel(localized("讀取中"))
                         .frame(maxWidth: .infinity)

@@ -256,8 +256,11 @@ final class ChapterCommentsModel: ObservableObject {
     @Published private(set) var thread: ChapterCommentThread?
     /// The chosen order's `value`; nil for a site with one order.
     @Published private(set) var sort: String?
-    /// Another page is being read, or none is left.
-    @Published private(set) var isLoadingMore = false
+    /// A page is being read. Not published: a change that adds no rows has List make every card
+    /// on screen again, a 76–102 ms frame at the start of each page (FB-289; iOS 27.2
+    /// simulator, 2026-12-22).
+    private(set) var isLoadingMore = false
+    /// The thread goes on after the comments read so far.
     @Published private(set) var hasMore = false
 
     /// What the list is headed: the chapter's title, or the paragraph's first words; empty for
@@ -273,6 +276,11 @@ final class ChapterCommentsModel: ObservableObject {
     private var page = 0
     private var seen = Set<String>()
     private var generation = 0
+    /// The page being read. The model's own, not the row's that asked for it: List makes its
+    /// rows again as it updates, and a row's task goes with it (FB-308).
+    private var reading: Task<Void, Never>?
+    /// The comments on screen, by position.
+    private var visibleRows = Set<Int>()
 
     /// The site's orders for this list; empty when it has one, and for replies.
     var sorts: [RuleModule.Option] {
@@ -353,6 +361,10 @@ final class ChapterCommentsModel: ObservableObject {
     }
 
     private func restart() async {
+        // A page still being read is the old order's.
+        reading?.cancel()
+        reading = nil
+        isLoadingMore = false
         generation += 1
         page = 0
         seen = []
@@ -361,32 +373,67 @@ final class ChapterCommentsModel: ObservableObject {
         await loadMore()
     }
 
-    /// The next page, when the last row comes on screen. The thread ends at a page that brings
-    /// nothing new: a site that ignores `{{page}}` answers the same comments again.
+    /// The comment at `index` came on screen: the last one asks for the next page.
+    func rowAppeared(at index: Int) {
+        visibleRows.insert(index)
+        readOnAtEnd()
+    }
+
+    func rowDisappeared(at index: Int) {
+        visibleRows.remove(index)
+    }
+
+    private func readOnAtEnd() {
+        if visibleRows.contains(comments.count - 1) { startNextPage() }
+    }
+
+    /// The next page, or the one already being read, to its end.
     func loadMore() async {
+        startNextPage()
+        await reading?.value
+    }
+
+    /// Starts reading the next page: one at a time, and none after the last.
+    private func startNextPage() {
         guard let thread, hasMore, !isLoadingMore else { return }
         isLoadingMore = true
-        defer { isLoadingMore = false }
-        let asked = generation
-        do {
-            let found = try await readPage(thread, paragraphID, sort, page + 1)
-            // Another order was chosen while this page was read: its answer is not this list's.
-            guard asked == generation else { return }
+        let asked = generation, next = page + 1
+        reading = Task { [weak self, readPage, paragraphID, sort] in
+            let answer: Result<[WorkReview], any Error>
+            do {
+                answer = .success(try await readPage(thread, paragraphID, sort, next))
+            } catch {
+                answer = .failure(error)
+            }
+            self?.receive(answer, page: next, of: thread, asked: asked)
+        }
+    }
+
+    /// The thread ends at a page that brings nothing new: a site that ignores `{{page}}` answers
+    /// the same comments again.
+    private func receive(_ answer: Result<[WorkReview], any Error>, page number: Int, of thread: ChapterCommentThread, asked: Int) {
+        // Another order was chosen while this page was read: its answer is not this list's.
+        guard asked == generation else { return }
+        switch answer {
+        case .success(let found):
             // By the site's id when it gives one: two readers can write the same words.
             let fresh = found.filter { seen.insert($0.id.map { "#\($0)" } ?? "\($0.author ?? "")\u{1F}\($0.text)").inserted }
-            page += 1
+            page = number
             comments += fresh
             hasMore = !fresh.isEmpty
             phase = .loaded
-        } catch is CancellationError {
-            return
-        } catch {
-            guard asked == generation else { return }
+        case .failure(let error):
             AppLogger.network("⟐ chapter comments: page failed", error: SourceFailure.loggable(error),
-                              context: ["module": thread.module.id, "page": page + 1])
+                              context: ["module": thread.module.id, "page": number])
             hasMore = false
             // A first page that fails is the page's error; a later one leaves what was read.
             if comments.isEmpty { phase = .failed(error.localizedDescription) }
         }
+        isLoadingMore = false
+        // A row that came on screen while the page was still being read asked for nothing.
+        readOnAtEnd()
     }
+
+    // The list is gone, and nobody waits for its next page.
+    deinit { reading?.cancel() }
 }
