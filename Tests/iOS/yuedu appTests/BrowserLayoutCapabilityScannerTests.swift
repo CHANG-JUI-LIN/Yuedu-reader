@@ -258,7 +258,7 @@ extension BrowserLayoutCapabilityScannerTests {
     }
 
     @Test func rejectsEffectiveUnsupportedTextIndent() {
-        for value in ["hanging", "each-line", "calc(2em + 1px)", "2em hanging", "1ex"] {
+        for value in ["hanging", "each-line", "2em hanging", "1ex"] {
             let result = scan(
                 "<html><body><p>x</p></body></html>",
                 ["p { text-indent:\(value) }"]

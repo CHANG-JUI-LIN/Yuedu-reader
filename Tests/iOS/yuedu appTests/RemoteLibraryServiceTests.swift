@@ -61,6 +61,14 @@ struct RemoteLibraryServiceTests {
         #expect(context.service.publication(bookID: read.id) == nil)
     }
 
+    /// `bookmark` as the store keeps one made in a TXT book: stamped with the text its place
+    /// counts in (`OffsetSpace`), everything else as it was made.
+    private static func stamped(_ bookmark: Bookmark) -> Bookmark {
+        var stamped = bookmark
+        stamped.offsetSpace = OffsetSpace.browserText
+        return stamped
+    }
+
     @Test("reopening and adding to the shelf keep one identity, position and bookmarks")
     func readThenReopenThenAddPreservesProgress() async throws {
         let context = try Context(extension: "txt", data: Data("第一章\n遠端閱讀正文。".utf8))
@@ -76,7 +84,7 @@ struct RemoteLibraryServiceTests {
         let resumed = try await context.service.read(item: context.item, format: context.format, store: restarted)
         #expect(resumed.id == first.id)
         #expect(resumed.currentPosition == 0.375)
-        #expect(resumed.bookmarks == [bookmark])
+        #expect(resumed.bookmarks == [Self.stamped(bookmark)])
         #expect(restarted.books.isEmpty)
         #expect(context.transport.downloadCount == 1)
         let shelved = try context.service.addToShelf(item: context.item, format: context.format, store: restarted)
@@ -285,12 +293,12 @@ struct RemoteLibraryServiceTests {
         let prepared = try await task.value
         #expect(prepared.isInBookshelf)
         #expect(prepared.currentPosition == 0.625)
-        #expect(prepared.bookmarks == [bookmark])
+        #expect(prepared.bookmarks == [Self.stamped(bookmark)])
         #expect(prepared.lastOpenedDate != nil)
         #expect(prepared.remoteSource?.cachedFilename != nil)
         let restarted = BookStore(metadataFileURL: context.metadataURL)
         #expect(restarted.books.first?.id == prepared.id)
-        #expect(restarted.readingBook(id: prepared.id)?.bookmarks == [bookmark])
+        #expect(restarted.readingBook(id: prepared.id)?.bookmarks == [Self.stamped(bookmark)])
         #expect(restarted.readingBook(id: prepared.id)?.currentPosition == 0.625)
     }
 
