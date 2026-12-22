@@ -101,6 +101,8 @@ class JSCoreEngine {
     /// book-source rule JS that would otherwise permanently block the serial
     /// queue and freeze the calling Task (common on iOS 17).
     private static let jsTimeout: TimeInterval = 30
+    /// This engine's timeout; tests of what a timeout does shorten it.
+    var scriptTimeout: TimeInterval = JSCoreEngine.jsTimeout
 
     /// Last JavaScript error message (nil if no error on last evaluation).
     private(set) var lastError: String?
@@ -537,8 +539,8 @@ class JSCoreEngine {
         var timedOut = false
         let started = DispatchTime.now().uptimeNanoseconds
         let waitedBefore = javaBridge.waitedSeconds
-        var budget = Self.jsTimeout
-        SourcePerfTrace.mainThreadWait("wait.jsQueue", "timeout=\(Int(Self.jsTimeout))s timedOut=\(timedOut)") {
+        var budget = scriptTimeout
+        SourcePerfTrace.mainThreadWait("wait.jsQueue", "timeout=\(Int(scriptTimeout))s timedOut=\(timedOut)") {
             while group.wait(timeout: .now() + budget) == .timedOut {
                 if !Thread.isMainThread {
                     let elapsed = TimeInterval(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
@@ -546,8 +548,8 @@ class JSCoreEngine {
                     // Waiting adds nothing to its own time; once the wait ends, the rest of the
                     // budget is checked again. A second's floor keeps a script near the limit,
                     // parked on a long wait, from being polled in a tight loop.
-                    if ownTime < Self.jsTimeout || javaBridge.isWaiting {
-                        budget = max(Self.jsTimeout - ownTime, 1)
+                    if ownTime < scriptTimeout || javaBridge.isWaiting {
+                        budget = max(scriptTimeout - ownTime, 1)
                         continue
                     }
                 }
@@ -555,7 +557,7 @@ class JSCoreEngine {
                 // Why the caller got nothing, read as it reads an exception: a URL script that
                 // ran out of time failed, where one that gave no value reads as Legado's null
                 // (`AnalyzeUrl.evaluateURLScript`).
-                lastError = "script timed out after \(Int(Self.jsTimeout)) s"
+                lastError = "script timed out after \(Int(scriptTimeout)) s"
                 timedOut = true
                 return
             }
@@ -678,14 +680,36 @@ class JSCoreEngine {
         return String((components.string ?? rawValue).prefix(160))
     }
 
+    /// What one evaluation runs on, read together when it starts. A timeout can replace all
+    /// three while the evaluation is under way; one that read them again halfway ran its script
+    /// in the new context, from the abandoned queue.
+    private struct ScriptTarget {
+        let context: JSContext
+        let java: LegadoJSBridge
+        let watchdog: JSScriptWatchdog.Handle?
+
+        /// Runs `script` where the watchdog may stop it (`JSScriptWatchdog.Handle.running`).
+        func run(_ script: String) -> JSValue? {
+            guard let watchdog else { return context.evaluateScript(script) }
+            return watchdog.running { context.evaluateScript(script) }
+        }
+    }
+
+    private func scriptTarget() -> ScriptTarget {
+        withQueueLock {
+            ScriptTarget(context: context, java: currentBridges.java, watchdog: contextWatchdog)
+        }
+    }
+
     /// Evaluate JavaScript code and return the result as a string.
     /// Returns `nil` on JS error, timeout, or if the result is `undefined`/`null`.
     func evaluate(_ script: String) -> String? {
         switch onJSQueueWithTimeout({ [self] () -> String? in
             lastError = nil
+            let target = scriptTarget()
             let prepared = Self.prepareSourceJS(script)
-            guard let value = context.evaluateScript(prepared) else { return nil }
-            return extractString(from: value)
+            guard let value = target.run(prepared) else { return nil }
+            return extractString(from: value, in: target)
         }) {
         case .completed(let r): return r
         case .timedOut: return nil
@@ -704,12 +728,13 @@ class JSCoreEngine {
     func evaluate(_ script: String, result: Any?, bindings: [String: Any] = [:]) -> String? {
         switch onJSQueueWithTimeout({ [self] () -> String? in
             lastError = nil
-            setResult(result)
-            let restoreJava = bindGlobals(bindings, converting: true)
+            let target = scriptTarget()
+            setResult(result, in: target)
+            let restoreJava = bindGlobals(bindings, converting: true, in: target)
             defer { restoreJava() }
             let prepared = Self.prepareSourceJS(script)
-            guard let value = context.evaluateScript(prepared) else { return nil }
-            return extractString(from: value)
+            guard let value = target.run(prepared) else { return nil }
+            return extractString(from: value, in: target)
         }) {
         case .completed(let r): return r
         case .timedOut: return nil
@@ -723,14 +748,15 @@ class JSCoreEngine {
         let isolated = Self.isolatedSourceJS(script)
         switch onJSQueueWithTimeout({ [self] () -> Any? in
             lastError = nil
-            setResult(result)
-            let restoreJava = bindGlobals(bindings, converting: true)
+            let target = scriptTarget()
+            setResult(result, in: target)
+            let restoreJava = bindGlobals(bindings, converting: true, in: target)
             defer { restoreJava() }
-            guard let value = context.evaluateScript(isolated) else { return nil }
+            guard let value = target.run(isolated) else { return nil }
             if lastError == nil, let elements = LegadoJsoupElement.ruleValue(from: value) {
                 return elements
             }
-            return extractString(from: value)
+            return extractString(from: value, in: target)
         }) {
         case .completed(let r): return r
         case .timedOut: return nil
@@ -753,10 +779,11 @@ class JSCoreEngine {
         let isolated = Self.isolatedSourceJS(script)
         switch onJSQueueWithTimeout({ [self] in
             lastError = nil
-            setResult(response)
-            let restoreJava = bindGlobals(bindings, converting: false)
+            let target = scriptTarget()
+            setResult(response, in: target)
+            let restoreJava = bindGlobals(bindings, converting: false, in: target)
             defer { restoreJava() }
-            guard let value = context.evaluateScript(isolated),
+            guard let value = target.run(isolated),
                   lastError == nil,
                   !value.isUndefined,
                   !value.isNull,
@@ -829,10 +856,11 @@ class JSCoreEngine {
     func evaluate(_ script: String, bindings: [String: Any]) -> String? {
         switch onJSQueueWithTimeout({ [self] () -> String? in
             lastError = nil
-            let restoreJava = bindGlobals(bindings, converting: false)
+            let target = scriptTarget()
+            let restoreJava = bindGlobals(bindings, converting: false, in: target)
             defer { restoreJava() }
-            guard let val = context.evaluateScript(Self.prepareSourceJS(script)) else { return nil }
-            return extractString(from: val)
+            guard let val = target.run(Self.prepareSourceJS(script)) else { return nil }
+            return extractString(from: val, in: target)
         }) {
         case .completed(let r): return r
         case .timedOut: return nil
@@ -872,15 +900,16 @@ class JSCoreEngine {
         let numbers = data.map { NSNumber(value: $0) }
         switch onJSQueueWithTimeout({ [self] () -> Data? in
             lastError = nil
-            let input: JSValue = JSValue(object: numbers, in: context)
-            let result: JSValue = context.objectForKeyedSubscript("__yueduByteInputStream")
+            let target = scriptTarget()
+            let input: JSValue = JSValue(object: numbers, in: target.context)
+            let result: JSValue = target.context.objectForKeyedSubscript("__yueduByteInputStream")
                 .call(withArguments: [input])
-            context.setObject(result, forKeyedSubscript: "result" as NSString)
+            target.context.setObject(result, forKeyedSubscript: "result" as NSString)
             for (key, value) in bindings {
-                context.setObject(value, forKeyedSubscript: key as NSString)
+                target.context.setObject(value, forKeyedSubscript: key as NSString)
             }
             let prepared = Self.prepareSourceJS(script)
-            guard let value = context.evaluateScript(prepared) else { return nil }
+            guard let value = target.run(prepared) else { return nil }
             let bytes = Self.extractBytes(from: value)
             if bytes == nil, lastError == nil, !value.isUndefined, !value.isNull {
                 lastError = "Image decode result must contain finite bytes and fit within 32 MiB"
@@ -2146,13 +2175,14 @@ class JSCoreEngine {
         ctx.setObject(sourceBridge, forKeyedSubscript: "source" as NSString)
     }
 
-    private func setResult(_ result: Any?) {
+    private func setResult(_ result: Any?, in target: ScriptTarget) {
+        let context = target.context
         guard let result else {
             context.setObject(NSNull(), forKeyedSubscript: "result" as NSString)
             return
         }
         if let map = result as? JavaMap {
-            context.setObject(javaMapValue(map), forKeyedSubscript: "result" as NSString)
+            context.setObject(javaMapValue(map, in: target), forKeyedSubscript: "result" as NSString)
             return
         }
         if let string = result as? ScriptString {
@@ -2161,7 +2191,7 @@ class JSCoreEngine {
         }
         // A jsoup step's elements reach the script as jsoup `Element`/`Elements`, as Legado
         // hands them over: `result.attr('href')`, `result[i].select('a')`.
-        if let elements = jsElements(result) {
+        if let elements = jsElements(result, in: target) {
             context.setObject(elements, forKeyedSubscript: "result" as NSString)
             return
         }
@@ -2200,7 +2230,8 @@ class JSCoreEngine {
 
     /// `map` as a script receives it: its entries in an object `__yueduJavaMap` gave the
     /// `java.util.Map` methods. JS queue only.
-    private func javaMapValue(_ map: JavaMap) -> Any {
+    private func javaMapValue(_ map: JavaMap, in target: ScriptTarget) -> Any {
+        let context = target.context
         guard let object = JSValue(object: map.entries, in: context),
               let wrapper = context.objectForKeyedSubscript("__yueduJavaMap"),
               wrapper.isObject,
@@ -2221,20 +2252,20 @@ class JSCoreEngine {
 
     /// `value` as polyfill jsoup objects when it is an engine element or a list of them.
     /// JS queue only.
-    private func jsElements(_ value: Any) -> JSValue? {
-        let bridged = LegadoJsoupElement.bridged(value, trees: bridge.scriptTrees)
+    private func jsElements(_ value: Any, in target: ScriptTarget) -> JSValue? {
+        let bridged = LegadoJsoupElement.bridged(value, trees: target.java.scriptTrees)
         let holdsElements = bridged is LegadoJsoupElement
             || ((bridged as? [Any]).map { !$0.isEmpty && $0.allSatisfy { $0 is LegadoJsoupElement } } ?? false)
         guard holdsElements,
-              let wrapper = context.objectForKeyedSubscript("__yueduJsoupWrap"),
+              let wrapper = target.context.objectForKeyedSubscript("__yueduJsoupWrap"),
               !wrapper.isUndefined
         else { return nil }
         return wrapper.call(withArguments: [bridged])
     }
 
     /// A binding's value as the script receives it (`src` can be a selected element).
-    private func jsBinding(_ value: Any) -> Any {
-        jsElements(value) ?? value
+    private func jsBinding(_ value: Any, in target: ScriptTarget) -> Any {
+        jsElements(value, in: target) ?? value
     }
 
     /// Sets each binding as a global for one evaluation, as every evaluation always has. A
@@ -2247,8 +2278,8 @@ class JSCoreEngine {
     /// `loginCheckJs` runs the URL's scripts — its `js` option gets the URL as `result` — while
     /// the check still reads its own `result` and `java`. Legado scopes every binding to its
     /// evaluation; the other bindings stay set here, as they always have. JS queue only.
-    private func bindGlobals(_ bindings: [String: Any], converting: Bool) -> () -> Void {
-        let ctx = context
+    private func bindGlobals(_ bindings: [String: Any], converting: Bool, in target: ScriptTarget) -> () -> Void {
+        let ctx = target.context
         var restores: [() -> Void] = []
         func scoped(_ key: String, _ value: Any) {
             let previous = ctx.objectForKeyedSubscript(key)
@@ -2257,7 +2288,7 @@ class JSCoreEngine {
         }
         for (key, value) in bindings {
             if key == "java", let view = value as? LegadoAnalyzeUrlScriptView {
-                guard let bridgeValue = JSValue(object: bridge, in: ctx),
+                guard let bridgeValue = JSValue(object: target.java, in: ctx),
                       let layered = ctx.objectForKeyedSubscript("__yueduAnalyzeUrlJava")?
                           .call(withArguments: [bridgeValue, view]),
                       layered.isObject else {
@@ -2269,9 +2300,9 @@ class JSCoreEngine {
             }
             let bound: Any
             if let map = value as? JavaMap {
-                bound = javaMapValue(map)
+                bound = javaMapValue(map, in: target)
             } else {
-                bound = converting ? jsBinding(value) : value
+                bound = converting ? jsBinding(value, in: target) : value
             }
             if key == "result" {
                 scoped(key, bound)
@@ -2362,7 +2393,7 @@ class JSCoreEngine {
     }
 
     /// Extract a usable String from a JSValue, returning nil for undefined/null/error.
-    private func extractString(from value: JSValue) -> String? {
+    private func extractString(from value: JSValue, in target: ScriptTarget) -> String? {
         if lastError != nil { return nil }
         if value.isUndefined || value.isNull { return nil }
 
@@ -2376,7 +2407,7 @@ class JSCoreEngine {
         if value.isArray || value.isObject {
             guard let ctx = value.context else { return value.toString() }
             ctx.setObject(value, forKeyedSubscript: "__yuedu_jsonify" as NSString)
-            let jsonVal = ctx.evaluateScript("JSON.stringify(__yuedu_jsonify)")
+            let jsonVal = target.run("JSON.stringify(__yuedu_jsonify)")
             ctx.evaluateScript("delete __yuedu_jsonify")
             if let jsonVal,
                !jsonVal.isUndefined, !jsonVal.isNull,

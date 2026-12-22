@@ -108,7 +108,7 @@ struct ReplaceRuleScript {
                     state.context = Self.makeContext(in: vm)
                     state.generation = generation
                 }
-                box.set(Self.evaluate(source, result: result, state: state))
+                box.set(Self.evaluate(source, result: result, state: state, watchdog: current.watchdog))
                 done.signal()
             }
             if done.wait(timeout: .now() + Self.timeout) == .timedOut {
@@ -130,7 +130,9 @@ struct ReplaceRuleScript {
             func get() -> Outcome? { lock.lock(); defer { lock.unlock() }; return outcome }
         }
 
-        private static func evaluate(_ source: String, result: String, state: RunState) -> Outcome {
+        private static func evaluate(
+            _ source: String, result: String, state: RunState, watchdog: JSScriptWatchdog.Handle?
+        ) -> Outcome {
             guard let context = state.context else { return .failed("no script context") }
             var thrown: String?
             context.exceptionHandler = { _, exception in
@@ -139,7 +141,8 @@ struct ReplaceRuleScript {
             defer { context.exceptionHandler = nil }
             let java = javaObject(state: state, in: context)
             let run = context.objectForKeyedSubscript("__yueduReplaceRun")
-            let value = run?.call(withArguments: [source, result, java as Any])
+            let call = { run?.call(withArguments: [source, result, java as Any]) }
+            let value = watchdog.map { $0.running(call) } ?? call()
             if let thrown { return .failed(thrown) }
             guard let value, !value.isUndefined, !value.isNull else { return .output("null") }
             return .output(value.toString() ?? "null")
