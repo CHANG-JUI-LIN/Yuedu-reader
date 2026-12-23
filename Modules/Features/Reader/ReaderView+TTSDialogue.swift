@@ -121,12 +121,16 @@ extension ReaderView {
     /// alongside and switched to when it lands. Waiting for the whole chapter cost one full
     /// request before the first word — two to four minutes on a slow model (FB-192).
     ///
+    /// `startCharOffset` is the start in the laid-out chapter, `narrationStart` the same place
+    /// in the narration's text, which the analysis counts in.
+    ///
     /// The previous chapter is paused rather than left talking over the wait: when it ends
     /// during the analysis its own chapter advance would race this start.
     func startTTSChapterOnceAnalyzed(
         _ chapterIndex: Int,
         syncReader: Bool,
         startCharOffset: Int,
+        narrationStart: Int,
         request: AIDialogueCastService.Request
     ) {
         let token = UUID()
@@ -143,13 +147,13 @@ extension ReaderView {
         Task { @MainActor in
             let dialogue: TTSStartDialogue
             do {
-                switch try await AIDialogueCastService.shared.analyzeOpening(request, from: startCharOffset, knownAliases: aliases) {
+                switch try await AIDialogueCastService.shared.analyzeOpening(request, from: narrationStart, knownAliases: aliases) {
                 case .chapter: dialogue = .lookUp
                 case let .opening(opening, analysedThrough): dialogue = .opening(opening, analysedThrough: analysedThrough)
                 case .nothingToAsk: dialogue = .withoutAnalysis
                 }
             } catch is CancellationError {
-                dialogue = .opening(nil, analysedThrough: startCharOffset)
+                dialogue = .opening(nil, analysedThrough: narrationStart)
             } catch {
                 // Not fatal to listening: the opening is read with the prose's speakers, and
                 // the whole chapter's analysis, already running, is switched to if it succeeds.
@@ -159,7 +163,7 @@ extension ReaderView {
                     context: ["chapter": chapterIndex],
                     level: .warning
                 )
-                dialogue = .opening(nil, analysedThrough: startCharOffset)
+                dialogue = .opening(nil, analysedThrough: narrationStart)
             }
             ttsCoordinator.setPreparationNotice(nil)
             // FB-192: how long the reader waited for the AI before the first word.

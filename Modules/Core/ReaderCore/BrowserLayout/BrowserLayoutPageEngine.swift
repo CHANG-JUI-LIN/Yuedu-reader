@@ -1220,6 +1220,11 @@ final class BrowserLayoutPageEngine {
         return browserChapters[spineIndex]?.pronunciationHints ?? []
     }
 
+    func chapterParagraphRanges(forSpine spineIndex: Int) -> [NSRange] {
+        if let chapter = scrollChapters[spineIndex] { return chapter.paragraphRanges }
+        return browserChapters[spineIndex]?.paragraphRanges ?? []
+    }
+
     func chapterAnchorOffsets(forSpine spineIndex: Int) -> [String: Int]? {
         if let chapter = scrollChapters[spineIndex] { return chapter.document.anchorOffsets }
         guard let layout = browserChapters[spineIndex], !layout.pages.isEmpty else { return nil }

@@ -46,6 +46,63 @@ struct TTSNarrationOffsetMap {
         self.offsets = offsets
     }
 
+    /// The chapter text with a line break before each paragraph after the first, and the map
+    /// back to it.
+    ///
+    /// The laid-out chapter has nothing between two paragraphs — its offsets are saved, so
+    /// nothing may be put there — while everything that reads narration tells paragraphs apart
+    /// by their line breaks: the chunker, the speaker annotator, the pause between paragraphs.
+    /// Without them a chapter was spoken in runs of `targetChunkLength` characters, cut in the
+    /// middle of a sentence, and the narration's place was only known to the run.
+    ///
+    /// A break maps to the start of the paragraph it precedes.
+    static func breakingParagraphs(
+        _ source: String,
+        paragraphRanges: [NSRange]
+    ) -> (narration: String, offsets: TTSNarrationOffsetMap) {
+        let sourceNS = source as NSString
+        let narration = NSMutableString()
+        var offsets: [Int] = []
+        offsets.reserveCapacity(sourceNS.length + paragraphRanges.count + 1)
+        var copied = 0
+        func copy(through end: Int) {
+            narration.append(sourceNS.substring(with: NSRange(location: copied, length: end - copied)))
+            offsets.append(contentsOf: copied..<end)
+            copied = end
+        }
+        for start in paragraphRanges.map(\.location).sorted() where start > copied && start < sourceNS.length {
+            copy(through: start)
+            // Preformatted text carries its own line breaks.
+            if sourceNS.character(at: start - 1) != 0x0A {
+                narration.append("\n")
+                offsets.append(start)
+            }
+        }
+        copy(through: sourceNS.length)
+        offsets.append(sourceNS.length)
+        return (narration as String, TTSNarrationOffsetMap(offsets: offsets))
+    }
+
+    /// Where the source's `offset` is in the narration: a paragraph's start is its first
+    /// character, not the line break before it.
+    func narrationOffset(forSourceOffset offset: Int) -> Int {
+        // The last narration offset at or before `offset`; `offsets` never decreases.
+        var low = 0
+        var high = offsets.count
+        while low < high {
+            let middle = (low + high) / 2
+            if offsets[middle] <= offset { low = middle + 1 } else { high = middle }
+        }
+        return max(0, low - 1)
+    }
+
+    /// The narration range of a source range, without a line break that follows it.
+    func narrationRange(forSourceRange range: NSRange) -> NSRange {
+        let start = narrationOffset(forSourceOffset: range.location)
+        guard range.length > 0 else { return NSRange(location: start, length: 0) }
+        return NSRange(location: start, length: narrationOffset(forSourceOffset: NSMaxRange(range) - 1) + 1 - start)
+    }
+
     /// Where `offset` in the narration sits in the source string. Out-of-range values
     /// clamp rather than trap: a caller working from a stale layout must land somewhere
     /// sane, not crash playback.
