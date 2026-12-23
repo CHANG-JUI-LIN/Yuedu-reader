@@ -283,7 +283,9 @@ struct BookSource: Identifiable, Codable {
     var bookSourceUrl: String = ""
     var bookSourceGroup: String = ""
 
-    var cleanedBookSourceURL: String {
+    var cleanedBookSourceURL: String { Self.cleanedURL(bookSourceUrl) }
+
+    static func cleanedURL(_ bookSourceUrl: String) -> String {
         // Java's `URL(spec)`, which Legado resolves against, drops leading and trailing
         // whitespace: 品书斋子 (YCK 1331) has a `bookSourceUrl` that ends in a space.
         let withoutFragment = bookSourceUrl.firstIndex(of: "#").map { String(bookSourceUrl[..<$0]) }

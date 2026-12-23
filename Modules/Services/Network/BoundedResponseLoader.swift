@@ -236,8 +236,7 @@ final class BoundedResponseLoader: NSObject, URLSessionDataDelegate, @unchecked 
               let line = http.value(forHTTPHeaderField: "Set-Cookie"),
               let storage = session.configuration.httpCookieStorage else { return }
         let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": line], for: url)
-        guard !cookies.isEmpty else { return }
-        storage.setCookies(cookies, for: url, mainDocumentURL: url)
+        CookieStore.keepResponseCookies(cookies, from: url, mainDocumentURL: url, in: storage)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {

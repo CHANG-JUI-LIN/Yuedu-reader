@@ -351,8 +351,8 @@ final class SingleWriteHTTPExchange: SourceRequestTask, @unchecked Sendable {
         let cookies = head.values(for: "Set-Cookie").flatMap {
             HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": $0], for: url)
         }
-        guard !cookies.isEmpty else { return }
-        storage.setCookies(cookies, for: url, mainDocumentURL: request.mainDocumentURL ?? url)
+        CookieStore.keepResponseCookies(
+            cookies, from: url, mainDocumentURL: request.mainDocumentURL ?? url, in: storage)
     }
 
     private func armIdleTimer() {

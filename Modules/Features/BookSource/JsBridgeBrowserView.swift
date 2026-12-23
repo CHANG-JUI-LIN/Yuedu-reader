@@ -886,7 +886,7 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
                 webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
                     guard !cookies.isEmpty else { completion?(pageBody); return }
 
-                    cookies.forEach { HTTPCookieStorage.shared.setCookie($0) }
+                    CookieStore.keep(cookies)
 
                     var byDomain: [String: [HTTPCookie]] = [:]
                     for cookie in cookies {

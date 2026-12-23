@@ -496,7 +496,7 @@ final class LegadoHeadlessWebView: NSObject, WKNavigationDelegate, WKScriptMessa
 
     private func persistCookies(from webView: WKWebView, completion: @escaping () -> Void) {
         webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
-            cookies.forEach { HTTPCookieStorage.shared.setCookie($0) }
+            CookieStore.keep(cookies)
             completion()
         }
     }

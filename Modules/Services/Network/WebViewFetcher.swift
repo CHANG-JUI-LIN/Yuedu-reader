@@ -944,7 +944,7 @@ final class WebViewFetcher: NSObject, WKNavigationDelegate {
                 Task { @MainActor in
                     let store = webView.configuration.websiteDataStore.httpCookieStore
                     for cookie in cookies {
-                        HTTPCookieStorage.shared.setCookie(cookie)
+                        CookieStore.keep([cookie])
                         await withCheckedContinuation { continuation in
                             store.setCookie(cookie) {
                                 continuation.resume()

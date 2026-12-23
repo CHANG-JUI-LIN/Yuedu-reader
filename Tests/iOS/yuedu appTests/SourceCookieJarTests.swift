@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WebKit
 @testable import yuedu_app
 
 /// A source with a cookie jar (`enabledCookieJar`) keeps the cookies its stage pages set, as
@@ -107,6 +108,62 @@ struct SourceCookieJarTests {
 
         #expect(html.contains("<p>form</p>"))
         #expect(Self.cookie("form_\(id)", at: base) == "posted")
+    }
+
+    /// The browser still holds the session it signed in with; a response has since replaced it.
+    /// GET and a cleartext POST take the two transports.
+    @Test("the session a response renews is not sent with the browser's old value",
+          .timeLimit(.minutes(1)), arguments: ["GET", "POST"])
+    func renewedCookieReplacesBrowserCopy(method: String) async throws {
+        let server = try Self.server()
+        let base = try await server.start()
+        defer { server.stop() }
+        let id = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        defer { Self.forgetCookies(of: id) }
+        let (path, name, value) = method == "GET" ? ("set", "jar_\(id)", "kept") : ("form", "form_\(id)", "posted")
+        let host = try #require(base.host)
+        let old = try #require(HTTPCookie(properties: [
+            .name: name, .value: "old", .domain: host, .path: "/",
+            .expires: Date(timeIntervalSinceNow: 3600),
+        ]))
+        let browser = await WKWebsiteDataStore.default().httpCookieStore
+        await browser.setCookie(old)
+        while await !WebViewCookieMirror.shared.cookies(for: base).contains(where: { $0.name == name }) {
+            await Task.yield()
+        }
+
+        _ = try await Self.fetch("\(path)/\(id)", method: method, body: method == "GET" ? nil : "q=1",
+                                 base: base, cookieJar: true)
+        let next = try await WebFetcher.shared.fetchPage(
+            url: base.appendingPathComponent("next"), method: "GET", body: nil, headers: [:],
+            baseURL: base.absoluteString
+        )
+
+        let sent = (next.request.value(forHTTPHeaderField: "Cookie") ?? "").components(separatedBy: "; ")
+        #expect(sent.filter { $0.hasPrefix(name) } == ["\(name)=\(value)"])
+        for cookie in await browser.allCookies() where cookie.name == name { await browser.deleteCookie(cookie) }
+    }
+
+    /// As a site keeps its session: for the whole domain, set by one of its hosts.
+    @Test("a whole site's renewed session reaches the browser", .timeLimit(.minutes(1)))
+    func renewedSiteCookieReplacesBrowserCopy() async throws {
+        let site = "renewed-\(UUID().uuidString.lowercased()).com"
+        let page = try #require(URL(string: "https://m.\(site)/"))
+        func session(_ value: String) throws -> HTTPCookie {
+            try #require(HTTPCookie(properties: [
+                .name: "sid", .value: value, .domain: ".\(site)", .path: "/",
+                .expires: Date(timeIntervalSinceNow: 3600),
+            ]))
+        }
+        let browser = await WKWebsiteDataStore.default().httpCookieStore
+        await browser.setCookie(try session("old"))
+        while await WebViewCookieMirror.shared.cookies(for: page).isEmpty { await Task.yield() }
+
+        CookieStore.keepResponseCookies([try session("new")], from: page, mainDocumentURL: page, in: .shared)
+
+        #expect(await WebViewCookieMirror.shared.cookies(for: page).map(\.value) == ["new"])
+        for cookie in HTTPCookieStorage.shared.cookies(for: page) ?? [] { HTTPCookieStorage.shared.deleteCookie(cookie) }
+        for cookie in await browser.allCookies() where cookie.domain == ".\(site)" { await browser.deleteCookie(cookie) }
     }
 
     @Test("a source without a cookie jar keeps none", .timeLimit(.minutes(1)), arguments: ["GET", "POST"])

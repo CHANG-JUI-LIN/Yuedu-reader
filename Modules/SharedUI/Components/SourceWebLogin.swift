@@ -21,7 +21,7 @@ struct SourceWebLogin: Identifiable, Equatable {
     /// The pages whose cookies are this source's: its own site, when its key is an address (a
     /// voice source's is an id), and the page it signs in on.
     var cookiePages: [URL] {
-        guard let source = URL(string: storageKey), source != url, source.host != nil,
+        guard let source = URL(string: BookSource.cleanedURL(storageKey)), source != url, source.host != nil,
               ["http", "https"].contains(source.scheme?.lowercased() ?? "")
         else { return [url] }
         return [source, url]
@@ -37,7 +37,7 @@ extension SourceWebLogin {
         guard source.loginUi.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let url = Self.pageURL(
             loginUrl: source.loginUrl,
-            fallback: source.bookSourceUrl
+            fallback: source.cleanedBookSourceURL
         ) else { return nil }
         self.init(
             name: source.bookSourceName.isEmpty ? localized("來源配置登入") : source.bookSourceName,

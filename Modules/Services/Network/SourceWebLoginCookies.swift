@@ -6,12 +6,7 @@ extension HTTPCookie {
     /// the path, `Secure` and the expiry all have to allow it. A domain without a leading dot is
     /// a host-only cookie's, and matches that host alone.
     func isSent(to url: URL, at now: Date = Date()) -> Bool {
-        guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        let domain = self.domain.lowercased()
-        guard domain.hasPrefix(".")
-            ? host == domain.dropFirst() || host.hasSuffix(domain)
-            : host == domain
-        else { return false }
+        guard covers(host: url.host ?? "") else { return false }
         if let expiresDate, expiresDate <= now { return false }
         if isSecure, url.scheme?.lowercased() != "https" { return false }
 
@@ -23,6 +18,19 @@ extension HTTPCookie {
         return cookiePath.hasSuffix("/")
             || requestPath.count == cookiePath.count
             || requestPath.dropFirst(cookiePath.count).hasPrefix("/")
+    }
+
+    /// Whether `host` is one the cookie's domain names.
+    func covers(host: String) -> Bool {
+        let host = host.lowercased()
+        let domain = self.domain.lowercased()
+        guard !host.isEmpty else { return false }
+        return domain.hasPrefix(".") ? host == domain.dropFirst() || host.hasSuffix(domain) : host == domain
+    }
+
+    /// Whether a jar holds this cookie and `other` in one place, the later replacing the earlier.
+    func replaces(_ other: HTTPCookie) -> Bool {
+        name == other.name && path == other.path && domain.lowercased() == other.domain.lowercased()
     }
 }
 
@@ -109,7 +117,7 @@ enum SourceWebLoginCookies {
     /// header. `landedOn` is the page the browser shows; `userAgent` the identity it signed in as.
     static func save(_ jar: Jar, for login: SourceWebLogin, landedOn: URL?, userAgent: String?) {
         // Each keeps its own domain there, so URLSession sends it only where it belongs.
-        jar.cookies.forEach { HTTPCookieStorage.shared.setCookie($0) }
+        CookieStore.keep(jar.cookies)
 
         // By page, not one string for all: `CookieStore` files a string under the page's host,
         // where every source on that host reads it.
@@ -135,11 +143,18 @@ enum SourceWebLoginCookies {
     /// Runs `repair` once per install, over every source with a web login.
     static func repairOnce(bookSources: [BookSource], ttsSources: [ImportedTTSSource]) async {
         guard !UserDefaults.standard.bool(forKey: repairedKey) else { return }
-        let logins = bookSources.compactMap(SourceWebLogin.init(bookSource:))
-            + ttsSources.compactMap(SourceWebLogin.init(ttsSource:))
-        if await repair(logins, in: .default()) {
+        if await repair(savedLogins(bookSources: bookSources, ttsSources: ttsSources), in: .default()) {
             UserDefaults.standard.set(true, forKey: repairedKey)
         }
+    }
+
+    /// The sources whose web login could have been opened: a book source without a `loginUrl`
+    /// shows no login entry, so its saved header is its own script's.
+    static func savedLogins(bookSources: [BookSource], ttsSources: [ImportedTTSSource]) -> [SourceWebLogin] {
+        bookSources
+            .filter { !$0.loginUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .compactMap(SourceWebLogin.init(bookSource:))
+            + ttsSources.compactMap(SourceWebLogin.init(ttsSource:))
     }
 
     /// A longer Cookie header is one no common server accepts by default: nginx, Apache and
@@ -197,7 +212,8 @@ enum SourceWebLoginCookies {
                 headers["Cookie"] = left.isEmpty ? nil : header(left)
             }
             CookieStore.shared.removeCopies(host: host) { foreign.contains(Pair(name: $0, value: $1)) }
-            for cookie in jar.cookies
+            // Read again: a page may have renewed one since the repair began.
+            for cookie in await store.httpCookieStore.allCookies()
             where isStoreCopy(cookie) && cookie.domain.lowercased() == host && foreign.contains(Pair(cookie)) {
                 await store.httpCookieStore.deleteCookie(cookie)
             }

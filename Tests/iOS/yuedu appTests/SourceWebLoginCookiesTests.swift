@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import WebKit
 @testable import yuedu_app
@@ -397,6 +398,72 @@ struct SourceWebLoginCookiesTests {
         #expect(await SourceWebLoginCookies.repair([login], in: store))
 
         #expect(CookieStore.shared.persistedCookies(host: "www.\(site)") == ["token": "1"])
+    }
+
+    /// Only a source with a `loginUrl` shows a login entry; without one, its script saved the header.
+    @Test("a source that never offered a login page is not repaired")
+    func repairSkipsSourcesWithoutLoginEntry() async throws {
+        var scripted = BookSource()
+        scripted.bookSourceUrl = "https://www.\(site)"
+        var signedIn = BookSource()
+        signedIn.bookSourceUrl = "https://m.\(site)"
+        signedIn.loginUrl = "https://m.\(site)/login"
+
+        let logins = SourceWebLoginCookies.savedLogins(bookSources: [scripted, signedIn], ttsSources: [])
+
+        #expect(logins.map(\.storageKey) == [signedIn.bookSourceUrl])
+    }
+
+    /// 品书斋子 (YCK 1331) has a `bookSourceUrl` that ends in a space.
+    @Test("a source address ending in a space still counts as the source's own site", arguments: ["", "#tag"])
+    func addressWithTrailingSpace(tag: String) async throws {
+        var source = BookSource()
+        source.bookSourceUrl = "https://api.\(site) \(tag)"
+        source.loginUrl = "https://passport.other-\(site)/"
+        let login = try #require(SourceWebLogin(bookSource: source))
+        defer { forget(login) }
+        let store = WKWebsiteDataStore.nonPersistent()
+        await store.httpCookieStore.setCookie(try cookie("sid", secret, domain: ".\(site)"))
+        CookieStore.shared.set(url: login.url.absoluteString, cookie: "sid=\(secret)")
+        LoginManager.shared.storeLoginHeaders(sourceUrl: login.storageKey, headers: ["Cookie": "sid=\(secret)"])
+
+        #expect(await SourceWebLoginCookies.repair([login], in: store))
+        #expect(savedHeader(login) == ["sid=\(secret)"])
+
+        source.loginUrl = ""
+        #expect(SourceWebLogin(bookSource: source)?.url.host == "api.\(site)")
+    }
+
+    /// A chapter refresh runs beside the repair, and `deleteCookie` goes by name, domain and path:
+    /// it takes the new value of a cookie it was asked to delete for its old one.
+    @Test("a cookie a response sets while its old copy is removed stays")
+    func removingCopiesKeepsNewResponseCookie() throws {
+        let host = "www.\(site)"
+        let page = try #require(URL(string: "https://\(host)/chapter"))
+        CookieStore.shared.set(url: page.absoluteString, cookie: "sid=\(secret)")
+        defer { CookieStore.shared.remove(url: page.absoluteString) }
+        let renewed = try cookie("sid", "renewed", domain: host, secure: true)
+        let written = DispatchSemaphore(value: 0)
+        let old = secret
+        let isWriting = OSAllocatedUnfairLock(initialState: false)
+
+        CookieStore.shared.removeCopies(host: host) { _, value in
+            guard value == old else { return false }
+            // The saved entry is judged after the copy; a second write would hide a lost first one.
+            guard isWriting.withLock({ writing in defer { writing = true }; return !writing }) else { return true }
+            DispatchQueue.global().async {
+                CookieStore.keepResponseCookies([renewed], from: page, mainDocumentURL: page, in: .shared)
+                written.signal()
+            }
+            // Time for a write that does not wait for the removal to land inside it.
+            _ = written.wait(timeout: .now() + 0.3)
+            return true
+        }
+        while !(HTTPCookieStorage.shared.cookies(for: page) ?? []).contains(where: { $0.value == "renewed" }),
+              written.wait(timeout: .now() + 2) == .success {}
+
+        let left = (HTTPCookieStorage.shared.cookies(for: page) ?? []).map(\.value)
+        #expect(left == ["renewed"])
     }
 
     // MARK: - The login screen itself
