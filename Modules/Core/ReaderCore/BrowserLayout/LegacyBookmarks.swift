@@ -37,10 +37,11 @@ import Foundation
 /// break of its text being past the excerpt's length limit and none before its start, or whose text
 /// something else moved too, ends that many characters off, or, on to the chapter's end, stays as it
 /// was saved until the bubbles are turned back; so may one made while the bubbles joined adjacent
-/// utterances the other way (`mergesAdjacent`), whose string is not rebuilt. One past the limit whose
-/// excerpt is by chance as many characters from its place as there are breaks before it (another
-/// setting moved it, or it is merged) is taken for one made with the bubbles the other way, and is off
-/// by as many. A merged highlight, or one cut at the length
+/// utterances the other way (`mergesAdjacent`), whose string is not rebuilt. One whose excerpt is by
+/// chance as many characters from its place as there are breaks before it is taken for one made with
+/// the bubbles the other way: past the limit, where another setting moved it, it ends off by the
+/// breaks inside it; merged, where another setting moved it or it is past the limit, it is off by the
+/// breaks before it. A merged highlight, or one cut at the length
 /// limit, made under settings that moved its text so little that the excerpt still falls inside
 /// it, keeps its place, off by that much. A legacy page excerpt
 /// that reads at its own offset in the engine's text by chance (repeated text) leaves its
@@ -119,11 +120,13 @@ enum LegacyBookmarks {
     /// `current`; else `current`. A merged highlight's excerpt, its newest selection, reads further on
     /// inside it, and a selection's past the white space it began with. Only so far for one past the
     /// length limit: anywhere inside it, another setting moved it, or the other string's breaks did,
-    /// and there is room for either.
+    /// and there is room for either. An excerpt longer than its highlight is the page's opening, kept
+    /// for selected white space (`shift`): where it reads says nothing of the highlight.
     private static func savedString(of bookmark: Bookmark, excerpt: NSString, current: Texts,
                                     otherBubbles: () -> Texts?) -> Texts {
         let saved = bookmark.position.charOffset
-        guard saved >= 0, VisibleText.key(of: excerpt, length: evidence).count == evidence else { return current }
+        guard saved >= 0, bookmark.length == 0 || excerpt.length <= bookmark.length,
+              VisibleText.key(of: excerpt, length: evidence).count == evidence else { return current }
         if saved < current.legacy.length {
             var room = min(max(0, bookmark.length - excerpt.length), current.legacy.length - saved)
             if bookmark.excerpt.count >= Bookmark.highlightExcerptLength {

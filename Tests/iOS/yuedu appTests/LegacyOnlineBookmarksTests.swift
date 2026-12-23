@@ -323,6 +323,33 @@ struct LegacyOnlineBookmarksTests {
         #expect(covered == narration)
     }
 
+    /// The page's opening is what a highlight of white space alone keeps for its excerpt (its first 30
+    /// characters, the reader's `currentPageExcerpt`): where it reads is not where the highlight is, in
+    /// either string.
+    @Test("selected white space stays that, whichever way the bubbles are", arguments: [Text.Variant.plain, .bubbles])
+    func whiteSpaceHighlightAmongBreaks(_ variant: Text.Variant) throws {
+        let paragraphs = ["他說：「走吧。」她笑了，跟著往山上走去。", "是。", "兩個人把行李放下，坐在石頭上看著遠處的燈火一盞一盞亮起來。",
+                          "她又說：「再走一段。」他點頭。", "天色暗了下來，誰也沒有再開口說話，只聽見山風吹過松林的聲音。"]
+        let chapter = try Self.synthetic(paragraphs, variant)
+        let string = chapter.legacy.text as NSString
+        var checked = 0
+        for offset in 0..<string.length where string.character(at: offset) == 0x0A {
+            for page in max(0, offset - 12)...offset {
+                let opening = string.substring(from: page).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard opening.count >= 30 else { continue }
+                let saved = Bookmark(chapterIndex: Self.spine, chapterTitle: Text.title,
+                                     position: .init(spineIndex: Self.spine, charOffset: offset), length: 1, kind: .highlight,
+                                     excerpt: String(opening.prefix(30)))
+                let moved = try #require(Self.moved([saved], chapter)?.first)
+                let expected = Self.mapped(NSRange(location: offset, length: 1), chapter.legacy)
+                #expect(moved.length == expected.length && moved.position.charOffset == expected.location,
+                        "the break at \(offset), its page from \(page): \(moved.position.charOffset)+\(moved.length)")
+                checked += 1
+            }
+        }
+        #expect(checked > 0)
+    }
+
     /// The chapter's paragraphs were joined since: the bubbles' breaks fall where theirs were, and the
     /// excerpt reads in the string with the bubbles alone. It was not made in that one.
     @Test("a long highlight of paragraphs joined since starts at its text, the bubbles never on")
