@@ -1,6 +1,6 @@
 ---
 title: 目標：每本測試 EPUB 和 WebView 至少八成相似
-updated: 2026-10-07
+updated: 2026-12-23
 status: 凍結；只有人可以改
 tags: [yuedu, browser-layout, fidelity-loop]
 ---
@@ -29,7 +29,7 @@ tags: [yuedu, browser-layout, fidelity-loop]
 ## 規則
 
 - 量法不跟著引擎修改一起改：`scripts/fidelity/`、`RenderFidelityOracleTests.swift`、`ORACLE.md` 和這份目標由 `scripts/fidelity/oracle.lock` 鎖住，改法見 [ORACLE.md](ORACLE.md)「改量法」。
-- 回退舊引擎的章節分數低，解法是讓新引擎支援它用到的 CSS，不是回頭修舊引擎。
+- 降級排版的章節分數低，解法是讓引擎支援它用到的 CSS，不另外做一條排版路徑。
 - 已錄製的基線與 golden 要更新，必須先有根因與正確性證據，並由人確認（[PHASES.md](../PHASES.md) D-09）。
 - 不為某一本書、某個 class 名稱、某個檔名寫特判。實作的是 CSS／HTML 的通用規則，書只是問題來源與回歸樣本（[PHASES.md](../PHASES.md) D-01）。
 
