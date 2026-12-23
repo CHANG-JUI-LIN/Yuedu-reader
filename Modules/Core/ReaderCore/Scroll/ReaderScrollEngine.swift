@@ -203,17 +203,7 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
         self.contentWidth = contentWidth
         self.viewportExtent = viewportExtent
         let clamped = max(0, min(initialChapter, max(0, chapterCount - 1)))
-        // The page engine retires every preparation when the app leaves the foreground and at every
-        // refresh (`cancelPendingWork`), this start still wanted: the chapter is prepared again,
-        // under this engine's settings. The page engine's may differ from them: a refresh carries
-        // the book's writing mode, and the segment on screen may be of the other. Taken for new
-        // settings, a neighbour's arrival there left the reader on 載入中. Not once the reader closed,
-        // nor under a relayout: at another size, each would retire the other's preparation in turn.
-        var retired: Bool
-        repeat { retired = await loadChapter(clamped) == .retired } while retired
-            && generation == resliceGeneration && !Task.isCancelled && isStillWanted()
-            && reslicesUnderWay == 0 && !pages.isReaderClosed
-        guard !retired else { return false }
+        guard await loadChapterThroughRetirement(clamped, isStillWanted: isStillWanted) == .ended else { return false }
         guard generation == resliceGeneration, !Task.isCancelled else { return true }
         if segmentBoundaries.contains(clamped) {
             // Whoever started this engine skipped `EPUBPageRenderer.enterScrollSegment`, the one way
@@ -389,7 +379,9 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
             bookId: nil,
             detail: "still on its placeholder after the first load"
         )
-        await loadChapter(chapterIndex)
+        // Its content arrived once, and nothing asks for the chapter again: the scroll host asks
+        // for the chapters past the rows there are, and its 載入中 placeholder is one.
+        await loadChapterThroughRetirement(chapterIndex)
         return loadedChapters.contains(chapterIndex)
     }
 
@@ -400,6 +392,25 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
         case ended
         /// Its preparation was retired under it (`cancelPendingWork`, new settings).
         case retired
+    }
+
+    /// `loadChapter`, again for as long as its preparation is retired and it is still wanted.
+    ///
+    /// The page engine retires every preparation when the app leaves the foreground and at every
+    /// refresh (`cancelPendingWork`), whoever still waits for one: the chapter is prepared again,
+    /// under this engine's settings. The page engine's may differ from them: a refresh carries
+    /// the book's writing mode, and the segment on screen may be of the other. Taken for new
+    /// settings, a neighbour's arrival there left the reader on 載入中. Not once the reader closed,
+    /// nor under a relayout: at another size, each would retire the other's preparation in turn, and
+    /// the relayout, or the one that takes its place, replaces every row this engine shows.
+    @discardableResult
+    private func loadChapterThroughRetirement(_ chapterIndex: Int, isStillWanted: () -> Bool = { true }) async -> LoadEnd {
+        let generation = resliceGeneration
+        var end: LoadEnd
+        repeat { end = await loadChapter(chapterIndex) } while end == .retired
+            && generation == resliceGeneration && !Task.isCancelled && isStillWanted()
+            && reslicesUnderWay == 0 && !pages.isReaderClosed
+        return end
     }
 
     /// Lays a single chapter out, placing it in chapter order (see `insertionIndex`).

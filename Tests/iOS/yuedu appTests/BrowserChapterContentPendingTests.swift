@@ -1,3 +1,4 @@
+import Combine
 import Testing
 import UIKit
 import YueduCoreText
@@ -345,6 +346,83 @@ struct BrowserChapterContentPendingTests {
         resource.pendingChapterHTML = []
         #expect(await scroll.retryChapterIfNeeded(1))
         #expect(scroll.browserChapter(at: 1) != nil)
+        #expect(scroll.chapterText(forSpine: 1)?.contains("第二章的內容") == true)
+    }
+
+    /// The neighbour's download arrives as the reader leaves the app, which retires its layout. Its
+    /// 載入中 row is the last one, so no scrolling asks for it again, and neither does the download.
+    @Test("a downloaded neighbour whose layout is retired is laid out all the same", .timeLimit(.minutes(1)))
+    func retiredNeighbourIsLaidOut() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        resource.pendingChapterHTML = [1]
+        let settings = settings()
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400)
+        try #require(scroll.placeholder(ofChapter: 1) == .loading)
+
+        resource.pendingChapterHTML = []
+        var retired = false
+        resource.onChapterHTMLRead = { [unowned browser] index in
+            guard index == 1, !retired else { return }
+            retired = true
+            browser.cancelPendingWork(cause: .appPhaseChange)
+        }
+        #expect(await scroll.retryChapterIfNeeded(1))
+        #expect(retired, "the retry read the chapter without being retired")
+        #expect(scroll.placeholder(ofChapter: 1) == nil)
+        #expect(scroll.chapterText(forSpine: 1)?.contains("第二章的內容") == true)
+    }
+
+    @Test("a downloaded neighbour's layout is not begun again once the reader closed", .timeLimit(.minutes(1)))
+    func closedReaderDoesNotRetryTheNeighbour() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        resource.pendingChapterHTML = [1]
+        let settings = settings()
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400)
+        let readsBefore = resource.chapterHTMLReads[1, default: 0]
+
+        resource.pendingChapterHTML = []
+        resource.onChapterHTMLRead = { [unowned browser] _ in browser.cancelPendingWork(cause: .readerTeardown) }
+        #expect(await scroll.retryChapterIfNeeded(1) == false)
+        #expect(resource.chapterHTMLReads[1] == readsBefore + 1)
+    }
+
+    /// The relayout replaces every row, the neighbour's 載入中 one too: the retry leaves the chapter
+    /// to it, and the neighbour is loaded as any chapter not on screen yet.
+    @Test("a relayout under way takes a retired neighbour over from its retry", .timeLimit(.minutes(1)))
+    func relayoutTakesTheRetiredNeighbourOver() async throws {
+        let resource = MockBrowserLayoutResource(chapters: chapters())
+        resource.pendingChapterHTML = [1]
+        let settings = settings()
+        let browser = await makeEngine(resource: resource, settings: settings, viewport: true)
+        defer { browser.cancelPendingWork() }
+        let scroll = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        await scroll.start(initialChapter: 0, contentWidth: 276, viewportExtent: 400)
+        resource.pendingChapterHTML = []
+
+        // The relayout's read of chapter 0 is held while the neighbour's retry runs and is retired
+        // with it.
+        var retried: Bool?
+        var retired = false
+        resource.onChapterHTMLRead = { [unowned browser] index in
+            guard index == 1, !retired else { return }
+            retired = true
+            browser.cancelPendingWork(cause: .appPhaseChange)
+        }
+        resource.holdChapterHTMLRead = { [unowned scroll] index in
+            guard index == 0, retried == nil else { return }
+            retried = false
+            retried = await scroll.retryChapterIfNeeded(1)
+        }
+        #expect(await scroll.reslice(restoreAt: 0, contentWidth: 240, viewportExtent: 400))
+        #expect(retired && retried == false)
+        #expect(scroll.placeholder(ofChapter: 1) == nil && scroll.browserChapter(at: 1) == nil)
+        scroll.ensureChapterAhead(of: 0)
+        for await items in scroll.$chunks.values where items.contains(where: { $0.chapterIndex == 1 }) { break }
         #expect(scroll.chapterText(forSpine: 1)?.contains("第二章的內容") == true)
     }
 
