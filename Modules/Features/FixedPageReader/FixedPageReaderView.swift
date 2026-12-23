@@ -102,7 +102,8 @@ struct FixedPageReaderView: View {
                     store: store,
                     state: state,
                     chapterFetcher: dependencies.chapterFetcher,
-                    dependencies: dependencies
+                    dependencies: dependencies,
+                    showsStatusBar: globalSettings.readerShowsStatusBar
                 )
                     .ignoresSafeArea()
 
@@ -268,6 +269,8 @@ private struct FixedPageReaderRepresentable: UIViewControllerRepresentable {
     let state: FixedPageReaderState
     let chapterFetcher: any ChapterFetching
     let dependencies: AppDependencies
+    /// 顯示狀態列.
+    let showsStatusBar: Bool
 
     func makeUIViewController(context: Context) -> FixedPageReaderViewController {
         let store = store
@@ -291,7 +294,9 @@ private struct FixedPageReaderRepresentable: UIViewControllerRepresentable {
         )
     }
 
-    func updateUIViewController(_ uiViewController: FixedPageReaderViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: FixedPageReaderViewController, context: Context) {
+        uiViewController.keepsClearOfStatusBar = showsStatusBar
+    }
 }
 
 // MARK: - Controls overlay

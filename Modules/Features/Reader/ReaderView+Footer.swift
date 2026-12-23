@@ -77,7 +77,13 @@ extension ReaderView {
             headerInnerMargin: CGFloat(layout.headerMargins.inner),
             footerInnerMargin: CGFloat(layout.footerMargins.inner)
         )
-        return readerWindowObstructions.bodyInsets(top: insets.top, bottom: insets.bottom)
+        return readerWindowObstructions.bodyInsets(top: max(insets.top, readerStatusBarBand), bottom: insets.bottom)
+    }
+
+    /// 顯示狀態列: the band at the top the status bar stands in while reading, which no text runs
+    /// through. A header brought closer to the edge than that takes the text no higher.
+    private var readerStatusBarBand: CGFloat {
+        settings.readerShowsStatusBar ? effectiveReaderSafeTop : 0
     }
 
     /// How tall each band is. Follows the bar's own font and divider rather than
@@ -121,11 +127,13 @@ extension ReaderView {
         let topBand = visibility.showsHeader
             ? readerHeaderBarOffset + extents.header + CGFloat(layout.headerMargins.inner)
             : 0
+        // Clipped away, as a header's band is: the margin inside it scrolls with the text.
+        let clippedTop = max(topBand, readerStatusBarBand)
         let bottomBand = visibility.showsFooter
             ? readerFooterBarOffset + extents.footer + CGFloat(layout.footerMargins.inner)
             : 0
 
-        let clipped = readerWindowObstructions.bodyInsets(top: topBand, bottom: bottomBand)
+        let clipped = readerWindowObstructions.bodyInsets(top: clippedTop, bottom: bottomBand)
         return ReaderScrollBarInsets(
             topBand: clipped.top,
             bottomBand: clipped.bottom,

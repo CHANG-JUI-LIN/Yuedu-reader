@@ -230,10 +230,47 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        layOutReader()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        layOutReader()
+    }
+
+    /// 顯示狀態列: the pages stand clear of the status bar, which stays up while reading. Off,
+    /// they fill the screen.
+    var keepsClearOfStatusBar = false {
+        didSet {
+            if keepsClearOfStatusBar != oldValue { viewIfLoaded?.setNeedsLayout() }
+        }
+    }
+
+    /// What the status bar takes of a window with these safe areas. The window's own, not the
+    /// view's: a navigation bar adds to that one, and the pages would move with the controls.
+    ///
+    /// It stands across the top or, on an iPhone Duo, down one side, whose inset is then the
+    /// larger. A phone on its side has no status bar, no inset at the top and two alike at the
+    /// sides, for its rounded corners.
+    static func statusBarInsets(windowSafeArea: UIEdgeInsets) -> UIEdgeInsets {
+        UIEdgeInsets(
+            top: windowSafeArea.top,
+            left: max(0, windowSafeArea.left - windowSafeArea.right),
+            bottom: 0,
+            right: max(0, windowSafeArea.right - windowSafeArea.left)
+        )
+    }
+
+    private func layOutReader() {
+        var frame = view.bounds
+        if keepsClearOfStatusBar, let window = view.window {
+            frame = frame.inset(by: Self.statusBarInsets(windowSafeArea: window.safeAreaInsets))
+        }
+        if let readerView = reader?.view, readerView.frame != frame { readerView.frame = frame }
         // The width follows the view: it is not the width at install time (often zero then), and
         // not the screen's. Unchanged widths skip the write.
-        if view.bounds.width > 0, view.bounds.width != targetWidthSource.value {
-            targetWidthSource.value = view.bounds.width
+        if frame.width > 0, frame.width != targetWidthSource.value {
+            targetWidthSource.value = frame.width
         }
     }
 
@@ -348,11 +385,10 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         newReader.container = self
         newReader.setControlsShown(state.showControls)
         addChild(newReader)
-        newReader.view.frame = view.bounds
-        newReader.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.insertSubview(newReader.view, at: 0)
         newReader.didMove(toParent: self)
         reader = newReader
+        layOutReader()
     }
 
     // MARK: Chapter loading
