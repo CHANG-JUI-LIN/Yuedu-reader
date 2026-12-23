@@ -67,21 +67,14 @@ struct ContentView: View {
     /// optimism used to last as long as `hasAccess` was false, so a user without Pro
     /// kept a Pro theme for good (2026-09-29).
     private func resolvedAppTheme(for scheme: ColorScheme) -> AppearanceThemePreset? {
-        gs.appThemeOnScreen(
-            for: scheme,
-            isProActive: subscriptionStore.hasAccess(.readerThemePacks),
-            hasResolvedEntitlements: subscriptionStore.hasResolvedEntitlements
-        )
+        AppThemesEnvironment.theme(for: scheme, subscriptionStore: subscriptionStore)
     }
 
     /// Both appearances, resolved together. `DSColor` turns these into dynamic colors, so
     /// the palette is chosen by the trait collection at draw time rather than by whichever
     /// appearance happened to be current the last time this ran.
     private var resolvedAppThemes: ActiveAppThemes {
-        ActiveAppThemes(
-            light: resolvedAppTheme(for: .light),
-            dark: resolvedAppTheme(for: .dark)
-        )
+        AppThemesEnvironment.themes(subscriptionStore: subscriptionStore)
     }
 
     private var isBoldTextOn: Bool { legibilityWeight == .bold }
@@ -321,7 +314,7 @@ struct ContentView: View {
         // Outermost, so the sheets and overlays above resolve their colours from it too:
         // `DSColor`'s themed colours read the themes from here when they draw
         // (`AppThemesTrait`), and follow a switch without their views being rebuilt.
-        .environment(\.appThemes, resolvedAppThemes)
+        .modifier(AppThemesEnvironment(subscriptionStore: subscriptionStore))
         // The same for UIKit views outside this environment.
         .onChange(of: resolvedAppThemes, initial: true) { _, themes in
             AppThemesTrait.apply(themes)
@@ -512,6 +505,38 @@ struct ContentView: View {
             icon()
         }
         .labelStyle(.iconOnly)
+    }
+}
+
+/// Hands the whole app the themes on screen, and only when they may have changed.
+///
+/// A modifier of its own, not `.environment(\.appThemes, …)` in `ContentView.body`: that body
+/// runs for every tab switch, and for a while after a launch SwiftUI took the equal themes it
+/// wrote for new ones (seen in the minute after a simulator's boot). The now-playing host then
+/// passed its environment to every page, and the page left and the page shown resolved each of
+/// their texts again (~530 ms a switch with 600 groups in 資源庫, against ~135; iOS 27.2
+/// simulator, 2026-12-23). This one holds a reference alone, so the root's body running again
+/// stops here; its own runs when what it reads changes.
+private struct AppThemesEnvironment: ViewModifier {
+    @ObservedObject var subscriptionStore: SubscriptionStore
+
+    func body(content: Content) -> some View {
+        content.environment(\.appThemes, Self.themes(subscriptionStore: subscriptionStore))
+    }
+
+    static func themes(subscriptionStore: SubscriptionStore) -> ActiveAppThemes {
+        ActiveAppThemes(
+            light: theme(for: .light, subscriptionStore: subscriptionStore),
+            dark: theme(for: .dark, subscriptionStore: subscriptionStore)
+        )
+    }
+
+    static func theme(for scheme: ColorScheme, subscriptionStore: SubscriptionStore) -> AppearanceThemePreset? {
+        GlobalSettings.shared.appThemeOnScreen(
+            for: scheme,
+            isProActive: subscriptionStore.hasAccess(.readerThemePacks),
+            hasResolvedEntitlements: subscriptionStore.hasResolvedEntitlements
+        )
     }
 }
 

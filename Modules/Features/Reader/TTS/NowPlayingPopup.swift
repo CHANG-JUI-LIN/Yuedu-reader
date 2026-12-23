@@ -398,7 +398,23 @@ enum NowPlayingBarButton: Hashable {
 ///
 /// LNPopupUI hosts what it wraps, the player and the menu in hosting controllers of its own,
 /// which do not inherit this environment: each is handed what the app root gives the tabs.
+///
+/// Holds only what it is handed, so the root's body, run again for every tab switch, makes a
+/// value equal to the last and SwiftUI stops here. What it keeps for itself is in
+/// `NowPlayingPopupPresenter`: a `@State` object's default is made anew with each value, and for
+/// a while after a launch the value then counted as changed (`AppThemesEnvironment` says when,
+/// and what it costs; either alone was enough to cause it).
 struct NowPlayingPopupHost: ViewModifier {
+    let store: BookStore
+    let subscriptionStore: SubscriptionStore
+    let tabBar: RootTabBarVisibility
+
+    func body(content: Content) -> some View {
+        content.modifier(NowPlayingPopupPresenter(store: store, subscriptionStore: subscriptionStore, tabBar: tabBar))
+    }
+}
+
+private struct NowPlayingPopupPresenter: ViewModifier {
     let store: BookStore
     let subscriptionStore: SubscriptionStore
     @ObservedObject var tabBar: RootTabBarVisibility
