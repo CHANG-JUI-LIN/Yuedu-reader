@@ -51,10 +51,6 @@ private struct PublicLibraryCoverFramesKey: EnvironmentKey {
     static let defaultValue: PublicLibraryCoverFrames? = nil
 }
 
-private struct OpenPublicLibraryBooksKey: EnvironmentKey {
-    static let defaultValue: (@MainActor @Sendable (PublicLibraryBookSelection) -> Void)? = nil
-}
-
 extension EnvironmentValues {
     var publicLibrarySheet: PublicLibrarySheetContext? {
         get { self[PublicLibrarySheetContextKey.self] }
@@ -72,11 +68,57 @@ extension EnvironmentValues {
         set { self[PublicLibraryCoverFramesKey.self] = newValue }
     }
 
-    /// Opens the store's book carousel over the nearest host.
-    var openPublicLibraryBooks: (@MainActor @Sendable (PublicLibraryBookSelection) -> Void)? {
-        get { self[OpenPublicLibraryBooksKey.self] }
-        set { self[OpenPublicLibraryBooksKey.self] = newValue }
+    /// Opens a public library's book on the nearest host: its 作品詳情, or the store's carousel.
+    @Entry var openPublicLibraryBooks: OpenPublicLibraryBooksAction?
+}
+
+/// What `openPublicLibraryBooks` does with a book: a value, not a closure, as `ExplorePushAction`
+/// is. A closure never compares equal, so each run of a tab root's body changed the environment
+/// under it and every text on the page was resolved again: with 600 groups on 資源庫, a write to
+/// `UserDefaults` took ~105 ms of the main thread with the closure and ~42 without it
+/// (iOS 27.2 simulator, Crashlytics f851b056).
+struct OpenPublicLibraryBooksAction {
+    private enum Destination {
+        /// 作品詳情 on a tab root's stack.
+        case path(Binding<NavigationPath>)
+        /// 作品詳情 on the 搜索 tab's stack.
+        case search(SearchTabNavigation)
+        /// 作品詳情 through the page's own `navigationDestination(item:)`.
+        case work(Binding<WorkDetailRoute?>)
+        /// The store's carousel, at the stack's current depth.
+        case carousel(Binding<[PublicLibraryCarouselEntry]>, path: Binding<NavigationPath>)
     }
+
+    private let destination: Destination
+
+    static func onto(_ path: Binding<NavigationPath>) -> Self { Self(destination: .path(path)) }
+    static func onto(_ navigation: SearchTabNavigation) -> Self { Self(destination: .search(navigation)) }
+    static func into(_ work: Binding<WorkDetailRoute?>) -> Self { Self(destination: .work(work)) }
+    fileprivate static func carousel(_ entries: Binding<[PublicLibraryCarouselEntry]>, path: Binding<NavigationPath>) -> Self {
+        Self(destination: .carousel(entries, path: path))
+    }
+
+    @MainActor func callAsFunction(_ selection: PublicLibraryBookSelection) {
+        if case .carousel(let entries, let path) = destination {
+            entries.wrappedValue.append(PublicLibraryCarouselEntry(selection: selection, depth: path.wrappedValue.count))
+            return
+        }
+        guard let book = selection.selectedBook else { return }
+        let route = WorkDetailRoute(book)
+        switch destination {
+        case .path(let path): path.wrappedValue.append(route)
+        case .search(let navigation): navigation.path.append(route)
+        case .work(let work): work.wrappedValue = route
+        case .carousel: break
+        }
+    }
+}
+
+/// An open carousel and the stack depth it was opened at.
+private struct PublicLibraryCarouselEntry: Identifiable {
+    let selection: PublicLibraryBookSelection
+    let depth: Int
+    var id: UUID { selection.id }
 }
 
 extension View {
@@ -181,20 +223,12 @@ private struct PublicLibraryCarouselHost: ViewModifier {
     /// Open carousels, each tied to the stack depth it was opened at; only the one at
     /// the stack's current depth shows. A book opened from an author's page pushed by
     /// a card opens a carousel of its own at that page's depth.
-    @State private var entries: [Entry] = []
-
-    private struct Entry: Identifiable {
-        let selection: PublicLibraryBookSelection
-        let depth: Int
-        var id: UUID { selection.id }
-    }
+    @State private var entries: [PublicLibraryCarouselEntry] = []
 
     func body(content: Content) -> some View {
         content
             .environment(\.publicLibraryCoverFrames, frames)
-            .environment(\.openPublicLibraryBooks) { selection in
-                entries.append(Entry(selection: selection, depth: path.count))
-            }
+            .environment(\.openPublicLibraryBooks, .carousel($entries, path: $path))
             .overlay {
                 ZStack {
                     ForEach(entries) { entry in
@@ -218,7 +252,7 @@ private struct PublicLibraryCarouselHost: ViewModifier {
             .onChange(of: path.count) { _, depth in entries.removeAll { $0.depth > depth } }
             .onChange(of: request?.id) { _, _ in
                 guard let selection = request else { return }
-                entries.append(Entry(selection: selection, depth: path.count))
+                entries.append(PublicLibraryCarouselEntry(selection: selection, depth: path.count))
                 request = nil
             }
     }

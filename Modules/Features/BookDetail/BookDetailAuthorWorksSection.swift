@@ -125,9 +125,7 @@ private struct OpensWorkDetail: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.openPublicLibraryBooks) { selection in
-                if let book = selection.selectedBook { pushedWork = WorkDetailRoute(book) }
-            }
+            .environment(\.openPublicLibraryBooks, .into($pushedWork))
             .navigationDestination(item: $pushedWork) { route in
                 WorkDetailView(route: route).environmentObject(store)
             }

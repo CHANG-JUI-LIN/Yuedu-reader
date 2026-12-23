@@ -81,5 +81,12 @@ final class LibraryTabSwitchProfilingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["library.sources.all"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         let ms = Date().timeIntervalSince(start) * 1000
         print("⏱ FB167 tap→sources.all \(Int(ms))ms sources=\(count) groups=\(groups) pack=\(pack != nil) asReader=\(asReader)")
+        // Away and back: the switches after the first are the ones a session repeats.
+        for _ in 0..<3 {
+            shelf.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            tab.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
     }
 }

@@ -70,32 +70,53 @@ struct LibraryEntries<Content: View>: View {
 
 /// The lazy grid's columns, laid out at once: equal widths, each row as tall as its tallest
 /// card, every card centred in its row as `LazyVGrid` centres them.
-private struct EqualColumns: Layout {
+struct EqualColumns: Layout {
     let count: Int
     let spacing: CGFloat
+    /// Counts the cards asked for their height, for a test. Counted here because SwiftUI
+    /// remembers a card's last few answers: the card itself does not see every question.
+    var measures: MeasureLog?
+
+    final class MeasureLog {
+        struct Measure: Hashable { let card: Int; let column: CGFloat }
+        var counts: [Measure: Int] = [:]
+    }
 
     private func columnWidth(_ width: CGFloat) -> CGFloat {
         max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
     }
 
-    private func rows(_ subviews: Subviews, column: CGFloat) -> [(range: Range<Int>, height: CGFloat)] {
-        stride(from: 0, to: subviews.count, by: count).map { start in
+    /// Every card's height at each column width asked about: the page asks at three widths, a
+    /// dozen times over, in its first layout. SwiftUI replaces the cache when a card or its size
+    /// changes (`updateCache`, whose default makes a new one).
+    struct Cache {
+        var heights: [CGFloat: [CGFloat]] = [:]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    private func rows(_ subviews: Subviews, column: CGFloat, cache: inout Cache) -> [(range: Range<Int>, height: CGFloat)] {
+        let heights = cache.heights[column] ?? subviews.indices.map { index in
+            measures?.counts[.init(card: index, column: column), default: 0] += 1
+            return subviews[index].sizeThatFits(ProposedViewSize(width: column, height: nil)).height
+        }
+        cache.heights[column] = heights
+        return stride(from: 0, to: subviews.count, by: count).map { start in
             let range = start..<min(start + count, subviews.count)
-            let height = range.map { subviews[$0].sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
-            return (range, height)
+            return (range, heights[range].max() ?? 0)
         }
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions().width
-        let heights = rows(subviews, column: columnWidth(width)).map(\.height)
+        let heights = rows(subviews, column: columnWidth(width), cache: &cache).map(\.height)
         return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         let column = columnWidth(bounds.width)
         var y = bounds.minY
-        for row in rows(subviews, column: column) {
+        for row in rows(subviews, column: column, cache: &cache) {
             for (offset, index) in row.range.enumerated() {
                 let center = CGPoint(x: bounds.minX + CGFloat(offset) * (column + spacing) + column / 2, y: y + row.height / 2)
                 subviews[index].place(at: center, anchor: .center, proposal: ProposedViewSize(width: column, height: nil))
@@ -131,6 +152,38 @@ struct LibrarySection<Accessory: View, Content: View>: View {
             }
             .padding(.leading, DSSpacing.xs)
             LibraryEntries(isLazy: isLazy, content: content)
+        }
+    }
+}
+
+/// 所有來源配置, then a card for each group (decision 31).
+///
+/// A view of its own over comparable values, below the `@AppStorage` of `LibraryEntries`: any
+/// write to `UserDefaults` may run that body again, and unchanged values stop it here, before a
+/// reader's hundreds of cards.
+struct LibrarySourceGroupCards: View {
+    let sourceCount: Int
+    let groups: [LibrarySourceGroups.Group]
+    let layout: ExploreEntryLabel.Layout
+
+    var body: some View {
+        NavigationLink(value: ExploreNavigationRoute.sources(group: nil)) {
+            ExploreEntryLabel(title: localized("所有來源配置"), artwork: .source, layout: layout,
+                              corner: .count(sourceCount))
+        }
+        .buttonStyle(ExploreTileButtonStyle())
+        .accessibilityLabel(localized("所有來源配置"))
+        .accessibilityValue(String(format: localized("%d 個來源配置"), sourceCount))
+        .accessibilityIdentifier("library.sources.all")
+        ForEach(groups) { group in
+            NavigationLink(value: ExploreNavigationRoute.sources(group: group.name)) {
+                ExploreEntryLabel(title: group.name, artwork: .neutral("folder.fill"), layout: layout,
+                                  corner: .count(group.count))
+            }
+            .buttonStyle(ExploreTileButtonStyle())
+            .accessibilityLabel(group.name)
+            .accessibilityValue(String(format: localized("%d 個來源配置"), group.count))
+            .accessibilityIdentifier("library.group.\(group.name)")
         }
     }
 }

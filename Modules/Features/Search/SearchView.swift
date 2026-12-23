@@ -40,9 +40,7 @@ struct SearchTabRoot: View {
                 .publicLibraryDestinations()
         }
         .environment(\.searchTabNavigation, navigation)
-        .environment(\.openPublicLibraryBooks) { [navigation] selection in
-            if let book = selection.selectedBook { navigation.path.append(WorkDetailRoute(book)) }
-        }
+        .environment(\.openPublicLibraryBooks, .onto(navigation))
     }
 }
 
