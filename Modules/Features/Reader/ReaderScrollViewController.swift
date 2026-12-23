@@ -638,7 +638,9 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
             return
         }
         resliceTask?.cancel()
-        pendingVisibleRefreshCompletion = completion
+        // Not `completion` yet: until the relayout is done, the reader is placed on the chapters the
+        // engine still holds (the first layout pass, a chapter arriving), which would report it.
+        pendingVisibleRefreshCompletion = nil
         resliceTask = Task { [weak self] in
             guard let self = self else { return }
             self.hasAppliedReadingPosition = false
@@ -650,12 +652,11 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
             )
             guard !Task.isCancelled else { return }
             guard succeeded else {
-                let completion = self.pendingVisibleRefreshCompletion
-                self.pendingVisibleRefreshCompletion = nil
                 completion?(false)
                 self.resliceTask = nil
                 return
             }
+            self.pendingVisibleRefreshCompletion = completion
             self.applyReadingPositionIfPossible(force: true, cause: .refresh)
             self.resliceTask = nil
         }

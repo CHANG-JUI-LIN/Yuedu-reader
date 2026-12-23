@@ -520,6 +520,53 @@ struct ReaderScrollTests {
         #expect(engine.contentWidth == CGFloat(280))
     }
 
+    /// Back in scroll mode after the font changed in pages: the engine still holds the chapters it
+    /// laid out before, and the first layout pass puts the reader on them. The refresh was reported
+    /// applied by that, its relayout not begun, and a relayout that failed could not take it back.
+    @Test("a refresh before the first layout pass waits for its own relayout, not the chapters the engine still held",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    @MainActor
+    func refreshWaitsForItsOwnRelayout(succeeds: Bool) async throws {
+        let resource = MockBrowserLayoutResource(chapters: [
+            ScrollTestSupport.chapter("全文", (0..<60).map { "第\($0)段，捲動閱讀的內容。" }),
+        ])
+        let (engine, pages) = await ScrollTestSupport.engines(resource, settings: Self.renderSettings)
+        defer { pages.cancelPendingWork() }
+        await engine.start(initialChapter: 0, contentWidth: 200, viewportExtent: 500)
+        try #require(engine.isReady && !engine.chunks.isEmpty)
+
+        let controller = ReaderScrollViewController(
+            engine: engine, axis: .vertical, sideInsets: .init(left: 10, right: 10), verticalInset: 20,
+            backgroundColor: .white
+        )
+        controller.setInitialPosition(chapter: 0, charOffset: 0)
+        controller.loadViewIfNeeded()
+        if !succeeds {
+            resource.onChapterHTMLRead = { [unowned pages] _ in pages.cancelPendingWork(cause: .readerTeardown) }
+        }
+        let outcomes = AsyncStream<ReaderVisibleRefreshOutcome>.makeStream()
+        var reported: [ReaderVisibleRefreshOutcome] = []
+        controller.applyVisibleRefresh(.init(transactionID: 7, mode: .scroll,
+                                             position: CoreTextReadingPosition(spineIndex: 0, charOffset: 40))) {
+            reported.append($1)
+            outcomes.continuation.yield($1)
+        }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 500)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        controller.view.layoutIfNeeded()
+        #expect(engine.contentWidth == CGFloat(200), "the relayout has not begun")
+        #expect(reported.isEmpty)
+
+        for await _ in outcomes.stream { break }
+        #expect(reported == [succeeds ? .applied : .failed(.scrollLayoutUnavailable(0))])
+        #expect(engine.contentWidth == CGFloat(succeeds ? 280 : 200))
+        #expect(controller.lastAppliedRefreshTransactionID == (succeeds ? 7 : 0))
+    }
+
     @Test("scroll controller applies a visible refresh commit")
     @MainActor
     func scrollControllerAppliesVisibleRefreshCommit() async throws {
