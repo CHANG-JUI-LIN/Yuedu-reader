@@ -96,10 +96,6 @@ struct TTSNarrationParagraphTests {
         let chapter = try await narration(html: """
         <body><p>前段。</p><p><span style="float:left;font-size:3em">從</span>前有一座山。</p></body>
         """)
-        // YueduCoreText reports a float as a paragraph of its own (`paragraphRanges`), to
-        // selection and VoiceOver as well; the ranges alone do not tell it from a short title.
-        withKnownIssue {
-            #expect(segments(chapter.narration).map(\.text) == ["前段。", "從前有一座山。"])
-        }
+        #expect(segments(chapter.narration).map(\.text) == ["前段。", "從前有一座山。"])
     }
 }
