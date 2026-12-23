@@ -55,6 +55,43 @@ final class LibraryEqualColumnsTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(frames.values[1]).minY, 90 + DSSpacing.md, accuracy: 0.5)
     }
 
+    /// Hundreds of groups: the first layout makes one batch of cards and keeps the others' place,
+    /// so what is under the grid does not move as they come, in columns and in the list.
+    func testGroupCardsComeInBatchesAndKeepTheirPlace() async throws {
+        let groups = (0..<300).map { LibrarySourceGroups.Group(name: "分組\($0)", count: $0) }
+        for layout in [ExploreEntryLabel.Layout.grid(.two), .grid(.three), .list] {
+            let log = EqualColumns.MeasureLog()
+            let batched = GroupsPage(groups: groups, layout: layout, arrivesInBatches: true, log: log)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            defer { unmount(window) }
+            window.rootViewController = UIHostingController(rootView: batched)
+            window.isHidden = false
+            window.layoutIfNeeded()
+            let made = Set(log.counts.keys.map(\.card)).count
+            XCTAssertEqual(made, LibrarySourceGroupCards.firstBatch + 1, "\(layout)")
+            let height = try contentHeight(window)
+
+            let deadline = Date().addingTimeInterval(20)
+            while Set(log.counts.keys.map(\.card)).count < groups.count + 1, Date() < deadline {
+                await Task.yield()
+                window.layoutIfNeeded()
+            }
+            XCTAssertEqual(Set(log.counts.keys.map(\.card)).count, groups.count + 1, "\(layout)")
+            XCTAssertEqual(try contentHeight(window), height, accuracy: 0.5, "\(layout)")
+
+            let whole = mount(GroupsPage(groups: groups, layout: layout, arrivesInBatches: false, log: nil))
+            defer { unmount(whole) }
+            XCTAssertEqual(try contentHeight(whole), height, accuracy: 0.5, "\(layout)")
+        }
+    }
+
+    private func contentHeight(_ window: UIWindow) throws -> CGFloat {
+        func scrollView(in view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+        }
+        return try XCTUnwrap(scrollView(in: XCTUnwrap(window.rootViewController?.view))).contentSize.height
+    }
+
     /// The real cards, in every density: the rows follow the text size and the width, and
     /// stand where the lazy grid stands them.
     func testRowsFollowTextSizeAndWidth() throws {
@@ -146,6 +183,29 @@ private struct Page: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, DSSpacing.lg)
+        }
+    }
+}
+
+/// The groups' cards, as 資源庫's section lays them out at once.
+private struct GroupsPage: View {
+    let groups: [LibrarySourceGroups.Group]
+    let layout: ExploreEntryLabel.Layout
+    let arrivesInBatches: Bool
+    let log: EqualColumns.MeasureLog?
+
+    private var columns: Int {
+        if case .grid(let density) = layout { density.rawValue } else { 1 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                EqualColumns(count: columns, spacing: DSSpacing.md, measures: log) {
+                    LibrarySourceGroupCards(sourceCount: 300, groups: groups, layout: layout,
+                                            arrivesInBatches: arrivesInBatches)
+                }
+            }
         }
     }
 }

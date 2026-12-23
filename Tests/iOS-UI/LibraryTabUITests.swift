@@ -282,10 +282,11 @@ final class LibraryTabUITests: XCTestCase {
     /// Every group's card is in the accessibility tree once it is on screen, and RSS 訂閱 below
     /// them: VoiceOver reads that tree. On iOS 27.0 a lazy grid's later rows stayed out of it,
     /// depending on where the grid stood, so the page is walked with its card open and closed. With
-    /// it closed, a lazy grid on iOS 27.2 left out 分組15 and 分組16 (2026-12-23).
+    /// it closed, a lazy grid on iOS 27.2 left out 分組15 and 分組16 (2026-12-23). There are more
+    /// groups than the page makes at first, so those that come in later batches are walked too.
     @MainActor
     func testEveryGroupIsReachedAsThePageScrolls() throws {
-        let names = (0..<40).map { "分組\($0)" }
+        let names = (0..<120).map { "分組\($0)" }
         let directory = try sourceDirectory(names.map { (name: "\($0)的來源", group: $0) })
         defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -295,9 +296,13 @@ final class LibraryTabUITests: XCTestCase {
                                   "-explore.gridColumnCount", "2"]
                                  + (noticeClosed ? ["-library.tabNoticeDismissed", "YES"] : []))
             XCTAssertTrue(app.buttons["library.sources.all"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            if #available(iOS 27.0, *) {
+                // Laid out at once there: the last batch is in before the walk begins.
+                XCTAssertTrue(app.buttons["library.group.分組119"].firstMatch.waitForExistence(timeout: 10), page)
+            }
             var reached: Set<String> = []
             var order: [String] = []
-            for _ in 0..<40 {
+            for _ in 0..<80 {
                 let shown = try cardsOnScreen(app)
                 for card in shown where reached.insert(card.name).inserted { order.append(card.name) }
                 if reached.contains("library.rss") { break }

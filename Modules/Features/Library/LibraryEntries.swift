@@ -61,7 +61,8 @@ struct LibraryEntries<Content: View>: View {
                 content(layout)
             }
         case .list:
-            VStack(spacing: DSSpacing.md) {
+            // One column, not a `VStack`: it keeps the place of cards still to come.
+            EqualColumns(count: 1, spacing: DSSpacing.md) {
                 content(layout)
             }
         }
@@ -69,7 +70,9 @@ struct LibraryEntries<Content: View>: View {
 }
 
 /// The lazy grid's columns, laid out at once: equal widths, each row as tall as its tallest
-/// card, every card centred in its row as `LazyVGrid` centres them.
+/// card, every card centred in its row as `LazyVGrid` centres them. Its first card may say how
+/// many are still to come (`CardsToCome`): their rows are kept free, as tall as the tallest so
+/// far, so what is under the grid stays where it is as they arrive.
 struct EqualColumns: Layout {
     let count: Int
     let spacing: CGFloat
@@ -109,7 +112,10 @@ struct EqualColumns: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions().width
-        let heights = rows(subviews, column: columnWidth(width), cache: &cache).map(\.height)
+        var heights = rows(subviews, column: columnWidth(width), cache: &cache).map(\.height)
+        let cards = subviews.count + (subviews.first?[CardsToCome.self] ?? 0)
+        let rowsToCome = (cards + count - 1) / count - heights.count
+        if rowsToCome > 0 { heights += Array(repeating: heights.max() ?? 0, count: rowsToCome) }
         return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
     }
 
@@ -124,6 +130,11 @@ struct EqualColumns: Layout {
             y += row.height + spacing
         }
     }
+}
+
+/// How many cards will follow the ones a grid holds, set on its first card (`EqualColumns`).
+struct CardsToCome: LayoutValueKey {
+    static let defaultValue = 0
 }
 
 /// A section of 資源庫: its name, quiet, with the page that manages it beside it, then its cards.
@@ -161,10 +172,28 @@ struct LibrarySection<Accessory: View, Content: View>: View {
 /// A view of its own over comparable values, below the `@AppStorage` of `LibraryEntries`: any
 /// write to `UserDefaults` may run that body again, and unchanged values stop it here, before a
 /// reader's hundreds of cards.
+///
+/// In a grid laid out at once, the cards the first screen shows are made with the page and the
+/// rest a batch a frame after it: all of them together held the main thread for a second with 600
+/// groups (Crashlytics f851b056).
 struct LibrarySourceGroupCards: View {
     let sourceCount: Int
     let groups: [LibrarySourceGroups.Group]
     let layout: ExploreEntryLabel.Layout
+    /// False in a lazy grid, which makes only the cards near the screen itself.
+    let arrivesInBatches: Bool
+
+    /// More than an iPad's screen holds in four columns.
+    static let firstBatch = 60
+    static let batch = 24
+
+    /// How many groups have their card. It only grows: a page come back to, or sources published
+    /// again, keep the cards already made.
+    @State private var made = Self.firstBatch
+
+    private var cards: ArraySlice<LibrarySourceGroups.Group> {
+        arrivesInBatches ? groups.prefix(made) : groups[...]
+    }
 
     var body: some View {
         NavigationLink(value: ExploreNavigationRoute.sources(group: nil)) {
@@ -175,7 +204,15 @@ struct LibrarySourceGroupCards: View {
         .accessibilityLabel(localized("所有來源配置"))
         .accessibilityValue(String(format: localized("%d 個來源配置"), sourceCount))
         .accessibilityIdentifier("library.sources.all")
-        ForEach(groups) { group in
+        .task(id: groups.count) {
+            while arrivesInBatches, made < groups.count {
+                await DisplayFrame.next()
+                if Task.isCancelled { return }
+                made += Self.batch
+            }
+        }
+        .layoutValue(key: CardsToCome.self, value: groups.count - cards.count)
+        ForEach(cards) { group in
             NavigationLink(value: ExploreNavigationRoute.sources(group: group.name)) {
                 ExploreEntryLabel(title: group.name, artwork: .neutral("folder.fill"), layout: layout,
                                   corner: .count(group.count))
@@ -185,6 +222,30 @@ struct LibrarySourceGroupCards: View {
             .accessibilityValue(String(format: localized("%d 個來源配置"), group.count))
             .accessibilityIdentifier("library.group.\(group.name)")
         }
+    }
+}
+
+/// The display's next frame: work split over frames waits for it, so each part is drawn and the
+/// main thread answers touches before the next. `Task.yield()` promises neither.
+@MainActor
+private final class DisplayFrame: NSObject {
+    private let continuation: CheckedContinuation<Void, Never>
+
+    private init(_ continuation: CheckedContinuation<Void, Never>) {
+        self.continuation = continuation
+    }
+
+    static func next() async {
+        await withCheckedContinuation { continuation in
+            // The link holds its target until it is invalidated.
+            CADisplayLink(target: DisplayFrame(continuation), selector: #selector(fire))
+                .add(to: .main, forMode: .common)
+        }
+    }
+
+    @objc private func fire(_ link: CADisplayLink) {
+        link.invalidate()
+        continuation.resume()
     }
 }
 

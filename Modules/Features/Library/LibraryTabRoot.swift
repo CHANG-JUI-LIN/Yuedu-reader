@@ -229,9 +229,10 @@ struct LibraryTabRoot: View {
     /// (`LibraryScrollProfilingUITests`, 2026-11-09). `testSourcesByGroup` passes lazy on iOS
     /// 17.5, 18.6 and 26.5, `testEveryGroupIsReachedAsThePageScrolls` on 17.5.
     ///
-    /// Eager costs the first open: with 600 groups on the iOS 27.2 simulator the page's first
-    /// frame took ~1000 ms of the main thread, making every card, against ~345 lazy (Crashlytics
-    /// f851b056). Lazy was tried there again (2026-12-23) and `testSourcesByGroup` passes, but of
+    /// Eager, the cards come in batches (`LibrarySourceGroupCards`): made all together, 600 groups
+    /// held the main thread 830–1000 ms on the first open on the iOS 27.2 simulator (Crashlytics
+    /// f851b056), against ~340 for the first batch and 23–56 for each later one, the last card in
+    /// 1.4 s after the tap. Lazy was tried there again (2026-12-23) and `testSourcesByGroup` passes, but of
     /// 40 groups the eighth row was on screen and not in the tree, with the notice closed; a lazy
     /// stack of eager rows missed the same row. Lay out lazily everywhere once
     /// `testEveryGroupIsReachedAsThePageScrolls` passes lazy on iOS 27 too.
@@ -250,7 +251,8 @@ struct LibraryTabRoot: View {
                 .accessibilityLabel(localized("管理來源配置"))
                 .accessibilityIdentifier("library.sources")
             } content: { layout in
-                LibrarySourceGroupCards(sourceCount: exploreSources.count, groups: sourceGroups, layout: layout)
+                LibrarySourceGroupCards(sourceCount: exploreSources.count, groups: sourceGroups, layout: layout,
+                                        arrivesInBatches: Self.groupsLaidOutAtOnce)
             }
         }
     }
