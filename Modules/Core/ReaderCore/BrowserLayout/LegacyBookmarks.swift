@@ -117,15 +117,20 @@ enum LegacyBookmarks {
     /// The string the bookmark was saved in: the one with the bubbles the other way where its excerpt,
     /// long enough to tell, reads at its very place there, white space for white space, and not in
     /// `current`; else `current`. A merged highlight's excerpt, its newest selection, reads further on
-    /// inside it. Not that of one past the length limit: another setting moved it, or the other
-    /// string's breaks did, and there is room for either.
+    /// inside it, and a selection's past the white space it began with. Only so far for one past the
+    /// length limit: anywhere inside it, another setting moved it, or the other string's breaks did,
+    /// and there is room for either.
     private static func savedString(of bookmark: Bookmark, excerpt: NSString, current: Texts,
                                     otherBubbles: () -> Texts?) -> Texts {
         let saved = bookmark.position.charOffset
         guard saved >= 0, VisibleText.key(of: excerpt, length: evidence).count == evidence else { return current }
-        let isCut = bookmark.excerpt.count >= Bookmark.highlightExcerptLength
-        let room = min(isCut ? 0 : max(0, bookmark.length - excerpt.length), current.legacy.length - saved)
-        if room >= 0, (saved...saved + room).contains(where: { reads(excerpt, in: current.legacy, at: $0) }) { return current }
+        if saved < current.legacy.length {
+            var room = min(max(0, bookmark.length - excerpt.length), current.legacy.length - saved)
+            if bookmark.excerpt.count >= Bookmark.highlightExcerptLength {
+                room = VisibleText.invisibleRun(in: current.legacy, from: saved, backwards: false, limit: room)
+            }
+            if (saved...saved + room).contains(where: { reads(excerpt, in: current.legacy, at: $0) }) { return current }
+        }
         guard let other = otherBubbles(), reads(excerpt, in: other.legacy, at: saved) else { return current }
         return other
     }

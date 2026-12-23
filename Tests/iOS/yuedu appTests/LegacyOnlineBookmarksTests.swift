@@ -306,6 +306,23 @@ struct LegacyOnlineBookmarksTests {
         #expect(covered == String(narration.prefix(44)))
     }
 
+    /// One break before the text, and the line break before its paragraph selected with it: the string
+    /// without the bubbles has the excerpt, trimmed of that, at the highlight's place.
+    @Test("a long highlight begun at the line break before it, the bubbles still on, ends at its text")
+    func highlightFromALineBreakWithTheBubblesOn() throws {
+        let narration = (0..<9).map { "第\($0)里路上風吹過來。" }.joined() + "他停下來說：「到了。」她笑了，又說：「再走一段。」"
+        let chapter = try Self.synthetic(["清早他說：「走吧。」", narration, "天色暗了下來，誰也沒有再開口說話。"], .bubbles)
+        let string = chapter.legacy.text as NSString
+        let start = string.range(of: "第0里").location, end = NSMaxRange(string.range(of: "再走一段。」"))
+        let without = try #require(chapter.legacy.otherBubbles.first).text as NSString
+        try #require(start - without.range(of: "第0里").location == 1 && string.character(at: start - 1) == 0x0A)
+        let saved = Self.highlight(NSRange(location: start - 1, length: end - start + 1), in: string as String)
+        try #require(saved.excerpt.count == Bookmark.highlightExcerptLength)
+        let moved = try #require(Self.moved([saved], chapter)?.first)
+        let covered = (chapter.engine as NSString).substring(with: NSRange(location: moved.position.charOffset, length: moved.length))
+        #expect(covered == narration)
+    }
+
     /// The chapter's paragraphs were joined since: the bubbles' breaks fall where theirs were, and the
     /// excerpt reads in the string with the bubbles alone. It was not made in that one.
     @Test("a long highlight of paragraphs joined since starts at its text, the bubbles never on")
