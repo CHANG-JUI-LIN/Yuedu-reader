@@ -129,6 +129,8 @@ struct ReaderBehaviorSettings: Codable, Equatable, Sendable {
     var keepsScreenAwake: Bool?
     /// 自動接續閱讀.
     var autoResume: Bool?
+    /// 顯示狀態列.
+    var showsStatusBar: Bool?
 
     static let brightnessRange: ClosedRange<Double> = 0.05...1.0
 

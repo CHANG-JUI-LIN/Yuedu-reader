@@ -109,13 +109,15 @@ struct ReaderOverlayIntegrationTests {
         #expect(
             ReaderOverlayPresentationPolicy.hidesStatusBar(
                 showsReaderChrome: true,
-                isEditing: true
+                isEditing: true,
+                showsWhileReading: false
             )
         )
         #expect(
             ReaderOverlayPresentationPolicy.hidesStatusBar(
                 showsReaderChrome: false,
-                isEditing: true
+                isEditing: true,
+                showsWhileReading: false
             )
         )
     }
@@ -125,11 +127,46 @@ struct ReaderOverlayIntegrationTests {
         #expect(
             !ReaderOverlayPresentationPolicy.hidesStatusBar(
                 showsReaderChrome: true,
-                isEditing: false
+                isEditing: false,
+                showsWhileReading: false
             )
         )
         #expect(
             ReaderOverlayPresentationPolicy.hidesStatusBar(
+                showsReaderChrome: false,
+                isEditing: false,
+                showsWhileReading: false
+            )
+        )
+    }
+
+    /// 顯示狀態列 keeps the status bar up with the menu closed; the overlay editor still
+    /// hides it, and the home indicator still fades with the menu.
+    @Test("顯示狀態列 keeps the status bar up while reading")
+    func showsStatusBarWhileReading() {
+        #expect(
+            !ReaderOverlayPresentationPolicy.hidesStatusBar(
+                showsReaderChrome: false,
+                isEditing: false,
+                showsWhileReading: true
+            )
+        )
+        #expect(
+            !ReaderOverlayPresentationPolicy.hidesStatusBar(
+                showsReaderChrome: true,
+                isEditing: false,
+                showsWhileReading: true
+            )
+        )
+        #expect(
+            ReaderOverlayPresentationPolicy.hidesStatusBar(
+                showsReaderChrome: false,
+                isEditing: true,
+                showsWhileReading: true
+            )
+        )
+        #expect(
+            ReaderOverlayPresentationPolicy.hidesHomeIndicator(
                 showsReaderChrome: false,
                 isEditing: false
             )

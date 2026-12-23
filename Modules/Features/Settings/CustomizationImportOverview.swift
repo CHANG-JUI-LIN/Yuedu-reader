@@ -21,6 +21,7 @@ enum ReadingSetupPart: CaseIterable, Hashable {
     // these, and no 排版生效範圍 row speaks for them.
     case textConversion
     case bookSpacing
+    case statusBar
     case pagingGestures
     case brightness
     case autoResume
@@ -41,6 +42,7 @@ enum ReadingSetupPart: CaseIterable, Hashable {
         case .textDecoration: return "文字顏色與底線"
         case .textConversion: return "繁簡轉換"
         case .bookSpacing: return "套用書本間距"
+        case .statusBar: return "顯示狀態列"
         case .pagingGestures: return "翻頁與手勢"
         case .brightness: return "亮度"
         case .autoResume: return "自動接續閱讀"
@@ -61,7 +63,7 @@ enum ReadingSetupPart: CaseIterable, Hashable {
         case .dialogueBubble: return [.dialogueBubble]
         case .regexHighlights: return [.regexHighlight]
         case .textDecoration: return [.textColor, .textUnderline]
-        case .textConversion, .bookSpacing, .pagingGestures, .brightness, .autoResume: return []
+        case .textConversion, .bookSpacing, .statusBar, .pagingGestures, .brightness, .autoResume: return []
         }
     }
 
@@ -82,6 +84,7 @@ enum ReadingSetupPart: CaseIterable, Hashable {
         // The symbols 閱讀設定 gives these rows.
         case .textConversion: return "character.book.closed"
         case .bookSpacing: return "text.book.closed"
+        case .statusBar: return "menubar.rectangle"
         case .pagingGestures: return "hand.tap"
         case .brightness: return "sun.max"
         case .autoResume: return "book"
@@ -100,6 +103,7 @@ enum ReadingSetupPart: CaseIterable, Hashable {
         var parts: [ReadingSetupPart] = []
         if behavior.textConversion != nil { parts.append(.textConversion) }
         if behavior.usesBookSpacing != nil { parts.append(.bookSpacing) }
+        if behavior.showsStatusBar != nil { parts.append(.statusBar) }
         if behavior.spreadMode != nil || behavior.tapBothSidesNextPage != nil
             || behavior.swipeUpToExit != nil || behavior.pullDownToBookmark != nil
             || behavior.touchZonesLeftToRight != nil || behavior.touchZonesRightToLeft != nil {

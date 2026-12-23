@@ -47,11 +47,18 @@ extension View {
     /// stretched over its safe area, cover the window.
     /// The side safe areas are the reader's window's own; the reporter keeps `window` pointed at
     /// that window (`readerWindowProbe`), for the reader's other uses of it too.
+    /// `statusBarShownWhileReading` is 顯示狀態列: whether the page is read with the status bar
+    /// up (`ReaderWindowObstructions.forReading`).
     func reportsReaderWindowObstructions(
         in window: ReaderWindowReference,
+        statusBarShownWhileReading: Bool,
         _ action: @escaping (ReaderWindowObstructions) -> Void
     ) -> some View {
-        modifier(ReaderWindowObstructionsReporter(window: window, action: action))
+        modifier(ReaderWindowObstructionsReporter(
+            window: window,
+            statusBarShownWhileReading: statusBarShownWhileReading,
+            action: action
+        ))
     }
 }
 
@@ -79,9 +86,15 @@ struct ReaderWindowObstructions: Equatable {
     }
 
     /// One report on its way to the page: `measured` as the page is laid out, and the report to
-    /// keep as the one taken while reading. A report taken with the status bar hidden is the
-    /// reading one; any other — status bar shown, or not known for that measurement (`nil`) —
-    /// is laid out as the last reading one (`laidOutForReading(whileReading:)`).
+    /// keep as the one taken while reading. A report taken with the status bar as it stands
+    /// while reading — hidden, or shown under 顯示狀態列 (`statusBarShownWhileReading`) — is the
+    /// reading one; any other — the status bar the other way, or not known for that measurement
+    /// (`nil`) — is laid out as the last reading one
+    /// (`laidOutForReading(whileReading:statusBarShownWhileReading:)`).
+    ///
+    /// Under 顯示狀態列 the status bar stays up with the menu closed, so the page is laid out
+    /// around it: the folded Duo's 84×174pt housing, the open Duo's 84pt side. The menu then
+    /// moves nothing, and a report with the status bar hidden is one taken before it came up.
     ///
     /// The reader hides the status bar while reading and shows it with its menu. A folded
     /// iPhone Duo stands its status bar down the right side, under the camera, and reports the
@@ -103,9 +116,10 @@ struct ReaderWindowObstructions: Equatable {
     static func forReading(
         _ measured: ReaderWindowObstructions,
         statusBarHidden: Bool?,
+        statusBarShownWhileReading: Bool = false,
         whileReading: ReaderWindowObstructions?
     ) -> (laidOut: ReaderWindowObstructions, whileReading: ReaderWindowObstructions?) {
-        if statusBarHidden == true {
+        if let statusBarHidden, statusBarHidden != statusBarShownWhileReading {
             if measured.occlusions.isEmpty, let whileReading, whileReading.hasCornerHousing,
                measured.withOcclusions(whileReading: whileReading).occlusions == whileReading.occlusions {
                 // Fallback, disclosed: a report with no occlusions at all, for the window and
@@ -123,23 +137,38 @@ struct ReaderWindowObstructions: Equatable {
             }
             return (measured, measured)
         }
-        return (measured.laidOutForReading(whileReading: whileReading), whileReading)
+        return (
+            measured.laidOutForReading(
+                whileReading: whileReading,
+                statusBarShownWhileReading: statusBarShownWhileReading
+            ),
+            whileReading
+        )
     }
 
-    /// A report taken with the status bar up, laid out as `whileReading` was: its side safe
-    /// areas and occlusions in place of these, when both were measured for the same window.
+    /// A report taken with the status bar the other way than while reading — up with the menu,
+    /// or, under 顯示狀態列 (`statusBarShownWhileReading`), hidden — laid out as `whileReading`
+    /// was: its side safe areas and occlusions in place of these, when both were measured for
+    /// the same window.
     ///
     /// The status bar only adds to what the window keeps clear: the side it stands down, the
-    /// housing it stands under. So the same window is the same size and keeps at least as much
-    /// clear on each side as it did while reading. Less on a side is another window of that
-    /// size — the device turned half way round, its housing on the other side — and these
-    /// stand as measured.
-    func laidOutForReading(whileReading: ReaderWindowObstructions?) -> ReaderWindowObstructions {
+    /// housing it stands under. So the same window is the same size and, with the status bar
+    /// up, keeps at least as much clear on each side as with it hidden. A side that breaks this
+    /// is another window of that size — the device turned half way round, its housing on the
+    /// other side — and these stand as measured.
+    func laidOutForReading(
+        whileReading: ReaderWindowObstructions?,
+        statusBarShownWhileReading: Bool = false
+    ) -> ReaderWindowObstructions {
         guard let whileReading,
               whileReading.windowWidth == windowWidth,
-              whileReading.windowHeight == windowHeight,
-              sideSafeArea.left >= whileReading.sideSafeArea.left,
-              sideSafeArea.right >= whileReading.sideSafeArea.right
+              whileReading.windowHeight == windowHeight
+        else { return self }
+        let (shown, hidden) = statusBarShownWhileReading
+            ? (whileReading, self)
+            : (self, whileReading)
+        guard shown.sideSafeArea.left >= hidden.sideSafeArea.left,
+              shown.sideSafeArea.right >= hidden.sideSafeArea.right
         else { return self }
         var laidOut = self
         laidOut.sideSafeArea = whileReading.sideSafeArea
@@ -227,7 +256,7 @@ struct ReaderWindowObstructions: Equatable {
     /// A housing sits in a corner: flush with this side, flush with the top or the bottom, and
     /// exactly as wide as the inset, which is there for it — the folded iPhone Duo's is 84pt
     /// beside an 84pt inset, held upright or on its side, status bar shown or hidden (shown, it
-    /// also runs twice as far down: `laidOutForReading(whileReading:)`).
+    /// also runs twice as far down: `laidOutForReading`).
     ///
     /// An iPhone reports a 54pt band along the Dynamic Island's whole edge: across the top in
     /// portrait, where the sides have no inset, and down one side in landscape, narrower than
@@ -248,23 +277,43 @@ struct ReaderWindowObstructions: Equatable {
 
 private struct ReaderWindowObstructionsReporter: ViewModifier {
     let window: ReaderWindowReference
+    let statusBarShownWhileReading: Bool
     let action: (ReaderWindowObstructions) -> Void
-    @State private var held = HeldObstructions()
+    @State private var held: HeldObstructions
+
+    init(
+        window: ReaderWindowReference,
+        statusBarShownWhileReading: Bool,
+        action: @escaping (ReaderWindowObstructions) -> Void
+    ) {
+        self.window = window
+        self.statusBarShownWhileReading = statusBarShownWhileReading
+        self.action = action
+        // The first value only: SwiftUI keeps the first `held`, and later values reach it
+        // through `onChange` in `body`.
+        _held = State(initialValue: HeldObstructions(
+            statusBarShownWhileReading: statusBarShownWhileReading
+        ))
+    }
 
     /// What SwiftUI last reported, kept while the reader's window is not known yet.
     @MainActor
     private final class HeldObstructions {
+        /// 顯示狀態列 as the reports go out: read by the deferred reports too, which run
+        /// after the update that captured the modifier.
+        var statusBarShownWhileReading: Bool
         var latest: ReaderWindowObstructions?
         var awaitsWindow = false
         /// The window's side safe areas as the last report went out with them.
         var lastReportedSides: ReaderSideInsets?
         /// Whether the status bar was hidden as `latest` was measured, where that is known.
         var latestStatusBarHidden: Bool?
-        /// The last report taken with the status bar hidden — what the page is laid out around —
-        /// for each window size it was taken at. The size alone: the status bar adds to the side
-        /// safe area it stands down (an open iPhone Duo's right side, 0pt reading, 84pt with the
-        /// status bar), so a report taken with it up would never find the reading one under its
-        /// own sides. Whether the two are the same window is `laidOutForReading`'s to decide.
+        /// The last report taken while reading (`ReaderWindowObstructions.forReading`) — what the
+        /// page is laid out around — for each window size it was taken at. The size alone: the
+        /// status bar adds to the side safe area it stands down (an open iPhone Duo's right side,
+        /// 0pt reading, 84pt with the status bar), so a report taken with it up would never find
+        /// the reading one under its own sides. Whether the two are the same window is
+        /// `laidOutForReading`'s to decide.
         ///
         /// One for each, not the last one alone. Going to the background, the system lays the
         /// scene out at other sizes for its snapshots: a folded iPhone Duo's 466×678pt reader was
@@ -274,6 +323,10 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
         /// 84pt right inset, until the housing was reported again. A device has a handful of
         /// such windows.
         var whileReading: [WindowKey: ReaderWindowObstructions] = [:]
+
+        init(statusBarShownWhileReading: Bool) {
+            self.statusBarShownWhileReading = statusBarShownWhileReading
+        }
     }
 
     /// The window size a reading report was taken at.
@@ -290,6 +343,14 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .readerWindowProbe(window)
+            // 顯示狀態列 switched with the menu open changes no measurement — the status bar
+            // is up before and after — so the last report goes out again under the new rule.
+            // The reports kept as reading ones were taken the other way, and are let go.
+            .onChange(of: statusBarShownWhileReading) { _, shows in
+                held.statusBarShownWhileReading = shows
+                held.whileReading.removeAll()
+                if let latest = held.latest { report(latest) }
+            }
             // An overlay, not a background: a platform view in `.background` reorders
             // VoiceOver (`readerWindowProbe`).
             .overlay {
@@ -433,6 +494,7 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
         let step = ReaderWindowObstructions.forReading(
             measured,
             statusBarHidden: statusBarHidden,
+            statusBarShownWhileReading: held.statusBarShownWhileReading,
             whileReading: held.whileReading[WindowKey(measured)]
         )
         if let reading = step.whileReading {
@@ -446,6 +508,7 @@ private struct ReaderWindowObstructionsReporter: ViewModifier {
                 + "sides=\(measured.sideSafeArea.left)/\(measured.sideSafeArea.right) "
                 + "laidOutSides=\(step.laidOut.sideSafeArea.left)/\(step.laidOut.sideSafeArea.right) "
                 + "statusBarHidden=\(statusBarHidden.map(String.init) ?? "unknown") "
+                + "shownWhileReading=\(held.statusBarShownWhileReading) "
                 + "measured=\(measured.occlusions) laidOut=\(step.laidOut.occlusions) "
                 + "reading=\(step.whileReading.map { "\($0.occlusions)" } ?? "none")"
         )

@@ -1015,6 +1015,13 @@ class GlobalSettings {
     var readerAutoResume: Bool {
         didSet { UserDefaults.standard.set(readerAutoResume, forKey: "yd_reader_auto_resume") }
     }
+    /// 顯示狀態列: the system status bar stays up while reading instead of leaving with
+    /// the reading menu. Defaults OFF. Both readers read it in `body`
+    /// (`ReaderOverlayPresentationPolicy.hidesStatusBar`), so a change takes effect on the
+    /// page already open.
+    var readerShowsStatusBar: Bool {
+        didSet { UserDefaults.standard.set(readerShowsStatusBar, forKey: "yd_reader_shows_status_bar") }
+    }
     /// Paged mode only: pulling down shows a bookmark pill and releasing past the
     /// commit point bookmarks this page — or removes the bookmark, when the page
     /// already has one. Defaults ON; scroll mode never installs the gesture, where
@@ -2462,6 +2469,7 @@ class GlobalSettings {
         readerPullDownToBookmark =
             (UserDefaults.standard.object(forKey: "yd_reader_pull_down_bookmark") as? Bool) ?? true
         readerAutoResume = UserDefaults.standard.bool(forKey: "yd_reader_auto_resume")
+        readerShowsStatusBar = UserDefaults.standard.bool(forKey: "yd_reader_shows_status_bar")
         readerFollowSystemTheme = Self.startingReaderFollowsDevice(
             stored: UserDefaults.standard.object(forKey: "yd_reader_follow_system_theme") as? Bool,
             hasPickedBackground: ReaderTheme.hasPersistedChoice

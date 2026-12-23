@@ -169,6 +169,7 @@ struct ReaderSettingsExportTests {
         behavior.brightness = 0.4
         behavior.keepsScreenAwake = true
         behavior.autoResume = true
+        behavior.showsStatusBar = true
         return behavior
     }
 
@@ -232,6 +233,7 @@ struct ReaderSettingsExportTests {
         #expect(plan.fonts.first?.fileExtension == "otf")
         #expect(ReadingSetupPart.parts(in: plan).contains(.pagingGestures))
         #expect(ReadingSetupPart.parts(in: plan).contains(.brightness))
+        #expect(ReadingSetupPart.parts(in: plan).contains(.statusBar))
         #expect(ReadingSetupPart.parts(in: plan).contains(.background))
     }
 

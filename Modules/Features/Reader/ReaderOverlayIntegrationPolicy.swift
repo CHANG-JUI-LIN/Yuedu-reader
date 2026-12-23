@@ -34,22 +34,24 @@ enum ReaderOverlayPresentationPolicy {
         )
     }
 
+    /// The status bar leaves with the reading menu, unless 顯示狀態列
+    /// (`showsWhileReading`) keeps it up for the page. The overlay editor hides it
+    /// either way: it draws the bars where the status bar would stand.
     static func hidesStatusBar(
         showsReaderChrome: Bool,
-        isEditing: Bool
+        isEditing: Bool,
+        showsWhileReading: Bool
     ) -> Bool {
-        isEditing || !showsReaderChrome
+        isEditing || !(showsReaderChrome || showsWhileReading)
     }
 
-    /// The home indicator follows the status bar: both are system chrome that has
-    /// to clear out of the immersive reading page and come back together with the
-    /// reader's own bars. It gets its own entry point (rather than the call site
-    /// reusing `hidesStatusBar`) so the two can diverge later without the reader
-    /// reading a status-bar rule to decide a home-indicator question.
+    /// The home indicator clears out of the immersive reading page and comes back
+    /// with the reader's own bars. 顯示狀態列 is about the status bar alone, so this
+    /// is its own rule rather than `hidesStatusBar`'s.
     static func hidesHomeIndicator(
         showsReaderChrome: Bool,
         isEditing: Bool
     ) -> Bool {
-        hidesStatusBar(showsReaderChrome: showsReaderChrome, isEditing: isEditing)
+        isEditing || !showsReaderChrome
     }
 }

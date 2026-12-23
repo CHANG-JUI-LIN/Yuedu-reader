@@ -21,6 +21,7 @@ extension GlobalSettings {
         value.brightness = readerBrightness
         value.keepsScreenAwake = readerKeepsScreenAwake
         value.autoResume = readerAutoResume
+        value.showsStatusBar = readerShowsStatusBar
         return value
     }
 
@@ -49,5 +50,6 @@ extension GlobalSettings {
         assign(\.readerBrightness, behavior.brightness)
         assign(\.readerKeepsScreenAwake, behavior.keepsScreenAwake)
         assign(\.readerAutoResume, behavior.autoResume)
+        assign(\.readerShowsStatusBar, behavior.showsStatusBar)
     }
 }

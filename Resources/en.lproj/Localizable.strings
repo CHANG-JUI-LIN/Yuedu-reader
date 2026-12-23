@@ -352,6 +352,7 @@
 "閱讀時螢幕常亮" = "Keep Screen On While Reading";
 "只防止自動鎖定，會比較耗電；按下電源鍵仍可鎖定螢幕。" = "This only prevents auto-lock and uses more battery. You can still lock the screen with the side or top button.";
 "自動接續閱讀" = "Resume Reading on Launch";
+"顯示狀態列" = "Show Status Bar";
 "離開 App 時如果正在閱讀，下次打開會直接回到那本書。" = "If you leave the app while reading, it reopens that book the next time you open it.";
 "朗讀失敗：%@" = "Couldn't read aloud: %@";
 "第 %d 段語音無法下載：%@" = "Couldn't download audio segment %d: %@";

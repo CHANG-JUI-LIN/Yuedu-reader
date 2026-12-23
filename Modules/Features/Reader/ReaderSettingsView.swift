@@ -703,6 +703,10 @@ struct ReaderSettingsView: View {
                 }
             }
 
+            Toggle(isOn: $settings.readerShowsStatusBar) {
+                SettingsRowLabel(localized("顯示狀態列"), systemImage: "menubar.rectangle")
+            }
+
             Button(role: .destructive) {
                 showingOverlayResetConfirmation = true
             } label: {

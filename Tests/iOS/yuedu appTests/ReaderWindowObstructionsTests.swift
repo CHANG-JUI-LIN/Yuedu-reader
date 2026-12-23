@@ -210,6 +210,102 @@ struct ReaderWindowObstructionsTests {
         #expect(whileReading == Self.openDuoLandscape)
     }
 
+    /// 顯示狀態列 keeps the status bar up while reading, so the page is laid out around it, and
+    /// the menu moves nothing: every report after the first has the status bar shown.
+    @Test func statusBarShownWhileReadingLaysThePageOutAroundIt() {
+        let reports: [(ReaderWindowObstructions, Bool?)] = [
+            (Self.foldedDuo, true),               // before the status bar came up
+            (Self.foldedDuoWithStatusBar, false), // reading
+            (Self.foldedDuoWithStatusBar, false), // menu
+            (Self.foldedDuoWithStatusBar, nil),   // handed on by the deferred path
+            (Self.foldedDuoWithStatusBar, false),
+        ]
+        var whileReading: ReaderWindowObstructions?
+        var laidOut: [ReaderWindowObstructions] = []
+        for (measured, statusBarHidden) in reports {
+            let step = ReaderWindowObstructions.forReading(
+                measured,
+                statusBarHidden: statusBarHidden,
+                statusBarShownWhileReading: true,
+                whileReading: whileReading
+            )
+            whileReading = step.whileReading
+            laidOut.append(step.laidOut)
+        }
+        #expect(laidOut[0] == Self.foldedDuo)
+        #expect(laidOut.dropFirst().allSatisfy { $0 == Self.foldedDuoWithStatusBar })
+        #expect(whileReading == Self.foldedDuoWithStatusBar)
+    }
+
+    /// 顯示狀態列 turned on while a reading report from before is kept: the status bar's report
+    /// is now the reading one, not one to lay out as the page was without it — that put the
+    /// text under the status bar.
+    @Test func turningOnStatusBarWhileReadingLaysOutTheShownReport() {
+        let step = ReaderWindowObstructions.forReading(
+            Self.foldedDuoWithStatusBar,
+            statusBarHidden: false,
+            statusBarShownWhileReading: true,
+            whileReading: Self.foldedDuo
+        )
+        #expect(step.laidOut == Self.foldedDuoWithStatusBar)
+        #expect(step.whileReading == Self.foldedDuoWithStatusBar)
+        #expect(step.laidOut.bodyInsets(top: 64, bottom: 20).top == 174)
+    }
+
+    /// Under 顯示狀態列, a report with the status bar hidden is laid out as the reading one, the
+    /// same way a menu report is without it.
+    @Test func hiddenReportUnderStatusBarShownWhileReadingKeepsTheReadingLayout() {
+        let step = ReaderWindowObstructions.forReading(
+            Self.foldedDuo,
+            statusBarHidden: true,
+            statusBarShownWhileReading: true,
+            whileReading: Self.foldedDuoWithStatusBar
+        )
+        #expect(step.laidOut == Self.foldedDuoWithStatusBar)
+        #expect(step.whileReading == Self.foldedDuoWithStatusBar)
+    }
+
+    /// An open iPhone Duo on its side under 顯示狀態列: the reading report has the status bar's
+    /// 84pt side and its corner, and one taken with the status bar hidden — the full-screen
+    /// picture viewer hides it — keeps less clear on that side. It is the same window, laid out
+    /// as the reading one, so the page behind the viewer stays still.
+    @Test func openDuoStatusBarShownWhileReadingKeepsThePageStill() {
+        let reports: [(ReaderWindowObstructions, Bool?)] = [
+            (Self.openDuoLandscapeWithStatusBar, false), // reading
+            (Self.openDuoLandscape, true),               // status bar hidden over the page
+            (Self.openDuoLandscapeWithStatusBar, false),
+            (Self.openDuoLandscape, nil),                // handed on by the deferred path
+        ]
+        var whileReading: ReaderWindowObstructions?
+        var laidOut: [ReaderWindowObstructions] = []
+        for (measured, statusBarHidden) in reports {
+            let step = ReaderWindowObstructions.forReading(
+                measured,
+                statusBarHidden: statusBarHidden,
+                statusBarShownWhileReading: true,
+                whileReading: whileReading
+            )
+            whileReading = step.whileReading
+            laidOut.append(step.laidOut)
+        }
+        #expect(laidOut.allSatisfy { $0 == Self.openDuoLandscapeWithStatusBar })
+        #expect(whileReading == Self.openDuoLandscapeWithStatusBar)
+    }
+
+    /// Under 顯示狀態列 a hidden-status-bar report that keeps more clear on a side than the
+    /// reading one is another window of the same size, and stands as measured.
+    @Test func hiddenReportWithMoreOnASideIsAnotherWindowUnderStatusBarShownWhileReading() {
+        var turned = Self.openDuoLandscape
+        turned.sideSafeArea = ReaderSideInsets(left: 84, right: 0)
+        let step = ReaderWindowObstructions.forReading(
+            turned,
+            statusBarHidden: true,
+            statusBarShownWhileReading: true,
+            whileReading: Self.openDuoLandscapeWithStatusBar
+        )
+        #expect(step.laidOut == turned)
+    }
+
     /// The status bar only adds to what the window keeps clear. A status-bar report that keeps
     /// less clear on a side than the reading one did is another window of the same size — the
     /// device turned half way round — and stands as measured.
@@ -420,7 +516,7 @@ private final class ObstructionsHost {
         readerWindow = reference
         var sink: ((ReaderWindowObstructions) -> Void)?
         controller = UIHostingController(rootView: AnyView(
-            Color.clear.reportsReaderWindowObstructions(in: reference) { sink?($0) }
+            Color.clear.reportsReaderWindowObstructions(in: reference, statusBarShownWhileReading: false) { sink?($0) }
         ))
         controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: containerRightInset)
         sink = { [weak self] in self?.record($0) }
