@@ -29,6 +29,11 @@ struct LegacyText: Equatable, Sendable {
     /// How many times the walk and the engine's text disagreed on a visible character; each
     /// is a place an offset past it may be off.
     let divergences: Int
+    /// The string with 對話氣泡's breaks the other way: without them where this one has them, with them
+    /// where it has none. A place saved before the bubbles were turned on or off, or the text vertical
+    /// or horizontal, counts that one. Empty where the chapter reads the same either way; an array,
+    /// which a structure can hold of itself.
+    private(set) var otherBubbles: [LegacyText] = []
 
     enum Failure: Error, Equatable {
         /// The engine's text is not the chapter the HTML holds: they disagree almost throughout,
@@ -309,16 +314,25 @@ extension LegacyText {
 extension LegacyText {
     // MARK: - 對話氣泡
 
-    /// With 對話氣泡 on in horizontal text, the line break `ReaderDialogueBubbleMarker` put before
-    /// every utterance of a paragraph but its first, into the legacy string from `bodyStart`.
+    /// The legacy string under `settings`, with the one 對話氣泡 the other way gives
+    /// (`otherBubbles`). `string` makes it, with the bubbles' breaks or without: the legacy builders
+    /// put them in with 對話氣泡 on, in horizontal text.
+    static func rebuilt(settings: ReaderRenderSettings, string: (_ breaksDialogue: Bool) -> LegacyText) -> LegacyText {
+        let breaksDialogue = settings.dialogueBubbleStyle.isEnabled && settings.writingMode == .horizontal
+        var rebuilt = string(breaksDialogue)
+        let other = string(!breaksDialogue)
+        if other.text != rebuilt.text { rebuilt.otherBubbles = [other] }
+        return rebuilt
+    }
+
+    /// The line break `ReaderDialogueBubbleMarker` put before every utterance of a paragraph but its
+    /// first, into the legacy string from `bodyStart`.
     /// `curlsQuotes`: planned over the text with its quotes curled, as the text of the legacy
     /// renderer of an online chapter or a Markdown section had them (`NodeAttributedStringRenderer`);
     /// the TXT builder planned over its text as written, where a straight quote opens nothing.
-    static func insertDialogueBubbleBreaks(into cells: inout [Cell], from bodyStart: Int, settings: ReaderRenderSettings,
+    static func insertDialogueBubbleBreaks(into cells: inout [Cell], from bodyStart: Int, style: ReaderDialogueBubbleStyle,
                                            curlsQuotes: Bool) {
-        guard settings.dialogueBubbleStyle.isEnabled, settings.writingMode == .horizontal else { return }
-        for location in dialogueBubbleBreaks(in: cells, from: bodyStart, style: settings.dialogueBubbleStyle,
-                                             curlsQuotes: curlsQuotes).reversed() {
+        for location in dialogueBubbleBreaks(in: cells, from: bodyStart, style: style, curlsQuotes: curlsQuotes).reversed() {
             cells.insert(Cell(unit: 0x0A, engine: nil), at: location)
         }
     }

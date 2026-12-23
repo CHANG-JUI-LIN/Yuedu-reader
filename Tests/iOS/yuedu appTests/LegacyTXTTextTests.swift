@@ -153,6 +153,13 @@ struct LegacyTXTTextTests {
         let text = try #require(engine.testLayout(for: golden.chapter)).sourceText
         let rebuilt = try #require(try adapter.legacyText(forChapter: golden.chapter, engineText: text))
         #expect(rebuilt.text == golden.expected)
+        // With 對話氣泡 the other way, the string that setting gives.
+        let others: [Variant: Variant] = [.plain: .bubbles, .bubbles: .plain, .design: .designBubbles, .designBubbles: .design]
+        if let other = Self.goldens.first(where: {
+            $0.document == golden.document && $0.chapter == golden.chapter && $0.variant == others[golden.variant]
+        }) {
+            #expect((rebuilt.otherBubbles.first?.text ?? rebuilt.text) == other.expected)
+        }
         #expect(rebuilt.divergences == 0)
         Online.expectMapsOnto(rebuilt, engineText: text)
         let known = try await TXTEngineChapterText.chapter(golden.chapter, of: chapters, settings: settings, rules: Self.rules)

@@ -148,6 +148,11 @@ struct LegacyMarkdownTextTests {
         let text = try #require(engine.testLayout(for: 0)).sourceText
         let rebuilt = try #require(try adapter.legacyText(forChapter: 0, engineText: text))
         #expect(rebuilt.text == golden.expected)
+        // With 對話氣泡 the other way, the string that setting gives.
+        let other: Variant? = golden.variant == .plain ? .bubbles : golden.variant == .bubbles ? .plain : nil
+        if let other = Self.goldens.first(where: { $0.document == golden.document && $0.variant == other }) {
+            #expect((rebuilt.otherBubbles.first?.text ?? rebuilt.text) == other.expected)
+        }
         #expect(rebuilt.divergences == 0)
         Online.expectMapsOnto(rebuilt, engineText: text)
     }

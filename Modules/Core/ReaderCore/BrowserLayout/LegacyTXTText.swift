@@ -26,12 +26,16 @@ enum LegacyTXTText {
         let engine = Array(engineText.utf16)
         var aligned = LegacyText.Alignment(engine: engine, units: units)
         try aligned.run()
-        var cells = aligned.cells
-        // The builder planned the bubbles over its whole string, the title's lines included
-        // unless they were a design's, which no bubble splits (`ReaderDialogueBubbleMarker`).
-        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: titleIsDesigned ? aligned.bodyStart : 0,
-                                              settings: settings, curlsQuotes: false)
-        return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
+        return LegacyText.rebuilt(settings: settings) { breaksDialogue in
+            var cells = aligned.cells
+            // The builder planned the bubbles over its whole string, the title's lines included
+            // unless they were a design's, which no bubble splits (`ReaderDialogueBubbleMarker`).
+            if breaksDialogue {
+                LegacyText.insertDialogueBubbleBreaks(into: &cells, from: titleIsDesigned ? aligned.bodyStart : 0,
+                                                      style: settings.dialogueBubbleStyle, curlsQuotes: false)
+            }
+            return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
+        }
     }
 
     /// The string of chapter `index` of `chapters` as a TXT re-split read the places it moved in

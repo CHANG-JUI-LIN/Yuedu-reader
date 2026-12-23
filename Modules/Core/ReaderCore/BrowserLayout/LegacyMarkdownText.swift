@@ -33,10 +33,16 @@ enum LegacyMarkdownText {
         try aligned.run()
         // The renderer curled the quotes of its whole string (`CJKTypographyProcessor.apply`),
         // after the walk's text lined up with the engine's straight ones: one for one.
-        var cells = curled(aligned.cells)
-        // The renderer planned the bubbles over the whole string, the title's line included.
-        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: 0, settings: settings, curlsQuotes: true)
-        return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
+        let curled = curled(aligned.cells)
+        return LegacyText.rebuilt(settings: settings) { breaksDialogue in
+            var cells = curled
+            // The renderer planned the bubbles over the whole string, the title's line included.
+            if breaksDialogue {
+                LegacyText.insertDialogueBubbleBreaks(into: &cells, from: 0, style: settings.dialogueBubbleStyle,
+                                                      curlsQuotes: true)
+            }
+            return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
+        }
     }
 
     private static func curled(_ cells: [LegacyText.Cell]) -> [LegacyText.Cell] {

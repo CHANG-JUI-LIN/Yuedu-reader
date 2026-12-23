@@ -213,6 +213,11 @@ struct LegacyOnlineTextTests {
         // The legacy builder curled straight quotes and wrote U+2028 for a `<br>` and a space for
         // a no-break one; the engine keeps them as the source has them. Same length either way.
         #expect(Self.spelledAlike(rebuilt.text) == Self.spelledAlike(golden.expected))
+        // With 對話氣泡 the other way, the string that setting gives (its rules read the lines it breaks).
+        let other: Variant? = golden.variant == .plain ? .bubbles : golden.variant == .bubbles ? .plain : nil
+        if let other = Self.goldens.first(where: { $0.chapter == golden.chapter && $0.rules == golden.rules && $0.variant == other }) {
+            #expect(Self.spelledAlike(rebuilt.otherBubbles.first?.text ?? rebuilt.text) == Self.spelledAlike(other.expected))
+        }
         #expect(rebuilt.divergences == 0)
         Self.expectMapsOnto(rebuilt, engineText: chapter.text)
     }

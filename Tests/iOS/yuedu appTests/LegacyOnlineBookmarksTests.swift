@@ -34,12 +34,13 @@ struct LegacyOnlineBookmarksTests {
     }
 
     /// A highlight over `range`, its excerpt the selection from `excerptFrom` (a merged
-    /// highlight's newest selection) or the whole range.
+    /// highlight's newest selection) or the whole range; saved `goneBefore` characters further on, which
+    /// the string held before it then.
     static func highlight(_ range: NSRange, in legacy: String, excerptFrom: Int? = nil,
-                          translationOffset: Int? = nil) -> Bookmark {
+                          translationOffset: Int? = nil, goneBefore: Int = 0) -> Bookmark {
         let cut = excerptFrom.map { NSRange(location: $0, length: NSMaxRange(range) - $0) } ?? range
         let excerpt = (legacy as NSString).substring(with: cut).trimmingCharacters(in: .whitespacesAndNewlines)
-        var position = CoreTextReadingPosition(spineIndex: spine, charOffset: range.location)
+        var position = CoreTextReadingPosition(spineIndex: spine, charOffset: range.location + goneBefore)
         position.translationOffset = translationOffset
         return Bookmark(chapterIndex: spine, chapterTitle: Text.title, position: position, length: range.length,
                         kind: .highlight, note: "筆記", excerpt: String(excerpt.prefix(Bookmark.highlightExcerptLength)),
@@ -204,6 +205,150 @@ struct LegacyOnlineBookmarksTests {
             #expect(Self.visible(covered) == Self.visible(thenString.substring(with: range)), "\(line.debugDescription)")
         }
         #expect(checked >= 3)
+    }
+
+    // MARK: - 對話氣泡 turned on or off since
+
+    /// The bubbles' breaks inside a highlight count in its saved length: on to the chapter's end, it
+    /// ended past the string without them, and was left as one whose text the chapter lost.
+    @Test("a highlight made with 對話氣泡 the other way covers the same text, to its end", arguments: [
+        (Text.Variant.bubbles, Text.Variant.plain), (.plain, .bubbles),
+    ], ["plain-basic", "dialogue-heavy", "html-review-dialogue", "pic-end"])
+    func highlightAcrossBubbles(_ settings: (made: Text.Variant, now: Text.Variant), name: String) async throws {
+        let chapter = try await chapter(name, settings.now)
+        // Not every chapter's string without the bubbles was kept of the legacy builder's: the rebuilt one then.
+        let then: String
+        if let golden = Text.goldens.first(where: { $0.chapter == name && $0.variant == settings.made }) {
+            then = golden.expected
+        } else {
+            then = try await self.chapter(name, settings.made).legacy.text
+        }
+        let thenString = then as NSString
+        let starts = Self.lineStarts(thenString).dropFirst(2)
+        let ends = Self.lineStarts(thenString).dropFirst(2).map { Self.lineEnd(from: $0, in: thenString) }
+        var checked = 0, toTheEnd = 0
+        for start in starts {
+            for end in ends where end - start > 1 {
+                let range = NSRange(location: start, length: end - start)
+                let highlight = Self.highlight(range, in: then)
+                guard Self.saysWhichBubbles(highlight, now: chapter.legacy.text) else { continue }
+                checked += 1
+                if end == ends.last { toTheEnd += 1 }
+                guard let moved = Self.moved([highlight], chapter)?.first else {
+                    Issue.record("left as saved: \(range) \(highlight.excerpt.debugDescription)")
+                    continue
+                }
+                #expect(moved.offsetSpace == OffsetSpace.browserText)
+                let covered = (chapter.engine as NSString).substring(with: NSRange(location: moved.position.charOffset,
+                                                                                    length: moved.length))
+                #expect(Self.visible(covered) == Self.visible(thenString.substring(with: range)), "\(range)")
+            }
+        }
+        #expect(checked > 0 && toTheEnd > 0)
+    }
+
+    /// Whether the excerpt says which way the bubbles were: long enough to tell, and not reading in
+    /// `now`, the string with them the other way, at the place as it was saved.
+    static func saysWhichBubbles(_ highlight: Bookmark, now: String) -> Bool {
+        guard visible(highlight.excerpt).utf16.count >= 8 else { return false }
+        let excerpt = Text.spelledAlike(highlight.excerpt), text = Text.spelledAlike(now) as NSString
+        let place = NSRange(location: highlight.position.charOffset, length: (excerpt as NSString).length)
+        return NSMaxRange(place) > text.length || text.substring(with: place) != excerpt
+    }
+
+    static func synthetic(_ paragraphs: [String], _ variant: Text.Variant) throws -> Chapter {
+        let html = "<html><body><article>\(paragraphs.map { "<p>\($0)</p>" }.joined())</article></body></html>"
+        return Chapter(legacy: try LegacyOnlineText.rebuilt(html: html, engineText: paragraphs.joined(),
+                                                            settings: Text.settings(variant), rules: []),
+                       engine: paragraphs.joined())
+    }
+
+    /// A highlight past the excerpt's length limit, its first 80 characters narration, reads in the
+    /// string with the bubbles and in the one without: only its place says which it was made in. One
+    /// that something else moved (a title's line gone since) reads at its place in neither, and the
+    /// breaks before it are not that something.
+    @Test("a long highlight's place says which way 對話氣泡 was, not that its excerpt fits inside it", arguments: [
+        (Text.Variant.plain, Text.Variant.plain), (.bubbles, .bubbles), (.plain, .bubbles), (.bubbles, .plain),
+    ], [0, 1, 2])
+    func longHighlightAcrossBubbles(_ settings: (made: Text.Variant, now: Text.Variant), goneBefore: Int) throws {
+        // Turned the other way and moved as well, a place says neither.
+        guard goneBefore == 0 || settings.made == settings.now else { return }
+        let dialogue = (0..<7).map { "第\($0)天清早他說：「往第\($0)座山去。」她點頭。" }
+        let narration = (0..<9).map { "第\($0)里路上風吹過來。" }.joined() + "他停下來說：「到了。」她笑了，"
+            + "又說：「再走一段，前面還有更高的山。」兩個人把行李放下，坐在石頭上看著遠處的燈火一盞一盞亮起來，誰也沒有再開口。"
+        let paragraphs = dialogue + [narration] + dialogue
+        let then = try Self.synthetic(paragraphs, settings.made).legacy.text as NSString
+        let start = then.range(of: "第0里").location
+        let end = NSMaxRange(then.range(of: "開口。"))
+        let saved = Self.highlight(NSRange(location: start, length: end - start), in: then as String, goneBefore: goneBefore)
+        try #require(saved.excerpt.count == Bookmark.highlightExcerptLength && saved.length - 80 > 14)
+        try #require(!saved.excerpt.contains("\n"), "no break within the limit")
+        let now = try Self.synthetic(paragraphs, settings.now)
+        let moved = try #require(Self.moved([saved], now)?.first)
+        let covered = (now.engine as NSString).substring(with: NSRange(location: moved.position.charOffset, length: moved.length))
+        #expect(covered == narration)
+    }
+
+    /// Fourteen breaks before the text, and its newest selection fourteen characters into the highlight:
+    /// the string without them has the excerpt at the highlight's start.
+    @Test("a merged highlight made with the bubbles on, still on, stays on its text")
+    func mergedHighlightWithTheBubblesOn() throws {
+        let dialogue = (0..<7).map { "第\($0)天清早他說：「往第\($0)座山去。」她點頭。" }
+        let narration = (0..<9).map { "第\($0)里路上風吹過來。" }.joined()
+        let chapter = try Self.synthetic(dialogue + [narration], .bubbles)
+        let string = chapter.legacy.text as NSString
+        let start = string.range(of: "第0里").location
+        let without = try #require(chapter.legacy.otherBubbles.first).text as NSString
+        try #require(start - without.range(of: "第0里").location == 14)
+        let saved = Self.highlight(NSRange(location: start, length: 44), in: string as String, excerptFrom: start + 14)
+        let moved = try #require(Self.moved([saved], chapter)?.first)
+        let covered = (chapter.engine as NSString).substring(with: NSRange(location: moved.position.charOffset, length: moved.length))
+        #expect(covered == String(narration.prefix(44)))
+    }
+
+    /// The chapter's paragraphs were joined since: the bubbles' breaks fall where theirs were, and the
+    /// excerpt reads in the string with the bubbles alone. It was not made in that one.
+    @Test("a long highlight of paragraphs joined since starts at its text, the bubbles never on")
+    func highlightOfJoinedParagraphs() throws {
+        let dialogue = (0..<7).map { "第\($0)天清早他說：「往第\($0)座山去。」她點頭。" }
+        let rest = "她笑了笑，" + (0..<9).map { "第\($0)里路上風吹過來。" }.joined()
+        let then = try Self.synthetic(dialogue + ["傍晚他停下來說：", "「到了。」", rest], .plain).legacy.text as NSString
+        let start = then.range(of: "傍晚").location
+        let saved = Self.highlight(NSRange(location: start, length: then.range(of: "第8里").location - start), in: then as String)
+        try #require(saved.excerpt.count == Bookmark.highlightExcerptLength && saved.length > 90)
+        let now = try Self.synthetic(dialogue + ["傍晚他停下來說：「到了。」" + rest], .plain)
+        let other = try #require(now.legacy.otherBubbles.first).text
+        try #require(other.contains(Text.spelledAlike(saved.excerpt)) && !now.legacy.text.contains(saved.excerpt))
+        let moved = try #require(Self.moved([saved], now)?.first)
+        #expect(moved.position.charOffset == (now.engine as NSString).range(of: "傍晚").location)
+    }
+
+    /// The string without the bubbles' breaks is shorter than the one with them: held against the
+    /// wrong one, a preview that ends inside the highlight could pass for the whole chapter.
+    @Test("a highlight made with 對話氣泡 the other way waits for a chapter that ends inside it", arguments: [
+        (Text.Variant.bubbles, Text.Variant.plain), (.plain, .bubbles),
+    ])
+    func previewAcrossBubbles(made: Text.Variant, now: Text.Variant) throws {
+        let paragraphs = (0..<10).map { "第\($0)天清早他說：「往第\($0)座山去。」她點頭。" }
+        let whole = paragraphs.joined()
+        func chapter(_ length: Int, _ variant: Text.Variant) throws -> Chapter {
+            var left = length
+            let held = paragraphs.map { paragraph -> String in
+                defer { left -= paragraph.count }
+                return String(paragraph.prefix(max(0, left)))
+            }.filter { !$0.isEmpty }
+            return try Self.synthetic(held, variant)
+        }
+        let then = try chapter(whole.count, made).legacy.text as NSString
+        let start = then.range(of: "第0天").location
+        let end = NSMaxRange(then.range(of: "她點頭。", options: .backwards))
+        let saved = Self.highlight(NSRange(location: start, length: end - start), in: then as String)
+        #expect(saved.length > saved.excerpt.count && saved.excerpt.count == Bookmark.highlightExcerptLength)
+        for missing in 2...60 {
+            #expect(Self.moved([saved], try chapter(whole.count - missing, now)) == nil, "\(missing) characters missing")
+        }
+        let moved = try #require(Self.moved([saved], try chapter(whole.count, now))?.first)
+        #expect(moved.position.charOffset == 0 && moved.length == (whole as NSString).length)
     }
 
     // MARK: - Where the excerpt does not read

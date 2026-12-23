@@ -42,13 +42,18 @@ enum LegacyOnlineText {
         let engine = Array(engineText.utf16)
         var aligned = LegacyText.Alignment(engine: engine, units: walk.units)
         try aligned.run()
-        var cells = aligned.cells
-        LegacyText.insertDialogueBubbleBreaks(into: &cells, from: aligned.bodyStart, settings: settings,
-                                              curlsQuotes: true)
-        for rule in lineRules(in: rules) {
-            replay(rule, on: &cells, from: aligned.bodyStart)
+        let rules = lineRules(in: rules)
+        return LegacyText.rebuilt(settings: settings) { breaksDialogue in
+            var cells = aligned.cells
+            if breaksDialogue {
+                LegacyText.insertDialogueBubbleBreaks(into: &cells, from: aligned.bodyStart,
+                                                      style: settings.dialogueBubbleStyle, curlsQuotes: true)
+            }
+            for rule in rules {
+                replay(rule, on: &cells, from: aligned.bodyStart)
+            }
+            return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
         }
-        return LegacyText(cells: cells, engineLength: engine.count, divergences: aligned.divergences)
     }
 
     /// The legacy units of the reader's chapter title alone (`OnlineChapterHTML.titleHTML`),
