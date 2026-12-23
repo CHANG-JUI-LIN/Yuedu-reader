@@ -244,6 +244,8 @@ extension ReaderView {
             pendingScrollTOCEntry = ReaderPendingTOCEntry(entry: chapter, generation: chapterJumpGeneration)
             return
         }
+        // A jump from now on: one still waiting for its own chapter (the progress bar's) gives way to it.
+        chapterJumpGeneration &+= 1
         let generation = chapterJumpGeneration
         Task { @MainActor in
             await engine.preloadChapter(at: position.spineIndex)

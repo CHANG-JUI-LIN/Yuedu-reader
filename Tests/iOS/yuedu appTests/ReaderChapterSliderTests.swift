@@ -21,7 +21,8 @@ struct ReaderChapterSliderTests {
         var previousChapters = 0
     }
 
-    private func bar(_ reader: Reader, canGoNext: Bool = true) -> ReaderModernBottomControlBar {
+    private func bar(_ reader: Reader, canGoNext: Bool = true,
+                     jump: (@MainActor (Double) async -> Void)? = nil) -> ReaderModernBottomControlBar {
         ReaderModernBottomControlBar(
             readerTheme: .white,
             overlayContentMaxWidth: .infinity,
@@ -29,7 +30,7 @@ struct ReaderChapterSliderTests {
             canGoNextChapter: canGoNext,
             progressText: "",
             chapterSliderProgressValue: { reader.progress },
-            applyChapterSliderProgress: { reader.applied.append($0); reader.progress = $0 },
+            applyChapterSliderProgress: jump ?? { reader.applied.append($0); reader.progress = $0 },
             chapterTitleForProgress: { _ in "" },
             isCurrentPageBookmarked: false,
             onPrevChapter: { reader.previousChapters += 1 },
@@ -66,6 +67,36 @@ struct ReaderChapterSliderTests {
             #expect(slider.accessibilityValue == "50%")
             #expect(slider.value == 0.5)
             #expect(reader.applied.isEmpty)
+        }
+    }
+
+    /// The jump waits for its chapter's text: back at the old place meanwhile, the slider jumped away
+    /// from the finger and then to where it was let go.
+    @Test("let go, the slider stays at its value until the reader is there", .timeLimit(.minutes(1)))
+    func holdsItsValueUntilTheJumpIsDone() async throws {
+        let reader = Reader()
+        var chapterIsReady: CheckedContinuation<Void, Never>?
+        let (jumps, jumpBegan) = AsyncStream.makeStream(of: Double.self)
+        let bar = bar(reader) { value in
+            await withCheckedContinuation { chapterIsReady = $0; jumpBegan.yield(value) }
+            reader.progress = 0.8
+        }
+        try await withSlider(in: bar) { slider, host in
+            func drawn() -> String? {
+                host.setNeedsLayout()
+                host.layoutIfNeeded()
+                return slider.accessibilityValue
+            }
+            slider.setValue(0.75, animated: false)
+            slider.sendActions(for: .touchUpInside)
+            var iterator = jumps.makeAsyncIterator()
+            #expect(await iterator.next() == 0.75)
+            #expect(drawn() == "75%")
+            chapterIsReady?.resume()
+            // Bounded: a slider that never lets go of its value fails here.
+            let deadline = ContinuousClock.now + .seconds(10)
+            while drawn() != "80%", ContinuousClock.now < deadline { await Task.yield() }
+            #expect(drawn() == "80%")
         }
     }
 

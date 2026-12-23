@@ -130,6 +130,9 @@ protocol ProgressResolving: AnyObject {
     func plainText(forPage page: Int) -> String
     func totalProgress(forSpine spineIndex: Int, charOffset: Int) -> Double
     func position(forProgress progress: Double) -> (spineIndex: Int, charOffset: Int)
+    /// `position(forProgress:)` counted in the chapter's text as it is now, once that is known; nil when
+    /// the reader closed first.
+    func resolvePosition(forProgress progress: Double) async -> (spineIndex: Int, charOffset: Int)?
     func contentMetrics(
         forSpine spineIndex: Int,
         charOffset: Int,
@@ -138,6 +141,10 @@ protocol ProgressResolving: AnyObject {
 }
 
 extension ProgressResolving {
+    func resolvePosition(forProgress progress: Double) async -> (spineIndex: Int, charOffset: Int)? {
+        position(forProgress: progress)
+    }
+
     func contentMetrics(
         forSpine spineIndex: Int,
         charOffset: Int,

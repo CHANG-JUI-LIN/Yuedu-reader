@@ -200,7 +200,7 @@ extension ReaderView {
             canGoNextChapter: canGoNextChapter,
             progressText: readerProgressText,
             chapterSliderProgressValue: { chapterSliderProgressValue() },
-            applyChapterSliderProgress: { applyChapterSliderProgress($0) },
+            applyChapterSliderProgress: { await applyChapterSliderProgress($0) },
             chapterTitleForProgress: { chapterTitle(forProgress: $0).converted(to: settings.textConversion) },
             isCurrentPageBookmarked: isCurrentPageBookmarked,
             onPrevChapter: { jumpToChapter(currentChapterIndex - 1) },

@@ -82,6 +82,77 @@ struct BookReadingProgressTests {
         #expect(engine.totalProgress(forSpine: 0, charOffset: count / 2) == half)
     }
 
+    /// Let go in the middle of a chapter, the progress bar lands in its middle: of one never laid out,
+    /// whose bytes were taken for its characters (three to a Chinese one), and of one let go since,
+    /// whose text a setting changed.
+    @Test("the progress bar's place is counted in the chapter's text as it is now", .timeLimit(.minutes(1)))
+    func progressPlaceCountsTheCurrentText() async throws {
+        let (engine, resource) = await Self.eightChapters()
+        defer { engine.cancelPendingWork(cause: .readerTeardown) }
+        for spine in 0...6 {
+            engine.updateReadingPosition(.chapterStart(spine))
+            #expect(await engine.preloadChapter(at: spine).isReady)
+        }
+        try #require(engine.chapterText(forSpine: 1) == nil && engine.chapterText(forSpine: 7) == nil)
+        try await Self.expectMiddle(of: 7, in: engine)
+        resource.chapters[1] = Self.chapter(1, paragraphs: 10)
+        try await Self.expectMiddle(of: 1, in: engine)
+    }
+
+    /// The app leaves the foreground, or a refresh comes, while the chapter is laid out for the jump.
+    @Test("the progress bar's jump waits through a retired layout", .timeLimit(.minutes(1)))
+    func progressPlaceThroughARetiredLayout() async throws {
+        let (engine, resource) = await Self.eightChapters()
+        defer { engine.cancelPendingWork(cause: .readerTeardown) }
+        var retired = false
+        resource.onChapterHTMLRead = { [unowned engine] index in
+            guard index == 5, !retired else { return }
+            retired = true
+            engine.cancelPendingWork(cause: .appPhaseChange)
+        }
+        try await Self.expectMiddle(of: 5, in: engine)
+        #expect(retired, "the jump's chapter was laid out without being retired")
+    }
+
+    /// The reader closed: a jump to a place counted by the chapter's bytes would be saved as the book's.
+    @Test("the progress bar's jump is dropped once the reader closed", .timeLimit(.minutes(1)))
+    func progressPlaceOfAClosedReader() async throws {
+        let (engine, resource) = await Self.eightChapters()
+        resource.onChapterHTMLRead = { [unowned engine] _ in engine.cancelPendingWork(cause: .readerTeardown) }
+        #expect(await engine.resolvePosition(forProgress: 5.5 / 8) == nil)
+        #expect(resource.chapterHTMLReads[5] == 1)
+    }
+
+    static func chapter(_ index: Int, paragraphs: Int) -> MockBrowserLayoutResource.Chapter {
+        ScrollTestSupport.chapter("第\(index)章", (0..<paragraphs).map { "第\(index)章第\($0)段，一頁一頁讀過去的內容。" })
+    }
+
+    /// The middle of the `spine`-th of eight chapters as large as each other in the file.
+    static func expectMiddle(of spine: Int, in engine: BrowserLayoutPageEngine,
+                             sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        let place = try #require(await engine.resolvePosition(forProgress: (Double(spine) + 0.5) / 8), sourceLocation: sourceLocation)
+        #expect(place.spineIndex == spine, sourceLocation: sourceLocation)
+        let count = try #require(engine.chapterText(forSpine: spine) as NSString?, sourceLocation: sourceLocation).length
+        #expect(abs(Double(place.charOffset) / Double(count) - 0.5) < 0.02, "\(place.charOffset) of \(count)",
+                sourceLocation: sourceLocation)
+    }
+
+    /// A paged book of eight equal chapters, its sizes read and its first chapter laid out.
+    static func eightChapters() async -> (BrowserLayoutPageEngine, MockBrowserLayoutResource) {
+        let resource = MockBrowserLayoutResource(chapters: (0..<8).map { chapter($0, paragraphs: 30) })
+        let settings = ReaderRenderSettings(theme: "paper", textColor: .black, backgroundColor: .white, fontSize: 18,
+                                            lineHeightMultiple: 1.4, lineSpacing: 0, paragraphSpacing: 8, letterSpacing: 0,
+                                            marginH: 16, marginV: 16, footerHeight: 0, contentInsets: .zero,
+                                            writingMode: .horizontal)
+        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
+        await engine.start(renderSize: CGSize(width: 320, height: 480), bookId: UUID().uuidString)
+        // Bounded: an engine that never reads the sizes fails here instead of hanging the run.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while engine.contentMetrics(forSpine: 0, charOffset: 0, currentChapterCharacterCount: 1) == nil,
+              ContinuousClock.now < deadline { await Task.yield() }
+        return (engine, resource)
+    }
+
     @Test("a Markdown book counts by each section's bytes")
     func markdownBySize() async throws {
         let sections = try LegacyMarkdownTextTests.sections("basic")

@@ -26,7 +26,8 @@ struct ReaderModernBottomControlBar: View {
     /// Empty while an online chapter is still loading.
     let progressText: String
     let chapterSliderProgressValue: () -> Double
-    let applyChapterSliderProgress: (Double) -> Void
+    /// Returns once the reader is there: the slider holds the value until then.
+    let applyChapterSliderProgress: @MainActor (Double) async -> Void
     let chapterTitleForProgress: (Double) -> String
     let isCurrentPageBookmarked: Bool
     let onPrevChapter: () -> Void
@@ -136,8 +137,12 @@ struct ReaderModernBottomControlBar: View {
                     tint: palette.bottomIcon,
                     onScrub: { chapterSliderDraft = $0 },
                     onCommit: { value in
-                        applyChapterSliderProgress(value)
-                        chapterSliderDraft = nil
+                        chapterSliderDraft = value
+                        Task {
+                            await applyChapterSliderProgress(value)
+                            // Not a scrub begun meanwhile.
+                            if chapterSliderDraft == value { chapterSliderDraft = nil }
+                        }
                     },
                     // A chapter per swipe, as ⏮ / ⏭ beside it: the slider's own step is a tenth
                     // of its range, which in scroll mode (one notch per spine item) can round back

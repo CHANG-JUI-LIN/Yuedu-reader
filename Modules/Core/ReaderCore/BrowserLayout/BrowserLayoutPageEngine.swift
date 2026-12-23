@@ -151,6 +151,8 @@ final class BrowserLayoutPageEngine {
     /// reader goes on showing a scrolled chapter `cancelPendingWork` discarded, and progress is
     /// counted in it by this. By its bytes instead, a Chinese book's half read as a sixth.
     private var sourceLengths: [Int: Int] = [:]
+    /// Those waiting for a chapter's text (`prepareText`).
+    private var textWaiters: [Int: [CheckedContinuation<ChapterLayoutOutcome, Never>]] = [:]
     /// The reader left for good (`.readerTeardown`): work it retired is not started again.
     private(set) var isReaderClosed = false
     private var backgroundFinishTasks: [Int: Task<Void, Never>] = [:]
@@ -614,6 +616,7 @@ final class BrowserLayoutPageEngine {
             layout.recordLifecycleBytes(nodeCount: facts.nodeCount, boxCount: facts.boxCount)
             browserChapters[spineIndex] = layout
             sourceLengths[spineIndex] = (layout.sourceText as NSString).length
+            resumeTextWaiters(ofSpine: spineIndex, .laidOut)
             chapterLayoutStates[spineIndex] = .ready
             engineStatus[spineIndex] = degradedFeatures[spineIndex].map {
                 "browser (degraded: \($0.map(\.description).joined(separator: ",")))"
@@ -1254,6 +1257,33 @@ final class BrowserLayoutPageEngine {
 
     func position(forProgress progress: Double) -> (spineIndex: Int, charOffset: Int) {
         readingProgress.place(forProgress: progress, characterCount: { self.characterCount(ofSpine: $0) })
+    }
+
+    /// The count of a chapter never laid out is taken from its bytes, three to a Chinese character,
+    /// and that of one let go (`releaseDistantChapters`) is of its text before the settings changed.
+    func resolvePosition(forProgress progress: Double) async -> (spineIndex: Int, charOffset: Int)? {
+        let spineIndex = position(forProgress: progress).spineIndex
+        var outcome = ChapterLayoutOutcome.supersededByGeneration
+        // Retired when the app leaves the foreground and at every refresh, the jump still wanted: as in
+        // `ReaderScrollEngine.loadChapterThroughRetirement`.
+        while browserChapters[spineIndex] == nil, outcome == .supersededByGeneration || outcome == .cancelled {
+            guard !isReaderClosed, !Task.isCancelled else { return nil }
+            outcome = await prepareText(ofSpine: spineIndex)
+        }
+        return isReaderClosed ? nil : position(forProgress: progress)
+    }
+
+    /// Returns once the chapter's text is known, its first page laid out, or its preparation ended
+    /// without it. The rest of a long chapter is not waited for.
+    private func prepareText(ofSpine spineIndex: Int) async -> ChapterLayoutOutcome {
+        await withCheckedContinuation { waiter in
+            textWaiters[spineIndex, default: []].append(waiter)
+            Task { resumeTextWaiters(ofSpine: spineIndex, await preloadChapter(at: spineIndex)) }
+        }
+    }
+
+    private func resumeTextWaiters(ofSpine spineIndex: Int, _ outcome: ChapterLayoutOutcome) {
+        for waiter in textWaiters.removeValue(forKey: spineIndex) ?? [] { waiter.resume(returning: outcome) }
     }
 
     // MARK: - InternalLinkResolving

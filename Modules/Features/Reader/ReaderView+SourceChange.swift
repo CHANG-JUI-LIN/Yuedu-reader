@@ -668,7 +668,8 @@ extension ReaderView {
         return Double(currentPage) / Double(allPages.count - 1)
     }
 
-    func applyChapterSliderProgress(_ value: Double) {
+    /// Returns once the reader is where `value` says, or another jump took its place.
+    func applyChapterSliderProgress(_ value: Double) async {
         // Scroll mode: round to nearest chapter and go there the way 目錄 does, through the scroll
         // host, which holds the position and enters the chapter's segment. Reslicing the engine
         // directly left the host restoring its old position, and could lay a chapter out in
@@ -684,7 +685,12 @@ extension ReaderView {
             return
         }
         if let engine = epubRenderer.engine, usesCoreTextEPUB {
-            let pos = engine.position(forProgress: value)
+            // As `jumpToTOCEntry` waits for an anchor: the place is known once the chapter's text is.
+            chapterJumpGeneration &+= 1
+            let generation = chapterJumpGeneration
+            // Closed, or another jump came meanwhile, or the reader rebuilt its engine.
+            guard let pos = await engine.resolvePosition(forProgress: value),
+                  generation == chapterJumpGeneration, engine === epubRenderer.engine else { return }
             jumpToChapter(pos.spineIndex, charOffset: pos.charOffset)
             return
         }
