@@ -279,6 +279,56 @@ final class LibraryTabUITests: XCTestCase {
         XCTAssertFalse(app.buttons["library.sources.all"].exists)
     }
 
+    /// Every group's card is in the accessibility tree once it is on screen, and RSS 訂閱 below
+    /// them: VoiceOver reads that tree. On iOS 27.0 a lazy grid's later rows stayed out of it,
+    /// depending on where the grid stood, so the page is walked with its card open and closed. With
+    /// it closed, a lazy grid on iOS 27.2 left out 分組15 and 分組16 (2026-12-23).
+    @MainActor
+    func testEveryGroupIsReachedAsThePageScrolls() throws {
+        let names = (0..<40).map { "分組\($0)" }
+        let directory = try sourceDirectory(names.map { (name: "\($0)的來源", group: $0) })
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        for (noticeClosed, showsGrid) in [(true, true), (false, true), (true, false)] {
+            let page = "notice closed \(noticeClosed), grid \(showsGrid)"
+            let app = try launch(["-book-source-store-dir", directory.path, "-explore.showsGrid", showsGrid ? "YES" : "NO",
+                                  "-explore.gridColumnCount", "2"]
+                                 + (noticeClosed ? ["-library.tabNoticeDismissed", "YES"] : []))
+            XCTAssertTrue(app.buttons["library.sources.all"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            var reached: Set<String> = []
+            var order: [String] = []
+            for _ in 0..<40 {
+                let shown = try cardsOnScreen(app)
+                for card in shown where reached.insert(card.name).inserted { order.append(card.name) }
+                if reached.contains("library.rss") { break }
+                // Held before it is let go, so the page stops where the finger does: a swipe's
+                // momentum could carry a row past between two looks.
+                let scroll = app.scrollViews.firstMatch
+                scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                    .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)),
+                           withVelocity: .default, thenHoldForDuration: 0.3)
+            }
+            XCTAssertEqual(order, names.map { "library.group.\($0)" } + ["library.rss"], page)
+            app.terminate()
+        }
+    }
+
+    /// The groups' cards and RSS 訂閱's on screen, in the accessibility tree's order.
+    @MainActor
+    private func cardsOnScreen(_ app: XCUIApplication) throws -> [(name: String, frame: CGRect)] {
+        let screen = app.frame
+        var found: [(name: String, frame: CGRect)] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.identifier.hasPrefix("library.group.") || node.identifier == "library.rss",
+               node.frame.height > 0, node.frame.intersects(screen) {
+                found.append((node.identifier, node.frame))
+            }
+            node.children.forEach(walk)
+        }
+        walk(try app.snapshot())
+        return found
+    }
+
     /// A source's discover page searches that source alone (maintainer, 2026-11-26): what is
     /// typed in the page's own search opens 搜索 with it, scoped to the source. On iOS 26 and
     /// later the search is a button at the bottom trailing corner until tapped; below, a field

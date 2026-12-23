@@ -227,7 +227,14 @@ struct LibraryTabRoot: View {
     /// drag sequence eager against 2926 lazy — CA commit 2250 against 1420 — with no view body
     /// running: it is SwiftUI keeping each card's geometry current as the page moves
     /// (`LibraryScrollProfilingUITests`, 2026-11-09). `testSourcesByGroup` passes lazy on iOS
-    /// 17.5, 18.6 and 26.5. Lay out lazily everywhere once it passes lazy on iOS 27 too.
+    /// 17.5, 18.6 and 26.5, `testEveryGroupIsReachedAsThePageScrolls` on 17.5.
+    ///
+    /// Eager costs the first open: with 600 groups on the iOS 27.2 simulator the page's first
+    /// frame took ~1000 ms of the main thread, making every card, against ~345 lazy (Crashlytics
+    /// f851b056). Lazy was tried there again (2026-12-23) and `testSourcesByGroup` passes, but of
+    /// 40 groups the eighth row was on screen and not in the tree, with the notice closed; a lazy
+    /// stack of eager rows missed the same row. Lay out lazily everywhere once
+    /// `testEveryGroupIsReachedAsThePageScrolls` passes lazy on iOS 27 too.
     private static var groupsLaidOutAtOnce: Bool {
         if #available(iOS 27.0, *) { return true }
         return false
