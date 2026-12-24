@@ -86,7 +86,9 @@ read `severity` and `status` from it. A problem with no Crashlytics issue at all
    Never move an item backwards from `shipped`.
 
 1. **Read the inbox.** `firestore_query_collection` on `triage/`, filter `status` IN
-   `new`, `triaged`, order by `lastSeenAt` descending, limit 50. Each item has `source`
+   `new`, `triaged`, order by `lastSeenAt` descending, limit 1000 (without a `limit` the tool
+   returns 10). A result with exactly as many documents as the limit is cut off: raise the limit
+   and query again before reporting or calling anything untracked. Each item has `source`
    (`feedback`/`crashlytics`/`testflight`/`organizer`), `lastKind`, `title`, `summary`,
    `severity`, `count`, `appVersions`, `sourceRef`; feedback also `installIds` and
    `threadPath`; TestFlight and Organizer items may carry `detail` (a crash log, or the
@@ -94,7 +96,7 @@ read `severity` and `status` from it. A problem with no Crashlytics issue at all
    (Storage copies of TestFlight screenshots).
    Pass `collection_path` as `triage` — a trailing slash is rejected. The query result is
    usually too large to read inline; it is saved to a file, so read it with `jq`.
-   Read the `fixing` items too (a second query, `status` EQUAL `fixing`): one whose
+   Read the `fixing` items too (a second query, `status` EQUAL `fixing`, same limit): one whose
    `assignedAt` is more than 3 days old with no `fixCommits` is a stale claim — the session may
    have died. It goes on one line in the report (step 6); do not re-investigate it.
    **The report covers every open item, not only today's** — except the ones the
