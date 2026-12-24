@@ -98,3 +98,12 @@ extension BookSource {
         return changed
     }
 }
+
+extension BookSource {
+    /// The one group it is in, the ones a 書源驗證 adds aside; nil in none or in several.
+    var onlyGroup: String? {
+        let own = Set(BookSourceCheckMarks.groups(in: bookSourceGroup)
+            .filter { !BookSourceCheckMarks.isInvalidGroup($0) })
+        return own.count == 1 ? own.first : nil
+    }
+}

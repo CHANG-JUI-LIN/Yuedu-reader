@@ -673,20 +673,33 @@ class BookSourceStore: @MainActor ObservableObject {
     /// Group membership is source content, so this advances the sync clock — otherwise the
     /// last-write-wins merge would resurrect the old group name from another device.
     func replaceGroup(_ old: String, with new: String, ids: Set<UUID>) {
-        guard !ids.isEmpty else { return }
         let old = old.trimmingCharacters(in: .whitespacesAndNewlines)
+        changeGroups(joining: new, ids: ids, reason: "replaceGroup") { _ in old }
+    }
+
+    /// 移動到分組 for 來源配置管理's 選取 selection, which names no group to leave. Each leaves
+    /// its only group for `new`; one in several joins `new` and keeps them, since none of them
+    /// is the one to leave. The groups a 書源驗證 adds (搜索失效, …) are neither counted nor
+    /// left. An empty `new` only leaves.
+    func moveToGroup(_ new: String, ids: Set<UUID>) {
+        changeGroups(joining: new, ids: ids, reason: "moveToGroup") { $0.onlyGroup ?? "" }
+    }
+
+    private func changeGroups(joining new: String, ids: Set<UUID>, reason: String,
+                              leaving: (BookSource) -> String) {
+        guard !ids.isEmpty else { return }
         let joining = BookSourceCheckMarks.groups(in: new)
         let now = Self.currentMillis()
         var updated = sources
         var changed = false
         for idx in updated.indices where ids.contains(updated[idx].id) {
-            guard updated[idx].replaceGroup(old, with: joining) else { continue }
+            guard updated[idx].replaceGroup(leaving(updated[idx]), with: joining) else { continue }
             updated[idx].lastUpdateTime = now
             changed = true
         }
         guard changed else { return }
         replaceSources(updated)
-        save(reason: "replaceGroup")
+        save(reason: reason)
     }
 
     /// Every distinct group with how many sources it holds, in first-appearance order — the

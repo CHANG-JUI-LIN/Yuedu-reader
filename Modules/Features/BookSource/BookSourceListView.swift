@@ -109,6 +109,9 @@ struct BookSourceListView: View {
         let allowsNewGroup: Bool
         /// One 移出分組「…」 row each — see `BookSourceRowGroupScope.several`.
         var leavableGroups: [String] = []
+        /// The 選取 selection: each source leaves its own group (`BookSourceStore.moveToGroup`),
+        /// not the one `leaving` names.
+        var leavesOwnGroups = false
     }
 
     /// A pending group-name entry — 重命名分組 for a whole group, or 移動到新分組 for one
@@ -267,7 +270,11 @@ struct BookSourceListView: View {
                             applyGroupName(defaultGroupName, leaving: group, to: pick.sourceIds)
                         },
                         onSelect: { name in
-                            applyGroupName(name, leaving: pick.leaving, to: pick.sourceIds)
+                            if pick.leavesOwnGroups {
+                                moveSelected(pick.sourceIds, toGroup: name)
+                            } else {
+                                applyGroupName(name, leaving: pick.leaving, to: pick.sourceIds)
+                            }
                         }
                     )
                 }
@@ -623,6 +630,32 @@ struct BookSourceListView: View {
         }
     }
 
+    /// 移動到分組 for the 選取 selection (FB-191, FB-209).
+    private func beginPickingGroupForSelection() {
+        let selected = model.selectedIDs
+        let ownGroups = Set(store.sources.lazy.filter { selected.contains($0.id) }.map(\.onlyGroup))
+        // One group they all are in is no destination.
+        let shared = ownGroups.count == 1 ? ownGroups.first.flatMap { $0 } : nil
+        let excluded = Set([shared].compactMap { $0 })
+        groupPicking = PendingGroupPick(
+            id: "selection",
+            title: localized("移動到分組"),
+            subtitle: String(format: localized("%d 個來源配置"), selected.count),
+            sourceIds: selected,
+            leaving: "",
+            candidates: groupCandidates(excluding: excluded),
+            excluded: excluded,
+            defaultGroupTitle: ownGroups.contains { $0 != nil } ? localized("移出分組") : nil,
+            allowsNewGroup: true,
+            leavesOwnGroups: true
+        )
+    }
+
+    private func moveSelected(_ ids: Set<UUID>, toGroup name: String) {
+        model.animateNextLibraryChange()
+        store.moveToGroup(name == defaultGroupName ? "" : name, ids: ids)
+    }
+
     /// 合併到其他分組 for a whole group — the same sheet, minus 新增分組 (重命名分組 covers
     /// moving a group to a name that doesn't exist yet).
     private func beginPickingMergeTarget(for group: BookSourceRowGroup) {
@@ -745,6 +778,12 @@ struct BookSourceListView: View {
                     disableSelected()
                 } label: {
                     Label(localized("停用選中"), systemImage: "xmark.circle")
+                }
+                .disabled(model.selectedIDs.isEmpty)
+                Button {
+                    beginPickingGroupForSelection()
+                } label: {
+                    Label(localized("移動到分組"), systemImage: "folder")
                 }
                 .disabled(model.selectedIDs.isEmpty)
                 Divider()

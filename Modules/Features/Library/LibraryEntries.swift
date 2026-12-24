@@ -288,6 +288,8 @@ struct LibrarySourceEntry: View {
     let layout: ExploreEntryLabel.Layout
     @Binding var sheet: BookSourceActionSheet?
     @Binding var pendingDeletion: BookSource?
+    /// The group whose page the card is on, the one 移動到分組 takes it out of.
+    var listedGroup: String?
     let onSearch: () -> Void
 
     var body: some View {
@@ -309,6 +311,7 @@ struct LibrarySourceEntry: View {
                 onLogin: { sheet = .login(source) },
                 onSearch: onSearch,
                 onRefresh: nil,
+                onMoveToGroup: { sheet = .movingToGroup(source, listedIn: listedGroup) },
                 onSetVariable: { sheet = .variable(source) },
                 onDelete: { pendingDeletion = source }
             )
@@ -334,7 +337,8 @@ struct LibrarySourcesView: View {
         ScrollView {
             LibraryEntries { layout in
                 ForEach(sources) { source in
-                    LibrarySourceEntry(source: source, layout: layout, sheet: $sheet, pendingDeletion: $pendingDeletion) {
+                    LibrarySourceEntry(source: source, layout: layout, sheet: $sheet, pendingDeletion: $pendingDeletion,
+                                       listedGroup: group) {
                         push?(.explore(.searchInSource(sourceURL: source.bookSourceUrl)))
                     }
                 }

@@ -498,6 +498,34 @@ struct BookSourceStoreTests {
         #expect(sends == 0)
     }
 
+    @Test("moving a selection takes each source out of its only group and keeps the check's marks")
+    func moveToGroupLeavesEachSourcesOnlyGroup() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BookSourceStoreMove-\(UUID().uuidString)")
+        let store = BookSourceStore(directory: directory)
+        defer {
+            store.waitForQueuedWrites()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let fields = ["玄幻", "都市,搜索失效", "玄幻,都市", "", "玄幻"]
+        store.replaceSourcesFromSync(fields.enumerated().map { index, field in
+            var source = makeSource(index: index)
+            source.bookSourceGroup = field
+            return source
+        })
+        let picked = Set(store.sources.prefix(4).map(\.id))
+        var sends = 0
+        let subscription = store.objectWillChange.sink { sends += 1 }
+        defer { subscription.cancel() }
+
+        store.moveToGroup("常用", ids: picked)
+        #expect(store.sources.map(\.bookSourceGroup) == ["常用", "常用,搜索失效", "玄幻,都市,常用", "常用", "玄幻"])
+        #expect(sends == 1)
+
+        store.moveToGroup("", ids: picked)
+        #expect(store.sources.map(\.bookSourceGroup) == ["", "搜索失效", "玄幻,都市,常用", "", "玄幻"])
+    }
+
     @Test("a source counts once in each of its groups when a group picker opens")
     func groupCountsSplitTheField() throws {
         let directory = FileManager.default.temporaryDirectory
