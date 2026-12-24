@@ -571,8 +571,9 @@ extension ReaderView {
         isRestoringPosition = wasRestoring
         saveCalibreProgress()
         if let navigator = readerSessionCoordinator?.navigator {
-            Task {
+            Task { [store, bookId] in
                 await navigator.flush()
+                store.readingPlaceWritten.send(bookId)
             }
         }
     }

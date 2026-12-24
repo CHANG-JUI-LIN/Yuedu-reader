@@ -61,16 +61,19 @@ final class OnlineChapterTextSource: ChapterTextSource {
         (provider as? OnlineBookContentProvider)?.replaceRuleScopeURL ?? ""
     }
 
+    /// The chapter's text before 替換規則; 匯出 TXT writes it too (`BookTXTExport`).
+    nonisolated static func plainText(of payload: ChapterContentPayload) -> String {
+        switch payload.body {
+        case let .plainText(plain): plain
+        case let .html(html): ChapterPlainText.fromHTML(html)
+        }
+    }
+
     func localChapterText(at index: Int, applyingReplaceRules: Bool) async -> AILocalChapterText {
         do {
             // OnlineBookContentProvider uses cacheOnly. No AI-specific network loader.
             let payload = try await provider.contentForChapter(index: index)
-            let text: String
-            switch payload.body {
-            case let .plainText(plain): text = plain
-            case let .html(html):
-                text = await Task.detached(priority: .utility) { ChapterPlainText.fromHTML(html) }.value
-            }
+            let text = await Task.detached(priority: .utility) { Self.plainText(of: payload) }.value
             // The cache holds the source's text; rules apply on the way out, here as on
             // screen, so AI reads what the reader shows.
             let rules = applyingReplaceRules ? ReplaceRuleStore.rules(for: replaceRuleScopeURL) : []

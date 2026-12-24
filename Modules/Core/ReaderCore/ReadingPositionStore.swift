@@ -12,6 +12,9 @@ protocol ReadingPositionStore: AnyObject, Sendable {
               offsetSpace: Int?) async
     func load(for bookId: String) async -> CoreTextReadingPosition?
     func loadSync(for bookId: String) -> CoreTextReadingPosition?
+    /// The chapter of the saved place, for a list of many books: read without the trace a reader's
+    /// restore logs, and without judging whether its offset can be restored.
+    func savedChapter(for bookId: String) -> Int?
     func flush(for bookId: String) async
     /// Whether the saved position was written by a build whose browser engine gives every
     /// picture one character of a chapter's source text (YueduCoreText 0.11). A position
@@ -53,6 +56,7 @@ extension ReadingPositionStore {
     /// A store that holds no TXT places has none to convert.
     func convertSavedPosition(for bookId: String, from original: CoreTextReadingPosition, txtIndex originalStamp: String?,
                               to position: CoreTextReadingPosition, txtIndex: String) throws -> Bool { false }
+    func savedChapter(for bookId: String) -> Int? { loadSync(for: bookId)?.spineIndex }
     /// A store with no files from before 0.11 holds nothing to move.
     func countsPictures(for bookId: String) -> Bool { true }
 }
@@ -171,6 +175,18 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
             return try loadChecked(for: bookId)
         } catch {
             AppLogger.cache("[ProgressTrace][PositionStore] load bookId=\(bookId) failed: \(error)", level: .error)
+            return nil
+        }
+    }
+
+    func savedChapter(for bookId: String) -> Int? {
+        do {
+            let data = try Data(contentsOf: fileURL(for: bookId))
+            return try decoder.decode(CoreTextReadingPosition.self, from: data).spineIndex
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        } catch {
+            AppLogger.cache("[PositionStore] saved chapter unreadable bookId=\(bookId): \(error)", level: .error)
             return nil
         }
     }

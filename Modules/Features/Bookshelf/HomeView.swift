@@ -297,6 +297,7 @@ struct HomeView: View {
     @State private var shareableFiles = ShelfShareableFiles()
     @Environment(\.scenePhase) private var scenePhase
     @State private var showBulkDeleteAlert = false
+    @State private var txtExport: BookTXTExport.Request?
     /// 加入分組: the 選取 selection from the bottom bar, or one book from its •••.
     @State private var groupingTarget: BookshelfGroupingTarget?
     /// 重命名分組 from a folder's •••: the group, and the name being typed for it. The alert's
@@ -314,6 +315,10 @@ struct HomeView: View {
     @AppStorage(BookshelfCategory.storageKey) private var categoryRawValue = BookshelfCategory.all.rawValue
     /// 繼續閱讀 atop 全部 (feedback #190, #93), on unless turned off in the ••• menu.
     @AppStorage("bookshelfShowsContinueReading") private var showsContinueReading = true
+    /// 顯示未讀章數 (feedback #346), from the ••• menu.
+    @AppStorage("bookshelfShowsUnreadChapters") private var showsUnreadChapters = false
+    @State private var unreadChapters = ShelfUnreadChapters()
+    @State private var readingPlacesWritten = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Namespace private var bookTransition
     @State private var entriesMemo = ShelfEntriesMemo()
@@ -710,6 +715,25 @@ struct HomeView: View {
         if found != shareableFiles { shareableFiles = found }
     }
 
+    private var unreadChaptersRequest: ShelfUnreadChapters.Request {
+        // The revision only while the counts show: off, a store change asks for nothing.
+        ShelfUnreadChapters.Request(isShown: showsUnreadChapters,
+                                    revision: showsUnreadChapters ? store.mutationRevision : 0,
+                                    placesWritten: showsUnreadChapters ? readingPlacesWritten : 0)
+    }
+
+    private func refreshUnreadChapters() async {
+        guard showsUnreadChapters else {
+            if unreadChapters != ShelfUnreadChapters() { unreadChapters = ShelfUnreadChapters() }
+            return
+        }
+        let positions = appDependencies.readingPositionStore
+        guard let found = await ShelfUnreadChapters.lookUp(
+            store.books, previous: unreadChapters, savedChapter: { positions.savedChapter(for: $0.uuidString) }
+        ), !Task.isCancelled else { return }
+        if found != unreadChapters { unreadChapters = found }
+    }
+
     var body: some View {
         NavigationStack {
             AdaptiveContentContainer(maxWidth: DSLayout.readableShelfWidth) {
@@ -867,6 +891,7 @@ struct HomeView: View {
                     Text(String(format: localized("確定要從書架刪除《%@》嗎？"), b.title))
                 }
             }
+            .bookTXTExport($txtExport)
             .alert(localized("重命名分組"), isPresented: $showsRenameGroupAlert) {
                 TextField(localized("分組名稱"), text: $groupRenameText)
                 Button(localized("取消"), role: .cancel) {}
@@ -903,6 +928,11 @@ struct HomeView: View {
         }
         // On the stack, not the shelf in it: a group's page pushed over the shelf has 選取 too.
         .task(id: shareableFilesRequest) { await refreshShareableFiles() }
+        .task(id: unreadChaptersRequest) { await refreshUnreadChapters() }
+        .onReceive(store.readingPlaceWritten) { bookID in
+            unreadChapters.forgetPlace(of: bookID)
+            readingPlacesWritten += 1
+        }
         // The iPad shell and videos retain their original modal presentation, and so does an
         // audiobook tapped while something covers the tabs (`NowPlayingHub.openIfAudiobook`).
         .fullScreenCover(
@@ -1055,6 +1085,9 @@ struct HomeView: View {
             }
             Toggle(isOn: $showsContinueReading) {
                 Label(localized("顯示繼續閱讀"), systemImage: "clock.arrow.circlepath")
+            }
+            Toggle(isOn: $showsUnreadChapters) {
+                Label(localized("顯示未讀章數"), systemImage: "number")
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -1443,7 +1476,9 @@ struct HomeView: View {
                             onShowWork: { showWorkDetail(for: book) },
                             onTogglePin: { togglePin(book) },
                             onAddToGroup: { groupingTarget = .book(book.id, folder: page.folder) },
-                            swipeIsOffered: offersSwipe
+                            onExportTXT: BookTXTExport.isOffered(for: book) ? { exportTXT(book) } : nil,
+                            swipeIsOffered: offersSwipe,
+                            unreadChapters: unreadChapters.count(of: book.id)
                         )
                         .equatable()
                         .tag(book.id)
@@ -1512,6 +1547,10 @@ struct HomeView: View {
         .refreshable {
             await ChapterUpdater.refreshAll(bookStore: store)
         }
+    }
+
+    private func exportTXT(_ book: ReadingBook) {
+        txtExport = BookTXTExport.Request(bookID: book.id)
     }
 
     /// 置頂 / 取消置頂: the shelf's swipe, its ••• menu and its VoiceOver actions.
@@ -1598,7 +1637,9 @@ struct HomeView: View {
                                 onDelete: { bookToDelete = book },
                                 onShowWork: { showWorkDetail(for: book) },
                                 onTogglePin: { togglePin(book) },
-                                onAddToGroup: { groupingTarget = .book(book.id, folder: page.folder) }
+                                onAddToGroup: { groupingTarget = .book(book.id, folder: page.folder) },
+                                onExportTXT: BookTXTExport.isOffered(for: book) ? { exportTXT(book) } : nil,
+                                unreadChapters: unreadChapters.count(of: book.id)
                             )
                             .equatable()
                         case .folder(let name, let books):
@@ -2212,10 +2253,14 @@ struct BookRow: View {
     var onTogglePin: (() -> Void)? = nil
     /// 加入分組 for this one book.
     var onAddToGroup: (() -> Void)? = nil
+    /// 匯出 TXT, for a book with downloaded chapters (feedback #351).
+    var onExportTXT: (() -> Void)? = nil
     /// The list gives the row its 左滑 (置頂, 刪除), and the system hands those to VoiceOver.
     /// When it does not (`BookshelfRowSwipe`), or the row is not in that list, the row offers
     /// them as its own actions.
     var swipeIsOffered: Bool = false
+    /// The chapters left to read, when the shelf shows them.
+    var unreadChapters: Int? = nil
 
     /// A row's cover. A group's folder in the list takes the same frame.
     static let coverSize = CGSize(width: 45, height: 65)
@@ -2231,7 +2276,7 @@ struct BookRow: View {
         } else {
             content
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(BookshelfAccessibility.description(for: book))
+                .accessibilityLabel(BookshelfAccessibility.description(for: book, unreadChapters: unreadChapters))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { openBook() }
                 .accessibilityActions {
@@ -2244,6 +2289,9 @@ struct BookRow: View {
                     }
                     if let onAddToGroup {
                         Button(localized("加入分組")) { onAddToGroup() }
+                    }
+                    if let onExportTXT {
+                        Button(localized("匯出 TXT")) { onExportTXT() }
                     }
                     Button(localized("編輯書籍資訊")) { onEdit() }
                     if !swipeIsOffered {
@@ -2280,7 +2328,8 @@ struct BookRow: View {
                                 onDelete: onDelete,
                                 onShowWork: onShowWork,
                                 onTogglePin: onTogglePin,
-                                onAddToGroup: onAddToGroup
+                                onAddToGroup: onAddToGroup,
+                                onExportTXT: onExportTXT
                             )
                         }
                     }
@@ -2338,6 +2387,11 @@ struct BookRow: View {
                         updateBadge
                     }
                     progressBadge
+                    if let unreadChapters {
+                        Text(BookshelfAccessibility.unread(unreadChapters))
+                            .font(DSFont.caption)
+                            .foregroundStyle(DSColor.textSecondary)
+                    }
                 }
             }
             .padding(.top, 2)
@@ -2463,6 +2517,10 @@ struct BookGridCell: View {
     var onTogglePin: (() -> Void)? = nil
     /// 加入分組 for this one book.
     var onAddToGroup: (() -> Void)? = nil
+    /// 匯出 TXT, for a book with downloaded chapters (feedback #351).
+    var onExportTXT: (() -> Void)? = nil
+    /// The chapters left to read, when the shelf shows them: in the percentage's place.
+    var unreadChapters: Int? = nil
     @State private var coverFrame = BookshelfCoverFrameBox()
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2479,8 +2537,8 @@ struct BookGridCell: View {
                         }
                     }
                     .reportBookshelfCoverFrame(into: coverFrame, onChange: onCoverFrameChange)
-                    if book.currentPosition > 0.01 && book.currentPosition < 0.99 {
-                        Text("\(Int(book.currentPosition * 100))%")
+                    if let badge = progressBadge {
+                        Text(badge)
                             .font(DSFont.fixed(size: 10, weight: .semibold))
                             .foregroundStyle(DSColor.textOnAccent)
                             .padding(.horizontal, 5)
@@ -2543,7 +2601,8 @@ struct BookGridCell: View {
                         onDelete: onDelete,
                         onShowWork: onShowWork,
                         onTogglePin: onTogglePin,
-                        onAddToGroup: onAddToGroup
+                        onAddToGroup: onAddToGroup,
+                        onExportTXT: onExportTXT
                     )
                     // 選取 takes the per-book menu away, as it does in the list. It keeps
                     // its room, so the shelf does not reflow on the way in and out.
@@ -2557,7 +2616,7 @@ struct BookGridCell: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(BookshelfAccessibility.description(for: book))
+        .accessibilityLabel(BookshelfAccessibility.description(for: book, unreadChapters: unreadChapters))
         .accessibilityAddTraits(isEditing && isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { activate() }
         // The overflow menu is no longer its own element, so its items become the
@@ -2574,10 +2633,20 @@ struct BookGridCell: View {
                 if let onAddToGroup {
                     Button(localized("加入分組")) { onAddToGroup() }
                 }
+                if let onExportTXT {
+                    Button(localized("匯出 TXT")) { onExportTXT() }
+                }
                 Button(localized("編輯書籍資訊")) { onEdit() }
                 Button(localized("刪除書籍"), role: .destructive) { onDelete() }
             }
         }
+    }
+
+    /// How many chapters are unread, or how far the book is read.
+    private var progressBadge: String? {
+        if let unreadChapters { return "\(unreadChapters)" }
+        guard book.currentPosition > 0.01, book.currentPosition < 0.99 else { return nil }
+        return "\(Int(book.currentPosition * 100))%"
     }
 
     /// Opens the book, or while selecting, puts it in or out of the selection.
@@ -3031,6 +3100,8 @@ private struct BookOverflowMenu: View {
     var onTogglePin: (() -> Void)? = nil
     /// 加入分組, the selection's bottom-bar action for this one book.
     var onAddToGroup: (() -> Void)? = nil
+    /// 匯出 TXT, for a book with downloaded chapters (feedback #351).
+    var onExportTXT: (() -> Void)? = nil
 
     var body: some View {
         Menu {
@@ -3050,6 +3121,11 @@ private struct BookOverflowMenu: View {
             if let onAddToGroup {
                 Button { onAddToGroup() } label: {
                     Label(localized("加入分組"), systemImage: "text.badge.plus")
+                }
+            }
+            if let onExportTXT {
+                Button { onExportTXT() } label: {
+                    Label(localized("匯出 TXT"), systemImage: "square.and.arrow.up")
                 }
             }
             Button { onEdit() } label: {
@@ -3251,6 +3327,8 @@ extension BookGridCell: @MainActor Equatable {
             && (lhs.onShowWork == nil) == (rhs.onShowWork == nil)
             && (lhs.onTogglePin == nil) == (rhs.onTogglePin == nil)
             && (lhs.onAddToGroup == nil) == (rhs.onAddToGroup == nil)
+            && (lhs.onExportTXT == nil) == (rhs.onExportTXT == nil)
+            && lhs.unreadChapters == rhs.unreadChapters
             && (lhs.onCoverFrameChange == nil) == (rhs.onCoverFrameChange == nil)
     }
 }
@@ -3263,6 +3341,8 @@ extension BookRow: @MainActor Equatable {
             && (lhs.onShowWork == nil) == (rhs.onShowWork == nil)
             && (lhs.onTogglePin == nil) == (rhs.onTogglePin == nil)
             && (lhs.onAddToGroup == nil) == (rhs.onAddToGroup == nil)
+            && (lhs.onExportTXT == nil) == (rhs.onExportTXT == nil)
+            && lhs.unreadChapters == rhs.unreadChapters
             && (lhs.onCoverFrameChange == nil) == (rhs.onCoverFrameChange == nil)
             && lhs.swipeIsOffered == rhs.swipeIsOffered
     }

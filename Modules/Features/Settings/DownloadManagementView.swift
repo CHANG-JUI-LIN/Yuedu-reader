@@ -6,6 +6,7 @@ struct DownloadManagementView: View {
     @Environment(\.appDependencies) private var dependencies
     @StateObject private var viewModel = DownloadManagementViewModel()
     @State private var bookPendingRemoval: ReadingBook?
+    @State private var txtExport: BookTXTExport.Request?
 
     private var onlineBooks: [ReadingBook] {
         store.books.filter { $0.isOnline }
@@ -71,6 +72,7 @@ struct DownloadManagementView: View {
                     )
                 }
             }
+            .bookTXTExport($txtExport)
             // Removal throws away a download the user spent time and data on, so it
             // confirms first — and the message says what survives, because "移除"
             // next to a book title reads like it deletes the book itself.
@@ -180,6 +182,11 @@ struct DownloadManagementView: View {
                                                 systemImage: "forward.end"
                                             )
                                         }
+                                        if BookTXTExport.isOffered(for: book) {
+                                            Button { exportTXT(book) } label: {
+                                                Label(localized("匯出 TXT"), systemImage: "square.and.arrow.up")
+                                            }
+                                        }
                                         Button(role: .destructive) {
                                             bookPendingRemoval = book
                                         } label: {
@@ -240,6 +247,15 @@ struct DownloadManagementView: View {
                             .foregroundColor(DSColor.textSecondary)
                         }
                         Spacer()
+                        if BookTXTExport.isOffered(for: book) {
+                            Button { exportTXT(book) } label: {
+                                Label(localized("匯出 TXT"), systemImage: "square.and.arrow.up")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .font(DSFont.caption.weight(.medium))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                         // `.bordered` confines the tap to the button. Without an
                         // explicit style this row's single button swallowed the whole
                         // row, so tapping the book title removed the download outright.
@@ -335,6 +351,10 @@ struct DownloadManagementView: View {
         Task {
             await dependencies.offlineDownloadManager.skipFailed(bookId: book.id, store: store)
         }
+    }
+
+    private func exportTXT(_ book: ReadingBook) {
+        txtExport = BookTXTExport.Request(bookID: book.id)
     }
 
     private func removeDownload(for book: ReadingBook) {
