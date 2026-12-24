@@ -516,12 +516,20 @@ private struct BarItemsOnBlock: UIViewControllerRepresentable {
     }
 }
 
-private struct BookDetailRefreshModifier: ViewModifier {
+struct BookDetailRefreshModifier: ViewModifier {
     let onRefresh: (() async -> Void)?
+
+    /// Runs `refresh` to its end. SwiftUI cancels a `refreshable` action once the page it is on
+    /// updates, and a refresh starts by saying the page is loading: the request was cancelled
+    /// 25 ms after the pull, before it was sent, and the page stayed as it was (feedback #229,
+    /// iOS 27.2). In a task of its own it is waited for, and not cancelled with the action.
+    static func finishing(_ refresh: @escaping () async -> Void) async {
+        await Task { await refresh() }.value
+    }
 
     func body(content: Content) -> some View {
         if let onRefresh {
-            content.refreshable { await onRefresh() }
+            content.refreshable { await Self.finishing(onRefresh) }
         } else {
             content
         }

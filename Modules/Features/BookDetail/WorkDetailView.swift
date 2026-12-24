@@ -290,7 +290,7 @@ struct WorkDetailView: View {
     }
 
     private var workPage: some View {
-        BookDetailScaffold(title: title, compactAction: primaryAction) {
+        BookDetailScaffold(title: title, compactAction: primaryAction, onRefresh: refresh) {
             BookDetailHero(artworkShape: route.record.contentKind == .audio ? .square : .book,
                            cover: cover, title: title, author: author,
                            // The series a list's item stands for (趨勢's), as its card names it: the
@@ -470,10 +470,22 @@ struct WorkDetailView: View {
     }
 
     private func reloadTOC() {
-        Task {
-            await toc.load(copy: selected.flatMap(tocCopy(of:)), store: store,
-                           remoteLibrary: dependencies.remoteLibrary, positions: dependencies.readingPositionStore)
+        Task { await loadTOC() }
+    }
+
+    private func loadTOC() async {
+        await toc.load(copy: selected.flatMap(tocCopy(of:)), store: store,
+                       remoteLibrary: dependencies.remoteLibrary, positions: dependencies.readingPositionStore)
+    }
+
+    /// 下拉刷新: the work's versions and the shown one's 目錄 are read again, and a Gutenberg
+    /// book's catalog entry when it could not be.
+    private func refresh() async {
+        versionsRevision += 1
+        if let selected, case .gutenberg(let book) = selected.opening, case .failed = gutenbergLoads[selected.nodeKey] {
+            await loadGutenberg(book, key: selected.nodeKey)
         }
+        await loadTOC()
     }
 
     /// Opens the copy at `chapter`: its spine item's position is saved first so the reader

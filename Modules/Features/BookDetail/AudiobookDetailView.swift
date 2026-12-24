@@ -232,7 +232,8 @@ struct AudiobookDetailView: View {
 
     var body: some View {
         let shown = shownMetadata
-        return BookDetailScaffold(title: shown.name, compactAction: playAction) {
+        return BookDetailScaffold(title: shown.name, compactAction: playAction,
+                                  onRefresh: { await load(forceRefresh: true) }) {
             BookDetailHero(
                 artworkShape: .square,
                 cover: coverArtwork(shown),
@@ -679,46 +680,51 @@ struct AudiobookDetailView: View {
     }
 
     private func load() {
+        Task { await load(forceRefresh: false) }
+    }
+
+    /// - Parameter forceRefresh: reads the chapter list from the site again (下拉刷新).
+    private func load(forceRefresh: Bool) async {
         guard let source else { loadError = localized("來源配置已被刪除"); return }
         loading = true
         loadError = nil
         loadedRuntimeVariables = nil
         let request = currentBook
-        Task {
-            do {
-                var tocURL = request.bookUrl
-                var runtimeVars = request.runtimeVariables
-                var detailPage: BookDetailPage?
-                if !request.bookUrl.isEmpty {
-                    let pkg = try await dependencies.bookSourceFetcher.fetchBookInfoPackage(
-                        url: request.bookUrl, source: source, runtimeVariables: runtimeVars,
-                        knownBook: request)
-                    runtimeVars = Self.mergedRuntimeVariables(runtimeVars, pkg.runtimeVariables)
-                    await MainActor.run {
-                        guard isCurrentRequest(request) else { return }
-                        detailInfo = OnlineBookDetailPresentationPolicy.sanitized(
-                            pkg.onlineBook
-                        )
-                    }
-                    if !pkg.tocUrl.isEmpty { tocURL = pkg.tocUrl }
-                    detailPage = pkg.onlineBook.detailPage
-                }
-                let tocPkg = try await dependencies.bookSourceFetcher.fetchTOCPackage(
-                    tocUrl: tocURL, source: source, runtimeVariables: runtimeVars,
-                    onFirstPageReady: nil, forceRefresh: false, detailPage: detailPage)
-                runtimeVars = Self.mergedRuntimeVariables(runtimeVars, tocPkg.runtimeVariables)
+        do {
+            var tocURL = request.bookUrl
+            var runtimeVars = request.runtimeVariables
+            var detailPage: BookDetailPage?
+            if !request.bookUrl.isEmpty {
+                let pkg = try await dependencies.bookSourceFetcher.fetchBookInfoPackage(
+                    url: request.bookUrl, source: source, runtimeVariables: runtimeVars,
+                    knownBook: request)
+                runtimeVars = Self.mergedRuntimeVariables(runtimeVars, pkg.runtimeVariables)
                 await MainActor.run {
                     guard isCurrentRequest(request) else { return }
-                    chapters = tocPkg.chapters
-                    loadedRuntimeVariables = runtimeVars
-                    loading = false
+                    detailInfo = OnlineBookDetailPresentationPolicy.sanitized(
+                        pkg.onlineBook
+                    )
                 }
-            } catch {
-                await MainActor.run {
-                    guard isCurrentRequest(request) else { return }
-                    loadError = error.localizedDescription
-                    loading = false
-                }
+                if !pkg.tocUrl.isEmpty { tocURL = pkg.tocUrl }
+                detailPage = pkg.onlineBook.detailPage
+            }
+            let tocPkg = try await dependencies.bookSourceFetcher.fetchTOCPackage(
+                tocUrl: tocURL, source: source, runtimeVariables: runtimeVars,
+                onFirstPageReady: nil, forceRefresh: forceRefresh, detailPage: detailPage)
+            runtimeVars = Self.mergedRuntimeVariables(runtimeVars, tocPkg.runtimeVariables)
+            await MainActor.run {
+                guard isCurrentRequest(request) else { return }
+                chapters = tocPkg.chapters
+                loadedRuntimeVariables = runtimeVars
+                loading = false
+            }
+        } catch {
+            await MainActor.run {
+                guard isCurrentRequest(request) else { return }
+                AppLogger.error("[Audiobook] detail load failed", error: error, context: ["book": request.bookUrl])
+                // A refresh that fails keeps the chapters on screen.
+                if chapters.isEmpty { loadError = error.localizedDescription }
+                loading = false
             }
         }
     }
