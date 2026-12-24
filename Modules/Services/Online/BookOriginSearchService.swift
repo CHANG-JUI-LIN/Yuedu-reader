@@ -41,6 +41,8 @@ enum BookOriginSearchService {
     ///   - excludingOriginKey: an origin to hide — 換源 excludes the one in use.
     ///   - sourceFilter: decides whether a source is worth querying at all;
     ///     封面搜索 skips sources whose search rule has no cover field.
+    ///   - matchesPartOfTitle: also keep a book whose name contains `title`: 換源 under a name the
+    ///     reader typed, which may be the part every source agrees on (feedback #258).
     ///   - requiresAuthor: keep only results whose source gave an author, so title and author
     ///     both match (the design's level B; the metadata filler, Phase 3b).
     ///   - shouldStop: given the running match count, returns true to stop early.
@@ -59,6 +61,7 @@ enum BookOriginSearchService {
         excludingOriginKey: String? = nil,
         sourceFilter: ((BookSource) -> Bool)? = nil,
         matchesAuthor: Bool = false,
+        matchesPartOfTitle: Bool = false,
         secondsPerSource: UInt64 = NetworkSearchSettings.changeSourceSecondsPerSource,
         requiresAuthor: Bool = false,
         shouldStop: (Int) -> Bool = { _ in false },
@@ -90,6 +93,7 @@ enum BookOriginSearchService {
                         bookTitle: title,
                         bookAuthor: author,
                         matchesAuthor: matchesAuthor,
+                        matchesPartOfTitle: matchesPartOfTitle,
                         source: source,
                         bookSourceFetcher: fetcher,
                         seconds: secondsPerSource
@@ -119,7 +123,7 @@ enum BookOriginSearchService {
                     if requiresAuthor && ob.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
                     guard isSameBook(
                         target, SearchWorkKeys(name: ob.name, author: ob.author),
-                        matchesAuthor: matchesAuthor
+                        matchesAuthor: matchesAuthor, matchesPartOfTitle: matchesPartOfTitle
                     ) else { continue }
                     // Dedup only the same source + URL. Aggregation channels from
                     // different sources may share a URL but remain distinct rules.
@@ -142,7 +146,8 @@ enum BookOriginSearchService {
                             kind: ob.kind,
                             runtimeVariables: ob.runtimeVariables,
                             author: ob.author,
-                            infoHtml: ob.infoHtml
+                            infoHtml: ob.infoHtml,
+                            bookName: ob.name
                         )
                     )
                     if shouldStop(emittedCount + batchOrigins.count) {
@@ -174,8 +179,15 @@ enum BookOriginSearchService {
     /// `matchesAuthor` its author too. Legado compares the name as written; folding it keeps a
     /// source that writes the other script, which Legado would miss.
     nonisolated static func isSameBook(
-        _ target: SearchWorkKeys, _ candidate: SearchWorkKeys, matchesAuthor: Bool
+        _ target: SearchWorkKeys, _ candidate: SearchWorkKeys, matchesAuthor: Bool,
+        matchesPartOfTitle: Bool = false
     ) -> Bool {
+        if matchesPartOfTitle {
+            guard !target.title.isEmpty, candidate.title.contains(target.title) else { return false }
+            guard matchesAuthor else { return true }
+            return target.author.isEmpty || candidate.author.isEmpty
+                || WorkMatchKey.compatible(target.author, candidate.author)
+        }
         guard matchesAuthor else { return !target.title.isEmpty && target.title == candidate.title }
         return SearchBook.isLikelySameBook(target, candidate)
     }
@@ -187,6 +199,7 @@ enum BookOriginSearchService {
         bookTitle: String,
         bookAuthor: String,
         matchesAuthor: Bool,
+        matchesPartOfTitle: Bool = false,
         source: BookSource,
         bookSourceFetcher: BookSourceFetching,
         seconds: UInt64
@@ -207,7 +220,7 @@ enum BookOriginSearchService {
                         earlyFilter: { name, author in
                             isSameBook(
                                 target, SearchWorkKeys(name: name, author: author),
-                                matchesAuthor: matchesAuthor
+                                matchesAuthor: matchesAuthor, matchesPartOfTitle: matchesPartOfTitle
                             )
                         }
                     )

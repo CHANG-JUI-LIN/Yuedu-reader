@@ -14,10 +14,12 @@ struct ChangeSourceResultsSection: View {
     let onSelect: (BookOrigin) -> Void
 
     @State private var pendingDeletion: BookOrigin?
+    @State private var titleDraft = ""
 
     var body: some View {
         let shown = search.displayedOrigins
         Section {
+            titleField
             if !shown.isEmpty {
                 ForEach(shown) { origin in
                     row(origin)
@@ -47,10 +49,30 @@ struct ChangeSourceResultsSection: View {
         .changeSourceEmptyGroupAlert(search: search)
     }
 
+    /// 搜尋書名 (feedback #258): the name the sources are asked for, the book's own until changed.
+    private var titleField: some View {
+        HStack(spacing: DSSpacing.md) {
+            Text(localized("搜尋書名"))
+                .foregroundStyle(DSColor.textSecondary)
+                .accessibilityHidden(true)
+            TextField(localized("搜尋書名"), text: $titleDraft, prompt: Text(search.target?.title ?? ""))
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .onSubmit {
+                    search.search(title: titleDraft)
+                    titleDraft = search.searchTitle
+                }
+                .accessibilityIdentifier("changeSource.searchTitle")
+        }
+        .disabled(isSwitching)
+        .onChange(of: search.searchTitle, initial: true) { titleDraft = $1 }
+    }
+
     private func row(_ origin: BookOrigin) -> some View {
         let key = ChangeSourceSearch.key(origin)
         return ChangeSourceOriginRow(
             origin: origin,
+            otherName: search.otherName(of: origin),
             lastChapter: search.lastChapter(of: origin),
             probe: search.probes[key],
             showsWordCount: search.loadWordCount,
@@ -143,6 +165,8 @@ struct ChangeSourceCurrentSection: View {
 /// chapter it read; 👍/👎 on the trailing edge, then the switch state.
 struct ChangeSourceOriginRow: View {
     let origin: BookOrigin
+    /// The book's name there, when a search under another name found it (`otherName(of:)`).
+    var otherName: String?
     let lastChapter: String
     let probe: ChangeSourceProbe?
     let showsWordCount: Bool
@@ -192,6 +216,12 @@ struct ChangeSourceOriginRow: View {
                         .padding(.vertical, DSSpacing.xxs)
                         .background(DSColor.surfaceTertiary, in: Capsule())
                 }
+            }
+            if let otherName {
+                Text(otherName)
+                    .font(DSFont.caption)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .lineLimit(2)
             }
             let author = origin.author.trimmingCharacters(in: .whitespacesAndNewlines)
             if !author.isEmpty {

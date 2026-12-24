@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import yuedu_app
@@ -35,6 +36,59 @@ struct BookOriginSearchServiceTests {
             "\(source.bookSourceUrl)/labelled-author/三體",
             "\(source.bookSourceUrl)/no-author/三体",
         ])
+    }
+
+    @Test("under a name the reader typed, a longer name that contains it counts too (feedback #258)")
+    func typedNameMatchesAPart() async {
+        let source = makeSource("typed-name")
+        let fetcher = ScriptedOriginFetcher([
+            source.bookSourceUrl: .success([
+                book("海賊王", "尾田", in: source, path: "same"),
+                book("海贼王（全彩版）", "尾田", in: source, path: "longer"),
+                book("海賊", "尾田", in: source, path: "shorter"),
+            ]),
+        ])
+        var origins: [BookOrigin] = []
+        await BookOriginSearchService.stream(
+            title: "海賊王", author: "", sources: [source], concurrency: 1, fetcher: fetcher,
+            matchesPartOfTitle: true, onBatch: { origins.append(contentsOf: $0) }
+        )
+        #expect(origins.map(\.bookName) == ["海賊王", "海贼王（全彩版）"])
+    }
+
+    @Test("搜尋書名 changes what is asked, not the book: its cached list stays its own (feedback #258)")
+    func editedTitleLeavesTheBookAlone() async throws {
+        let source = makeSource("edited-title")
+        let fetcher = ScriptedOriginFetcher([
+            source.bookSourceUrl: .success([book("海賊王（全彩版）", "尾田", in: source, path: "longer")]),
+        ])
+        let search = ChangeSourceSearch(fetcher: fetcher)
+        let bookID = UUID()
+        let target = ChangeSourceTarget(title: "航海王", author: "尾田", bookId: bookID)
+        search.start(target, sources: [source])
+        try await finished(search)
+        #expect(search.origins.isEmpty)
+
+        search.search(title: "海賊王")
+        try await finished(search)
+        #expect(search.origins.count == 1)
+        #expect(search.otherName(of: try #require(search.origins.first)) == "海賊王（全彩版）")
+        #expect(search.target?.title == "航海王")
+        #expect(ChangeSourceCache.shared.entry(for: bookID)?.origins.isEmpty ?? true)
+        // 自動換源 does not take a book found by a part of its name.
+        #expect(await search.firstLoadable(kind: .text) == nil)
+
+        // The sheet opened again keeps what was found; the book's own name goes back.
+        search.start(target, sources: [source])
+        #expect(search.origins.count == 1)
+        search.search(title: "")
+        try await finished(search)
+        #expect(search.searchTitle == "航海王")
+        #expect(search.origins.isEmpty)
+    }
+
+    private func finished(_ search: ChangeSourceSearch) async throws {
+        for await searching in search.$isSearching.values where !searching { return }
     }
 
     @Test("with the author compared, only the same book is kept: same title, compatible author")

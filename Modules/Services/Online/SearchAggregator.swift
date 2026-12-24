@@ -22,6 +22,9 @@ struct BookOrigin: Identifiable, Codable, Sendable {
     /// The result's `OnlineBook.infoHtml` — its list page was its own page — carried to the
     /// detail book `OnlineBook(detailOrigin:…)` rebuilds. Not saved with cached origins.
     var infoHtml: String? = nil
+    /// The name the source gave the book. Only the cross-source fan-out sets it, for 換源 to show
+    /// what a search under another name found. Not saved with cached origins.
+    var bookName: String? = nil
 
     // `id` is a fresh UUID per instance and is intentionally excluded so cached
     // origins (換源 results) round-trip without persisting a meaningless identity.
