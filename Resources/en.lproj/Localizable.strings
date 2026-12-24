@@ -4764,3 +4764,6 @@
 "系統字典" = "System Dictionary";
 "網址規則" = "URL Rule";
 "顯示規則" = "Show Rule";
+"螢幕方向" = "Screen Orientation";
+"直向" = "Portrait";
+"橫向" = "Landscape";

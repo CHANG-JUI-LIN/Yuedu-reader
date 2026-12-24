@@ -204,6 +204,10 @@ struct ReaderPresentationContractTests {
     func readerOrientationControllerMapsFixedLayoutOrientation() {
         #expect(ReaderOrientationController.defaultMask(for: .phone) == .allButUpsideDown)
         #expect(ReaderOrientationController.defaultMask(for: .pad) == .all)
+        // 螢幕方向 (feedback #130) holds an iPhone only.
+        #expect(ReaderOrientationController.defaultMask(for: .phone, lock: .portrait) == .portrait)
+        #expect(ReaderOrientationController.defaultMask(for: .phone, lock: .landscape) == .landscape)
+        #expect(ReaderOrientationController.defaultMask(for: .pad, lock: .portrait) == .all)
         #expect(ReaderOrientationController.mask(for: .auto) == nil)
         #expect(ReaderOrientationController.mask(for: .portrait) == .portrait)
         #expect(ReaderOrientationController.mask(for: .landscape) == .landscape)

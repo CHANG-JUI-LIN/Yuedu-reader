@@ -18,6 +18,7 @@ struct AppearanceThemeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(RecentReadingSelection.isShownStorageKey) private var searchShowsRecentReading = true
     @AppStorage(ReaderShelvePrompt.asksStorageKey) private var asksToShelveAfterReading = true
+    @AppStorage(ScreenOrientationLock.storageKey) private var orientationLock = ScreenOrientationLock.system
     /// The paywall, opened on the feature the locked control belongs to.
     @State private var paywallFeature: PremiumFeature?
 
@@ -237,6 +238,15 @@ struct AppearanceThemeView: View {
                 SettingsRowLabel(localized("閱讀後詢問加入書架"), systemImage: "books.vertical")
             }
             .accessibilityIdentifier("appearance.asksToShelveAfterReading")
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Picker(selection: $orientationLock) {
+                    ForEach(ScreenOrientationLock.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    SettingsRowLabel(localized("螢幕方向"), systemImage: "lock.rotation")
+                }
+                .accessibilityIdentifier("appearance.screenOrientation")
+                .onChange(of: orientationLock) { ReaderOrientationController.shared.applyLock() }
+            }
             launchImageRow
         } header: {
             Text(localized("介面"))

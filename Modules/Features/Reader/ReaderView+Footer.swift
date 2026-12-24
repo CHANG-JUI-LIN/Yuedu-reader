@@ -175,7 +175,8 @@ extension ReaderView {
         }
 
         let orientation = epubRenderer.fixedLayoutOrientation
-        guard orientation != .auto else {
+        // 螢幕方向 set by the person wins over the way the book asks to be held.
+        guard orientation != .auto, ScreenOrientationLock.saved() == .system else {
             restoreFixedLayoutOrientationPreference()
             return
         }
