@@ -173,6 +173,9 @@ class ReadingStatsStore: ObservableObject {
     }()
 
     private let fileURL: URL
+    /// The file is there but could not be read, so `sessions` lacks what it holds: `save`
+    /// reads it again first and never writes over it.
+    private var hasUnreadFile = false
 
     init(fileURL: URL = ReadingStatsStore.defaultFileURL) {
         self.fileURL = fileURL
@@ -228,16 +231,47 @@ class ReadingStatsStore: ObservableObject {
 
     // MARK: - Persistence
 
+    /// Puts what the file holds before the sessions recorded since it could not be read.
     private func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode([ReadingSession].self, from: data)
-        else { return }
-        sessions = decoded
+        hasUnreadFile = false
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            hasUnreadFile = true
+            AppLogger.error("Reading stats: the file could not be read; not writing over it", error: error)
+            return
+        }
+        do {
+            sessions = try JSONDecoder().decode([ReadingSession].self, from: data) + sessions
+        } catch {
+            moveUndecodableFileAside(decodingError: error)
+        }
+    }
+
+    /// A file that does not decode keeps its bytes under a new name; new sessions start another.
+    private func moveUndecodableFileAside(decodingError: Error) {
+        let name = "\(fileURL.deletingPathExtension().lastPathComponent).corrupt-\(UUID().uuidString).json"
+        let context = ["decodingError": String(describing: decodingError), "keptAs": name]
+        do {
+            try FileManager.default.moveItem(
+                at: fileURL, to: fileURL.deletingLastPathComponent().appendingPathComponent(name))
+            AppLogger.error("Reading stats: the file does not decode; moved aside", error: decodingError, context: context)
+        } catch {
+            hasUnreadFile = true
+            AppLogger.error("Reading stats: the file does not decode and could not be moved; not writing over it",
+                            error: error, context: context)
+        }
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(sessions) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        if hasUnreadFile { load() }
+        guard !hasUnreadFile else { return }
+        do {
+            try JSONEncoder().encode(sessions).write(to: fileURL, options: .atomic)
+        } catch {
+            AppLogger.error("Reading stats: could not save", error: error, context: ["sessions": "\(sessions.count)"])
+        }
     }
 }

@@ -101,7 +101,6 @@
     "Modules/Services/RemoteLibrary/RemoteLibraryWritingService.swift": 2,
     "Modules/Services/RuleModules/RuleModuleRepository.swift": 1,
     "Modules/Services/RuleModules/RuleModuleScript.swift": 2,
-    "Modules/Services/Stats/ReadingStats.swift": 2,
     "Modules/Services/Subscription/SubscriptionEntitlementCache.swift": 1,
     "Modules/Services/Works/HomeSection.swift": 5,
     "Modules/Services/Works/ImportedMetadataStore.swift": 1,
