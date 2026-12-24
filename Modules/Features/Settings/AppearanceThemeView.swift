@@ -17,6 +17,7 @@ struct AppearanceThemeView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(RecentReadingSelection.isShownStorageKey) private var searchShowsRecentReading = true
+    @AppStorage(ReaderShelvePrompt.asksStorageKey) private var asksToShelveAfterReading = true
     /// The paywall, opened on the feature the locked control belongs to.
     @State private var paywallFeature: PremiumFeature?
 
@@ -232,6 +233,10 @@ struct AppearanceThemeView: View {
                 SettingsRowLabel(localized("搜索頁顯示最近閱讀"), systemImage: "clock.arrow.circlepath")
             }
             .accessibilityIdentifier("appearance.searchShowsRecentReading")
+            Toggle(isOn: $asksToShelveAfterReading) {
+                SettingsRowLabel(localized("閱讀後詢問加入書架"), systemImage: "books.vertical")
+            }
+            .accessibilityIdentifier("appearance.asksToShelveAfterReading")
             launchImageRow
         } header: {
             Text(localized("介面"))

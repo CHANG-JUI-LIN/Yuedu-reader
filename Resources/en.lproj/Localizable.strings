@@ -1045,6 +1045,7 @@
 "註釋" = "Comment";
 "將「%@」加入書架？" = "Add \"%@\" to Library?";
 "不加入" = "Don't Add";
+"不再詢問" = "Don't Ask Again";
 "無法識別章節連結，請直接進入章節頁面再轉碼" = "Couldn't detect chapter links. Go to a chapter page, then try again.";
 "抓取到的內容太少，請嘗試進入具體章節頁面" = "Too little content was fetched. Try going to a specific chapter page.";
 "儲存失敗：" = "Couldn't save: ";
@@ -3550,6 +3551,7 @@
 "清除最近搜索" = "Clear Recent Searches";
 "清除最近閱讀" = "Clear Recently Read";
 "搜索頁顯示最近閱讀" = "Show Recently Read in Search";
+"閱讀後詢問加入書架" = "Ask to Add to Library After Reading";
 
 /* 來源配置頁篩選 */
 "%@：%@" = "%@: %@";

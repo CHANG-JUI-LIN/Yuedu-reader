@@ -7,6 +7,10 @@ import SwiftUI
 /// for a book missing from the store, and a book read without adding has been a record off the
 /// shelf since then.
 enum ReaderShelvePrompt {
+    /// 外觀主題 › 介面 ›「閱讀後詢問加入書架」, on unless switched off there or by the alert's
+    /// 不再詢問 (FB-326, FB-360). Off, every book is left off the shelf as 不加入 leaves it.
+    static let asksStorageKey = "yd_reader_asks_to_shelve"
+
     /// The copy to ask about once its reader has closed: one off the shelf that was opened; nil
     /// for anything else. Only a book read from a library or a source is off the shelf (an
     /// imported file joins it), and a copy made ahead of reading was never opened.
@@ -23,13 +27,23 @@ private struct ReaderShelvePromptModifier: ViewModifier {
     @Binding var book: ReadingBook?
     let onAdd: (ReadingBook) -> Void
     let onDecline: (ReadingBook) -> Void
+    @AppStorage(ReaderShelvePrompt.asksStorageKey) private var asks = true
 
     func body(content: Content) -> some View {
         content.alert(String(format: localized("將「%@」加入書架？"), book?.title ?? ""),
-                      isPresented: Binding(get: { book != nil }, set: { if !$0 { book = nil } }),
+                      isPresented: Binding(get: { asks && book != nil }, set: { if !$0 { book = nil } }),
                       presenting: book) { book in
             Button(localized("加入書架")) { onAdd(book) }
+            Button(localized("不再詢問")) {
+                asks = false
+                onDecline(book)
+            }
             Button(localized("不加入"), role: .cancel) { onDecline(book) }
+        }
+        .onChange(of: book?.id) {
+            guard !asks, let unasked = book else { return }
+            book = nil
+            onDecline(unasked)
         }
     }
 }
