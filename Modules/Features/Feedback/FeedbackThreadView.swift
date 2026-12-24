@@ -55,6 +55,8 @@ struct FeedbackThreadView: View {
                 .padding(.vertical, DSSpacing.md)
             }
             .scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(TapGesture().onEnded { composerFocused = false },
+                                 including: composerFocused ? .all : .subviews)
             .onChange(of: messages.count) { _, _ in
                 withAnimation(reduceMotion ? nil : DSAnimation.standard) {
                     proxy.scrollTo(Self.bottomID, anchor: .bottom)

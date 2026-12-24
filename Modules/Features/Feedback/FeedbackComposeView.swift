@@ -15,6 +15,7 @@ struct FeedbackComposeView: View {
 
     @Environment(\.dismiss) private var dismiss
     @FocusState private var textFocused: Bool
+    @State private var textFrame = CGRect.zero
     @State private var pickerItems: [PhotosPickerItem] = []
 
     init(isSheet: Bool = false, initialAttachments: [FeedbackDraftAttachment] = []) {
@@ -32,6 +33,12 @@ struct FeedbackComposeView: View {
             diagnosticsSection
         }
         .softScrollEdges()
+        .scrollDismissesKeyboard(.interactively)
+        // Only while the keyboard is up: a tap gesture on the form, simultaneous or not, keeps
+        // 新增圖片或影片 from opening (iOS 27.2). A tap in the field keeps the keyboard.
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+            if !textFrame.contains(tap.location) { textFocused = false }
+        }, including: textFocused ? .all : .subviews)
         .themedAppSurface(for: .settings)
         .navigationTitle(localized("回饋與改進"))
         .toolbarTitleDisplayMode(.inline)
@@ -103,6 +110,7 @@ struct FeedbackComposeView: View {
             TextField(model.kind.placeholder, text: $model.text, axis: .vertical)
                 .lineLimit(6...14)
                 .focused($textFocused)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { textFrame = $0 }
                 .accessibilityLabel(localized("問題描述"))
                 .accessibilityIdentifier("feedback_compose_text")
         } header: {

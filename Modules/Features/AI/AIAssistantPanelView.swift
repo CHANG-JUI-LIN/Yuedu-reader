@@ -182,6 +182,8 @@ struct AIAssistantPanelView: View {
                 .opensAtLatestMessage()
                 .accessibilityIdentifier("ai.chat.transcript")
                 .scrollDismissesKeyboard(.interactively)
+                .simultaneousGesture(TapGesture().onEnded { inputFocused = false },
+                                     including: inputFocused ? .all : .subviews)
                 .overlay(alignment: .bottomTrailing) {
                     if !followsLatest { jumpToLatestButton(proxy) }
                 }
