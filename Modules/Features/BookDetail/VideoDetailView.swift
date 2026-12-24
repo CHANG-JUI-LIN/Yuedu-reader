@@ -704,12 +704,16 @@ struct VideoDetailView: View {
             var tocURL = request.bookUrl
             var runtimeVars = request.runtimeVariables
             var detailPage: BookDetailPage?
+            // With chapters on screen, the new details wait for their list: its address and the
+            // chapters belong together.
+            var refreshedInfo: OnlineBook?
             if !request.bookUrl.isEmpty {
                 let pkg = try await dependencies.bookSourceFetcher.fetchBookInfoPackage(
                     url: request.bookUrl, source: source, runtimeVariables: runtimeVars, knownBook: request)
                 runtimeVars = Self.merged(runtimeVars, pkg.runtimeVariables)
                 guard isCurrentRequest(request) else { return }
-                detailInfo = OnlineBookDetailPresentationPolicy.sanitized(pkg.onlineBook)
+                let info = OnlineBookDetailPresentationPolicy.sanitized(pkg.onlineBook)
+                if chapters.isEmpty { detailInfo = info } else { refreshedInfo = info }
                 if !pkg.tocUrl.isEmpty { tocURL = pkg.tocUrl }
                 detailPage = pkg.onlineBook.detailPage
             }
@@ -725,6 +729,7 @@ struct VideoDetailView: View {
                 AppLogger.parse("⟐ detail refresh found no chapters, kept the list", context: ["book": request.bookUrl])
                 return
             }
+            if let refreshedInfo { detailInfo = refreshedInfo }
             chapters = tocPkg.chapters
             guide = VideoEpisodeGuide(chapters: tocPkg.chapters)
             routeID = resumeEpisode.flatMap { guide.route(containing: $0)?.id } ?? 0

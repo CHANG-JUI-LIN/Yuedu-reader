@@ -74,6 +74,9 @@ struct BookTXTExportTests {
         var fields = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: artifact)) as? [String: Any])
         fields["renderArtifactVersion"] = 0
         try JSONSerialization.data(withJSONObject: fields).write(to: artifact)
+        // And that markup lost the text, which the body beside it still has.
+        try Data("<html><body><h1>第一章 開始</h1></body></html>".utf8).write(
+            to: artifact.deletingLastPathComponent().appendingPathComponent("1.normalized.xhtml"))
         func saved() -> ChapterPackage? {
             fetcher.loadChapterPackageSync(bookId: book.id, chapterIndex: 1, expectedSourceURL: ref.url, expectedTOCTitle: ref.title)
         }

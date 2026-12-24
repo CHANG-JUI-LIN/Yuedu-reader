@@ -971,9 +971,14 @@ final class ChangeSourceSearch: ObservableObject {
     /// with none. Used when the book's 來源配置 is gone: on opening, and after 刪除 of the one
     /// in use.
     func firstLoadable(kind: OnlineBookContentKind, excluding excludedSourceId: UUID? = nil) async -> (BookOrigin, TOCPackage)? {
-        // Nobody picks here, so what another name found is never taken for this book: the search
-        // goes back to its own name first.
-        if editedTitle != nil { search(title: "") }
+        // Nobody picks here, so what another name found is never taken for this book: its own name
+        // is searched again, the author compared as 自動換源 does. Not its cached list, which may
+        // hold another author's book and no longer says whose each one is.
+        if editedTitle != nil {
+            editedTitle = nil
+            matchesAuthorOverride = true
+            restart()
+        }
         var tried = Set<String>()
         func attempt(_ origin: BookOrigin) async -> TOCPackage? {
             let key = Self.key(origin)

@@ -74,6 +74,12 @@ final class OnlineChapterContentService: Sendable {
                     throw BookContentProviderError.contentNotCached(index)
                 }
                 BookSourceFetcher.shared.clearChapterCache(bookId: book.id, chapterIndex: index)
+            } else if invalidArtifacts {
+                // Its markup is from an older build and may hold less than the text beside it.
+                return ChapterContentPayload(
+                    index: index, title: title(at: index), plainText: cached.content,
+                    body: .plainText(ChapterPlainText.fromHTML(cached.content)), sourceHref: sanitizedURL
+                )
             } else {
                 return makePayload(package: cached, ref: ref, index: index)
             }

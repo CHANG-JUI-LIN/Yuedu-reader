@@ -104,6 +104,26 @@ struct BookOriginSearchServiceTests {
         #expect(search.failedKeys.isEmpty, "its 目錄 was never asked for")
     }
 
+    @Test("自動換源 after another name was searched compares the author, whatever the cached list held")
+    func automaticSwitchComparesTheAuthor() async throws {
+        let source = makeSource("auto-author")
+        let fetcher = ScriptedOriginFetcher([
+            source.bookSourceUrl: .success([book("射鵰英雄傳", "別的作者", in: source, path: "namesake")]),
+        ])
+        let checksAuthor = GlobalSettings.shared.changeSourceCheckAuthor
+        GlobalSettings.shared.changeSourceCheckAuthor = false
+        defer { GlobalSettings.shared.changeSourceCheckAuthor = checksAuthor }
+        let search = ChangeSourceSearch(fetcher: fetcher)
+        search.start(ChangeSourceTarget(title: "射鵰英雄傳", author: "金庸", bookId: UUID()), sources: [source])
+        try await finished(search)
+        #expect(search.origins.count == 1, "the name alone is enough for a list to pick from")
+        search.search(title: "射鵰")
+        try await finished(search)
+
+        #expect(await search.firstLoadable(kind: .text) == nil)
+        #expect(search.origins.isEmpty)
+    }
+
     private func finished(_ search: ChangeSourceSearch) async throws {
         for await searching in search.$isSearching.values where !searching { return }
     }
