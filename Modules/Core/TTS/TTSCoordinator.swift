@@ -565,6 +565,8 @@ final class TTSCoordinator: ObservableObject {
     @Published private(set) var preparationNotice: String?
     @Published var speechRate: Float = 0.5
     @Published var sleepMinutes: Int = 0
+    /// When 定時停止 stops the narration; nil while no timer runs.
+    @Published private(set) var sleepFireDate: Date?
     var showsGlobalFloatingPlayer = false
 
     // MARK: - Where the narration is (set by ReaderView)
@@ -1518,8 +1520,10 @@ final class TTSCoordinator: ObservableObject {
     private func startSleepTimer() {
         cancelSleepTimer()
         guard sleepMinutes > 0 else { return }
+        let interval = TimeInterval(sleepMinutes * 60)
+        sleepFireDate = Date().addingTimeInterval(interval)
         sleepTimer = Timer.scheduledTimer(
-            withTimeInterval: TimeInterval(sleepMinutes * 60),
+            withTimeInterval: interval,
             repeats: false
         ) { [weak self] _ in DispatchQueue.main.async { [weak self] in self?.stop(reason: "sleep timer") } }
     }
@@ -1527,6 +1531,9 @@ final class TTSCoordinator: ObservableObject {
     private func cancelSleepTimer() {
         sleepTimer?.invalidate()
         sleepTimer = nil
+        // Assigned only on a change: every pause and stop comes through here, and each
+        // assignment publishes to every view of the coordinator.
+        if sleepFireDate != nil { sleepFireDate = nil }
     }
 
     /// Stopping touches UIKit and the now-playing center, so it runs on main. Every owner

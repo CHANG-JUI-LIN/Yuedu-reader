@@ -451,7 +451,6 @@ struct TTSPanelView: View {
 
     private var sleepTimerRow: some View {
         Picker(
-            localized("定時停止"),
             selection: Binding(
                 get: { tts.sleepMinutes },
                 set: { tts.setSleepTimer(minutes: $0) }
@@ -460,6 +459,18 @@ struct TTSPanelView: View {
             Text(localized("不定時")).tag(0)
             ForEach([15, 30, 60, 90], id: \.self) { minutes in
                 Text(String(format: localized("%d 分鐘"), minutes)).tag(minutes)
+            }
+        } label: {
+            HStack(spacing: DSSpacing.sm) {
+                Text(localized("定時停止"))
+                if let fireDate = tts.sleepFireDate {
+                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                        Text(AudiobookPlayerTime.countdown(to: fireDate, from: timeline.date))
+                            .monospacedDigit()
+                            .foregroundStyle(DSColor.textSecondary)
+                            .accessibilityLabel(AudiobookPlayerTime.spokenCountdown(to: fireDate, from: timeline.date))
+                    }
+                }
             }
         }
         .pickerStyle(.menu)

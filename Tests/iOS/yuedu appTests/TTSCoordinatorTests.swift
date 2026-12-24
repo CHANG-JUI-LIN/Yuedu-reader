@@ -52,6 +52,30 @@ struct TTSCoordinatorTests {
     // again without activating it crashed in the background: `AVAudioPlayerNode.play()` raised
     // "player did not see an IO cycle" (Crashlytics 36e8b03ce030bc0d76e455b60a7ed924).
 
+    @Test @MainActor func sleepTimerTellsWhenItFiresOnlyWhileItRuns() throws {
+        let coordinator = TTSCoordinator(audioSession: RecordingNarrationAudioSession())
+        let previousUseSystemVoice = GlobalSettings.shared.ttsUseSystemVoice
+        GlobalSettings.shared.ttsUseSystemVoice = true
+        defer {
+            coordinator.stop()
+            GlobalSettings.shared.ttsUseSystemVoice = previousUseSystemVoice
+        }
+        // Chosen before narration starts: nothing counts down yet.
+        coordinator.setSleepTimer(minutes: 15)
+        #expect(coordinator.sleepFireDate == nil)
+
+        coordinator.speak(text: interruptionTestNarration)
+        let left = try #require(coordinator.sleepFireDate).timeIntervalSinceNow
+        #expect(left > 14 * 60 && left <= 15 * 60)
+
+        coordinator.setSleepTimer(minutes: 0)
+        #expect(coordinator.sleepFireDate == nil)
+        coordinator.setSleepTimer(minutes: 30)
+        #expect(coordinator.sleepFireDate != nil)
+        coordinator.stop()
+        #expect(coordinator.sleepFireDate == nil)
+    }
+
     @Test @MainActor func interruptionThatEndsWithResumeActivatesTheSessionAgain() async {
         let session = RecordingNarrationAudioSession()
         let coordinator = TTSCoordinator(audioSession: session)
