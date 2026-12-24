@@ -707,11 +707,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             guard isDoublePageSpread else {
                 return page + 1 < currentEngine.totalPages ? page + 1 : nil
             }
-            // The next spread opens after this one's last page: its partner, or the
-            // spread's only page where its chapter ends on it.
-            let start = currentEngine.spreadStart(containing: page)
-            let last = currentEngine.spreadPartner(of: start, pageCount: currentEngine.totalPages) ?? start
-            return last + 1 < currentEngine.totalPages ? last + 1 : nil
+            return currentEngine.nextSpreadStart(after: page, pageCount: currentEngine.totalPages)
         }
 
         private func previousDisplayPage(before page: Int) -> Int? {
@@ -720,8 +716,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 return previous
             }
             guard isDoublePageSpread else { return page > 0 ? page - 1 : nil }
-            let start = currentEngine.spreadStart(containing: page)
-            return start > 0 ? currentEngine.spreadStart(containing: start - 1) : nil
+            return currentEngine.previousSpreadStart(before: page)
         }
 
         /// The page one turn away from `page`, nil at the book's edge. Spreads only: a

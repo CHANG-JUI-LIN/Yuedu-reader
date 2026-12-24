@@ -1649,6 +1649,7 @@
 "Mac.ImportBooks" = "Import Books…";
 "Mac.ControlsMenu" = "Controls";
 "Mac.NewGroup" = "New Group…";
+"實際大小" = "Actual Size";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";
 "失敗章節" = "Failed Chapters";

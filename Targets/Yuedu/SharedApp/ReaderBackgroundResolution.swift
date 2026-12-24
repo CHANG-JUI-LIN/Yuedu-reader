@@ -28,7 +28,7 @@ extension GlobalSettings {
     /// - Parameter wornTheme: the built-in background the reader sits on now. A light one
     ///   is the light mode's; from 黑色, the last light one used is.
     func readerBackgroundResolution(mode: ColorScheme, wornTheme: ReaderTheme) -> ReaderBackgroundResolution {
-        let lightTheme = wornTheme == .night ? ReaderTheme.lastLightTheme : wornTheme
+        let lightTheme = ReaderTheme.lightTheme(worn: wornTheme)
         let builtIn = ReaderBackgroundResolution(
             theme: mode == .dark ? .night : lightTheme,
             customBackground: nil,
@@ -80,10 +80,12 @@ extension GlobalSettings {
     func setReaderDarkMode(_ isDark: Bool, deviceIsDark: Bool) {
         if appearanceBindReaderTheme {
             if isDark != deviceIsDark, readerFollowSystemTheme { readerFollowSystemTheme = false }
+            if readerDarkMode != isDark { readerDarkMode = isDark }
         } else {
-            setReaderFollowsDeviceByItself(isDark == deviceIsDark)
+            var mode = readerModeByItself
+            mode.set(dark: isDark, deviceIsDark: deviceIsDark)
+            wear(mode)
         }
-        if readerDarkMode != isDark { readerDarkMode = isDark }
     }
 
     /// The device's appearance, as the reader opens, as the scene comes back from the
@@ -102,11 +104,21 @@ extension GlobalSettings {
         // mode set against the device came back as following once the preview ended. The
         // preview ending hands the restored appearance back through here.
         guard appearanceSlotPreview == nil else { return }
-        if readerFollowSystemTheme {
-            if readerDarkMode != deviceIsDark { readerDarkMode = deviceIsDark }
-        } else if !appearanceBindReaderTheme, readerDarkMode == deviceIsDark {
-            setReaderFollowsDeviceByItself(true)
-        }
+        guard readerFollowSystemTheme || !appearanceBindReaderTheme else { return }
+        var mode = readerModeByItself
+        mode.align(deviceIsDark: deviceIsDark)
+        wear(mode)
+    }
+
+    /// The mode and whether it follows the device, for the rule without 綁定閱讀主題
+    /// (`ReaderMode`, which the Mac reader shares).
+    private var readerModeByItself: ReaderMode {
+        ReaderMode(isDark: readerDarkMode, followsDevice: readerFollowSystemTheme)
+    }
+
+    private func wear(_ mode: ReaderMode) {
+        setReaderFollowsDeviceByItself(mode.followsDevice)
+        if readerDarkMode != mode.isDark { readerDarkMode = mode.isDark }
     }
 
     /// 跟隨裝置深淺色, the switch the reader shows under 綁定閱讀主題.
@@ -136,27 +148,5 @@ extension GlobalSettings {
         isApplyingReadingSettingsSync = true
         defer { isApplyingReadingSettingsSync = wasApplying }
         readerFollowSystemTheme = follows
-    }
-
-    // MARK: - Starting values
-
-    /// The mode a reader with none stored starts in: read off what the mode used to be
-    /// read from, so the update changes nothing on screen — 黑色 is dark mode, unless it
-    /// is only what a dark saved background sits on.
-    static func startingReaderDarkMode(
-        stored: Bool?,
-        theme: ReaderTheme,
-        wornBackgroundIsDark: Bool,
-        binds: Bool
-    ) -> Bool {
-        if let stored { return stored }
-        return theme == .night && (binds || !wornBackgroundIsDark)
-    }
-
-    /// Whether the reader starts out following the device. One never given a background
-    /// does. One that was keeps the mode it is in — an update must not flip it — and
-    /// follows from the moment the device agrees with it (`alignReaderDarkMode`).
-    static func startingReaderFollowsDevice(stored: Bool?, hasPickedBackground: Bool) -> Bool {
-        stored ?? !hasPickedBackground
     }
 }

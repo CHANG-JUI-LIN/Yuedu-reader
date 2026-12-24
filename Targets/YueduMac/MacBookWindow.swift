@@ -30,6 +30,7 @@ enum MacBookWindowTarget: Codable, Hashable {
 
 struct MacBookWindow: View {
     @EnvironmentObject private var library: BookStore
+    @Environment(MacReaderAppearance.self) private var appearance
     /// Nil only for a window the system restored without its value.
     let target: MacBookWindowTarget?
 
@@ -63,10 +64,11 @@ struct MacBookWindow: View {
                 missing = true
                 return
             }
-            reader = Self.reader(for: book, in: library)
+            reader = Self.reader(for: book, in: library, style: appearance.style)
         #if DEBUG
         case .file(let path):
-            reader = MacReaderSession(fileURL: URL(fileURLWithPath: path), bookID: (path as NSString).lastPathComponent)
+            reader = MacReaderSession(fileURL: URL(fileURLWithPath: path), bookID: (path as NSString).lastPathComponent,
+                                      style: appearance.style)
         #endif
         case nil:
             missing = true
@@ -76,7 +78,7 @@ struct MacBookWindow: View {
     /// A reader for a shelf book, from the place it was left: a place its position file refused
     /// earlier in this run, else the file's. A saved place that cannot be read opens the book at
     /// its start and is not replaced by this reading.
-    private static func reader(for book: ReadingBook, in library: BookStore) -> MacReaderSession {
+    private static func reader(for book: ReadingBook, in library: BookStore, style: MacReaderStyle) -> MacReaderSession {
         let positions = JSONFileReadingPositionStore()
         let key = book.id.uuidString
         var start = CoreTextReadingPosition.chapterStart(0)
@@ -95,7 +97,7 @@ struct MacBookWindow: View {
         if let kept = places.keptPlace { start = kept }
         library.updateLastOpened(bookId: book.id)
         AppLogger.info("[MacReader] book window opened", context: ["book": key])
-        return MacReaderSession(fileURL: library.localEPUBURL(for: book), bookID: key, from: start, record: record)
+        return MacReaderSession(fileURL: library.localEPUBURL(for: book), bookID: key, style: style, from: start, record: record)
     }
 }
 
@@ -103,4 +105,5 @@ struct MacBookWindow: View {
     MacBookWindow(target: nil)
         .environmentObject(BookStore(metadataFileURL: FileManager.default.temporaryDirectory
             .appendingPathComponent("mac-book-window-preview.json")))
+        .environment(MacReaderAppearance())
 }

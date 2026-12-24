@@ -347,16 +347,16 @@ struct ReaderBackgroundBindingTests {
     /// used to be read off, and only a reader never given a background follows the device
     /// from the start.
     @Test func aReaderWithNoModeStoredStartsFromWhatIsOnScreen() {
-        #expect(GlobalSettings.startingReaderDarkMode(stored: nil, theme: .night, wornBackgroundIsDark: false, binds: false))
-        #expect(!GlobalSettings.startingReaderDarkMode(stored: nil, theme: .night, wornBackgroundIsDark: true, binds: false),
+        #expect(ReaderMode.startingDark(stored: nil, theme: .night, wornBackgroundIsDark: false, binds: false))
+        #expect(!ReaderMode.startingDark(stored: nil, theme: .night, wornBackgroundIsDark: true, binds: false),
                 "黑色 under a dark saved background is the light mode")
-        #expect(!GlobalSettings.startingReaderDarkMode(stored: nil, theme: .sepia, wornBackgroundIsDark: false, binds: false))
-        #expect(GlobalSettings.startingReaderDarkMode(stored: nil, theme: .night, wornBackgroundIsDark: true, binds: true))
-        #expect(!GlobalSettings.startingReaderDarkMode(stored: false, theme: .night, wornBackgroundIsDark: false, binds: false))
+        #expect(!ReaderMode.startingDark(stored: nil, theme: .sepia, wornBackgroundIsDark: false, binds: false))
+        #expect(ReaderMode.startingDark(stored: nil, theme: .night, wornBackgroundIsDark: true, binds: true))
+        #expect(!ReaderMode.startingDark(stored: false, theme: .night, wornBackgroundIsDark: false, binds: false))
 
-        #expect(GlobalSettings.startingReaderFollowsDevice(stored: nil, hasPickedBackground: false))
-        #expect(!GlobalSettings.startingReaderFollowsDevice(stored: nil, hasPickedBackground: true))
-        #expect(GlobalSettings.startingReaderFollowsDevice(stored: true, hasPickedBackground: true))
+        #expect(ReaderMode.startingFollowsDevice(stored: nil, hasPickedBackground: false))
+        #expect(!ReaderMode.startingFollowsDevice(stored: nil, hasPickedBackground: true))
+        #expect(ReaderMode.startingFollowsDevice(stored: true, hasPickedBackground: true))
     }
 
     /// A built-in background arriving in place of the one in use — a theme's reading

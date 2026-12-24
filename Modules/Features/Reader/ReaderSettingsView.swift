@@ -250,7 +250,7 @@ struct ReaderSettingsView: View {
             }
 
             if supportsFontSize {
-                Stepper(value: fontSizeBinding, in: GlobalSettings.readerFontSizeRange, step: 1) {
+                Stepper(value: fontSizeBinding, in: ReaderFontSizeSetting.range, step: 1) {
                     LabeledContent {
                         Text(String(format: localized("ReaderOverlay.Format.Points"), Int(fontSize)))
                             .monospacedDigit()
@@ -1068,7 +1068,7 @@ struct ReaderSettingsView: View {
     private var fontSizeBinding: Binding<CGFloat> {
         Binding(
             get: { fontSize },
-            set: { fontSize = GlobalSettings.clampedReaderFontSize($0) }
+            set: { fontSize = ReaderFontSizeSetting.clamped($0) }
         )
     }
 

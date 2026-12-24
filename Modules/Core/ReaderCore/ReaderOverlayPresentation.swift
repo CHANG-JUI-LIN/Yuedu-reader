@@ -1,5 +1,9 @@
-import SwiftUI
+import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// What a header/footer field *says* — its value, its formatting, and how
 /// VoiceOver phrases it — with nothing about where it sits.
@@ -8,8 +12,8 @@ import UIKit
 /// from `ReaderBarLayout`; this layer was always independent of it, which is why
 /// the bars could adopt it unchanged.
 struct ReaderOverlayResolvedStyle: Equatable {
-    var font: UIFont
-    var color: UIColor
+    var font: PlatformFont
+    var color: PlatformColor
     var opacity: Double
     /// How far right the text is drawn a second time to fake a bold face the font
     /// lacks; 0 draws it once. See `ReaderBarStyleResolver.syntheticBoldOffset`.
@@ -112,13 +116,12 @@ enum ReaderOverlayPresentationResolver {
         )
     }
 
+    #if canImport(UIKit)
     static func rgbaHex(
         _ color: UIColor,
         userInterfaceStyle: UIUserInterfaceStyle
     ) -> String? {
-        let resolved = color.resolvedColor(
-            with: UITraitCollection(userInterfaceStyle: userInterfaceStyle)
-        )
+        let resolved = color.resolved(for: userInterfaceStyle)
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
@@ -134,6 +137,11 @@ enum ReaderOverlayPresentationResolver {
             byte(alpha)
         )
     }
+
+    private static func byte(_ value: CGFloat) -> Int {
+        Int((min(max(value, 0), 1) * 255).rounded())
+    }
+    #endif
 
     private static func accessibilityLabel(for kind: ReaderOverlayComponentKind) -> String {
         switch kind {
@@ -154,9 +162,5 @@ enum ReaderOverlayPresentationResolver {
     private static func normalizedProgress(_ value: Double) -> Double {
         guard value.isFinite else { return 0 }
         return min(max(value, 0), 1)
-    }
-
-    private static func byte(_ value: CGFloat) -> Int {
-        Int((min(max(value, 0), 1) * 255).rounded())
     }
 }
