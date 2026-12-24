@@ -51,9 +51,10 @@ class BookStore: @MainActor ObservableObject {
     /// Every refresh that moved chapters to other indices. An event, not state: the full-screen
     /// reader does not observe the store, so it takes this with `onReceive`.
     let chapterRenumberings = PassthroughSubject<ChapterRenumbering, Never>()
-    /// A reader has written the place it leaves a book at. That file is written after the shelf
-    /// is told of the progress (`ReaderView.saveProgress`), so what the shelf shows of the place
-    /// itself, its unread chapters, waits for this.
+    /// A book's saved place was written: by the reader leaving it, by 換源, or by a refresh that
+    /// moved its chapters. The file is written after the shelf is told of the progress, or with no
+    /// progress to tell, so what the shelf shows of the place itself, its unread chapters, waits
+    /// for this.
     let readingPlaceWritten = PassthroughSubject<UUID, Never>()
     var records: [ReadingBook] {
         get { recordStorage.values }

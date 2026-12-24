@@ -291,6 +291,9 @@ final class ChangeSourceSearch: ObservableObject {
     private let sourceStore: BookSourceStore
 
     private var searchTask: Task<Void, Never>?
+    /// The sources searched again on their own (`researchSource`): a new search ends them, so
+    /// nothing found for another name or book reaches its list.
+    private var researchTasks: [UUID: Task<Void, Never>] = [:]
     private var enrichTask: Task<Void, Never>?
     private var enrichQueue: [String] = []
     /// The deepest enrichment each origin key has had.
@@ -433,6 +436,7 @@ final class ChangeSourceSearch: ObservableObject {
         // The sheet opened again on what another name found: that list is in no cache.
         if !forceRefresh, editedTitle != nil, !origins.isEmpty { return }
         searchTask?.cancel()
+        cancelResearch()
         enrichTask?.cancel()
         enrichTask = nil
         enrichQueue.removeAll()
@@ -520,6 +524,7 @@ final class ChangeSourceSearch: ObservableObject {
     func stop() {
         searchTask?.cancel()
         searchTask = nil
+        cancelResearch()
         enrichTask?.cancel()
         enrichTask = nil
         enrichQueue.removeAll()
@@ -691,8 +696,9 @@ final class ChangeSourceSearch: ObservableObject {
         let excluding = target.currentOriginKey
         let title = searchTitle
         let matchesPartOfTitle = editedTitle != nil
-        Task { [weak self] in
-            guard let self else { return }
+        researchTasks[sourceId]?.cancel()
+        researchTasks[sourceId] = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             await BookOriginSearchService.stream(
                 title: title,
                 author: target.author,
@@ -705,6 +711,11 @@ final class ChangeSourceSearch: ObservableObject {
                 onBatch: { [weak self] batch in self?.receive(batch) }
             )
         }
+    }
+
+    private func cancelResearch() {
+        for task in researchTasks.values { task.cancel() }
+        researchTasks.removeAll()
     }
 
     private func removeOrigins(of sourceId: UUID) {
@@ -960,15 +971,14 @@ final class ChangeSourceSearch: ObservableObject {
     /// with none. Used when the book's 來源配置 is gone: on opening, and after 刪除 of the one
     /// in use.
     func firstLoadable(kind: OnlineBookContentKind, excluding excludedSourceId: UUID? = nil) async -> (BookOrigin, TOCPackage)? {
+        // Nobody picks here, so what another name found is never taken for this book: the search
+        // goes back to its own name first.
+        if editedTitle != nil { search(title: "") }
         var tried = Set<String>()
-        // Nobody picks here, so a book found by a part of its name is not taken for this one.
-        let wanted = SearchWorkKeys(name: searchTitle, author: "").title
         func attempt(_ origin: BookOrigin) async -> TOCPackage? {
             let key = Self.key(origin)
             guard origin.sourceId != excludedSourceId, !isFailed(origin), tried.insert(key).inserted,
                   origin.inferredContentKind() == kind else { return nil }
-            if editedTitle != nil, let name = origin.bookName,
-               SearchWorkKeys(name: name, author: "").title != wanted { return nil }
             do {
                 return try await prepareTOCPackage(for: origin)
             } catch {

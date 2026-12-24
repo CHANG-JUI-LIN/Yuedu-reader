@@ -791,7 +791,10 @@ extension BookStore {
             "storedSpine": stored?.spineIndex ?? -1,
             "carriedTo": stored.map { renumbering.position(for: $0).spineIndex } ?? -1,
         ])
-        await MainActor.run { chapterRenumberings.send(renumbering) }
+        await MainActor.run {
+            chapterRenumberings.send(renumbering)
+            readingPlaceWritten.send(bookId)
+        }
     }
 
     private struct MergePlan {

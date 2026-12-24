@@ -799,7 +799,10 @@ struct OnlineBookView: View {
                         self.chapters = firstChapters
                         self.loadingTOC = false
                     }
-                    if !shouldPersistShelfSourceSwitch, let bookId = self.addedBookId {
+                    // A first page never replaces the shelf copy's whole list: the pages after it
+                    // may still fail.
+                    if !shouldPersistShelfSourceSwitch, let bookId = self.addedBookId,
+                       (self.bookStore.shelfRecord(id: bookId)?.totalChapterNum ?? 0) == 0 {
                         self.bookStore.updateOnlineChapters(bookId: bookId, chapters: firstChapters)
                     }
                 }
@@ -834,10 +837,18 @@ struct OnlineBookView: View {
                 }
                 await MainActor.run {
                     guard isCurrentRequest(requestBook) else { return }
+                    loadingTOC = false
+                    // No chapter where there were some is a page that did not parse (a check
+                    // page), not an emptied book: the list stays, here and on the shelf.
+                    guard !tocPackage.chapters.isEmpty || chapters.isEmpty else {
+                        AppLogger.parse("⟐ detail refresh found no chapters, kept the list", context: [
+                            "book": requestBook.bookUrl,
+                        ])
+                        return
+                    }
                     chapters = tocPackage.chapters
                     tocRuntimeVariables = tocPackage.runtimeVariables
-                    loadingTOC = false
-                    if !shouldPersistShelfSourceSwitch, let bookId = addedBookId {
+                    if !shouldPersistShelfSourceSwitch, !tocPackage.chapters.isEmpty, let bookId = addedBookId {
                         bookStore.updateOnlineChapters(
                             bookId: bookId,
                             chapters: tocPackage.chapters,

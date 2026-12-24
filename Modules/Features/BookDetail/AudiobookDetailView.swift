@@ -688,7 +688,6 @@ struct AudiobookDetailView: View {
         guard let source else { loadError = localized("來源配置已被刪除"); return }
         loading = true
         loadError = nil
-        loadedRuntimeVariables = nil
         let request = currentBook
         do {
             var tocURL = request.bookUrl
@@ -714,9 +713,15 @@ struct AudiobookDetailView: View {
             runtimeVars = Self.mergedRuntimeVariables(runtimeVars, tocPkg.runtimeVariables)
             await MainActor.run {
                 guard isCurrentRequest(request) else { return }
+                loading = false
+                // No chapter where there were some is a page that did not parse (a check page), not
+                // an emptied book: what plays now stays, with its variables.
+                guard !tocPkg.chapters.isEmpty || chapters.isEmpty else {
+                    AppLogger.parse("⟐ detail refresh found no chapters, kept the list", context: ["book": request.bookUrl])
+                    return
+                }
                 chapters = tocPkg.chapters
                 loadedRuntimeVariables = runtimeVars
-                loading = false
             }
         } catch {
             await MainActor.run {

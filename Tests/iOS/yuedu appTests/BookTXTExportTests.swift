@@ -55,6 +55,42 @@ struct BookTXTExportTests {
         ])
     }
 
+    @Test("a chapter the reader would fetch again is exported, and stays on the device")
+    func exportDeletesNothing() async throws {
+        let book = makeBook()
+        let folder = folder()
+        let fetcher = BookSourceFetcher.shared
+        defer {
+            fetcher.clearAllChapterCache(bookId: book.id)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let ref = try #require(book.onlineChapters?[1])
+        _ = try fetcher.saveToCache(content: "舊版下載的正文。", bookId: book.id, chapterIndex: 1,
+                                    sourceURL: ref.url, tocTitle: ref.title, rawHTML: "<p>舊版下載的正文。</p>",
+                                    storeNormalizedHTML: true)
+        // As an older build left it: its markup from before the current render version.
+        let artifact = StorageLocations.onlineCache.appendingPathComponent(book.id.uuidString)
+            .appendingPathComponent("1.package.json")
+        var fields = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: artifact)) as? [String: Any])
+        fields["renderArtifactVersion"] = 0
+        try JSONSerialization.data(withJSONObject: fields).write(to: artifact)
+        func saved() -> ChapterPackage? {
+            fetcher.loadChapterPackageSync(bookId: book.id, chapterIndex: 1, expectedSourceURL: ref.url, expectedTOCTitle: ref.title)
+        }
+        #expect(OnlineChapterCacheWritePolicy.shouldRefetchStrippedRenderArtifacts(
+            package: try #require(saved()), hasBookSource: true), "the fixture is one the reader refetches")
+
+        let result = try await BookTXTExport.write(book, to: folder)
+
+        #expect(try String(contentsOf: result.fileURL, encoding: .utf8).contains("舊版下載的正文。"))
+        #expect(saved()?.content == "舊版下載的正文。")
+        // Nor does any other read without the network delete it.
+        await #expect(throws: BookContentProviderError.self) {
+            _ = try await OnlineChapterContentService(book: book, store: nil).payload(at: 1, policy: .cacheOnly)
+        }
+        #expect(saved() != nil)
+    }
+
     @Test func nothingDownloadedIsAnError() async {
         await #expect(throws: BookTXTExport.NothingDownloaded.self) {
             _ = try await BookTXTExport.write(makeBook(), to: folder())

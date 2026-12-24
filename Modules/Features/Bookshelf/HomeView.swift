@@ -891,7 +891,6 @@ struct HomeView: View {
                     Text(String(format: localized("確定要從書架刪除《%@》嗎？"), b.title))
                 }
             }
-            .bookTXTExport($txtExport)
             .alert(localized("重命名分組"), isPresented: $showsRenameGroupAlert) {
                 TextField(localized("分組名稱"), text: $groupRenameText)
                 Button(localized("取消"), role: .cancel) {}
@@ -929,6 +928,7 @@ struct HomeView: View {
         // On the stack, not the shelf in it: a group's page pushed over the shelf has 選取 too.
         .task(id: shareableFilesRequest) { await refreshShareableFiles() }
         .task(id: unreadChaptersRequest) { await refreshUnreadChapters() }
+        .bookTXTExport($txtExport)
         .onReceive(store.readingPlaceWritten) { bookID in
             unreadChapters.forgetPlace(of: bookID)
             readingPlacesWritten += 1

@@ -75,8 +75,6 @@ struct BookOriginSearchServiceTests {
         #expect(search.otherName(of: try #require(search.origins.first)) == "海賊王（全彩版）")
         #expect(search.target?.title == "航海王")
         #expect(ChangeSourceCache.shared.entry(for: bookID)?.origins.isEmpty ?? true)
-        // 自動換源 does not take a book found by a part of its name.
-        #expect(await search.firstLoadable(kind: .text) == nil)
 
         // The sheet opened again keeps what was found; the book's own name goes back.
         search.start(target, sources: [source])
@@ -85,6 +83,25 @@ struct BookOriginSearchServiceTests {
         try await finished(search)
         #expect(search.searchTitle == "航海王")
         #expect(search.origins.isEmpty)
+    }
+
+    @Test("自動換源 takes nothing another name found, even under exactly that name")
+    func automaticSwitchKeepsToTheBook() async throws {
+        let source = makeSource("auto-switch")
+        let fetcher = ScriptedOriginFetcher([
+            source.bookSourceUrl: .success([book("神鵰俠侶", "金庸", in: source, path: "other")]),
+        ])
+        let search = ChangeSourceSearch(fetcher: fetcher)
+        search.start(ChangeSourceTarget(title: "射鵰英雄傳", author: "金庸", bookId: UUID()), sources: [source])
+        try await finished(search)
+        search.search(title: "神鵰俠侶")
+        try await finished(search)
+        #expect(search.origins.count == 1)
+
+        #expect(await search.firstLoadable(kind: .text) == nil)
+        #expect(search.searchTitle == "射鵰英雄傳")
+        #expect(search.origins.isEmpty)
+        #expect(search.failedKeys.isEmpty, "its 目錄 was never asked for")
     }
 
     private func finished(_ search: ChangeSourceSearch) async throws {

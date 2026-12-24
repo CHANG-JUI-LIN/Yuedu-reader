@@ -87,7 +87,7 @@ enum BookTXTExport {
     ) async throws -> String? {
         let payload: ChapterContentPayload
         do {
-            payload = try await service.payload(at: index, policy: .cacheOnly)
+            payload = try await service.payload(at: index, policy: .savedText)
         } catch BookContentProviderError.contentNotCached {
             return nil
         }

@@ -699,7 +699,6 @@ struct VideoDetailView: View {
         guard let source else { loadError = localized("來源配置已被刪除"); return }
         loading = true
         loadError = nil
-        loadedRuntimeVariables = nil
         let request = currentBook
         do {
             var tocURL = request.bookUrl
@@ -719,11 +718,17 @@ struct VideoDetailView: View {
                 onFirstPageReady: nil, forceRefresh: forceRefresh, detailPage: detailPage)
             runtimeVars = Self.merged(runtimeVars, tocPkg.runtimeVariables)
             guard isCurrentRequest(request) else { return }
+            loading = false
+            // No chapter where there were some is a page that did not parse (a check page), not
+            // an emptied book: what plays now stays, with its variables.
+            guard !tocPkg.chapters.isEmpty || chapters.isEmpty else {
+                AppLogger.parse("⟐ detail refresh found no chapters, kept the list", context: ["book": request.bookUrl])
+                return
+            }
             chapters = tocPkg.chapters
             guide = VideoEpisodeGuide(chapters: tocPkg.chapters)
             routeID = resumeEpisode.flatMap { guide.route(containing: $0)?.id } ?? 0
             loadedRuntimeVariables = runtimeVars
-            loading = false
         } catch {
             guard isCurrentRequest(request) else { return }
             AppLogger.error("[Video] detail load failed", error: error, context: ["book": request.bookUrl])
