@@ -177,8 +177,8 @@
   - Mac 的內文字級從 19 改成和 iOS 一樣的 18，⌘0 才有唯一的「實際大小」。
   - 搬到兩邊共用（iOS 行為不變）：`ReaderTheme` 和 `ReaderMode`、`ReaderFontSizeSetting`、`ReaderSpreadPolicy`、翻一對頁的規則、`ReaderBarModelResolver`、`ReaderBarStyleResolver`、`ReaderOverlayContent`、`ReaderOverlayPresentation`、`ReaderCustomBackground`。Mac 沒有測試 target，共用規則的測試在 iOS 的 `ReaderSharedRulesTests`。
   - Debug 參數 `-mac-check-steps "<步驟>,…"`：開著的書照步驟翻頁、換背景、改字級、改視窗大小、開面板、記錄和截圖（步驟列在 `MacReaderChecks.swift`）。
-  - 審查（1 輪）：沒有擋上線的，5 條建議都修了。頁面還沒排完時往後翻，先把還沒看到的那一頁顯示出來，不跳過；排版途中換閱讀背景，文字會跟著換色（在共用的引擎修，iOS 同樣受惠，測試是 `themeChangeDuringLayoutRecoloursTheChapter`）；選閱讀背景時一併存下深淺色和跟隨裝置的設定；指標移到另一本書的視窗時，原本那個視窗的工具列會收起來；頁尾測試不再受地區設定影響。
-  - 實測（Mac，App 在背景開，橫排和直排的書）：雙頁和單頁來回切、跨章往前往後翻、四種閱讀背景、改字級後再縮放視窗、窄視窗回到單頁、工具列藏起來和出現、兩個彈出框、⌘=、VoiceOver 的下一頁動作。**還沒實測**：當時 Mac 鎖著螢幕，App 到不了最前面，所以選單的 ⌘+／⌘-／⌘0／⌘T 和全螢幕沒有試過；也沒有用真的滑鼠點過。
+  - 審查（1 輪）：沒有擋上線的，5 條建議都修了。頁面還沒排完時往後翻，先把還沒看到的那一頁顯示出來，不跳過（單頁和雙頁都是；剛跳到的章節、剛打開的書也算還沒看到）；排版途中換閱讀背景，文字會跟著換色（在共用的引擎修，iOS 同樣受惠，測試是 `themeChangeDuringLayoutRecoloursTheChapter`）；選閱讀背景時一併存下深淺色和跟隨裝置的設定；指標移到另一本書的視窗時，原本那個視窗的工具列會收起來；頁尾測試不再受地區設定影響。
+  - 實測（Mac，App 在背景開，橫排和直排的書）：雙頁和單頁來回切、跨章往前往後翻、四種閱讀背景、改字級後再縮放視窗、窄視窗回到單頁、工具列藏起來和出現、兩個彈出框、⌘=、VoiceOver 的下一頁動作。**還沒實測**：當時 Mac 鎖著螢幕，App 到不了最前面，所以選單的 ⌘+／⌘-／⌘0／⌘T 和全螢幕沒有試過；也沒有用真的滑鼠點過或移過，包括指標從一本書的視窗移到另一本、移到縮放按鈕的選單時工具列收不收。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
 

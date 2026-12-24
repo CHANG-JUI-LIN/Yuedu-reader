@@ -69,8 +69,9 @@ final class MacReaderSession {
     /// Pages asked for and not turned yet: they are turned one at a time, each from a page known
     /// exactly (`makePendingTurns`).
     @ObservationIgnored private var pendingTurns = 0
-    /// How many laid-out pages the window showed when a turn forward had to wait, until all it
-    /// shows is laid out. When more came, that turn is spent on them: the reader had not seen them.
+    /// How many of the pages the window is to show the reader had seen when a turn forward had to
+    /// wait (none, at a place just chosen or a book just opened), until all of them are laid out.
+    /// When more came, that turn is spent on them.
     @ObservationIgnored private var pagesSeenByWaitingTurn: Int?
     @ObservationIgnored private let bookID: String
     @ObservationIgnored private let fileURL: URL
@@ -427,6 +428,7 @@ final class MacReaderSession {
             pageIndex = min(max(engine.estimatedGlobalPage(for: place) ?? pageIndex, 0), engine.totalPages - 1)
             placeIsPending = true
             position = place
+            if arrival != nil || spread == nil { pagesSeenByWaitingTurn = 0 }
             if spread == nil {
                 display([.loading(chapterTitle: chapterTitles[place.spineIndex], position: place)], from: pageIndex)
             }
