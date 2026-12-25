@@ -100,6 +100,8 @@ struct MacReaderView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(index == reader.position.spineIndex ? .isSelected : [])
         }
+        // The popover's own material shows its edge: the list's white has none over a white page.
+        .scrollContentBackground(.hidden)
         .frame(width: 320, height: 420)
     }
 

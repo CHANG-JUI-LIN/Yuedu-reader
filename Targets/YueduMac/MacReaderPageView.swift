@@ -141,9 +141,20 @@ final class MacReaderSurfaceView: NSView {
         super.hitTest(point) == nil ? nil : self
     }
 
+    /// Whether the click under way began on the pages, below the bar.
+    private var pressBeganOnPages = false
+
+    /// The strip the bar lies in turns no page: a press there moves the window or aims for the bar.
+    /// Nor does the press that closes a popover.
+    override func mouseDown(with event: NSEvent) {
+        pressBeganOnPages = toolbar.map { !$0.isInTopBand(event.locationInWindow) && !$0.closesPanel(event) } ?? true
+    }
+
+    /// A press that moved the window reaches the pages as its release alone.
     override func mouseUp(with event: NSEvent) {
+        defer { pressBeganOnPages = false }
         let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point) else { return }
+        guard pressBeganOnPages, bounds.contains(point) else { return }
         onTurn?(point.x < bounds.midX ? .left : .right)
     }
 

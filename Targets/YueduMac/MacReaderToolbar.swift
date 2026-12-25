@@ -24,10 +24,20 @@ final class MacReaderToolbar {
     var panelIsOpen = false {
         didSet {
             guard panelIsOpen != oldValue else { return }
+            if !panelIsOpen { panelClosedAt = NSApp.currentEvent?.timestamp }
             // The popover covered the page: the pointer may have left the top under it.
             if !panelIsOpen, let window { pointerIsAtTop = isInTopBand(window.mouseLocationOutsideOfEventStream) }
             update()
         }
+    }
+
+    /// The time of the event that closed the last popover. AppKit closes one for a press outside it,
+    /// then hands the pages that same press.
+    private var panelClosedAt: TimeInterval?
+
+    /// Whether `press` is the one that closes, or just closed, one of the toolbar's popovers.
+    func closesPanel(_ press: NSEvent) -> Bool {
+        panelIsOpen || panelClosedAt == press.timestamp
     }
 
     /// The window the pages are in. Its notifications stop with this object, which the reader owns.
@@ -57,14 +67,23 @@ final class MacReaderToolbar {
         setPointerIsAtTop(isInTopBand(point))
     }
 
-    /// The pointer left the pages. Onto this window's own popover, or a menu such as the zoom
-    /// button's, it is still using the bar; onto another book's window it is not.
+    /// The pointer left the pages. Onto a menu over them, such as the zoom button's, it is still
+    /// using the bar; onto another window, such as another book's, it is not.
     func pointerLeft() {
         guard let window else { return }
-        let number = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
-        if number != window.windowNumber, let under = NSApp.window(withWindowNumber: number),
-           under.parent === window || under.level > .normal { return }
+        let pointer = NSEvent.mouseLocation
+        let number = NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0)
+        if window.frame.contains(pointer), Self.floatsOverWindows(number) { return }
         setPointerIsAtTop(false)
+    }
+
+    /// Whether window `number` lies above every app's ordinary windows, as a menu does. The system
+    /// draws the zoom button's menu from a process of its own, so this app has no `NSWindow` for it.
+    private static func floatsOverWindows(_ number: Int) -> Bool {
+        guard let id = CGWindowID(exactly: number),
+              let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[CFString: Any]],
+              let level = windows.first?[kCGWindowLayer] as? Int else { return false }
+        return level > NSWindow.Level.normal.rawValue
     }
 
     private func setPointerIsAtTop(_ isAtTop: Bool) {
@@ -82,7 +101,7 @@ final class MacReaderToolbar {
     }
 
     /// Whether `point` is in the band of the window the bar lies in.
-    private func isInTopBand(_ point: CGPoint) -> Bool {
+    func isInTopBand(_ point: CGPoint) -> Bool {
         guard let content = window?.contentView else { return false }
         return content.frame.contains(point) && point.y >= content.frame.maxY - MacPageArrangement.pageMargins.top
     }
