@@ -1,32 +1,14 @@
-import Combine
 import SwiftUI
 
-/// The book in the window in front, for the menu bar.
-///
-/// The book's window says so itself, by AppKit's main window (`MacReaderSession.isInFront`), and
-/// not with `focusedSceneValue`: on macOS 27 a book window that had just opened gave the menu bar no
-/// focused values, and every reader item stayed disabled until something on its pages was clicked.
-/// An `ObservableObject`, because the menu bar did not follow what changes inside an `@Observable`
-/// one either.
-@MainActor
-final class MacFrontBook: ObservableObject {
-    /// What the menu bar offers for the book. Nil when no window in front reads one.
-    @Published private(set) var state: MacReaderMenuState?
-    private(set) weak var reader: MacReaderSession?
-
-    /// `reader`'s window came to the front or something the menus offer for it changed, or with nil
-    /// it is in front no more. Another window that is already in front stays.
-    func show(_ newState: MacReaderMenuState?, of reader: MacReaderSession) {
-        #if DEBUG
-        MacReaderChecks.menuTold(newState)
-        #endif
-        guard newState != nil || self.reader === reader else { return }
-        self.reader = newState == nil ? nil : reader
-        state = newState
-    }
+extension FocusedValues {
+    /// The book open in the window in front, for the menu bar.
+    @Entry var macReader: MacReaderSession?
+    /// What the menu bar offers for it. Nil too for a book that did not open.
+    @Entry var macReaderMenu: MacReaderMenuState?
 }
 
-/// Which of the menu bar's reader items can be used now.
+/// Which of the menu bar's reader items can be used now: a value the book's window publishes each
+/// time it changes.
 struct MacReaderMenuState: Equatable {
     let hasMarks: Bool
     let canBookmark: Bool
@@ -54,10 +36,8 @@ struct MacReaderMenuState: Equatable {
 /// the book's contents, bookmarks and notes and sets the text's size.
 struct MacReaderCommands: Commands {
     let appearance: MacReaderAppearance
-    @ObservedObject var frontBook: MacFrontBook
-
-    private var reader: MacReaderSession? { frontBook.reader }
-    private var state: MacReaderMenuState? { frontBook.state }
+    @FocusedValue(\.macReader) private var reader
+    @FocusedValue(\.macReaderMenu) private var state
 
     var body: some Commands {
         CommandMenu(localized("Mac.ControlsMenu")) { controlItems }
@@ -69,9 +49,6 @@ struct MacReaderCommands: Commands {
     /// 控制項目.
     @ViewBuilder
     private var controlItems: some View {
-        #if DEBUG
-        let _ = MacReaderChecks.menuDrawn(state)
-        #endif
         Button(localized("下一頁")) { reader?.turn(by: 1) }
             .keyboardShortcut(.downArrow, modifiers: [.option, .command])
             .disabled(state == nil)

@@ -13,7 +13,9 @@ import AppKit
 /// - `turn`, `back`: a page forward or back. `spine:<n>`: opens that chapter.
 ///   `spine-turn:<n>`: opens it and turns a page forward before it is laid out.
 /// - `theme:<ReaderTheme>`, `two:YES|NO`, `size:<points>`: changes 閱讀背景, 雙頁 or 字體大小.
-/// - `key:<character>`: presses ⌘ and the character (`key:shift+` with ⇧).
+/// - `key:<character>`: presses ⌘ and the character, for the window and then the menu bar (`key:shift+`
+///   with ⇧). SwiftUI brings the menu bar's items up to date for a key from the keyboard, and not for
+///   this one, which finds them as they were: `type` is what a reader's key does.
 /// - `front`: brings the app to the front, which the menus' shortcuts and full screen need.
 /// - `window:<width>x<height>`: gives the window that size. `fullscreen`: enters or leaves full screen.
 /// - `pointer:top`, `pointer:page`: tells the pages the pointer is there, without moving it.
@@ -42,7 +44,7 @@ enum MacReaderChecks {
     private static var steps = (UserDefaults.standard.string(forKey: "mac-check-steps") ?? "")
         .split(separator: ",").map(String.init)
     private static var timer: Timer?
-    /// When the step after a `shot` runs.
+    /// When the step after a `shot`, a `type` or an `app` runs.
     private static var resumes = Date.distantPast
 
     static func pageShown(in surface: MacReaderSurfaceView) {
@@ -72,13 +74,6 @@ enum MacReaderChecks {
         RunLoop.main.add(checks, forMode: .common)
         timer = checks
     }
-
-    /// How often `MacFrontBook` was told, and what last; how often the menu bar's items were drawn.
-    static var told = "0"
-    static var drawn = "0"
-    private static var counts = (told: 0, drawn: 0)
-    static func menuTold(_ state: MacReaderMenuState?) { counts.told += 1; told = "\(counts.told) \(state != nil)" }
-    static func menuDrawn(_ state: MacReaderMenuState?) { counts.drawn += 1; drawn = "\(counts.drawn) \(state != nil)" }
 
     private static func surface() -> MacReaderSurfaceView? {
         NSApp.windows.lazy.compactMap { $0.contentView.flatMap { find(MacReaderSurfaceView.self, in: $0) } }.first
@@ -129,7 +124,8 @@ enum MacReaderChecks {
             AppLogger.error("[MacCheck] no menu item \(title)")
             return
         }
-        owner.update()
+        // As opening it does.
+        owner.delegate?.menuNeedsUpdate?(owner)
         AppLogger.info("[MacCheck] pick \(title) enabled=\(owner.items[index].isEnabled) key=\(owner.items[index].keyEquivalent)")
         if owner.items[index].isEnabled { owner.performActionForItem(at: index) }
     }
@@ -195,34 +191,14 @@ enum MacReaderChecks {
             AppLogger.info("[MacCheck] menu=\(menu.map(titles) ?? [])")
             pick(names[1], in: menu)
         case "edit":
-            NSApp.mainMenu?.items.forEach { $0.submenu?.update() }
             pick(value, in: NSApp.mainMenu)
         case "menus":
             for menu in (NSApp.mainMenu?.items ?? []).compactMap({ $0.submenu }) {
-                menu.update()
+                menu.delegate?.menuNeedsUpdate?(menu)
                 let items = menu.items.filter { !$0.isSeparatorItem }.map {
                     "\($0.title) \($0.keyEquivalent)/\($0.keyEquivalentModifierMask.rawValue >> 17) \($0.isEnabled)"
                 }
                 AppLogger.info("[MacCheck] menu \(menu.title): \(items)")
-            }
-        case "state":
-            let items = (NSApp.mainMenu?.items ?? []).compactMap { $0.submenu }.flatMap(\.items).filter {
-                [localized("目錄"), localized("下一頁"), localized("加入書籤"), localized("移除書籤"), localized("返回")].contains($0.title)
-            }
-            AppLogger.info("[MacCheck] state active=\(NSApp.isActive) key=\(NSApp.keyWindow?.windowNumber ?? 0) main=\(NSApp.mainWindow?.windowNumber ?? 0) this=\(window.windowNumber) isMain=\(window.isMainWindow) canMain=\(window.canBecomeMain) inFront=\(reader.isInFront) told=\(told) drawn=\(drawn) responder=\(window.firstResponder.map { "\(type(of: $0))" } ?? "none") items=\(items.map { "\($0.title) \($0.isEnabled)" }) delegate=\(items.first?.menu?.delegate.map { "\(type(of: $0))" } ?? "none")")
-        case "poke":
-            switch value {
-            case "windows": NSApp.updateWindows()
-            case "event":
-                NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
-                                   context: nil, subtype: 0, data1: 0, data2: 0).map { NSApp.postEvent($0, atStart: false) }
-            case "main": window.makeMain()
-            case "needs": NSApp.mainMenu?.items.compactMap { $0.submenu }.forEach { $0.delegate?.menuNeedsUpdate?($0) }
-            case "open": NSApp.mainMenu?.items.compactMap { $0.submenu }.forEach { $0.delegate?.menuWillOpen?($0) }
-            case "menu": NSApp.mainMenu?.items.compactMap { $0.submenu }.forEach { $0.delegate?.menuNeedsUpdate?($0); $0.delegate?.menuWillOpen?($0); $0.delegate?.menuDidClose?($0) }
-            case "away": NSApp.deactivate()
-            case "key": window.resignKey(); window.becomeKey()
-            default: break
             }
         case "point":
             let place = value.split(separator: "x").compactMap { Double($0) }
@@ -257,18 +233,18 @@ enum MacReaderChecks {
     private static let keyCodes: [String: UInt16] = ["=": 24, "+": 24, "-": 27, "0": 29, "t": 17, "d": 2, "f": 3,
                                                      "g": 5, "n": 45, "c": 8, "[": 33]
 
-    /// Through the app, as a key from the keyboard comes: the window in front is asked first, then
-    /// the menu bar.
     private static func press(_ key: String, in window: NSWindow) {
         let shift = key.hasPrefix("shift") && key.count > 5
         let character = shift ? String(key.dropFirst(5)) : key
-        let typed = shift ? character.uppercased() : character
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : .command,
-                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                                     context: nil, characters: typed, charactersIgnoringModifiers: typed, isARepeat: false,
+                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                     characters: character, charactersIgnoringModifiers: character, isARepeat: false,
                                      keyCode: keyCodes[character] ?? 0)
-        AppLogger.info("[MacCheck] ⌘\(key) active=\(NSApp.isActive) front=\(NSApp.keyWindow?.className ?? "none") size=\(ReaderFontSizeSetting.stored)")
-        if let event { NSApp.postEvent(event, atStart: false) }
+        // The window's views are asked first, then the menu bar, as AppKit does for a real key.
+        let taken = event.map {
+            window.performKeyEquivalent(with: $0) || NSApp.mainMenu?.performKeyEquivalent(with: $0) == true
+        } ?? false
+        AppLogger.info("[MacCheck] ⌘\(key) taken=\(taken) active=\(NSApp.isActive) size=\(ReaderFontSizeSetting.stored)")
     }
 
     /// Clicks what the window in front shows at `point` of the screen's picture. A button reads the

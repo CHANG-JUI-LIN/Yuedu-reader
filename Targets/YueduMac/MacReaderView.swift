@@ -11,8 +11,6 @@ import SwiftUI
 /// §4.4).
 struct MacReaderView: View {
     let reader: MacReaderSession
-    /// Told what the menu bar offers for this book. Not observed: what it shows is not this view's.
-    let frontBook: MacFrontBook
     @Environment(MacReaderAppearance.self) private var appearance
 
     var body: some View {
@@ -36,8 +34,8 @@ struct MacReaderView: View {
         .onAppear { MacReaderChecks.run(reader, appearance) }
         #endif
         .navigationTitle(reader.title)
-        .onChange(of: menuState, initial: true) { _, state in frontBook.show(state, of: reader) }
-        .onDisappear { frontBook.show(nil, of: reader) }
+        .focusedSceneValue(\.macReader, reader)
+        .focusedSceneValue(\.macReaderMenu, reader.failure == nil ? MacReaderMenuState(reader, appearance) : nil)
         .toolbar { toolbarItems }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .readingToolbar()
@@ -53,11 +51,6 @@ struct MacReaderView: View {
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.
         .preferredColorScheme(colors.isDark ? .dark : .light)
-    }
-
-    /// Nil while another window is in front, and for a book that did not open.
-    private var menuState: MacReaderMenuState? {
-        reader.isInFront && reader.failure == nil ? MacReaderMenuState(reader, appearance) : nil
     }
 
     private var colors: MacReaderSpread.Colors {
@@ -199,8 +192,7 @@ private extension View {
 
 #Preview {
     MacReaderView(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), bookID: "preview",
-                                           style: MacReaderAppearance().style),
-                  frontBook: MacFrontBook())
+                                           style: MacReaderAppearance().style))
         .environment(MacReaderAppearance())
         .frame(width: 1100, height: 760)
 }

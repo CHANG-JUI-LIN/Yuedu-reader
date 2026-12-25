@@ -33,7 +33,6 @@ struct MacBookWindow: View {
     @Environment(MacReaderAppearance.self) private var appearance
     /// Nil only for a window the system restored without its value.
     let target: MacBookWindowTarget?
-    let frontBook: MacFrontBook
 
     @State private var reader: MacReaderSession?
     @State private var missing = false
@@ -41,7 +40,7 @@ struct MacBookWindow: View {
     var body: some View {
         Group {
             if let reader {
-                MacReaderView(reader: reader, frontBook: frontBook)
+                MacReaderView(reader: reader)
             } else if missing {
                 ContentUnavailableView(localized("無法開啟書籍"), systemImage: "book.closed")
             } else {
@@ -103,7 +102,7 @@ struct MacBookWindow: View {
 }
 
 #Preview {
-    MacBookWindow(target: nil, frontBook: MacFrontBook())
+    MacBookWindow(target: nil)
         .environmentObject(BookStore(metadataFileURL: FileManager.default.temporaryDirectory
             .appendingPathComponent("mac-book-window-preview.json")))
         .environment(MacReaderAppearance())

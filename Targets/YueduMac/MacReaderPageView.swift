@@ -39,8 +39,6 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
     weak var reader: MacReaderSession?
     /// The bar over the pages' top margin, shown and hidden by where the pointer is.
     weak var toolbar: MacReaderToolbar?
-    /// Whether the window is the app's main one, for the menu bar (`MacFrontBook`).
-    private var frontObservations: [Any] = []
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -112,11 +110,6 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
         guard let window else { return }
         window.makeFirstResponder(self)
         toolbar?.attach(to: window)
-        reader?.isInFront = window.isMainWindow
-        frontObservations = [
-            window.observeNotification(NSWindow.didBecomeMainNotification) { [weak self] in self?.reader?.isInFront = true },
-            window.observeNotification(NSWindow.didResignMainNotification) { [weak self] in self?.reader?.isInFront = false },
-        ]
     }
 
     override func setFrameSize(_ newSize: NSSize) {
