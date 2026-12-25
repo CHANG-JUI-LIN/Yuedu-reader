@@ -121,6 +121,41 @@ struct AIProviderTests {
         #expect(!raw.content.contains("private reasoning"))
     }
 
+    /// OpenAI's reasoning models may think past the 60 s idle deadline, and a request answered in
+    /// one piece is silent until the last word. The answer is read as it is written instead, with
+    /// a longer deadline for the thinking, which OpenAI does not say it sends any sign of.
+    @Test func openAIGenerationReadsTheAnswerAsItIsWritten() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OpenAIGenerationFixture.self]
+        func generate(_ model: String) async throws -> LLMRawResponse {
+            try await OpenAICompatibleProvider(endpoint: URL(string: "https://api.openai.com/v1/chat/completions")!, apiKey: "fixture",
+                                               defaultModel: model, configuration: configuration)
+                .generate(.init(messages: [.init(role: .user, content: "fixture")]))
+        }
+        let raw = try await generate("gpt-6.2-sol")
+        try raw.validateCompletion()
+        #expect(raw.content == "Complete answer")
+        #expect(raw.finishReason == "stop")
+        #expect(raw.model == "gpt-6.2-sol-served")
+        // The usage chunk comes last, with no choices.
+        #expect(raw.usage?.completionTokensDetails?.reasoningTokens == 80)
+
+        await #expect(throws: LLMError.providerError("Unsupported parameter")) { try await generate("refused") }
+        await #expect(throws: LLMError.networkError(localized("串流回應在完成標記前中斷"))) { try await generate("cut-off") }
+    }
+
+    @Test func onlyOpenAIStreamsAskForUsageAndWaitLonger() throws {
+        for (host, isOpenAI) in [("api.openai.com", true), ("eu.api.openai.com", true), ("api.deepseek.com", false), ("fixture.invalid", false)] {
+            let provider = OpenAICompatibleProvider(endpoint: URL(string: "https://\(host)/v1/chat/completions")!, apiKey: "fixture", defaultModel: "fixture")
+            for stream in [true, false] {
+                let wire = try provider.makeURLRequest(for: .init(messages: [.init(role: .user, content: "fixture")]), model: "fixture", stream: stream)
+                let body = try #require(try JSONSerialization.jsonObject(with: wire.httpBody!) as? [String: Any])
+                #expect((body["stream_options"] as? [String: Bool]) == (isOpenAI && stream ? ["include_usage": true] : nil))
+                #expect(wire.timeoutInterval == (isOpenAI ? OpenAICompatibleProvider.openAIIdleTimeout : 60))
+            }
+        }
+    }
+
     // MARK: - Error sanitising
 
     /// A misconfigured proxy that echoes the request would otherwise print the user's own API
@@ -335,6 +370,38 @@ private final class DeepSeekGenerationFixture: URLProtocol {
             #"data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}],"usage":{"completion_tokens":100,"completion_tokens_details":{"reasoning_tokens":80}}}"#,
             "data: [DONE]"
         ]
+        for event in events { client?.urlProtocol(self, didLoad: Data((event + "\n\n").utf8)) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// Answers by the model asked for; an answer is sent only to a request that asked to stream.
+private final class OpenAIGenerationFixture: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "api.openai.com" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var sent = Data()
+        if let input = request.httpBodyStream {
+            input.open()
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            while case let count = input.read(&buffer, maxLength: buffer.count), count > 0 { sent.append(contentsOf: buffer[..<count]) }
+            input.close()
+        }
+        let body = (try? JSONSerialization.jsonObject(with: sent)) as? [String: Any]
+        let model = body?["model"] as? String
+        let refused = model == "refused" || body?["stream"] as? Bool != true
+        let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let events = refused ? [#"{"error":{"message":"Unsupported parameter"}}"#] : [
+            #"data: {"model":"gpt-6.2-sol-served","choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}"#,
+            #"data: {"choices":[{"delta":{"content":"Complete "},"finish_reason":null}],"usage":null}"#,
+            #"data: {"choices":[{"delta":{"content":"answer"},"finish_reason":null}],"usage":null}"#,
+        ] + (model == "cut-off" ? [] : [
+            #"data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":null}"#,
+            #"data: {"choices":[],"usage":{"completion_tokens":100,"completion_tokens_details":{"reasoning_tokens":80}}}"#,
+            "data: [DONE]",
+        ])
         for event in events { client?.urlProtocol(self, didLoad: Data((event + "\n\n").utf8)) }
         client?.urlProtocolDidFinishLoading(self)
     }
