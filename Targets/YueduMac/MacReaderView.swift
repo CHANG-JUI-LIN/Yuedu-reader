@@ -48,6 +48,9 @@ struct MacReaderView: View {
         } message: { _ in
             Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
         }
+        .sheet(isPresented: Binding(get: { reader.asksForPro }, set: { reader.asksForPro = $0 })) {
+            MacProSheet(pro: reader.pro)
+        }
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.
         .preferredColorScheme(colors.isDark ? .dark : .light)
@@ -161,7 +164,7 @@ private struct MacReaderPages: View {
         )
         .popover(item: $reader.openNote, attachmentAnchor: .rect(.rect(reader.openNote?.anchor ?? .zero)),
                  arrowEdge: .bottom) { note in
-            MacReaderNoteEditor(note: note, onDelete: reader.deleteOpenNote)
+            MacReaderNoteEditor(note: note, onDelete: reader.deleteOpenNote, onUpgrade: reader.askForProToEditNote)
         }
     }
 
@@ -192,7 +195,7 @@ private extension View {
 
 #Preview {
     MacReaderView(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), bookID: "preview",
-                                           style: MacReaderAppearance().style))
+                                           style: MacReaderAppearance().style, pro: MacProStatus()))
         .environment(MacReaderAppearance())
         .frame(width: 1100, height: 760)
 }

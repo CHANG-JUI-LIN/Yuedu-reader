@@ -15,11 +15,14 @@ final class MacReaderNote: Identifiable {
     let mark: Bookmark
     /// The last line of the highlight on the pages, in the area they were laid out for.
     let anchor: CGRect
+    /// False without Pro: the note is there to read.
+    let isEditable: Bool
     var text: String
 
-    init(mark: Bookmark, anchor: CGRect) {
+    init(mark: Bookmark, anchor: CGRect, isEditable: Bool = true) {
         self.mark = mark
         self.anchor = anchor
+        self.isEditable = isEditable
         text = mark.note
     }
 }
@@ -106,11 +109,24 @@ extension MacReaderSession {
         self.selection = nil
     }
 
+    /// Writing notes needs Pro, by the iOS reader's rule.
+    var allowsNoteEditing: Bool { ReaderPremiumVisibilityPolicy(isProActive: pro.isProActive).allowsParagraphNoteEditing }
+
+    /// Whether the note on `mark` opens. Without Pro one already written still does, to be read, and
+    /// a new one asks for Pro instead (iOS: `ReaderView.openNoteEditor`).
+    private func opensNote(on mark: Bookmark?) -> Bool {
+        if allowsNoteEditing || mark?.hasNote == true { return true }
+        asksForPro = true
+        return false
+    }
+
     /// Opens the note on the selection. Text not highlighted yet is highlighted in yellow first,
     /// as on iOS: a note belongs to a highlight.
     func writeNoteOnSelection() {
         guard let marks, let selection else { return }
-        if marks.annotation(covering: selection) == nil { annotateSelection(style: .highlight, color: .yellow) }
+        let highlight = marks.annotation(covering: selection)
+        guard opensNote(on: highlight) else { return }
+        if highlight == nil { annotateSelection(style: .highlight, color: .yellow) }
         guard let mark = marks.annotation(covering: selection) else { return }
         self.selection = nil
         showNote(on: mark)
@@ -119,11 +135,12 @@ extension MacReaderSession {
     /// Opens the note on `mark`, beside its text on the pages shown.
     func showNote(on mark: Bookmark) {
         guard let spread, spread.shows(mark.textRange), let anchor = spread.rects(of: mark.textRange.range).last else { return }
-        openNote = MacReaderNote(mark: mark, anchor: anchor)
+        openNote = MacReaderNote(mark: mark, anchor: anchor, isEditable: allowsNoteEditing)
     }
 
     /// Goes to `mark` and opens its note there.
     func editNote(on mark: Bookmark) {
+        guard opensNote(on: mark) else { return }
         rememberPlace(leavingFor: mark.position)
         Task {
             await open(mark.position)
@@ -134,7 +151,7 @@ extension MacReaderSession {
     /// Writes a note that closed. One left empty leaves its highlight without a note.
     func write(_ note: MacReaderNote) {
         let text = note.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text != note.mark.note else { return }
+        guard note.isEditable, text != note.mark.note else { return }
         marks?.setNote(text, on: note.mark)
     }
 
@@ -145,6 +162,12 @@ extension MacReaderSession {
         } else {
             marks?.remove(mark)
         }
+    }
+
+    /// 訂閱 Pro 繼續編輯筆記, under a note open to read.
+    func askForProToEditNote() {
+        openNote = nil
+        asksForPro = true
     }
 
     /// Deletes the open note, once the reader says whether its highlight goes too.
