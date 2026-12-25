@@ -10,7 +10,8 @@ filesystem = "HFS+"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 hide_extensions = [name]
-background = "builtin-arrow"
+# An arrow between the two; dmgbuild takes background@2x.png along with it.
+background = "scripts/mac_dmg/background.png"
 window_rect = ((200, 200), (640, 280))
 icon_size = 128
 text_size = 13

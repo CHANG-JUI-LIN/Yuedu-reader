@@ -29,7 +29,7 @@ fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ARCHIVE="$OUT/YueduReader.xcarchive"
-APP_NAME="YueduReader.app"
+APP_NAME="閱讀.app"
 
 plist() { /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist"; }
 
@@ -125,7 +125,9 @@ pack() {
 }
 
 shot() { screencapture -x "$OUT/check/$1.png" || echo "!! no picture of $1"; }
-windows() { osascript -e 'tell application "System Events" to count windows of process "YueduReader"' 2>/dev/null || echo 0; }
+windows() {
+  osascript -e "tell application \"System Events\" to count windows of (first process whose bundle identifier is \"$BUNDLE_ID\")" 2>/dev/null || echo 0
+}
 # Polls for up to 30 s until the command given succeeds.
 until_true() {
   local what="$1"
@@ -141,6 +143,25 @@ until_true() {
 has_windows() { (( $(windows) >= $1 )); }
 gone() { ! pgrep -xq YueduReader; }
 key() { osascript -e "tell application \"System Events\" to $1"; }
+# Double-clicks a point of the front window, given from its top left corner.
+double_click() {
+  osascript -l JavaScript - "$BUNDLE_ID" "$1" "$2" <<'JS'
+ObjC.import("CoreGraphics")
+function run([bundle, x, y]) {
+  const app = Application("System Events").processes.whose({ bundleIdentifier: bundle })[0]
+  const [left, top] = app.windows[0].position()
+  const point = { x: left + Number(x), y: top + Number(y) }
+  for (const click of [1, 2]) {
+    for (const type of [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+      const event = $.CGEventCreateMouseEvent($(), type, point, $.kCGMouseButtonLeft)
+      $.CGEventSetIntegerValueField(event, $.kCGMouseEventClickState, click)
+      $.CGEventPost($.kCGHIDEventTap, event)
+      delay(0.05)
+    }
+  }
+}
+JS
+}
 
 check() {
   local dmg volume book="Tests/iOS/yuedu appTests/Fixtures/MOBI/gutenberg-11.epub"
@@ -150,6 +171,7 @@ check() {
 
   open "$dmg"
   volume="/Volumes/$(plist "$OUT/$APP_NAME" CFBundleDisplayName)"
+  BUNDLE_ID="$(plist "$OUT/$APP_NAME" CFBundleIdentifier)"
   until_true "the image to mount" test -d "$volume/$APP_NAME"
   sleep 3 # Finder draws the window.
   shot 1-image
@@ -178,9 +200,8 @@ check() {
   key 'key code 36'
   sleep 4
   shot 4-shelf
-  # The shelf holds this one book: select it all and open it.
-  key 'keystroke "a" using command down'
-  key 'key code 36'
+  # The shelf's one book: its cover is at the top left, beside the sidebar.
+  double_click 300 190
   until_true "the book's window" has_windows 2
   sleep 4
   shot 5-book
@@ -188,7 +209,7 @@ check() {
   sleep 2
   shot 6-turned
 
-  osascript -e 'tell application "YueduReader" to quit'
+  osascript -e "tell application id \"$BUNDLE_ID\" to quit"
   until_true "the app to quit" gone
   echo "installed, opened a book, turned pages and quit"
 }

@@ -137,7 +137,7 @@ jobs:
       - name: Version
         id: app
         run: |
-          plist="$OUT/YueduReader.app/Contents/Info.plist"
+          plist="$OUT/閱讀.app/Contents/Info.plist"
           echo "version=$(plutil -extract CFBundleShortVersionString raw "$plist")" >> "$GITHUB_OUTPUT"
           echo "build=$(plutil -extract CFBundleVersion raw "$plist")" >> "$GITHUB_OUTPUT"
           (cd "$OUT/YueduReader.xcarchive" && zip -qry "$OUT/dSYMs.zip" dSYMs)
