@@ -17,6 +17,9 @@ final class MacFrontBook: ObservableObject {
     /// `reader`'s window came to the front or something the menus offer for it changed, or with nil
     /// it is in front no more. Another window that is already in front stays.
     func show(_ newState: MacReaderMenuState?, of reader: MacReaderSession) {
+        #if DEBUG
+        MacReaderChecks.menuTold(newState)
+        #endif
         guard newState != nil || self.reader === reader else { return }
         self.reader = newState == nil ? nil : reader
         state = newState
@@ -66,6 +69,9 @@ struct MacReaderCommands: Commands {
     /// 控制項目.
     @ViewBuilder
     private var controlItems: some View {
+        #if DEBUG
+        let _ = MacReaderChecks.menuDrawn(state)
+        #endif
         Button(localized("下一頁")) { reader?.turn(by: 1) }
             .keyboardShortcut(.downArrow, modifiers: [.option, .command])
             .disabled(state == nil)

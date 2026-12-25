@@ -71,6 +71,13 @@ enum MacReaderChecks {
         timer = checks
     }
 
+    /// How often `MacFrontBook` was told, and what last; how often the menu bar's items were drawn.
+    static var told = "0"
+    static var drawn = "0"
+    private static var counts = (told: 0, drawn: 0)
+    static func menuTold(_ state: MacReaderMenuState?) { counts.told += 1; told = "\(counts.told) \(state != nil)" }
+    static func menuDrawn(_ state: MacReaderMenuState?) { counts.drawn += 1; drawn = "\(counts.drawn) \(state != nil)" }
+
     private static func surface() -> MacReaderSurfaceView? {
         NSApp.windows.lazy.compactMap { $0.contentView.flatMap { find(MacReaderSurfaceView.self, in: $0) } }.first
     }
@@ -195,6 +202,23 @@ enum MacReaderChecks {
                     "\($0.title) \($0.keyEquivalent)/\($0.keyEquivalentModifierMask.rawValue >> 17) \($0.isEnabled)"
                 }
                 AppLogger.info("[MacCheck] menu \(menu.title): \(items)")
+            }
+        case "state":
+            let items = (NSApp.mainMenu?.items ?? []).compactMap { $0.submenu }.flatMap(\.items).filter {
+                [localized("目錄"), localized("下一頁"), localized("加入書籤"), localized("移除書籤"), localized("返回")].contains($0.title)
+            }
+            AppLogger.info("[MacCheck] state active=\(NSApp.isActive) key=\(NSApp.keyWindow?.windowNumber ?? 0) main=\(NSApp.mainWindow?.windowNumber ?? 0) this=\(window.windowNumber) isMain=\(window.isMainWindow) canMain=\(window.canBecomeMain) inFront=\(reader.isInFront) told=\(told) drawn=\(drawn) responder=\(window.firstResponder.map { "\(type(of: $0))" } ?? "none") items=\(items.map { "\($0.title) \($0.isEnabled)" }) delegate=\(items.first?.menu?.delegate.map { "\(type(of: $0))" } ?? "none")")
+        case "poke":
+            switch value {
+            case "windows": NSApp.updateWindows()
+            case "event":
+                NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                   context: nil, subtype: 0, data1: 0, data2: 0).map { NSApp.postEvent($0, atStart: false) }
+            case "main": window.makeMain()
+            case "menu": NSApp.mainMenu?.items.compactMap { $0.submenu }.forEach { $0.delegate?.menuNeedsUpdate?($0); $0.delegate?.menuWillOpen?($0); $0.delegate?.menuDidClose?($0) }
+            case "away": NSApp.deactivate()
+            case "key": window.resignKey(); window.becomeKey()
+            default: break
             }
         case "point":
             let place = value.split(separator: "x").compactMap { Double($0) }
