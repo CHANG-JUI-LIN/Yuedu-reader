@@ -110,6 +110,8 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
         guard let window else { return }
         window.makeFirstResponder(self)
         toolbar?.attach(to: window)
+        toolbar?.onCoversPages = { [weak self] covers in self?.markViews.forEach { $0.toolbarCoversPage(covers) } }
+        markViews.forEach { $0.toolbarCoversPage(toolbar?.coversPages == true) }
     }
 
     override func setFrameSize(_ newSize: NSSize) {

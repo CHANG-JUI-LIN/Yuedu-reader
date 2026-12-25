@@ -19,6 +19,15 @@ final class MacReaderToolbar {
     /// The reader has turned a page: until then the bar of a book just opened stays up.
     private var isReading = false
 
+    /// The bar lies over the top of the pages: not while it is hidden, nor in full screen, where it
+    /// comes in a window of its own.
+    private(set) var coversPages = true {
+        didSet {
+            if coversPages != oldValue { onCoversPages?(coversPages) }
+        }
+    }
+    var onCoversPages: ((Bool) -> Void)?
+
     /// One of the toolbar's popovers is open, or about to be: the bar is back before SwiftUI shows
     /// the popover from its button.
     var panelIsOpen = false {
@@ -115,6 +124,7 @@ final class MacReaderToolbar {
     }
 
     private func update() {
+        defer { coversPages = isShown && !isFullScreen }
         let shows = !isReading || pointerIsAtTop || panelIsOpen || isFullScreen
             || NSWorkspace.shared.isVoiceOverEnabled
         guard shows != isShown, window != nil else { return }

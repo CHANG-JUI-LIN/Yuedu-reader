@@ -14,15 +14,36 @@ struct MacReaderPageMarks: Equatable {
 /// The marks over one page, in a clear view above it: a selection being dragged redraws this and
 /// not the page's text. Highlights, underlines, note badges and the bookmark's ribbon are drawn
 /// as on iOS (`AnnotationRenderer`, `ReaderBookmarkRibbon`).
+///
+/// The ribbon hangs where the toolbar lies, so it shows once the toolbar has gone; until then the
+/// toolbar's own bookmark button says the same.
 final class MacReaderMarksView: NSView {
     private var list: DisplayList?
     private var marks = MacReaderPageMarks()
     private var annotations = AnnotationRenderer.PageMarks()
-    private var hasBookmark = false
+    private let ribbon = MacReaderRibbonView()
     /// The page's text colour, which the badges are drawn in.
     private var ink: NSColor = .textColor
 
     override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        ribbon.frame = bounds
+        ribbon.autoresizingMask = [.width, .height]
+        ribbon.isHidden = true
+        ribbon.alphaValue = 0
+        addSubview(ribbon)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func toolbarCoversPage(_ covers: Bool) {
+        ribbon.animator().alphaValue = covers ? 0 : 1
+    }
 
     /// Shows `marks` on the page at reading-order `index` of `spread`.
     func show(_ marks: MacReaderPageMarks, onPage index: Int, of spread: MacReaderSpread) {
@@ -31,13 +52,13 @@ final class MacReaderMarksView: NSView {
         guard case .page(let list, let start) = page.content, let range = page.range else {
             self.list = nil
             annotations = .init()
-            hasBookmark = false
+            ribbon.isHidden = true
             return
         }
         self.list = list
         self.marks = marks
         ink = spread.colors.text
-        hasBookmark = marks.bookmarkedPages.contains(index)
+        ribbon.isHidden = !marks.bookmarkedPages.contains(index)
         annotations = AnnotationRenderer.marks(for: marks.annotations, spineIndex: start.spineIndex, in: list) { offset in
             range.contains(CoreTextReadingPosition(spineIndex: start.spineIndex, charOffset: offset))
         }
@@ -71,6 +92,14 @@ final class MacReaderMarksView: NSView {
         for marker in annotations.noteMarkers {
             AnnotationRenderer.drawNoteBadge(in: marker.badgeRect, ink: ink, context: context)
         }
-        if hasBookmark { ReaderBookmarkRibbon.draw(in: bounds, context: context) }
+    }
+}
+
+private final class MacReaderRibbonView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        ReaderBookmarkRibbon.draw(in: bounds, context: context)
     }
 }
