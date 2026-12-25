@@ -78,7 +78,9 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
         let messages: [Message]
         /// `nil` is left out of the body, and the service uses its own default.
         let temperature: Double?
-        let maxTokens: Int
+        /// One limit under two names; `makeURLRequest` sends exactly one of them.
+        let maxTokens: Int?
+        let maxCompletionTokens: Int?
         let topP: Double?
         let stream: Bool?
         struct Thinking: Encodable { let type: String }
@@ -89,6 +91,7 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
             case model, messages, temperature, stream, thinking
             case reasoningEffort = "reasoning_effort"
             case maxTokens = "max_tokens"
+            case maxCompletionTokens = "max_completion_tokens"
             case topP = "top_p"
         }
     }
@@ -110,6 +113,13 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
         let message: String?
     }
 
+    /// OpenAI's own API, its regional hosts such as `eu.api.openai.com` included
+    /// (https://developers.openai.com/api/docs/guides/data-residency).
+    private static func isOpenAI(_ endpoint: URL) -> Bool {
+        guard let host = endpoint.host?.lowercased() else { return false }
+        return host == "api.openai.com" || host.hasSuffix(".api.openai.com")
+    }
+
     func makeURLRequest(
         for request: LLMGenerationRequest,
         model: String,
@@ -129,16 +139,25 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
         // Claude refuses them: the two together 400 on every Claude 4 model, any value 400s on
         // Opus 4.7 and later, Opus 5 and Fable, anything but the default on Sonnet 5. So every
         // request to the Anthropic preset failed, the connection test too. Claude gets neither
-        // and runs at its defaults; every other service is sent exactly what it was before.
-        let sendsSampling = endpoint.host?.lowercased() != "api.anthropic.com"
+        // and runs at its defaults.
+        //
+        // OpenAI deprecated max_tokens, and its reasoning models refuse it (FB-364, gpt-6.2-sol).
+        // Its reference also says a custom temperature or top_p can be refused while a model
+        // reasons, and gpt-6.2-sol cannot turn reasoning off, so OpenAI gets neither
+        // (https://developers.openai.com/api/reference/resources/chat). A service on any other
+        // host may know only max_tokens, and is sent what it was before.
+        let openAI = Self.isOpenAI(endpoint)
+        let sendsSampling = !openAI && endpoint.host?.lowercased() != "api.anthropic.com"
+        let outputLimit = deepSeek ? max(request.maxTokens ?? 0, Self.deepSeekOutputTokens)
+            : request.maxTokens ?? LLMGenerationRequest.defaultMaxTokens
         let body = ChatRequestBody(
             model: model,
             messages: request.messages.map {
                 ChatRequestBody.Message(role: $0.role.rawValue, content: $0.content)
             },
             temperature: sendsSampling ? request.temperature ?? 0.2 : nil,
-            maxTokens: deepSeek ? max(request.maxTokens ?? 0, Self.deepSeekOutputTokens)
-                : request.maxTokens ?? LLMGenerationRequest.defaultMaxTokens,
+            maxTokens: openAI ? nil : outputLimit,
+            maxCompletionTokens: openAI ? outputLimit : nil,
             topP: sendsSampling ? request.topP ?? 1.0 : nil,
             stream: stream ? true : nil,
             thinking: deepSeek ? .init(type: effort == .off ? "disabled" : "enabled") : nil,

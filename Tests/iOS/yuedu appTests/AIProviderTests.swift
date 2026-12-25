@@ -52,16 +52,36 @@ struct AIProviderTests {
             #expect(body["max_tokens"] as? Int == (host == "api.deepseek.com" ? OpenAICompatibleProvider.deepSeekOutputTokens : 16_384))
             #expect((body["thinking"] != nil) == (host == "api.deepseek.com"))
             #expect(body["reasoning_effort"] as? String == (host == "api.deepseek.com" ? "high" : nil))
+            #expect(body["max_completion_tokens"] == nil)
+        }
+    }
+
+    /// FB-364: OpenAI's reasoning models refuse `max_tokens` and can refuse custom sampling
+    /// values, so every request to gpt-6.2-sol failed, the connection test's temperature 0 too.
+    /// A service on another host may know only `max_tokens` and keeps it.
+    @Test(arguments: [false, true])
+    func openAIGetsTheCompletionLimitAndNoSampling(stream: Bool) throws {
+        let request = LLMGenerationRequest(messages: [.init(role: .user, content: "fixture")], maxTokens: 8_192, temperature: 0, topP: 1)
+        for (host, isOpenAI) in [("api.openai.com", true), ("API.OpenAI.com", true), ("eu.api.openai.com", true),
+                                 ("openrouter.ai", false), ("api.openai.com.fixture.invalid", false), ("notapi.openai.com", false)] {
+            let provider = OpenAICompatibleProvider(endpoint: URL(string: "https://\(host)/v1/chat/completions")!,
+                                                    apiKey: "fixture", defaultModel: "gpt-6.2-sol")
+            let wire = try provider.makeURLRequest(for: request, model: "gpt-6.2-sol", stream: stream)
+            let body = try #require(try JSONSerialization.jsonObject(with: wire.httpBody!) as? [String: Any])
+            #expect(body["max_completion_tokens"] as? Int == (isOpenAI ? 8_192 : nil))
+            #expect(body["max_tokens"] as? Int == (isOpenAI ? nil : 8_192))
+            #expect(body["temperature"] as? Double == (isOpenAI ? nil : 0))
+            #expect(body["top_p"] as? Double == (isOpenAI ? nil : 1))
         }
     }
 
     /// Claude refuses temperature with top_p (every Claude 4 model), any temperature (Opus 4.7
     /// and later, Opus 5, Fable) or a non-default one (Sonnet 5), so every request to the
-    /// Anthropic preset came back 400. Other services must keep exactly what they were sent.
+    /// Anthropic preset came back 400. OpenAI has its own test above; other services keep theirs.
     @Test func anthropicGetsNoSamplingParametersAndOtherServicesKeepThem() throws {
         let request = LLMGenerationRequest(messages: [.init(role: .user, content: "fixture")], temperature: 0.2, topP: 1)
         for (host, sendsSampling) in [("api.anthropic.com", false), ("API.Anthropic.com", false),
-                                      ("api.deepseek.com", true), ("api.openai.com", true), ("openrouter.ai", true)] {
+                                      ("api.deepseek.com", true), ("openrouter.ai", true)] {
             let provider = OpenAICompatibleProvider(endpoint: URL(string: "https://\(host)/v1/chat/completions")!,
                                                     apiKey: "fixture", defaultModel: "fixture")
             let wire = try provider.makeURLRequest(for: request, model: "fixture", stream: false)

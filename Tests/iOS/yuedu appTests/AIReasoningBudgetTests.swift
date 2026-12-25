@@ -50,8 +50,14 @@ struct AIReasoningBudgetTests {
                 == OpenAICompatibleProvider.deepSeekOutputTokens)
         #expect(try body(request(maxTokens: 200_000), host: "api.deepseek.com")["max_tokens"] as? Int == 200_000)
         #expect(OpenAICompatibleProvider.deepSeekOutputTokens == 65_536)
-        #expect(try body(request(), host: "api.openai.com")["max_tokens"] as? Int == LLMGenerationRequest.defaultMaxTokens)
-        #expect(try body(request(maxTokens: 8_192), host: "api.openai.com")["max_tokens"] as? Int == 8_192)
+        for (tokens, expected) in [(nil, LLMGenerationRequest.defaultMaxTokens), (8_192, 8_192)] as [(Int?, Int)] {
+            let openAI = try body(request(maxTokens: tokens), host: "api.openai.com")
+            #expect(openAI["max_completion_tokens"] as? Int == expected)
+            #expect(openAI["max_tokens"] == nil)
+            let other = try body(request(maxTokens: tokens), host: "fixture.invalid")
+            #expect(other["max_tokens"] as? Int == expected)
+            #expect(other["max_completion_tokens"] == nil)
+        }
     }
 
     // MARK: - Each feature
