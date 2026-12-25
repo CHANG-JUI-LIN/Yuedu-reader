@@ -1811,7 +1811,9 @@ struct ReaderView: View {
         let pageBars = pageBarsController
         let renderer = epubRenderer
         let readerBookID = bookId
+        let viewModel = readerViewModel
         return ReaderTeardownProbe {
+            viewModel.readerClosed()
             volumeHandler.onPageTurn = nil
             autoReader.usesContinuousScroll = { false }
             autoReader.onAdvancePage = nil

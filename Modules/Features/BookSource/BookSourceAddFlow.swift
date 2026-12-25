@@ -214,15 +214,17 @@ final class BookSourceAddFlow: ObservableObject {
             return
         }
         networkImportLoading = true
+        let asked = draft
         Task {
             defer { networkImportLoading = false }
             let data: Data
             do {
                 (data, _) = try await URLSession.trusting.data(from: url)
             } catch {
-                fail(error.localizedDescription)
+                if draft == asked { fail(error.localizedDescription) }
                 return
             }
+            guard draft == asked else { return }
             guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
                 fail(localized("無法解析伺服器回應"))
                 return
@@ -250,6 +252,18 @@ final class BookSourceAddFlow: ObservableObject {
     }
 
     // MARK: Review
+
+    /// The import sheet in front and what is typed in it. An import that had to wait goes on only
+    /// while this is what it was asked with: cancelled or edited meanwhile, it would clear the
+    /// new text and close the sheet.
+    private struct Draft: Equatable {
+        let showsImport, showsNetworkImport: Bool
+        let json, urlString: String
+    }
+
+    private var draft: Draft {
+        Draft(showsImport: showsImport, showsNetworkImport: showsNetworkImport, json: importJSON, urlString: importURLString)
+    }
 
     /// A 語音源 (Legado HttpTTS) pack goes to its own list, decided by the classifier that
     /// sorts shared files, so both routes agree. Without this, `parseForImport` decoded it into
@@ -280,12 +294,11 @@ final class BookSourceAddFlow: ObservableObject {
     /// that fails, the sheet stays as it is, with what was pasted or typed.
     private func queueImportReview(_ pack: ParsedPack) {
         guard case .bookSources = pack else { return showReview(pack) }
+        let asked = draft
         store.whenRead { [weak self] isLoaded in
-            guard isLoaded else {
-                self?.fail(BookSourceStore.ImportError.libraryUnreadable.localizedDescription)
-                return
-            }
-            self?.showReview(pack)
+            guard let self, draft == asked else { return }
+            guard isLoaded else { return fail(BookSourceStore.ImportError.libraryUnreadable.localizedDescription) }
+            showReview(pack)
         }
     }
 

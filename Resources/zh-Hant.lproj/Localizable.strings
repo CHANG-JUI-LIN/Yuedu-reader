@@ -4778,3 +4778,4 @@
 "只會匯出已下載的 %d 章。" = "只會匯出已下載的 %d 章。";
 "沒有已下載的章節。" = "沒有已下載的章節。";
 "BookSource.Error.LibraryUnreadable" = "來源配置檔目前讀不到，請稍後再試。";
+"BookSource.Error.ImportListOutdated" = "部分來源配置剛有變動，已取消勾選。請確認後再匯入。";

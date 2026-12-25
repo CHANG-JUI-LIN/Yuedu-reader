@@ -146,10 +146,13 @@ enum BackupPayload {
     ///   iCloud sync merges (`BookStore.snapshotForSync`): the books only read here and what
     ///   each device keeps for itself (downloads, update badges) stay. Nil before the app has
     ///   bound one, when the file is written for the next launch to read.
-    static func apply(_ files: [String: Data], bookStore: BookStore?) async throws {
+    /// - Parameter sourcesRevision: for a restore the user did not ask for: throws
+    ///   `BookSourceStore.ChangedDuringRestore`, with nothing restored, when the sources changed
+    ///   after it.
+    static func apply(_ files: [String: Data], bookStore: BookStore?, sourcesRevision: Int? = nil) async throws {
         if let data = files[FileName.bookSources] {
             let sources = try JSONDecoder().decode([BookSource].self, from: data)
-            try await BookSourceStore.shared.restoreLibrary(sources)
+            try await BookSourceStore.shared.restoreLibrary(sources, expectedMutationRevision: sourcesRevision)
         }
 
         if let data = files[FileName.books] {

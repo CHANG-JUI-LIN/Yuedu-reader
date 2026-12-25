@@ -420,17 +420,21 @@ final class FirestoreSyncManager: ObservableObject {
         }
 
         // On the main actor: reading `sources` before the library file is read waits there.
-        let localSources = try await BookSourceStore.shared.loadedSnapshot().sources
+        let sourceSnapshot = try await BookSourceStore.shared.loadedSnapshot()
         let mergedSources = try await pullCollection(
             BookSource.self,
             key: "bookSources",
             collection: userRef.collection("bookSources"),
-            local: localSources,
+            local: sourceSnapshot.sources,
             id: { $0.id.uuidString },
             hash: { [weak self] in self?.stableHash($0) ?? "" },
             fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) }
         )
-        BookSourceStore.shared.replaceSourcesFromSync(mergedSources)
+        if try await !BookSourceStore.shared.replaceSourcesFromSync(
+            mergedSources, expectedMutationRevision: sourceSnapshot.mutationRevision
+        ) {
+            AppLogger.sync("pull: sources changed locally during the merge; keeping them for the next sync", level: .notice)
+        }
 
         let mergedRules = try await pullCollection(
             ReplaceRule.self,

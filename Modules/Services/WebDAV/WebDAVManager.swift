@@ -229,14 +229,16 @@ final class WebDAVManager: @MainActor ObservableObject {
     }
 
     /// Restore without the cross-device conflict check, for `WebDAVAutoSync`, which has
-    /// already compared the server's backup with this device's state.
-    nonisolated func restoreAcceptingRemote() async throws {
-        try await performRestore(skipConflictCheck: true)
+    /// already compared the server's backup with this device's state. Throws
+    /// `BookSourceStore.ChangedDuringRestore`, with nothing restored, when the sources changed
+    /// after `sourcesRevision`.
+    nonisolated func restoreAcceptingRemote(sourcesRevision: Int) async throws {
+        try await performRestore(skipConflictCheck: true, sourcesRevision: sourcesRevision)
     }
 
     // MARK: - Private Restore Implementation
 
-    nonisolated private func performRestore(skipConflictCheck: Bool) async throws {
+    nonisolated private func performRestore(skipConflictCheck: Bool, sourcesRevision: Int? = nil) async throws {
         await setSync(true, message: "還原中…")
         defer { Task { @MainActor in self.isSyncing = false } }
 
@@ -269,7 +271,7 @@ final class WebDAVManager: @MainActor ObservableObject {
             files[name] = try await getIfPresent(path: Self.remotePath(name))
         }
         let bookStore = await MainActor.run { boundBookStore }
-        try await BackupPayload.apply(files, bookStore: bookStore)
+        try await BackupPayload.apply(files, bookStore: bookStore, sourcesRevision: sourcesRevision)
 
         await MainActor.run {
             self.lastSyncDate = Date()

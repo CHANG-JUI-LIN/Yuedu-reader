@@ -83,7 +83,7 @@ struct UnifiedSearchTests {
         a.bookSourceUrl = "https://a.test"
         a.bookSourceName = "A"
         let sources = BookSourceStore(directory: directory)
-        sources.replaceSourcesFromSync([a])
+        sources.replaceSourcesAndSave([a])
         let copy = book("三體", "劉慈欣")
         store.saveReadingBook(copy)
         let shelf = try shelfMatch(copy, store: store)

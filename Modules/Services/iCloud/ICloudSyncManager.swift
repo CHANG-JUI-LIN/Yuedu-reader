@@ -515,7 +515,7 @@ final class ICloudSyncManager: ObservableObject {
             var changedRemote = false
             var sourceCount = 0
             var sourceError: Error?
-            var sourceSnapshot: (sources: [BookSource], mutationRevision: Int)?
+            var sourceSnapshot: (sources: [BookSource], mutationRevision: Int, readAt: Date)?
             do {
                 sourceSnapshot = try await BookSourceStore.shared.loadedSnapshot()
             } catch {
@@ -524,7 +524,7 @@ final class ICloudSyncManager: ObservableObject {
                 sourceError = error
                 AppLogger.sync("⟐ sync(\(reason)): book sources left out, their file cannot be read or written", error: error)
             }
-            if let (localSources, sourceMutationRevision) = sourceSnapshot {
+            if let (localSources, sourceMutationRevision, sourcesReadAt) = sourceSnapshot {
                 let sourceMerge = try await mergeType(
                     recordName: Self.bookSourcesRecordName,
                     shadowKey: Self.shadowBookSources,
@@ -533,28 +533,19 @@ final class ICloudSyncManager: ObservableObject {
                     hash: { Self.stableHash($0) },
                     fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) },
                     kept: BookSourceStore.dedupedByURL,
+                    localReadAt: sourcesReadAt,
                     applyLocally: { merged in
                         // The network merge can outlive a user deletion. Only apply its result when
                         // the store still has the exact snapshot that was merged; otherwise the
                         // deletion remains local and the next sync can publish its tombstone.
-                        // Timed because this is the apply that killed a device: it runs on the
-                        // main actor, and until `save()` moved to a background queue it carried a
-                        // ~3 MB encode and a synchronous file write with it. The span is the
-                        // evidence that it stays cheap.
-                        let applied = await MainActor.run {
-                            SourcePerfTrace.span("sync.apply.sources", "count=\(merged.count)") {
-                                BookSourceStore.shared.replaceSourcesFromSync(
-                                    merged,
-                                    expectedMutationRevision: sourceMutationRevision
-                                )
-                            }
-                        }
-                        // Recorded as synced only once they are in the file: a source on record
-                        // and not in the file is, on the next launch, one deleted here.
-                        guard applied else { return false }
+                        // Applied, and so recorded as synced, only once they are in the file: a
+                        // source on record and not in the file is, on the next launch, one
+                        // deleted here.
                         do {
-                            try await BookSourceStore.shared.writesLanded()
-                            return true
+                            return try await BookSourceStore.shared.replaceSourcesFromSync(
+                                merged,
+                                expectedMutationRevision: sourceMutationRevision
+                            )
                         } catch {
                             sourceError = error
                             return false
@@ -1247,6 +1238,9 @@ final class ICloudSyncManager: ObservableObject {
     /// persists the new shadow (`shadowToCommit`).
     ///
     /// - Parameter kept: what the local store keeps of a merged list (`resolveMerge`).
+    /// - Parameter localReadAt: when `local` was read, which dates what was deleted or edited here
+    ///   since the last sync. Dated after the download, a deletion was newer than the same item
+    ///   added again during it, and took that one too.
     /// - Parameter applyLocally: puts the merged values in the local store; false when the
     ///   store would not take them — it changed during the round trip.
     nonisolated private func mergeType<T: Codable>(
@@ -1260,6 +1254,7 @@ final class ICloudSyncManager: ObservableObject {
         kept: ([T]) -> [T] = { $0 },
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         leavesAlone: (([T]) -> Bool)? = nil,
+        localReadAt: Date = Date(),
         applyLocally: ([T]) async throws -> Bool
     ) async throws -> CloudSyncMergeResult<T> {
         let remote = try await downloadRecords(recordName, as: T.self, id: id, fallbackUpdatedAt: fallbackUpdatedAt)
@@ -1280,7 +1275,8 @@ final class ICloudSyncManager: ObservableObject {
             fallbackUpdatedAt: fallbackUpdatedAt,
             editedAt: editedAt,
             kept: kept,
-            firstMergeKeepsRemote: firstMergeKeepsRemote
+            firstMergeKeepsRemote: firstMergeKeepsRemote,
+            now: localReadAt
         )
         let uploaded = try await uploadRecords(
             recordName,

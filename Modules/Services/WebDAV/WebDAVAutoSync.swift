@@ -159,6 +159,9 @@ final class WebDAVAutoSync {
 
     private func pullIfNewer() async {
         do {
+            // Taken before the server is asked: a source added from here on is on no backup.
+            await BookSourceStore.shared.readIfNeeded()
+            let sourcesRevision = BookSourceStore.shared.mutationRevision
             guard let remote = try await newerRemoteBackup() else {
                 AppLogger.sync("webdav auto: nothing newer on the server", level: .notice)
                 return
@@ -167,7 +170,13 @@ final class WebDAVAutoSync {
                 raiseConflict(remote)
                 return
             }
-            try await manager.restoreAcceptingRemote()
+            do {
+                try await manager.restoreAcceptingRemote(sourcesRevision: sourcesRevision)
+            } catch is BookSourceStore.ChangedDuringRestore {
+                hasUnsentChanges = true
+                raiseConflict(remote)
+                return
+            }
             AppLogger.sync("webdav auto: restored the backup from \(remote.deviceName)", level: .notice)
         } catch {
             if Task.isCancelled { return }

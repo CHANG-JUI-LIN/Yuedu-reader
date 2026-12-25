@@ -405,6 +405,8 @@ extension ReaderView {
     /// Rebinds the shelf book to `origin` with its TOC already in hand and reopens it at the
     /// chapter being read. The one commit both a tapped switch and 自動換源 go through.
     private func commitSourceSwitch(to origin: BookOrigin, toc tocPackage: TOCPackage, since switchStartedAt: TimeInterval) async throws {
+        // A list that arrived after the switch was cancelled, or the reader closed.
+        try Task.checkCancellation()
         let oldIndex = currentChapterIndex
         let livePosition = readerSessionCoordinator?.state.location.coreTextPosition
         // Rebinds the source and carries the place on screen over to the new list
@@ -445,10 +447,10 @@ extension ReaderView {
     func autoChangeSourceIfSourceMissing() {
         guard GlobalSettings.shared.autoChangeSource, let opened = book, opened.isOnline,
               ShelfWork.isSourceCopy(opened), let sourceId = opened.bookSourceId else { return }
-        Task { @MainActor in
-            await BookSourceStore.shared.waitUntilLoaded()
+        readerViewModel.whenSourcesRead {
             // A library whose file did not decode has lost the source; the user has not deleted it.
-            guard book?.bookSourceId == sourceId, BookSourceStore.shared.source(id: sourceId) == nil,
+            guard GlobalSettings.shared.autoChangeSource,
+                  book?.bookSourceId == sourceId, BookSourceStore.shared.source(id: sourceId) == nil,
                   !BookSourceStore.shared.contentsWereLost else { return }
             autoChangeSource(after: .sourceMissingOnOpen)
         }

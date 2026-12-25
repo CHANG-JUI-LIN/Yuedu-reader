@@ -562,9 +562,11 @@ enum ChapterUpdater {
 
     private static func refreshEveryOnlineBook(bookStore: BookStore, auto: Bool) async {
         // Every refreshed book looks its source up on the main thread; wait for the library
-        // read here, off it, rather than there. Without it no book has a source to ask.
-        guard await BookSourceStore.shared.readIfNeeded() else { return }
-        let onlineBooks = await MainActor.run { bookStore.books.filter { $0.isOnline } }
+        // read here, off it, rather than there. Without it only a module's book can be asked.
+        let sourcesAreRead = await BookSourceStore.shared.readIfNeeded()
+        let onlineBooks = await MainActor.run {
+            bookStore.books.filter { $0.isOnline && (sourcesAreRead || $0.module != nil) }
+        }
         guard !onlineBooks.isEmpty else { return }
         // Bracketed in the Crashlytics log: a hang, CPU or disk-write report that arrives
         // during or after it shows the refresh was running and how big it was.

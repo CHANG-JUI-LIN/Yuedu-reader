@@ -11,10 +11,10 @@ struct BookSourceStoreTests {
     func batchDeleteRemovesSelectedSources() {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<5).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         let idsToDelete = Set([sources[1].id, sources[3].id])
         let removedCount = store.delete(ids: idsToDelete)
@@ -24,17 +24,17 @@ struct BookSourceStoreTests {
     }
 
     @Test("stale sync result cannot restore a source deleted during the network merge")
-    func staleSyncResultCannotRestoreDeletedSource() {
+    func staleSyncResultCannotRestoreDeletedSource() async throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let source = makeSource(index: 99)
-        store.replaceSourcesFromSync([source])
+        store.replaceSourcesAndSave([source])
         let snapshotRevision = store.mutationRevision
 
         store.delete(id: source.id)
-        let applied = store.replaceSourcesFromSync(
+        let applied = try await store.replaceSourcesFromSync(
             [source],
             expectedMutationRevision: snapshotRevision
         )
@@ -47,10 +47,10 @@ struct BookSourceStoreTests {
     func batchDeleteIgnoresMissingIDs() {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<2).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         let removedCount = store.delete(ids: Set([UUID()]))
 
@@ -101,8 +101,8 @@ struct BookSourceStoreTests {
     func importStampsLastUpdateTime() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
-        store.replaceSourcesFromSync([])
+        defer { store.replaceSourcesAndSave(previousSources) }
+        store.replaceSourcesAndSave([])
 
         let before = Int64(Date().timeIntervalSince1970 * 1000)
         // JSON declares an ancient lastUpdateTime; the import must overwrite it with ~now, or an
@@ -118,10 +118,10 @@ struct BookSourceStoreTests {
     func pinToTopAndBottomReorderSources() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<4).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[2].id)
         #expect(store.sources.map(\.id)
@@ -136,13 +136,13 @@ struct BookSourceStoreTests {
     func pinDoesNotAdvanceLastUpdateTime() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         var sources = (0..<3).map(makeSource)
         for index in sources.indices {
             sources[index].lastUpdateTime = 1000
         }
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[2].id)
         try store.pinToBottom(id: sources[0].id)
@@ -154,10 +154,10 @@ struct BookSourceStoreTests {
     func unknownIDsAreNoOpsAndRepinRefreshesTimestamp() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<3).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[0].id)
         let firstPin = store.pinRecord(for: sources[0].id)
@@ -180,10 +180,10 @@ struct BookSourceStoreTests {
     func pinToTopThenUnpinRestoresPosition() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<5).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[3].id)
         #expect(store.pinRecord(for: sources[3].id)?.position == .top)
@@ -200,10 +200,10 @@ struct BookSourceStoreTests {
     func pinToBottomThenUnpinRestoresPosition() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<5).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToBottom(id: sources[1].id)
         #expect(store.pinRecord(for: sources[1].id)?.position == .bottom)
@@ -219,10 +219,10 @@ struct BookSourceStoreTests {
     func pinToTopKeepsNewestFirst() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<4).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[2].id)
         try store.pinToTop(id: sources[1].id)   // newer pin lands above the older one
@@ -240,10 +240,10 @@ struct BookSourceStoreTests {
     func pinToBottomKeepsNewestFirst() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<4).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToBottom(id: sources[0].id)
         try store.pinToBottom(id: sources[1].id)   // newer pin sits above the older one
@@ -258,10 +258,10 @@ struct BookSourceStoreTests {
     func unpinClampsWhenListShrank() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<5).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[4].id)   // originalIndex = 4
         store.delete(ids: [sources[1].id, sources[2].id, sources[3].id])
@@ -274,10 +274,10 @@ struct BookSourceStoreTests {
     func deleteClearsPinRecord() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<3).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[2].id)
         store.delete(id: sources[2].id)
@@ -290,10 +290,10 @@ struct BookSourceStoreTests {
     func addRespectsTopPin() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<3).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         try store.pinToTop(id: sources[2].id)
         var newcomer = BookSource()
@@ -317,10 +317,10 @@ struct BookSourceStoreTests {
     func reimportUpdatesInPlaceKeepingOrder() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let existing = (0..<3).map(makeSource)
-        store.replaceSourcesFromSync(existing)
+        store.replaceSourcesAndSave(existing)
 
         var updated = makeSource(index: 1)      // same bookSourceUrl as existing[1]
         updated.bookSourceName = "Renamed"
@@ -340,8 +340,8 @@ struct BookSourceStoreTests {
     func duplicateURLWithinOnePackCollapses() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
-        store.replaceSourcesFromSync([])
+        defer { store.replaceSourcesAndSave(previousSources) }
+        store.replaceSourcesAndSave([])
 
         var first = makeSource(index: 0)
         first.bookSourceName = "First"
@@ -358,10 +358,10 @@ struct BookSourceStoreTests {
     func importBatchStaysAboveBottomPin() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let existing = (0..<2).map(makeSource)
-        store.replaceSourcesFromSync(existing)
+        store.replaceSourcesAndSave(existing)
         try store.pinToBottom(id: existing[1].id)
 
         let newcomers = (5..<8).map(makeSource)
@@ -377,10 +377,10 @@ struct BookSourceStoreTests {
     func exportSelectedSources() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
-        defer { store.replaceSourcesFromSync(previousSources) }
+        defer { store.replaceSourcesAndSave(previousSources) }
 
         let sources = (0..<4).map(makeSource)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
 
         let json = store.exportToJSON(ids: [sources[3].id, sources[1].id])
         let exported = try #require(BookSourceStore.parseSources(json))
@@ -400,7 +400,7 @@ struct BookSourceStoreTests {
             store.waitForQueuedWrites()
             try? FileManager.default.removeItem(at: directory)
         }
-        store.replaceSourcesFromSync((0..<2_000).map(makeSource))
+        store.replaceSourcesAndSave((0..<2_000).map(makeSource))
         let ids = Set(store.sources.map(\.id))
         var sends = 0
         let subscription = store.objectWillChange.sink { sends += 1 }
@@ -448,7 +448,7 @@ struct BookSourceStoreTests {
         var plain = makeSource(index: 2)
         plain.bookSourceGroup = "玄幻"
         let none = makeSource(index: 3)
-        store.replaceSourcesFromSync([fantasy, mixed, plain, none])
+        store.replaceSourcesAndSave([fantasy, mixed, plain, none])
         func group(_ source: BookSource) -> String? {
             store.sources.first { $0.id == source.id }?.bookSourceGroup
         }
@@ -508,7 +508,7 @@ struct BookSourceStoreTests {
             try? FileManager.default.removeItem(at: directory)
         }
         let fields = ["玄幻", "都市,搜索失效", "玄幻,都市", "", "玄幻"]
-        store.replaceSourcesFromSync(fields.enumerated().map { index, field in
+        store.replaceSourcesAndSave(fields.enumerated().map { index, field in
             var source = makeSource(index: index)
             source.bookSourceGroup = field
             return source
@@ -536,7 +536,7 @@ struct BookSourceStoreTests {
             try? FileManager.default.removeItem(at: directory)
         }
         let fields = ["玄幻,搜索失效", "搜索失效；玄幻;玄幻", " 都市 ", "", ",;"]
-        store.replaceSourcesFromSync(fields.enumerated().map { index, field in
+        store.replaceSourcesAndSave(fields.enumerated().map { index, field in
             var source = makeSource(index: index)
             source.bookSourceGroup = field
             return source
@@ -565,7 +565,7 @@ struct BookSourceStoreTests {
             source.exploreUrl = "https://example.com/explore-\(index)"
             return source
         }
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
         #expect(DiscoverViewModel.exploreSources(in: store).count == 3)
 
         var fromValue: [Int] = []
@@ -593,7 +593,7 @@ struct BookSourceStoreTests {
             store.waitForQueuedWrites()
             try? FileManager.default.removeItem(at: directory)
         }
-        store.replaceSourcesFromSync((0..<20_000).map(makeSource))
+        store.replaceSourcesAndSave((0..<20_000).map(makeSource))
         store.waitForQueuedWrites()
         let ids = store.sources.map(\.id)
 
@@ -613,7 +613,7 @@ struct BookSourceStoreTests {
             .appendingPathComponent("BookSourceStoreBurst-\(UUID().uuidString)")
         let store = BookSourceStore(directory: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        store.replaceSourcesFromSync((0..<50).map(makeSource))
+        store.replaceSourcesAndSave((0..<50).map(makeSource))
 
         for index in 0..<5 {
             store.toggle(id: store.sources[index].id)
@@ -663,7 +663,7 @@ struct BookSourceStoreTests {
             .appendingPathComponent("BookSourceStoreStreamReload-\(UUID().uuidString)")
         let store = BookSourceStore(directory: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        store.replaceSourcesFromSync((0..<300).map(makeSource))
+        store.replaceSourcesAndSave((0..<300).map(makeSource))
         store.waitForQueuedWrites()
 
         let reloaded = BookSourceStore(directory: directory)
@@ -676,7 +676,7 @@ struct BookSourceStoreTests {
             .appendingPathComponent("BookSourceStoreUnchanged-\(UUID().uuidString)")
         let store = BookSourceStore(directory: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        store.replaceSourcesFromSync((0..<50).map(makeSource))
+        store.replaceSourcesAndSave((0..<50).map(makeSource))
         store.waitForQueuedWrites()
         // Every write renames a new file over the library, so the file number names the write.
         let url = directory.appendingPathComponent("book_sources.json")
@@ -712,7 +712,7 @@ struct BookSourceStoreTests {
             source.header = #"{"User-Agent":"Fixture"}"#
             return source
         }
-        store.replaceSourcesFromSync(pack.map { source -> BookSource in
+        store.replaceSourcesAndSave(pack.map { source -> BookSource in
             var stamped = source
             stamped.lastUpdateTime = 1_000
             return stamped
@@ -740,7 +740,7 @@ struct BookSourceStoreTests {
             source.lastUpdateTime = 1_000
             return source
         }
-        store.replaceSourcesFromSync(pack)
+        store.replaceSourcesAndSave(pack)
         store.waitForQueuedWrites()
         // Every write renames a new file over the library, so the file number names the write.
         let url = directory.appendingPathComponent("book_sources.json")

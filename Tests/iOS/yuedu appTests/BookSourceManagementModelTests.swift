@@ -265,7 +265,7 @@ struct BookSourceManagementModelTests {
                 .appendingPathComponent("BookSourceManagementModel-\(UUID().uuidString)")
             defaultsSuite = "BookSourceManagementModelTests.\(UUID().uuidString)"
             store = BookSourceStore(directory: directory)
-            store.replaceSourcesFromSync(sources ?? [okA, okB, fetchA, fetchB, contentA, okC])
+            store.replaceSourcesAndSave(sources ?? [okA, okB, fetchA, fetchB, contentA, okC])
             fetcher = ScriptedHealthFetcher(
                 fetchFailures: [fetchA.bookSourceUrl, fetchB.bookSourceUrl],
                 contentFailures: [contentA.bookSourceUrl]

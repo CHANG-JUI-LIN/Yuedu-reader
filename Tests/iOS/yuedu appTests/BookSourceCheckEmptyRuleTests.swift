@@ -76,7 +76,7 @@ struct BookSourceCheckEmptyRuleTests {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookSourceCheckEmptyRule-\(UUID().uuidString)")
         let store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync([source])
+        store.replaceSourcesAndSave([source])
         let checker = BookSourceHealthChecker(fetcher: fetcher, store: store)
         checker.policy.badAction = .markOnly
         checker.prepare(sources: [source])

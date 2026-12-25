@@ -146,10 +146,17 @@ class BookSourceStore: @MainActor ObservableObject {
 
     #if DEBUG
     /// Tests only: replaces the whole library in memory, without saving. The app replaces it
-    /// through `restoreLibrary` or a mutator, which save.
+    /// through `restoreLibrary`, `replaceSourcesFromSync` or a mutator, which save.
     func replaceSources(_ newValue: [BookSource]) {
         ensureLoaded()
         library = newValue
+    }
+
+    /// Tests only: `replaceSources`, saved as an edit is.
+    func replaceSourcesAndSave(_ newValue: [BookSource]) {
+        setLibrary(Self.dedupedByURL(newValue))
+        save(reason: "test")
+        prunePins()
     }
     #endif
 
@@ -184,6 +191,8 @@ class BookSourceStore: @MainActor ObservableObject {
         /// The pins are what their file holds, and may be written over it.
         var pinsRead = false
         var contentsWereLost = false
+        /// The library was read from where an older build kept it; its own file is not there yet.
+        var needsOwnFile = false
         /// Why the last write of the library failed: the file holds an older library than memory.
         var writeError: Error?
     }
@@ -259,6 +268,7 @@ class BookSourceStore: @MainActor ObservableObject {
             guard !state.applied else { return }
             state.unapplied = read
             state.contentsWereLost = lost
+            state.needsOwnFile = !isMissing && !FileManager.default.fileExists(atPath: fileURL.path)
             snapshot.withLock {
                 $0.library = read
                 $0.positions = nil
@@ -280,7 +290,7 @@ class BookSourceStore: @MainActor ObservableObject {
 
     private func finishReading() {
         applyLoadedLibrary()
-        let (loaded, pinsRead, readsAgain) = loadState.withLock { state in
+        var (loaded, pinsRead, readsAgain) = loadState.withLock { state in
             defer { state.readsAgain = false }
             state.isReading = false
             return (state.applied, state.pinsRead, state.readsAgain)
@@ -298,6 +308,8 @@ class BookSourceStore: @MainActor ObservableObject {
                     .sink { [weak self] _ in self?.readAgain() }
                     .store(in: &recoverySignals)
             }
+            // An unlock between the failed read and the lines above was heard by nobody.
+            if UIApplication.shared.isProtectedDataAvailable { readsAgain = true }
         }
         if readsAgain { startReading() }
         // Who waits for the library is told what that read finds.
@@ -336,14 +348,16 @@ class BookSourceStore: @MainActor ObservableObject {
     }
 
     private func applyLoadedLibrary() {
-        let read: [BookSource]? = loadState.withLock { state in
+        let applied: (read: [BookSource], needsOwnFile: Bool)? = loadState.withLock { state in
             guard !state.applied, let read = state.unapplied else { return nil }
             state.applied = true
             state.unapplied = nil
-            return read
+            return (read, state.needsOwnFile)
         }
-        guard let read else { return }
-        library = read
+        guard let applied else { return }
+        library = applied.read
+        // A backup and the iCloud copy take the file, so what is on screen has to be in it.
+        if applied.needsOwnFile { save(reason: "migration") }
         releaseLoadWaiters()
     }
 
@@ -389,8 +403,9 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    /// The library with its mutation token, read together once the file read has landed, for a
-    /// sync merge. The wait suspends: reading `sources` on the main thread first waited there
+    /// The library with its mutation token and the time, read together once the file read has
+    /// landed, for a sync merge. What is not in it was deleted before `readAt`, and a source
+    /// added again later is newer than that deletion. The wait suspends: reading `sources` on the main thread first waited there
     /// for the whole read — a launch sync held it 6.6 s on a 93 MB library (Crashlytics
     /// 3b861b2c, `bookSources.waitOnMain`).
     ///
@@ -398,9 +413,9 @@ class BookSourceStore: @MainActor ObservableObject {
     /// takes a source it synced before and does not see here for one deleted here, and deletes
     /// it on every device: neither an unread library nor, on the next launch, a file behind
     /// what was recorded as synced may come to that.
-    func loadedSnapshot() async throws -> (sources: [BookSource], mutationRevision: Int) {
+    func loadedSnapshot() async throws -> (sources: [BookSource], mutationRevision: Int, readAt: Date) {
         guard await readIfNeeded() else { throw ImportError.libraryUnreadable }
-        let snapshot = (sources: sources, mutationRevision: mutationRevision)
+        let snapshot = (sources: sources, mutationRevision: mutationRevision, readAt: Date())
         try await writesLanded()
         return snapshot
     }
@@ -694,16 +709,28 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
+    /// `sources` with the 置頂 ones first and the 置底 ones last, each group newest pin first, as
+    /// pinning leaves them. A list from a sync or a backup knows nothing of this device's pins.
+    private func arrangedByPins(_ sources: [BookSource]) -> [BookSource] {
+        let records = pinRecords
+        guard !records.isEmpty else { return sources }
+        func pinned(_ position: SourcePinPosition) -> [BookSource] {
+            sources.enumerated()
+                .compactMap { offset, source in
+                    records[source.id].flatMap { $0.position == position ? (offset, source, $0.pinnedAt) : nil }
+                }
+                .sorted { ($1.2, $0.0) < ($0.2, $1.0) }
+                .map(\.1)
+        }
+        return pinned(.top) + sources.filter { records[$0.id] == nil } + pinned(.bottom)
+    }
+
     /// After the pins were read later than the library: a source added meanwhile went to an end
-    /// of the list the pinned ones hold. Puts them back there, in the order they are in.
+    /// of the list the pinned ones hold.
     private func gatherPinned() {
         objectWillChange.send()
-        let records = pinRecords
-        guard !records.isEmpty else { return }
         let current = sources
-        let gathered = current.filter { records[$0.id]?.position == .top }
-            + current.filter { records[$0.id] == nil }
-            + current.filter { records[$0.id]?.position == .bottom }
+        let gathered = arrangedByPins(current)
         guard gathered.map(\.id) != current.map(\.id) else { return }
         setLibrary(gathered)
         save(reason: "pinsRead")
@@ -1438,42 +1465,65 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    @discardableResult
+    /// Puts what a sync merged in the file and then in memory. False, with the edit kept, when
+    /// the library changed since `expectedMutationRevision`; throws, changing nothing, when the
+    /// file cannot be written: memory ahead of what is recorded as synced would pass, on the next
+    /// sync, for an edit made here, and go over a newer one from another device.
     func replaceSourcesFromSync(
         _ syncedSources: [BookSource],
-        expectedMutationRevision: Int? = nil
-    ) -> Bool {
-        guard ensureLoaded(),
-              expectedMutationRevision == nil || expectedMutationRevision == mutationRevision else {
-            return false
-        }
+        expectedMutationRevision: Int
+    ) async throws -> Bool {
+        try requireLibrary()
+        guard expectedMutationRevision == mutationRevision else { return false }
         // Collapse any cross-device duplicates (same bookSourceUrl, different random id) the merge
         // couldn't unify, so an old cloud copy can't resurface next to a freshly imported one.
-        library = Self.dedupedByURL(syncedSources)
-        save(reason: "sync")
-        prunePins()
+        let synced = SourcePerfTrace.span("sync.prepare.sources", "count=\(syncedSources.count)") {
+            arrangedByPins(Self.dedupedByURL(syncedSources))
+        }
+        try await writeReplacement(synced, reason: "sync")
+        guard expectedMutationRevision == mutationRevision else {
+            // The write may have landed over the edit's own.
+            save(reason: "sync")
+            return false
+        }
+        loadState.withLock {
+            $0.contentsWereLost = false
+            $0.writeError = nil
+        }
+        // Timed: when this turn of the main thread also encoded and wrote the file, it killed a
+        // device.
+        SourcePerfTrace.span("sync.apply.sources", "count=\(synced.count)") {
+            library = synced
+            prunePins()
+        }
         return true
     }
 
-    /// Puts a backup's library in place of this one, on disk and then in memory. The user asked
-    /// for the whole of it to be replaced, so this is also the way out of an unread library.
-    /// Throws, changing nothing, when the file cannot be written.
-    func restoreLibrary(_ backup: [BookSource]) async throws {
-        let restored = Self.dedupedByURL(backup)
-        let url = fileURL
-        let pendingWrite = self.pendingWrite
-        let revision = mutationRevision
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            Self.persistQueue.async {
-                continuation.resume(with: Result {
-                    let bytes = try Self.writeLibrary(restored, to: url)
-                    DiskWriteTally.record(Self.diskWriteTallyName, reason: "restore sources=\(restored.count)", bytes: bytes)
-                    // Saves asked for before the restore must not land over it.
-                    _ = pendingWrite.take()
-                })
+    /// The library changed while a restore that must not replace an edit was running.
+    struct ChangedDuringRestore: Error {}
+
+    /// Puts a backup's library in place of this one, on disk and then in memory. When the user
+    /// asked for it, the whole of it is replaced, so this is also the way out of an unread
+    /// library. Throws, changing nothing, when the file cannot be written.
+    /// - Parameter expectedMutationRevision: for a restore nobody asked for: it throws
+    ///   `ChangedDuringRestore`, and the library stays, when that has changed since.
+    func restoreLibrary(_ backup: [BookSource], expectedMutationRevision: Int? = nil) async throws {
+        func requireUnchanged() throws {
+            guard expectedMutationRevision == nil || expectedMutationRevision == mutationRevision else {
+                throw ChangedDuringRestore()
             }
         }
+        try requireUnchanged()
+        let restored = arrangedByPins(Self.dedupedByURL(backup))
+        let revision = mutationRevision
+        try await writeReplacement(restored, reason: "restore")
         let editedMeanwhile = mutationRevision != revision
+        do {
+            try requireUnchanged()
+        } catch {
+            save(reason: "restore")
+            throw error
+        }
         loadState.withLock { state in
             state.applied = true
             state.unapplied = nil
@@ -1484,9 +1534,31 @@ class BookSourceStore: @MainActor ObservableObject {
         if isUnread { isUnread = false }
         prunePins()
         releaseLoadWaiters()
-        // An edit made during the write may have queued the library it was made to.
+        // The edit's own write may land after the restore's.
         if editedMeanwhile { save(reason: "restore") }
     }
+
+    /// Writes `replacement` after the writes already queued. An edit made meanwhile may be
+    /// written before it or after it: the caller then saves the library it settles on.
+    private func writeReplacement(_ replacement: [BookSource], reason: String) async throws {
+        let url = fileURL
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            Self.persistQueue.async {
+                continuation.resume(with: Result {
+                    let bytes = try Self.writeLibrary(replacement, to: url)
+                    DiskWriteTally.record(Self.diskWriteTallyName, reason: "\(reason) sources=\(replacement.count)", bytes: bytes)
+                })
+            }
+            #if DEBUG
+            onReplacementQueued?()
+            #endif
+        }
+    }
+
+    #if DEBUG
+    /// Tests only: called once a sync's or a restore's write is queued.
+    var onReplacementQueued: (() -> Void)?
+    #endif
 
     // MARK: Persistence
 
@@ -1655,6 +1727,8 @@ class BookSourceStore: @MainActor ObservableObject {
         case notUTF8
         /// This device's own library (or its pins) is there and cannot be read right now.
         case libraryUnreadable
+        /// Sources the import list had ticked were changed while it was open.
+        case importListOutdated
 
         var errorDescription: String? {
             switch self {
@@ -1666,6 +1740,7 @@ class BookSourceStore: @MainActor ObservableObject {
                 )
             case .notUTF8: return localized("檔案不是 UTF-8 編碼，無法讀取來源配置。")
             case .libraryUnreadable: return localized("BookSource.Error.LibraryUnreadable")
+            case .importListOutdated: return localized("BookSource.Error.ImportListOutdated")
             case .invalidData: return localized("無法讀取來源配置資料")
             case .parseError: return localized("無法解析來源配置資料")
             // The decoder's own words name the key or value a source's author has to fix.

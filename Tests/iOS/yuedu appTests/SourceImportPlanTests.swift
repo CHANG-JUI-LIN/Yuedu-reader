@@ -289,12 +289,12 @@ struct BookSourceSelectedImportTests {
     func importSelectedHonoursOptions() throws {
         let store = BookSourceStore.shared
         let previous = store.sources
-        defer { store.replaceSourcesFromSync(previous) }
+        defer { store.replaceSourcesAndSave(previous) }
 
         var existing = BookSource(bookSourceUrl: "https://a.example", bookSourceName: "本機名稱")
         existing.bookSourceGroup = "我的分組"
         existing.lastUpdateTime = 100
-        store.replaceSourcesFromSync([existing])
+        store.replaceSourcesAndSave([existing])
 
         var updated = BookSource(bookSourceUrl: "https://a.example", bookSourceName: "作者名稱")
         updated.bookSourceGroup = "作者分組"
@@ -322,13 +322,13 @@ struct BookSourceSelectedImportTests {
     func existingClocksReportNewest() {
         let store = BookSourceStore.shared
         let previous = store.sources
-        defer { store.replaceSourcesFromSync(previous) }
+        defer { store.replaceSourcesAndSave(previous) }
 
         var older = BookSource(bookSourceUrl: "https://dup.example", bookSourceName: "舊")
         older.lastUpdateTime = 100
         var newer = BookSource(bookSourceUrl: "https://dup.example", bookSourceName: "新")
         newer.lastUpdateTime = 900
-        store.replaceSourcesFromSync([older, newer])
+        store.replaceSourcesAndSave([older, newer])
 
         // A duplicate must never make an incoming source look newer than it is.
         #expect(store.existingUpdateClocks()["https://dup.example"] == 900)
@@ -338,8 +338,8 @@ struct BookSourceSelectedImportTests {
     func parseForImportDoesNotWrite() throws {
         let store = BookSourceStore.shared
         let previous = store.sources
-        defer { store.replaceSourcesFromSync(previous) }
-        store.replaceSourcesFromSync([])
+        defer { store.replaceSourcesAndSave(previous) }
+        store.replaceSourcesAndSave([])
 
         let json = #"[{"bookSourceName":"甲","bookSourceUrl":"https://x.example"}]"#
         let parsed = try store.parseForImport(json: json)

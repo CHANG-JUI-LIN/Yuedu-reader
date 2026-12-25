@@ -44,7 +44,7 @@ struct ProviderManifestTests {
         var searchOnly = BookSource()
         searchOnly.bookSourceUrl = "https://search.example"
         searchOnly.bookSourceName = "搜尋源"
-        sources.replaceSourcesFromSync([explore, searchOnly])
+        sources.replaceSourcesAndSave([explore, searchOnly])
         // The bundled official modules and nothing imported, as on a fresh install.
         let modules = RuleModuleLibrary(store: RuleModuleStore(directory: folder.appendingPathComponent("modules")),
                                         officialFiles: { OfficialRuleModules.bundledFiles }, availability: availability,

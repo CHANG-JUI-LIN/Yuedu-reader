@@ -365,7 +365,7 @@ struct ScaleFixture {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookSourceScale-\(UUID().uuidString)", isDirectory: true)
         store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync(try Self.sources(count: count))
+        store.replaceSourcesAndSave(try Self.sources(count: count))
         // The replace queued a full write; let it land so it doesn't compete with what
         // the probe measures.
         store.waitForQueuedWrites()
