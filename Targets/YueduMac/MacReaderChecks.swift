@@ -13,20 +13,39 @@ import AppKit
 /// - `turn`, `back`: a page forward or back. `spine:<n>`: opens that chapter.
 ///   `spine-turn:<n>`: opens it and turns a page forward before it is laid out.
 /// - `theme:<ReaderTheme>`, `two:YES|NO`, `size:<points>`: changes 閱讀背景, 雙頁 or 字體大小.
-/// - `key:<character>`: presses ⌘ and the character, for the window and then the menu bar (`key:shift+` with ⇧).
+/// - `key:<character>`: presses ⌘ and the character, for the window and then the menu bar (`key:shift+`
+///   with ⇧). SwiftUI brings the menu bar's items up to date for a key from the keyboard, and not for
+///   this one, which finds them as they were: `type` is what a reader's key does.
 /// - `front`: brings the app to the front, which the menus' shortcuts and full screen need.
 /// - `window:<width>x<height>`: gives the window that size. `fullscreen`: enters or leaves full screen.
 /// - `pointer:top`, `pointer:page`: tells the pages the pointer is there, without moving it.
-/// - `contents`, `appearance`, `close`: opens a popover, or closes both.
-/// - `log`: logs the pages shown, their footers and the toolbar.
+/// - `contents`, `bookmarks`, `notes`, `appearance`, `search`, `close`: opens a popover, or closes the
+///   one open, a note included.
+/// - `drag:<text>`: selects the text's first appearance on the pages with the mouse's own events.
+///   `click:<text>`: clicks its middle. `point:<x>x<y>`: clicks the button there in a picture of the
+///   screen, in points from its top left. None of them moves the pointer.
+/// - `menu:<text>|<title>`: right-clicks the text and picks the item with that title.
+/// - `edit:<title>`: picks an item of the menu bar by its title. `menus`: logs the menu bar's items.
+/// - `note:<text>`: types into the open note. `note-delete`: presses its trash button.
+///   `find:<text>`: searches the book for it.
+///   `hit:<n>`: goes to a result. `escape`: presses Esc.
+/// - `menu-escape`: puts the Esc key in the app's queue, where an open menu reads it.
+/// - `answer:<title>`: presses a button of the alert over the window.
+/// - `log`: logs the pages shown, their footers, the toolbar and what is marked, selected and found.
 /// - `snap:<path>`: draws the window, toolbar included, into a PNG, and an open popover into
 ///   `<path>-popover.png`.
+/// - `shot:<name>`: leaves everything as it is for a moment, for `scripts/mac_check.sh` to take a
+///   picture of the screen. `type:<character>`: the script types ⌘ and the character
+///   (`type:shift+` with ⇧) on the keyboard. `app:<name>`: it brings another app to the front.
+///   `quit`: quits the app.
 @MainActor
 enum MacReaderChecks {
     private static var checksCommands = UserDefaults.standard.bool(forKey: "mac-check-commands")
     private static var steps = (UserDefaults.standard.string(forKey: "mac-check-steps") ?? "")
         .split(separator: ",").map(String.init)
     private static var timer: Timer?
+    /// When the step after a `shot`, a `type` or an `app` runs.
+    private static var resumes = Date.distantPast
 
     static func pageShown(in surface: MacReaderSurfaceView) {
         guard checksCommands else { return }
@@ -38,23 +57,77 @@ enum MacReaderChecks {
     /// The book in the window in front runs the steps.
     static func run(_ reader: MacReaderSession, _ appearance: MacReaderAppearance) {
         guard !steps.isEmpty, timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+        let checks = Timer(timeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated {
-                guard let surface = surface(), reader.isSettled(in: surface.bounds.size, style: appearance.style) else { return }
+                guard Date.now >= resumes, let surface = surface(), reader.isSettled(in: surface.bounds.size, style: appearance.style),
+                      reader.search.phase != .searching else { return }
                 guard !steps.isEmpty else {
                     timer?.invalidate()
                     return
                 }
                 perform(steps.removeFirst(), reader, appearance, surface)
+                // Written to a file, the log would otherwise wait for its buffer to fill.
+                fflush(nil)
             }
         }
+        // While a menu is open too.
+        RunLoop.main.add(checks, forMode: .common)
+        timer = checks
     }
 
     private static func surface() -> MacReaderSurfaceView? {
-        func find(in view: NSView) -> MacReaderSurfaceView? {
-            view as? MacReaderSurfaceView ?? view.subviews.lazy.compactMap(find).first
+        NSApp.windows.lazy.compactMap { $0.contentView.flatMap { find(MacReaderSurfaceView.self, in: $0) } }.first
+    }
+
+    private static func find<View: NSView>(_ type: View.Type, in view: NSView, where isWanted: (View) -> Bool = { _ in true }) -> View? {
+        if let view = view as? View, isWanted(view) { return view }
+        for subview in view.subviews {
+            if let found = find(type, in: subview, where: isWanted) { return found }
         }
-        return NSApp.windows.lazy.compactMap { $0.contentView.flatMap(find) }.first
+        return nil
+    }
+
+    // MARK: - The mouse and the menus
+
+    /// The first line of `text`'s first appearance on the pages shown.
+    private static func line(of text: String, _ reader: MacReaderSession) -> CGRect? {
+        guard let spread = reader.spread, let chapter = spread.chapter,
+              let start = spread.pages.first?.range?.startOffset else { return nil }
+        let range = chapter.text.range(of: text, range: NSRange(location: start, length: chapter.text.length - start))
+        let line = range.location == NSNotFound ? nil : spread.rects(of: range).first
+        if line == nil { AppLogger.error("[MacCheck] \(text) is not on the pages") }
+        return line
+    }
+
+    private static func event(_ type: NSEvent.EventType, at point: CGPoint, _ surface: MacReaderSurfaceView) -> NSEvent? {
+        guard let window = surface.window else { return nil }
+        return NSEvent.mouseEvent(with: type, location: surface.convert(point, to: nil), modifierFlags: [],
+                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+    }
+
+    private static func mouse(_ type: NSEvent.EventType, at point: CGPoint, _ surface: MacReaderSurfaceView) {
+        if let event = event(type, at: point, surface) { surface.window?.sendEvent(event) }
+    }
+
+    private static func titles(_ menu: NSMenu) -> [String] {
+        menu.items.flatMap { [$0.isSeparatorItem ? "—" : $0.title] + ($0.submenu.map(titles) ?? []) }
+    }
+
+    /// Picks the item called `title` in `menu` or in a menu under it.
+    private static func pick(_ title: String, in menu: NSMenu?) {
+        func item(in menu: NSMenu) -> (NSMenu, Int)? {
+            if let index = menu.items.firstIndex(where: { $0.title == title && $0.submenu == nil }) { return (menu, index) }
+            return menu.items.lazy.compactMap { $0.submenu.flatMap(item) }.first
+        }
+        guard let menu, let (owner, index) = item(in: menu) else {
+            AppLogger.error("[MacCheck] no menu item \(title)")
+            return
+        }
+        // As opening it does.
+        owner.delegate?.menuNeedsUpdate?(owner)
+        AppLogger.info("[MacCheck] pick \(title) enabled=\(owner.items[index].isEnabled) key=\(owner.items[index].keyEquivalent)")
+        if owner.items[index].isEnabled { owner.performActionForItem(at: index) }
     }
 
     private static func perform(_ step: String, _ reader: MacReaderSession, _ appearance: MacReaderAppearance,
@@ -66,9 +139,9 @@ enum MacReaderChecks {
         switch parts[0] {
         case "turn": surface.onTurn?(.forward)
         case "back": surface.onTurn?(.backward)
-        case "spine": Task { await reader.openChapter(Int(value) ?? 0) }
+        case "spine": Task { await reader.open(.chapterStart(Int(value) ?? 0)) }
         case "spine-turn":
-            Task { await reader.openChapter(Int(value) ?? 0) }
+            Task { await reader.open(.chapterStart(Int(value) ?? 0)) }
             // Runs once the one above waits for the chapter.
             Task { reader.turn(by: 1) }
         case "theme": ReaderTheme(rawValue: value).map(appearance.pick)
@@ -89,10 +162,66 @@ enum MacReaderChecks {
                                               context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
                 surface.mouseMoved(with: event)
             }
-        case "contents": reader.showsContents = true
-        case "appearance": reader.showsAppearance = true
-        case "close": (reader.showsContents, reader.showsAppearance) = (false, false)
-        case "log": log(surface, window)
+        case "contents": reader.openPanel = .contents
+        case "bookmarks": reader.openPanel = .bookmarks
+        case "notes": reader.openPanel = .notes
+        case "appearance": reader.openPanel = .appearance
+        case "search": reader.openPanel = .search
+        case "close": (reader.openPanel, reader.openNote) = (nil, nil)
+        case "drag":
+            guard let line = line(of: value, reader) else { return }
+            // From just inside its first character to just inside its last one's far side.
+            let isVertical = line.height > line.width
+            mouse(.leftMouseDown, at: CGPoint(x: isVertical ? line.midX : line.minX + 1, y: isVertical ? line.minY + 1 : line.midY), surface)
+            for type in [NSEvent.EventType.leftMouseDragged, .leftMouseUp] {
+                mouse(type, at: CGPoint(x: isVertical ? line.midX : line.maxX - 1, y: isVertical ? line.maxY - 1 : line.midY), surface)
+            }
+        case "click":
+            guard let line = line(of: value, reader) else { return }
+            // Out of the timer, which has to run on while a menu the click opened is up.
+            DispatchQueue.main.async {
+                mouse(.leftMouseDown, at: CGPoint(x: line.midX, y: line.midY), surface)
+                mouse(.leftMouseUp, at: CGPoint(x: line.midX, y: line.midY), surface)
+            }
+        case "menu":
+            let names = value.split(separator: "|").map(String.init)
+            guard names.count == 2, let line = line(of: names[0], reader),
+                  let event = event(.rightMouseDown, at: CGPoint(x: line.midX, y: line.midY), surface) else { return }
+            let menu = surface.menu(for: event)
+            AppLogger.info("[MacCheck] menu=\(menu.map(titles) ?? [])")
+            pick(names[1], in: menu)
+        case "edit":
+            pick(value, in: NSApp.mainMenu)
+        case "menus":
+            for menu in (NSApp.mainMenu?.items ?? []).compactMap({ $0.submenu }) {
+                menu.delegate?.menuNeedsUpdate?(menu)
+                let items = menu.items.filter { !$0.isSeparatorItem }.map {
+                    "\($0.title) \($0.keyEquivalent)/\($0.keyEquivalentModifierMask.rawValue >> 17) \($0.isEnabled)"
+                }
+                AppLogger.info("[MacCheck] menu \(menu.title): \(items)")
+            }
+        case "point":
+            let place = value.split(separator: "x").compactMap { Double($0) }
+            if place.count == 2 { click(CGPoint(x: place[0], y: place[1])) }
+        case "note": reader.openNote?.text = value
+        case "note-delete": reader.deleteOpenNote()
+        case "find": reader.runSearch(value)
+        case "hit": reader.openSearchHit(at: Int(value) ?? 0)
+        case "escape", "menu-escape":
+            if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                            windowNumber: window.windowNumber, context: nil, characters: "\u{1B}",
+                                            charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53) {
+                parts[0] == "escape" ? window.sendEvent(event) : NSApp.postEvent(event, atStart: false)
+            }
+        case "answer":
+            let button = window.attachedSheet?.contentView.flatMap { find(NSButton.self, in: $0) { $0.title == value } }
+            AppLogger.info("[MacCheck] alert button \(value) found=\(button != nil)")
+            button?.performClick(nil)
+        case "shot", "type", "app": resumes = .now + 3
+        case "quit": NSApp.terminate(nil)
+        case "log":
+            log(surface, window)
+            log(reader)
         case "snap":
             snapshot(window, to: URL(fileURLWithPath: value))
             popovers.first.map { snapshot($0, to: URL(fileURLWithPath: value + "-popover.png")) }
@@ -101,7 +230,8 @@ enum MacReaderChecks {
     }
 
     /// Where the keys are on an ANSI keyboard: AppKit matches some shortcuts by the key itself.
-    private static let keyCodes: [String: UInt16] = ["=": 24, "+": 24, "-": 27, "0": 29, "t": 17]
+    private static let keyCodes: [String: UInt16] = ["=": 24, "+": 24, "-": 27, "0": 29, "t": 17, "d": 2, "f": 3,
+                                                     "g": 5, "n": 45, "c": 8, "[": 33]
 
     private static func press(_ key: String, in window: NSWindow) {
         let shift = key.hasPrefix("shift") && key.count > 5
@@ -117,6 +247,25 @@ enum MacReaderChecks {
         AppLogger.info("[MacCheck] ⌘\(key) taken=\(taken) active=\(NSApp.isActive) size=\(ReaderFontSizeSetting.stored)")
     }
 
+    /// Clicks what the window in front shows at `point` of the screen's picture. A button reads the
+    /// rest of its click from the app's queue.
+    private static func click(_ point: CGPoint) {
+        guard let screen = NSScreen.screens.first else { return }
+        let place = CGPoint(x: point.x, y: screen.frame.height - point.y)
+        let number = NSWindow.windowNumber(at: place, belowWindowWithWindowNumber: 0)
+        guard let window = NSApp.window(withWindowNumber: number) else {
+            AppLogger.error("[MacCheck] no window of the app at \(point)")
+            return
+        }
+        AppLogger.info("[MacCheck] click in \(window.className)")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            if let event { NSApp.postEvent(event, atStart: false) }
+        }
+    }
+
     private static func log(_ surface: MacReaderSurfaceView, _ window: NSWindow) {
         let children = (surface.accessibilityChildren() ?? []).compactMap { $0 as? NSView }
         for child in children {
@@ -125,6 +274,14 @@ enum MacReaderChecks {
         }
         let bar = window.standardWindowButton(.closeButton)?.superview?.superview
         AppLogger.info("[MacCheck] window=\(window.windowNumber) content=\(surface.bounds.size) bar=\(bar.map { "\(type(of: $0)) hidden=\($0.isHidden) alpha=\($0.alphaValue) height=\($0.frame.height)" } ?? "none") fullScreen=\(window.styleMask.contains(.fullScreen)) appearance=\(window.effectiveAppearance.name.rawValue) popovers=\(popovers.map { "\($0.frame.size)" })")
+    }
+
+    private static func log(_ reader: MacReaderSession) {
+        let marks = reader.marks
+        let notes = (marks?.highlights ?? []).map { "\($0.kind.rawValue)/\($0.annotationColor?.rawValue ?? "")/\($0.excerpt.prefix(12))/\($0.note)" }
+        AppLogger.info("[MacCheck] place=\(reader.position.spineIndex)-\(reader.position.charOffset) bookmarked=\(reader.isBookmarked) bookmarks=\((marks?.bookmarks ?? []).map { "\($0.position.spineIndex)-\($0.position.charOffset)/\($0.excerpt.prefix(12))" }) highlights=\(notes)")
+        AppLogger.info("[MacCheck] selected=\(reader.selectedText ?? "none") panel=\(reader.openPanel.map { "\($0)" } ?? "none") note=\(reader.openNote?.text ?? "none") asks=\(reader.annotationToDelete != nil) copied=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
+        AppLogger.info("[MacCheck] hits=\(reader.search.hits.count) at=\(reader.search.currentHitIndex.map(String.init) ?? "none") washed=\(reader.searchHit.map { "\($0.spineIndex)-\($0.range)" } ?? "none") returns=\(reader.returnPlaces.count) chip=\(reader.turnsShowingReturn)")
     }
 
     private static var popovers: [NSWindow] {

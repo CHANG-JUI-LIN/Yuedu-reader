@@ -6,10 +6,11 @@ import SwiftUI
 /// menus (`MacReaderCommands`).
 ///
 /// The pages fill the window to its top edge, and the toolbar lies over their top margin in the
-/// page's own colour: 目錄, the book's title and 外觀, hidden while the reader reads
-/// (`MacReaderToolbar`; Technotes/MacLayout-2026-12-16.md §4.4).
+/// page's own colour: 目錄, 書籤 and 筆記, the book's title, then 外觀, 書內搜尋 and the page's own
+/// bookmark. It hides while the reader reads (`MacReaderToolbar`; Technotes/MacLayout-2026-12-16.md
+/// §4.4).
 struct MacReaderView: View {
-    @Bindable var reader: MacReaderSession
+    let reader: MacReaderSession
     @Environment(MacReaderAppearance.self) private var appearance
 
     var body: some View {
@@ -18,15 +19,12 @@ struct MacReaderView: View {
                 ContentUnavailableView(localized("無法開啟書籍"), systemImage: "book.closed",
                                        description: Text(failure))
             } else {
-                MacReaderSurface(
-                    spread: reader.spread,
-                    emptyBackground: appearance.style.theme.builtInBackgroundColor,
-                    toolbar: reader.toolbar,
-                    onSizeSettled: { size in Task { await reader.layOut(at: size) } },
-                    onTurn: turn,
-                    onEnlargeText: { appearance.stepFontSize(by: 1) }
-                )
-                .ignoresSafeArea()
+                MacReaderPages(reader: reader)
+                    .overlay(alignment: .bottomLeading) { returnButton }
+                    .overlay(alignment: .bottomTrailing) {
+                        if reader.search.isNavigating { MacReaderSearchStepper(reader: reader) }
+                    }
+                    .ignoresSafeArea()
             }
         }
         .onChange(of: appearance.style, initial: true) { _, style in
@@ -37,9 +35,19 @@ struct MacReaderView: View {
         #endif
         .navigationTitle(reader.title)
         .focusedSceneValue(\.macReader, reader)
+        .focusedSceneValue(\.macReaderMenu, reader.failure == nil ? MacReaderMenuState(reader, appearance) : nil)
         .toolbar { toolbarItems }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .readingToolbar()
+        .alert(localized("刪除筆記"),
+               isPresented: Binding(get: { reader.annotationToDelete != nil }, set: { if !$0 { reader.annotationToDelete = nil } }),
+               presenting: reader.annotationToDelete) { mark in
+            Button(localized("刪除筆記和標註"), role: .destructive) { reader.marks?.remove(mark) }
+            Button(localized("只刪除筆記"), role: .destructive) { reader.marks?.setNote("", on: mark) }
+            Button(localized("取消"), role: .cancel) {}
+        } message: { _ in
+            Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
+        }
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.
         .preferredColorScheme(colors.isDark ? .dark : .light)
@@ -49,16 +57,35 @@ struct MacReaderView: View {
         reader.spread?.colors ?? MacReaderSpread.Colors(appearance.style.theme)
     }
 
+    /// 返回, in the corner of the page's bottom margin after a jump, until the reader has read on.
+    @ViewBuilder
+    private var returnButton: some View {
+        if reader.turnsShowingReturn > 0 {
+            Button(action: reader.goBack) {
+                Label(localized("返回"), systemImage: "arrow.uturn.backward")
+            }
+            .macPageChip()
+        }
+    }
+
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button { reader.showsContents.toggle() } label: {
-                Label(localized("目錄"), systemImage: "list.bullet")
+            panelButton(.contents, title: localized("目錄"), symbol: "list.bullet") {
+                MacReaderContentsPanel(reader: reader)
             }
-            .help(localized("目錄"))
-            .popover(isPresented: $reader.showsContents, arrowEdge: .bottom) {
-                contents
+        }
+        ToolbarItem(placement: .navigation) {
+            panelButton(.bookmarks, title: localized("書籤"), symbol: "bookmark.square") {
+                MacReaderMarksPanel(reader: reader, kind: .bookmarks)
             }
+            .disabled(reader.marks == nil)
+        }
+        ToolbarItem(placement: .navigation) {
+            panelButton(.notes, title: localized("筆記"), symbol: "note.text") {
+                MacReaderMarksPanel(reader: reader, kind: .notes)
+            }
+            .disabled(reader.marks == nil)
         }
         if #available(macOS 26, *) {
             ToolbarItem(placement: .principal) { title }.sharedBackgroundVisibility(.hidden)
@@ -66,15 +93,43 @@ struct MacReaderView: View {
             ToolbarItem(placement: .principal) { title }
         }
         ToolbarItem(placement: .primaryAction) {
-            Button { reader.showsAppearance.toggle() } label: {
-                Label(localized("外觀"), systemImage: "textformat.size")
-            }
-            .help(localized("外觀"))
-            .popover(isPresented: $reader.showsAppearance, arrowEdge: .bottom) {
+            panelButton(.appearance, title: localized("外觀"), symbol: "textformat.size") {
                 MacReaderAppearancePanel(appearance: appearance,
                                          holdsTwoPages: MacPageArrangement.holdsTwoPages(reader.viewport))
             }
         }
+        ToolbarItem(placement: .primaryAction) {
+            panelButton(.search, title: localized("搜尋書籍"), symbol: "magnifyingglass") {
+                MacReaderSearchPanel(reader: reader)
+            }
+        }
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button(action: reader.toggleBookmark) {
+                Label(bookmarkTitle, systemImage: reader.isBookmarked ? "bookmark.fill" : "bookmark")
+            }
+            .help(bookmarkTitle)
+            .disabled(!reader.canBookmark)
+        }
+    }
+
+    private var bookmarkTitle: String { localized(reader.isBookmarked ? "移除書籤" : "加入書籤") }
+
+    /// A toolbar button with its popover hanging from it. The popover closes itself for a click
+    /// outside; one another button has replaced by then stays open.
+    private func panelButton(_ panel: MacReaderPanel, title: String, symbol: String,
+                             @ViewBuilder content: @escaping () -> some View) -> some View {
+        Button { reader.toggle(panel) } label: {
+            Label(title, systemImage: symbol)
+        }
+        .help(title)
+        .popover(
+            isPresented: Binding(get: { reader.openPanel == panel },
+                                 set: { if !$0, reader.openPanel == panel { reader.openPanel = nil } }),
+            arrowEdge: .bottom, content: content
+        )
     }
 
     /// The book's title, small and grey in the middle of the bar, in place of the window's own
@@ -85,24 +140,29 @@ struct MacReaderView: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
+}
 
-    /// The spine's chapters; picking one opens it at its first page.
-    private var contents: some View {
-        List(Array(reader.chapterTitles.enumerated()), id: \.offset) { index, title in
-            Button {
-                reader.showsContents = false
-                Task { await reader.openChapter(index) }
-            } label: {
-                Text(title)
-                    .fontWeight(index == reader.position.spineIndex ? .semibold : .regular)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(index == reader.position.spineIndex ? .isSelected : [])
+/// The pages with what is marked on them, and the open note beside its text. A view of its own, so
+/// a selection being dragged updates the pages and not the toolbar.
+private struct MacReaderPages: View {
+    @Bindable var reader: MacReaderSession
+    @Environment(MacReaderAppearance.self) private var appearance
+
+    var body: some View {
+        MacReaderSurface(
+            reader: reader,
+            spread: reader.spread,
+            marks: reader.pageMarks,
+            emptyBackground: appearance.style.theme.builtInBackgroundColor,
+            toolbar: reader.toolbar,
+            onSizeSettled: { size in Task { await reader.layOut(at: size) } },
+            onTurn: turn,
+            onEnlargeText: { appearance.stepFontSize(by: 1) }
+        )
+        .popover(item: $reader.openNote, attachmentAnchor: .rect(.rect(reader.openNote?.anchor ?? .zero)),
+                 arrowEdge: .bottom) { note in
+            MacReaderNoteEditor(note: note, onDelete: reader.deleteOpenNote)
         }
-        // The popover's own material shows its edge: the list's white has none over a white page.
-        .scrollContentBackground(.hidden)
-        .frame(width: 320, height: 420)
     }
 
     /// The page to the right is the next one, unless the book reads right to left.
@@ -128,49 +188,6 @@ private extension View {
             self
         }
     }
-}
-
-extension FocusedValues {
-    /// The book open in the window in front, for the menu bar.
-    @Entry var macReader: MacReaderSession?
-}
-
-/// The menu bar's reader items, under Apple Books' menu names (Technotes/MacLayout-2026-12-16.md
-/// §4.5): 控制項目 turns to the next and the previous page in reading order (the shortcuts Preview
-/// gives them); 顯示方式 opens the book's contents and sets the text's size.
-struct MacReaderCommands: Commands {
-    let appearance: MacReaderAppearance
-    @FocusedValue(\.macReader) private var reader
-
-    var body: some Commands {
-        CommandMenu(localized("Mac.ControlsMenu")) {
-            Button(localized("下一頁")) { reader?.turn(by: 1) }
-                .keyboardShortcut(.downArrow, modifiers: [.option, .command])
-                .disabled(noBook)
-            Button(localized("上一頁")) { reader?.turn(by: -1) }
-                .keyboardShortcut(.upArrow, modifiers: [.option, .command])
-                .disabled(noBook)
-        }
-        CommandGroup(before: .sidebar) {
-            Button(localized("目錄")) { reader?.showsContents.toggle() }
-                .keyboardShortcut("t")
-                .disabled(noBook)
-            Divider()
-            Button(localized("放大")) { appearance.stepFontSize(by: 1) }
-                .keyboardShortcut("+")
-                .disabled(noBook || !appearance.canEnlargeFont)
-            Button(localized("縮小")) { appearance.stepFontSize(by: -1) }
-                .keyboardShortcut("-")
-                .disabled(noBook || !appearance.canShrinkFont)
-            Button(localized("實際大小")) { appearance.resetFontSize() }
-                .keyboardShortcut("0")
-                .disabled(noBook)
-            Divider()
-        }
-    }
-
-    /// No window in front reads a book, or its book did not open.
-    private var noBook: Bool { reader == nil || reader?.failure != nil }
 }
 
 #Preview {

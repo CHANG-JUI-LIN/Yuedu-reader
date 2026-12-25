@@ -51,29 +51,8 @@ final class InteractionOverlayView: UIView {
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
 
-        ctx.setFillColor(fillColor.cgColor)
-        for selectionRect in selectionRects {
-            ctx.fill(selectionRect)
-        }
-
-        if !underlineRects.isEmpty {
-            ctx.setStrokeColor(underlineColor.cgColor)
-            ctx.setLineCap(.round)
-            for rect in underlineRects {
-                if drawsVerticalUnderlines {
-                    let x = max(rect.minX, rect.maxX - 2)
-                    ctx.setLineWidth(max(1, min(2, rect.width * 0.08)))
-                    ctx.move(to: CGPoint(x: x, y: rect.minY))
-                    ctx.addLine(to: CGPoint(x: x, y: rect.maxY))
-                } else {
-                    let y = max(rect.minY, rect.maxY - 2)
-                    ctx.setLineWidth(max(1, min(2, rect.height * 0.05)))
-                    ctx.move(to: CGPoint(x: rect.minX, y: y))
-                    ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
-                }
-                ctx.strokePath()
-            }
-        }
+        AnnotationRenderer.fill(selectionRects, color: fillColor, context: ctx)
+        AnnotationRenderer.underline(underlineRects, color: underlineColor, isVertical: drawsVerticalUnderlines, context: ctx)
 
         guard showsHandles else { return }
         let handleRadius: CGFloat = 6
@@ -112,12 +91,12 @@ final class InteractionOverlayView: UIView {
     /// scroll renderers so the mapping isn't duplicated per host.
     func apply(layer: AnnotationRenderer.Layer, isVertical: Bool) {
         if layer.style == .highlight {
-            fillColor = layer.color.uiColor.withAlphaComponent(0.25)
+            fillColor = AnnotationRenderer.highlightFill(layer.color)
             selectionRects = layer.rects
             underlineRects = []
         } else {
             fillColor = .clear
-            underlineColor = .systemRed
+            underlineColor = AnnotationRenderer.underlineColor
             underlineRects = layer.rects
             drawsVerticalUnderlines = isVertical
             selectionRects = []

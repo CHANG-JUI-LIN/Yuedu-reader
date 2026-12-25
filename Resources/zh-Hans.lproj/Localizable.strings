@@ -1650,6 +1650,10 @@
 "Mac.ImportBooks" = "导入书籍…";
 "Mac.ControlsMenu" = "控制";
 "Mac.NewGroup" = "新建分组…";
+"Mac.Find" = "查找…";
+"Mac.FindNext" = "查找下一个";
+"Mac.FindPrevious" = "查找上一个";
+"Mac.NoBookmarksHint" = "在想记住的那一页按 ⌘D，或点按右上角的书签按钮。";
 "實際大小" = "实际大小";
 "資料不一致，請點擊重試" = "数据不一致，请轻点重试";
 "部分完成" = "部分完成";

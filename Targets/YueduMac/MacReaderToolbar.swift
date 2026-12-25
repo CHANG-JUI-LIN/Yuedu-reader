@@ -19,6 +19,15 @@ final class MacReaderToolbar {
     /// The reader has turned a page: until then the bar of a book just opened stays up.
     private var isReading = false
 
+    /// The bar lies over the top of the pages: not while it is hidden, nor in full screen, where it
+    /// comes in a window of its own.
+    private(set) var coversPages = true {
+        didSet {
+            if coversPages != oldValue { onCoversPages?(coversPages) }
+        }
+    }
+    var onCoversPages: ((Bool) -> Void)?
+
     /// One of the toolbar's popovers is open, or about to be: the bar is back before SwiftUI shows
     /// the popover from its button.
     var panelIsOpen = false {
@@ -31,13 +40,21 @@ final class MacReaderToolbar {
         }
     }
 
+    /// A note is open beside its text. It hangs from the page, so the bar stays as it is.
+    var noteIsOpen = false {
+        didSet {
+            if oldValue, !noteIsOpen { panelClosedAt = NSApp.currentEvent?.timestamp }
+        }
+    }
+
     /// The time of the event that closed the last popover. AppKit closes one for a press outside it,
     /// then hands the pages that same press.
     private var panelClosedAt: TimeInterval?
 
-    /// Whether `press` is the one that closes, or just closed, one of the toolbar's popovers.
+    /// Whether `press` is the one that closes, or just closed, one of the toolbar's popovers or a
+    /// note.
     func closesPanel(_ press: NSEvent) -> Bool {
-        panelIsOpen || panelClosedAt == press.timestamp
+        panelIsOpen || noteIsOpen || panelClosedAt == press.timestamp
     }
 
     /// The window the pages are in. Its notifications stop with this object, which the reader owns.
@@ -107,6 +124,7 @@ final class MacReaderToolbar {
     }
 
     private func update() {
+        defer { coversPages = isShown && !isFullScreen }
         let shows = !isReading || pointerIsAtTop || panelIsOpen || isFullScreen
             || NSWorkspace.shared.isVoiceOverEnabled
         guard shows != isShown, window != nil else { return }

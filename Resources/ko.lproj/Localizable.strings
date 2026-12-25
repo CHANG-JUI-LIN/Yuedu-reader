@@ -1645,6 +1645,10 @@
 "Mac.ImportBooks" = "책 가져오기…";
 "Mac.ControlsMenu" = "제어기";
 "Mac.NewGroup" = "새로운 그룹…";
+"Mac.Find" = "찾기…";
+"Mac.FindNext" = "다음 찾기";
+"Mac.FindPrevious" = "이전 찾기";
+"Mac.NoBookmarksHint" = "기억하고 싶은 페이지에서 ⌘D를 누르거나, 오른쪽 위의 북마크 버튼을 클릭하십시오.";
 "實際大小" = "실제 크기";
 "資料不一致，請點擊重試" = "데이터가 일치하지 않습니다. 탭하여 다시 시도하십시오.";
 "部分完成" = "일부 다운로드됨";

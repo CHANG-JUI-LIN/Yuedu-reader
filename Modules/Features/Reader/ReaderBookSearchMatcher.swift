@@ -15,6 +15,23 @@ enum ReaderBookSearchError: Error, Equatable, Sendable {
     /// The book has no text to search on this device in any chapter (`localChapterText`
     /// reported every chapter `.unsupported`).
     case unsupported
+
+    /// What the results list says instead of results.
+    var title: String {
+        switch self {
+        case .invalidPattern: localized("正規表示式有誤")
+        case .timedOut: localized("搜尋已停止")
+        case .unsupported: localized("無法搜尋")
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .invalidPattern: localized("檢查表示式的寫法後再試一次。")
+        case .timedOut: localized("這個正規表示式運算太久，換個寫法再試一次。")
+        case .unsupported: localized("這本書沒有可以搜尋的文字。")
+        }
+    }
 }
 
 /// One match, in its chapter's own text as searched: rules applied (or not, as asked) and
@@ -39,6 +56,14 @@ struct ReaderBookSearchSnippet: Hashable, Sendable {
     /// The text goes on before `leading` / after `trailing`.
     let continuesBefore: Bool
     let continuesAfter: Bool
+
+    /// The line a result shows, with `matchStyle` on the match.
+    func attributed(matchStyle: AttributeContainer) -> AttributedString {
+        var text = AttributedString((continuesBefore ? "…" : "") + leading)
+        text.append(AttributedString(match, attributes: matchStyle))
+        text.append(AttributedString(trailing + (continuesAfter ? "…" : "")))
+        return text
+    }
 }
 
 /// The matching itself: plain functions of a chapter's text, run off the main actor.

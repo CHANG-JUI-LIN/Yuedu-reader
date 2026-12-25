@@ -1,0 +1,64 @@
+# The iOS tests that cover the code the Mac app shares with the iOS reader, on a GitHub Mac.
+name: iOS shared reader tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "claude/**"
+    paths:
+      - "Modules/**"
+      - "Tests/iOS/**"
+      - ".github/workflows/ios-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # The app does not build without this file, and the real one is not in the repository. These
+      # values belong to no Firebase project.
+      - name: Placeholder Firebase settings
+        run: |
+          plist=GoogleService-Info.plist
+          plutil -create xml1 "$plist"
+          plutil -insert API_KEY -string "AIzaSy$(printf 'A%.0s' {1..33})" "$plist"
+          plutil -insert GCM_SENDER_ID -string 123456789012 "$plist"
+          plutil -insert PLIST_VERSION -string 1 "$plist"
+          plutil -insert BUNDLE_ID -string com.example.placeholder "$plist"
+          plutil -insert PROJECT_ID -string placeholder "$plist"
+          plutil -insert STORAGE_BUCKET -string placeholder.appspot.com "$plist"
+          plutil -insert GOOGLE_APP_ID -string 1:123456789012:ios:0123456789abcdef012345 "$plist"
+          plutil -insert CLIENT_ID -string 123456789012-placeholder.apps.googleusercontent.com "$plist"
+          plutil -insert REVERSED_CLIENT_ID -string com.googleusercontent.apps.123456789012-placeholder "$plist"
+      - uses: actions/cache@v4
+        with:
+          path: ~/spm
+          key: spm-ios-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Test
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          bash scripts/sim.sh name
+          only=()
+          for name in AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests BookmarkStablePositionTests \
+            BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
+            BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
+            ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests; do
+            only+=("-only-testing:yuedu appTests/$name")
+          done
+          scripts/xctest.sh -l "$PWD/test.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
+              grep -nE "error:|✘" test.log | head -60; tail -40 test.log; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-log
+          path: test.log
