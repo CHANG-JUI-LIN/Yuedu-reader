@@ -54,7 +54,7 @@
   - 樣式是 fnmatch，`*` 不跨 `/`（`Core/AI/*` 只抓那一層），所以每一層巢狀要一個樣式；`**` 和不帶 `*` 的資料夾路徑都不生效。
 - **閱讀頁**：一個 `NSView` 畫共用 CoreText 引擎算好的頁面（與 iOS 同一份 `CoreTextPaginator`／BrowserLayout 結果），閱讀位置仍是 `(spineIndex, charOffset)`。先做單頁／雙頁並排與捲動；翻頁效果之後再加。
 - **Mac 介面**：`NavigationSplitView` 側欄（書架、資源庫、探索、搜尋、RSS、書源），設定用 `Settings` scene，選單列 `.commands`（翻頁、目錄、字級），閱讀開在獨立視窗（`WindowGroup(for:)`），鍵盤與觸控板翻頁。
-- **上架**：同 bundle id 可做 Universal Purchase，讓 Pro 訂閱共用；上架前再決定。
+- **上架**：同 bundle id 可做 Universal Purchase，讓 Pro 訂閱共用；上架前再決定。不經 App Store 的 DMG 版從 iCloud 讀 Pro（2026-12-25 那則）。
 
 ## 階段
 
@@ -199,11 +199,19 @@
   - 返回：從目錄、書籤、筆記、搜尋跳走後，左下角出現「返回」，翻三次頁後收起，⌘[ 仍然能用。連續按會一路往回走。同一次搜尋裡換結果只記一次。
   - 選單列：書視窗把能用的項目算成一個值（`MacReaderMenuState`）用 `focusedSceneValue` 交出去。SwiftUI 只在選單打開、或收到真的鍵盤按鍵時才更新選單項目，程式自己造的按鍵事件不算；一開始用假按鍵測，誤以為 ⌘D 壞了。之後測快捷鍵一律用 `type:` 步驟（由 `scripts/mac_check.sh` 按真的鍵盤）。
   - 搬到兩邊共用（iOS 行為不變）：畫線、底線、筆記圓圈的規則和畫法收進 `AnnotationRenderer`，iOS 的兩個 overlay 和 Mac 的 `MacReaderMarksView` 都用它；`NoteMarkerGeometry`、`ReaderMarkColor.searchHit`、書內搜尋的錯誤文字；`ChapterTextSource`、`AISourceSnapshot`、`ReaderAISourceIdentity` 拆檔，Mac 不用的部分留在 iOS。
-  - **和 iOS 不同**：iOS 寫筆記要 Pro。Mac 還沒有訂閱，筆記先開放給所有人；Mac 加訂閱時要決定。
+  - 寫筆記要 Pro，見下一則（這批剛完成時是開放給所有人）。
   - 雲端 Mac：`.github/workflows/mac.yml` 在推到 `claude/**` 時建置 Mac 版，再用 `scripts/mac_check.sh` 開真的 App 照步驟操作、截圖（`MacReaderChecks.swift` 多了滑鼠、選單、快捷鍵、搜尋、筆記的步驟）。`.github/workflows/ios-tests.yml` 在 `Modules/` 或 iOS 測試有改時跑 14 組相關的 iOS 測試。
   - 實測（雲端 Mac，macOS 27，真的 App，橫排 Gutenberg 和直排書各一本；快捷鍵用真的鍵盤，滑鼠事件是 App 自己送的，沒有用真的指標）：拖曳選字、右鍵選詞、⌘C、五色中的黃和綠、底線、寫筆記、改完重開還在、刪除筆記的兩個答案、點畫過線的字開選單、書籤（⌘D、工具列、清單點選、⇧⌘D）、目錄（⌘T）、⌘F 開關、⌘G／⇧⌘G（搜尋框開著時也行）、‹ › ✕、Esc、「返回」按鈕和 ⌘[、沒有結果、切到別的 App 再回來。
   - 沒有實測：查字典、⇧-點選延伸、跨兩頁拖曳、正則搜尋、VoiceOver、全螢幕、macOS 14–26、大本的書。
   - iOS：共用的部分跑了 14 組共 151 個測試，全部通過；沒有跑整套，也沒有開 iPhone 畫面看。
+- 2026-12-25：Mac 筆記和 iPhone 用同一套 Pro 規則（維護者：「全端統一」）。
+  - 規則是 iOS 的 `ReaderPremiumVisibilityPolicy.allowsParagraphNoteEditing`：沒有 Pro 時，寫過的筆記照樣能打開來讀，不能新增或修改；畫線、書籤、搜尋不鎖，刪除標註和筆記也不鎖。右鍵選單的「筆記」加鎖頭，按了出現 `MacProSheet`（到哪裡買、怎麼解鎖、最近一次檢查的結果）。
+  - DMG（Developer ID）發行沒有 App 內購買，也沒有「使用 Apple 登入」（[Apple 的對照表](https://developer.apple.com/help/account/reference/supported-capabilities-macos/)），所以 Mac 不賣 Pro，改讀 iOS 版寫在使用者 iCloud 裡的 Pro 紀錄（`SubscriptionICloudMirror`，只讀不寫）。`MacProStatus` 在打開 App、切回 App、換 iCloud 帳號、按「重新檢查」時讀；讀不到就沿用上次的結果到到期為止，沒登入 iCloud 或那個 iCloud 沒有紀錄就算沒有 Pro。
+  - 認不出來的人：Mac 和 iPhone 用不同 iCloud 的人，和只有閱讀帳號有 Pro 的人。月訂閱續訂後，要先開一次 iOS 版，iCloud 裡的到期日才會更新。要補就做閱讀帳號登入（Gateway 的 email 登入不需要 Firebase SDK）。
+  - 簽章：發行用 `Targets/YueduMac/YueduMac-DeveloperID.entitlements`（`YUEDU_MAC_ENTITLEMENTS`），要有含 iCloud 容器的 Developer ID 描述檔。平常的 ad-hoc 建置不能帶 iCloud 權限（帶了打不開），所以**那種版本裡沒有人有 Pro**；Debug 用 `-mac-check-pro YES` 代替。
+  - macOS 27 的選單預設不顯示符號圖示，鎖頭和「重點」裡的顏色圓點要設 `preferredImageVisibility`。
+  - 實測（雲端 Mac，macOS 27）：沒有 Pro 時新增筆記會出現說明、不會先畫線；有 Pro 後說明自己關掉、可以寫；再變成沒有 Pro 時筆記只能讀、改不了。
+  - **沒有實測**：真的從 iCloud 讀到 Pro。要用發行的簽章，在登入 iCloud、有 Pro 的 Mac 上試過才能發行。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
 

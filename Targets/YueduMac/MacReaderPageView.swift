@@ -305,8 +305,8 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
             let highlights = NSMenu()
             for (color, title) in Self.highlightColors {
                 let item = MacActionMenuItem(localized(title)) { reader.annotateSelection(style: .highlight, color: color) }
-                item.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(.init(paletteColors: [color.uiColor]))
+                item.showImage(NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(paletteColors: [color.uiColor])))
                 item.state = annotation?.annotationStyle == .highlight && annotation?.annotationColor == color ? .on : .off
                 highlights.addItem(item)
             }
@@ -317,7 +317,12 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
             let submenu = NSMenuItem(title: localized("重點"), action: nil, keyEquivalent: "")
             submenu.submenu = highlights
             menu.addItem(submenu)
-            menu.addItem(MacActionMenuItem(localized("筆記")) { reader.writeNoteOnSelection() })
+            let note = MacActionMenuItem(localized("筆記")) { reader.writeNoteOnSelection() }
+            if !reader.allowsNoteEditing {
+                note.showImage(NSImage(systemSymbolName: "lock.fill", accessibilityDescription: localized("需要 Pro")))
+                note.setAccessibilityLabel("\(note.title), \(localized("需要 Pro"))")
+            }
+            menu.addItem(note)
             menu.addItem(.separator())
         }
         menu.addItem(MacActionMenuItem(localized("複製")) { reader.copySelection() })
@@ -524,6 +529,12 @@ private final class MacActionMenuItem: NSMenuItem {
     @available(*, unavailable)
     required init(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Puts `image` before the title. From macOS 27 a menu leaves symbols out unless the item asks.
+    func showImage(_ image: NSImage?) {
+        self.image = image
+        if #available(macOS 27, *) { preferredImageVisibility = .visible }
     }
 
     @objc private func runItem(_ sender: Any?) { run() }

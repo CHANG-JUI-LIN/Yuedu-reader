@@ -1649,6 +1649,13 @@
 "Mac.FindNext" = "다음 찾기";
 "Mac.FindPrevious" = "이전 찾기";
 "Mac.NoBookmarksHint" = "기억하고 싶은 페이지에서 ⌘D를 누르거나, 오른쪽 위의 북마크 버튼을 클릭하십시오.";
+"Mac.NotesNeedPro" = "메모를 작성하려면 Yuedu Pro가 필요합니다";
+"Mac.GetProHint" = "iPhone 또는 iPad의 Yuedu Reader에서 구입한 다음, 이 Mac에서 같은 Apple 계정으로 iCloud에 로그인하면 자동으로 잠금 해제됩니다. 이미 작성한 메모는 계속 볼 수 있습니다.";
+"Mac.CheckProAgain" = "다시 확인";
+"Mac.CheckingPro" = "Pro 확인 중";
+"Mac.NoProInICloud" = "이 iCloud 계정에는 Yuedu Pro 구입 기록이 없습니다.";
+"Mac.ProExpired" = "Yuedu Pro가 만료되었습니다. 갱신한 후 iPhone 또는 iPad에서 Yuedu Reader를 한 번 연 다음 다시 확인하십시오.";
+"Mac.ProNotInThisBuild" = "이 버전의 Yuedu Reader는 iCloud를 읽을 수 없어 Pro를 확인할 수 없습니다.";
 "實際大小" = "실제 크기";
 "資料不一致，請點擊重試" = "데이터가 일치하지 않습니다. 탭하여 다시 시도하십시오.";
 "部分完成" = "일부 다운로드됨";

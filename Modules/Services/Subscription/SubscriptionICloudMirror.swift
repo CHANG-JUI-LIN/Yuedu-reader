@@ -7,8 +7,23 @@ private let subscriptionICloudLog = Logger(
     category: "SubscriptionICloud"
 )
 
+/// What a read of the iCloud mirror found.
+enum SubscriptionICloudReading: Equatable {
+    case entitlement(CachedSubscriptionEntitlement)
+    /// Nothing was ever mirrored for this iCloud account.
+    case absent
+    /// The device is not signed in to iCloud.
+    case signedOut
+    /// iCloud or the record could not be reached: it says nothing about Pro.
+    case unreadable
+}
+
 /// Cross-device mirror of a verified Pro entitlement, kept in the user's private
 /// CloudKit database.
+///
+/// The iOS app writes it. The Mac app only reads it: a build distributed outside the
+/// App Store has no StoreKit, and this is where it learns that the reader has Pro
+/// (`MacProStatus`).
 ///
 /// This is the only entitlement path that survives an App Store account switch
 /// for a purchase made without a Yuedu account. CloudKit is keyed by the *iCloud*
@@ -60,7 +75,7 @@ final class SubscriptionICloudMirror: Sendable {
     private let lastWritten = OSAllocatedUnfairLock<CachedSubscriptionEntitlement?>(initialState: nil)
 
     private init(
-        container: CKContainer = CKContainer(identifier: ICloudSyncManager.containerIdentifier)
+        container: CKContainer = CKContainer(identifier: ICloudContainer.identifier)
     ) {
         self.container = container
         database = container.privateCloudDatabase
@@ -77,23 +92,34 @@ final class SubscriptionICloudMirror: Sendable {
     /// Every one of those means "nothing to say", never "not subscribed" — the
     /// caller must not revoke access on nil.
     func load() async -> CachedSubscriptionEntitlement? {
-        guard SubscriptionRuntimeEnvironment.isResolved, await isAvailable() else { return nil }
+        guard case .entitlement(let entitlement) = await read() else { return nil }
+        return entitlement
+    }
+
+    /// Reads the mirror and says why when there is no entitlement in it.
+    func read() async -> SubscriptionICloudReading {
+        guard SubscriptionRuntimeEnvironment.isResolved else { return .unreadable }
+        switch await accountStatus() {
+        case .available: break
+        case .noAccount: return .signedOut
+        default: return .unreadable
+        }
         do {
             let record = try await fetchRecord(recordID)
-            guard let entitlement = entitlement(from: record) else { return nil }
+            guard let entitlement = entitlement(from: record) else { return .unreadable }
             subscriptionICloudLog.notice(
                 "iCloud mirror read: isProActive \(entitlement.isProActive, privacy: .public) active \(entitlement.isActive(), privacy: .public)"
             )
-            return entitlement
+            return .entitlement(entitlement)
         } catch {
             if isRecordNotFound(error) {
                 subscriptionICloudLog.notice("iCloud mirror absent for this iCloud account")
-            } else {
-                subscriptionICloudLog.error(
-                    "iCloud mirror read failed: \(error.localizedDescription, privacy: .public)"
-                )
+                return .absent
             }
-            return nil
+            subscriptionICloudLog.error(
+                "iCloud mirror read failed: \(error.localizedDescription, privacy: .public)"
+            )
+            return .unreadable
         }
     }
 
@@ -114,7 +140,7 @@ final class SubscriptionICloudMirror: Sendable {
                   purchaseMode: SubscriptionRuntimeEnvironment.purchaseMode
               ),
               lastWritten.withLock({ $0 }) != entitlement,
-              await isAvailable() else { return }
+              await accountStatus() == .available else { return }
         // Fetch-then-modify, never a bare new record: `CKDatabase.save` defaults
         // to `.ifServerRecordUnchanged`, so a freshly constructed record carries
         // no change tag and fails with `serverRecordChanged` once a mirror exists.
@@ -158,19 +184,13 @@ final class SubscriptionICloudMirror: Sendable {
     /// reachable and still had nothing", which is the evidence for whether users
     /// switch only the App Store account or the whole Apple ID.
     func accountStatusDescription() async -> String {
-        await withCheckedContinuation { continuation in
-            container.accountStatus { status, _ in
-                let text: String
-                switch status {
-                case .available: text = "available"
-                case .noAccount: text = "noAccount"
-                case .restricted: text = "restricted"
-                case .couldNotDetermine: text = "couldNotDetermine"
-                case .temporarilyUnavailable: text = "temporarilyUnavailable"
-                @unknown default: text = "unknown"
-                }
-                continuation.resume(returning: text)
-            }
+        switch await accountStatus() {
+        case .available: "available"
+        case .noAccount: "noAccount"
+        case .restricted: "restricted"
+        case .couldNotDetermine: "couldNotDetermine"
+        case .temporarilyUnavailable: "temporarilyUnavailable"
+        @unknown default: "unknown"
         }
     }
 
@@ -184,10 +204,10 @@ final class SubscriptionICloudMirror: Sendable {
         )
     }
 
-    private func isAvailable() async -> Bool {
+    private func accountStatus() async -> CKAccountStatus {
         await withCheckedContinuation { continuation in
             container.accountStatus { status, _ in
-                continuation.resume(returning: status == .available)
+                continuation.resume(returning: status)
             }
         }
     }
