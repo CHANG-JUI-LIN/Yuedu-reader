@@ -122,7 +122,6 @@ enum ICloudSignInSyncAction: Equatable {
 @MainActor
 final class ICloudSyncManager: ObservableObject {
     static let shared = ICloudSyncManager()
-    nonisolated static let containerIdentifier = "iCloud.com.zhangruilin.yuedureader"
 
     @Published private(set) var isSyncing = false
     @Published private(set) var accountStatus: CKAccountStatus = .couldNotDetermine
@@ -319,7 +318,7 @@ final class ICloudSyncManager: ObservableObject {
         return id
     }
 
-    private init(container: CKContainer = CKContainer(identifier: ICloudSyncManager.containerIdentifier)) {
+    private init(container: CKContainer = CKContainer(identifier: ICloudContainer.identifier)) {
         self.container = container
         database = container.privateCloudDatabase
         lastSyncDate = UserDefaults.standard.object(forKey: Self.lastSyncKey) as? Date

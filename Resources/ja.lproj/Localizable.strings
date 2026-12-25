@@ -1649,6 +1649,13 @@
 "Mac.FindNext" = "次を検索";
 "Mac.FindPrevious" = "前を検索";
 "Mac.NoBookmarksHint" = "残しておきたいページで⌘Dキーを押すか、右上のブックマークボタンをクリックします。";
+"Mac.NotesNeedPro" = "メモの作成にはYuedu Proが必要です";
+"Mac.GetProHint" = "iPhoneまたはiPadのYuedu Readerで購入し、このMacで同じApple Accountを使ってiCloudにサインインすると、自動的に使えるようになります。作成済みのメモは引き続き読めます。";
+"Mac.CheckProAgain" = "もう一度確認";
+"Mac.CheckingPro" = "Proを確認中";
+"Mac.NoProInICloud" = "このiCloudアカウントにはYuedu Proの購入記録がありません。";
+"Mac.ProExpired" = "Yuedu Proの有効期限が切れています。更新後、iPhoneまたはiPadでYuedu Readerを一度開いてから、もう一度確認してください。";
+"Mac.ProNotInThisBuild" = "このバージョンのYuedu ReaderはiCloudを読み込めないため、Proを確認できません。";
 "實際大小" = "実際のサイズ";
 "資料不一致，請點擊重試" = "データが一致しません。タップして再試行してください。";
 "部分完成" = "一部完了";

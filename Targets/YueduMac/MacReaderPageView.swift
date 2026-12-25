@@ -317,7 +317,12 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
             let submenu = NSMenuItem(title: localized("重點"), action: nil, keyEquivalent: "")
             submenu.submenu = highlights
             menu.addItem(submenu)
-            menu.addItem(MacActionMenuItem(localized("筆記")) { reader.writeNoteOnSelection() })
+            let note = MacActionMenuItem(localized("筆記")) { reader.writeNoteOnSelection() }
+            if !reader.allowsNoteEditing {
+                note.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: localized("需要 Pro"))
+                note.setAccessibilityLabel("\(note.title), \(localized("需要 Pro"))")
+            }
+            menu.addItem(note)
             menu.addItem(.separator())
         }
         menu.addItem(MacActionMenuItem(localized("複製")) { reader.copySelection() })

@@ -30,6 +30,7 @@ import AppKit
 ///   `find:<text>`: searches the book for it.
 ///   `hit:<n>`: goes to a result. `escape`: presses Esc.
 /// - `menu-escape`: puts the Esc key in the app's queue, where an open menu reads it.
+/// - `pro:YES|NO`: as if the reader had Pro, or not (`-mac-check-pro YES` from the start).
 /// - `answer:<title>`: presses a button of the alert over the window.
 /// - `log`: logs the pages shown, their footers, the toolbar and what is marked, selected and found.
 /// - `snap:<path>`: draws the window, toolbar included, into a PNG, and an open popover into
@@ -204,6 +205,7 @@ enum MacReaderChecks {
             let place = value.split(separator: "x").compactMap { Double($0) }
             if place.count == 2 { click(CGPoint(x: place[0], y: place[1])) }
         case "note": reader.openNote?.text = value
+        case "pro": reader.pro.debugIsProActive = value == "YES"
         case "note-delete": reader.deleteOpenNote()
         case "find": reader.runSearch(value)
         case "hit": reader.openSearchHit(at: Int(value) ?? 0)
@@ -280,7 +282,7 @@ enum MacReaderChecks {
         let marks = reader.marks
         let notes = (marks?.highlights ?? []).map { "\($0.kind.rawValue)/\($0.annotationColor?.rawValue ?? "")/\($0.excerpt.prefix(12))/\($0.note)" }
         AppLogger.info("[MacCheck] place=\(reader.position.spineIndex)-\(reader.position.charOffset) bookmarked=\(reader.isBookmarked) bookmarks=\((marks?.bookmarks ?? []).map { "\($0.position.spineIndex)-\($0.position.charOffset)/\($0.excerpt.prefix(12))" }) highlights=\(notes)")
-        AppLogger.info("[MacCheck] selected=\(reader.selectedText ?? "none") panel=\(reader.openPanel.map { "\($0)" } ?? "none") note=\(reader.openNote?.text ?? "none") asks=\(reader.annotationToDelete != nil) copied=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
+        AppLogger.info("[MacCheck] selected=\(reader.selectedText ?? "none") panel=\(reader.openPanel.map { "\($0)" } ?? "none") note=\(reader.openNote.map { "\($0.text)/editable=\($0.isEditable)" } ?? "none") asks=\(reader.annotationToDelete != nil) asksForPro=\(reader.asksForPro) pro=\(reader.pro.isProActive) copied=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
         AppLogger.info("[MacCheck] hits=\(reader.search.hits.count) at=\(reader.search.currentHitIndex.map(String.init) ?? "none") washed=\(reader.searchHit.map { "\($0.spineIndex)-\($0.range)" } ?? "none") returns=\(reader.returnPlaces.count) chip=\(reader.turnsShowingReturn)")
     }
 

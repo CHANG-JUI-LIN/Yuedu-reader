@@ -1649,6 +1649,13 @@
 "Mac.FindNext" = "尋找下一個";
 "Mac.FindPrevious" = "尋找上一個";
 "Mac.NoBookmarksHint" = "在想記住的那一頁按 ⌘D，或按一下右上角的書籤按鈕。";
+"Mac.NotesNeedPro" = "寫筆記需要 閱讀Pro";
+"Mac.GetProHint" = "在 iPhone 或 iPad 的「閱讀」購買，再用同一個 Apple 帳號在這台 Mac 登入 iCloud，就會自動解鎖。已經寫好的筆記仍然看得到。";
+"Mac.CheckProAgain" = "重新檢查";
+"Mac.CheckingPro" = "正在檢查 Pro";
+"Mac.NoProInICloud" = "這個 iCloud 帳號沒有 閱讀Pro 的購買紀錄。";
+"Mac.ProExpired" = "閱讀Pro 已到期。續訂後，請先在 iPhone 或 iPad 打開一次「閱讀」，再重新檢查。";
+"Mac.ProNotInThisBuild" = "這個版本的「閱讀」無法讀取 iCloud，因此不能確認 Pro。";
 "實際大小" = "實際大小";
 "資料不一致，請點擊重試" = "資料不一致，請點一下重試";
 "部分完成" = "部分完成";

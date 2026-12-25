@@ -141,9 +141,11 @@ struct MacReaderMarksPanel: View {
         .padding(.vertical, DSSpacing.xs)
         .contextMenu {
             if kind == .notes {
-                Button(localized(mark.hasNote ? "編輯筆記" : "新增筆記…")) {
+                Button {
                     reader.openPanel = nil
                     reader.editNote(on: mark)
+                } label: {
+                    noteAction(on: mark)
                 }
             }
             Button(localized("刪除"), role: .destructive) {
@@ -151,6 +153,20 @@ struct MacReaderMarksPanel: View {
                 if mark.hasNote { reader.openPanel = nil }
                 reader.delete(mark)
             }
+        }
+    }
+
+    /// Without Pro a note already written opens to be read, and a new one is locked.
+    @ViewBuilder
+    private func noteAction(on mark: Bookmark) -> some View {
+        if reader.allowsNoteEditing {
+            Text(localized(mark.hasNote ? "編輯筆記" : "新增筆記…"))
+        } else if mark.hasNote {
+            Text(localized("筆記"))
+        } else {
+            Label(localized("新增筆記…"), systemImage: "lock.fill")
+                .labelStyle(.titleAndIcon)
+                .accessibilityLabel("\(localized("新增筆記…")), \(localized("需要 Pro"))")
         }
     }
 
@@ -175,10 +191,11 @@ struct MacReaderMarksPanel: View {
 // MARK: - A note
 
 /// A highlight's note, in a popover beside its text. It is written as the popover closes
-/// (`MacReaderSession.openNote`), so it has no 完成.
+/// (`MacReaderSession.openNote`), so it has no 完成. Without Pro it is there to read.
 struct MacReaderNoteEditor: View {
     @Bindable var note: MacReaderNote
     let onDelete: () -> Void
+    let onUpgrade: () -> Void
 
     @FocusState private var isFocused: Bool
 
@@ -191,28 +208,27 @@ struct MacReaderNoteEditor: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
-            TextEditor(text: $note.text)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .focused($isFocused)
-                .accessibilityLabel(localized("筆記內容"))
-                .overlay(alignment: .topLeading) {
-                    if note.text.isEmpty {
-                        Text(localized("新增筆記…"))
-                            .foregroundStyle(.tertiary)
-                            // Where the text view starts its own first line.
-                            .padding(.leading, DSSpacing.xs)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+            if note.isEditable {
+                editor
+                    .frame(height: Self.textHeight)
+            } else {
+                ScrollView {
+                    Text(note.text)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(height: Self.textHeight)
+                Button(action: onUpgrade) {
+                    Label(localized("訂閱 Pro 繼續編輯筆記"), systemImage: "lock.fill")
+                        .frame(maxWidth: .infinity)
+                }
+            }
             HStack {
                 Text(note.mark.date.formatted(date: .abbreviated, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if note.mark.hasNote {
+                if note.isEditable, note.mark.hasNote {
                     Button(role: .destructive, action: onDelete) {
                         Image(systemName: "trash")
                     }
@@ -224,7 +240,25 @@ struct MacReaderNoteEditor: View {
         }
         .padding(DSSpacing.lg)
         .frame(width: Self.width)
-        .onAppear { isFocused = true }
+        .onAppear { isFocused = note.isEditable }
+    }
+
+    private var editor: some View {
+        TextEditor(text: $note.text)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .focused($isFocused)
+            .accessibilityLabel(localized("筆記內容"))
+            .overlay(alignment: .topLeading) {
+                if note.text.isEmpty {
+                    Text(localized("新增筆記…"))
+                        .foregroundStyle(.tertiary)
+                        // Where the text view starts its own first line.
+                        .padding(.leading, DSSpacing.xs)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 }
 
@@ -234,11 +268,21 @@ struct MacReaderNoteEditor: View {
             mark: Bookmark(chapterIndex: 0, chapterTitle: "第一章", position: .chapterStart(0), length: 12, kind: .highlight,
                            note: "回頭再查這一段。", excerpt: "城頭上的風，吹了千年。"),
             anchor: .zero),
-        onDelete: {}
+        onDelete: {}, onUpgrade: {}
+    )
+}
+
+#Preview("Note without Pro") {
+    MacReaderNoteEditor(
+        note: MacReaderNote(
+            mark: Bookmark(chapterIndex: 0, chapterTitle: "第一章", position: .chapterStart(0), length: 12, kind: .highlight,
+                           note: "回頭再查這一段。", excerpt: "城頭上的風，吹了千年。"),
+            anchor: .zero, isEditable: false),
+        onDelete: {}, onUpgrade: {}
     )
 }
 
 #Preview("Contents") {
     MacReaderContentsPanel(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), bookID: "preview",
-                                                    style: MacReaderAppearance().style))
+                                                    style: MacReaderAppearance().style, pro: MacProStatus()))
 }
