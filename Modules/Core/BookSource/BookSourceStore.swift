@@ -71,7 +71,7 @@ class BookSourceStore: @MainActor ObservableObject {
 
     /// Monotonic local mutation token used to prevent an in-flight cloud merge from writing an
     /// older snapshot over a deletion (or another user edit) that completed while the network
-    /// request was running.
+    /// request was running. Counts changes only: the file's library being published is none.
     nonisolated var mutationRevision: Int { snapshot.withLock { $0.mutationRevision } }
 
     /// What SwiftUI and `sourcesPublisher` observe. Its `didSet` is the library's single
@@ -80,13 +80,17 @@ class BookSourceStore: @MainActor ObservableObject {
         didSet {
             let library = self.library
             let positions = Self.positions(of: library)
+            let isChange = !isPublishingRead
             snapshot.withLock {
                 $0.library = library
                 $0.positions = positions
-                $0.mutationRevision += 1
+                if isChange { $0.mutationRevision += 1 }
             }
         }
     }
+
+    /// `library` is being set to what its file holds.
+    private var isPublishingRead = false
 
     /// The library as every reader sees it, on any thread. It shares `library`'s buffer: a
     /// copy-on-write handle, not a second copy of 50 000 sources.
@@ -195,6 +199,8 @@ class BookSourceStore: @MainActor ObservableObject {
         var needsOwnFile = false
         /// Why the last write of the library failed: the file holds an older library than memory.
         var writeError: Error?
+        /// `writeSequence` of the library the file holds.
+        var writtenSequence = 0
     }
     private nonisolated let loadState = OSAllocatedUnfairLock(initialState: LoadState())
     private var loadWaiters: [([BookSource]) -> Void] = []
@@ -355,7 +361,9 @@ class BookSourceStore: @MainActor ObservableObject {
             return (read, state.needsOwnFile)
         }
         guard let applied else { return }
+        isPublishingRead = true
         library = applied.read
+        isPublishingRead = false
         // A backup and the iCloud copy take the file, so what is on screen has to be in it.
         if applied.needsOwnFile { save(reason: "migration") }
         releaseLoadWaiters()
@@ -405,7 +413,8 @@ class BookSourceStore: @MainActor ObservableObject {
 
     /// The library with its mutation token and the time, read together once the file read has
     /// landed, for a sync merge. What is not in it was deleted before `readAt`, and a source
-    /// added again later is newer than that deletion. The wait suspends: reading `sources` on the main thread first waited there
+    /// added again later is newer than that deletion: `readAt` is the millisecond before, since a
+    /// source's own clock counts in whole ones. The wait suspends: reading `sources` on the main thread first waited there
     /// for the whole read — a launch sync held it 6.6 s on a 93 MB library (Crashlytics
     /// 3b861b2c, `bookSources.waitOnMain`).
     ///
@@ -415,7 +424,8 @@ class BookSourceStore: @MainActor ObservableObject {
     /// what was recorded as synced may come to that.
     func loadedSnapshot() async throws -> (sources: [BookSource], mutationRevision: Int, readAt: Date) {
         guard await readIfNeeded() else { throw ImportError.libraryUnreadable }
-        let snapshot = (sources: sources, mutationRevision: mutationRevision, readAt: Date())
+        let snapshot = (sources: sources, mutationRevision: mutationRevision,
+                        readAt: Date(timeIntervalSince1970: TimeInterval(Self.currentMillis() - 1) / 1000))
         try await writesLanded()
         return snapshot
     }
@@ -1465,9 +1475,9 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    /// Puts what a sync merged in the file and then in memory. False, with the edit kept, when
-    /// the library changed since `expectedMutationRevision`; throws, changing nothing, when the
-    /// file cannot be written: memory ahead of what is recorded as synced would pass, on the next
+    /// Puts what a sync merged in the file and in memory. False, changing neither, when the
+    /// library changed since `expectedMutationRevision`; throws, changing neither, when the file
+    /// cannot be written: memory ahead of what is recorded as synced would pass, on the next
     /// sync, for an edit made here, and go over a newer one from another device.
     func replaceSourcesFromSync(
         _ syncedSources: [BookSource],
@@ -1480,79 +1490,64 @@ class BookSourceStore: @MainActor ObservableObject {
         let synced = SourcePerfTrace.span("sync.prepare.sources", "count=\(syncedSources.count)") {
             arrangedByPins(Self.dedupedByURL(syncedSources))
         }
-        try await writeReplacement(synced, reason: "sync")
-        guard expectedMutationRevision == mutationRevision else {
-            // The write may have landed over the edit's own.
-            save(reason: "sync")
-            return false
-        }
-        loadState.withLock {
-            $0.contentsWereLost = false
-            $0.writeError = nil
-        }
-        // Timed: when this turn of the main thread also encoded and wrote the file, it killed a
-        // device.
-        SourcePerfTrace.span("sync.apply.sources", "count=\(synced.count)") {
-            library = synced
-            prunePins()
-        }
-        return true
+        return try await replaceLibrary(with: synced, reason: "sync", expectedMutationRevision: expectedMutationRevision)
     }
 
     /// The library changed while a restore that must not replace an edit was running.
     struct ChangedDuringRestore: Error {}
 
-    /// Puts a backup's library in place of this one, on disk and then in memory. When the user
-    /// asked for it, the whole of it is replaced, so this is also the way out of an unread
-    /// library. Throws, changing nothing, when the file cannot be written.
-    /// - Parameter expectedMutationRevision: for a restore nobody asked for: it throws
-    ///   `ChangedDuringRestore`, and the library stays, when that has changed since.
+    /// Puts a backup's library in place of this one. When the user asked for it, the whole of it
+    /// is replaced, so this is also the way out of an unread library. Throws, changing nothing,
+    /// when the file cannot be written.
+    /// - Parameter expectedMutationRevision: for a restore nobody asked for: the library stays,
+    ///   and it throws, when the file cannot be read (`libraryUnreadable`) or the library has
+    ///   changed since (`ChangedDuringRestore`).
     func restoreLibrary(_ backup: [BookSource], expectedMutationRevision: Int? = nil) async throws {
-        func requireUnchanged() throws {
-            guard expectedMutationRevision == nil || expectedMutationRevision == mutationRevision else {
-                throw ChangedDuringRestore()
-            }
+        if let expectedMutationRevision {
+            try requireLibrary()
+            guard expectedMutationRevision == mutationRevision else { throw ChangedDuringRestore() }
         }
-        try requireUnchanged()
         let restored = arrangedByPins(Self.dedupedByURL(backup))
-        let revision = mutationRevision
-        try await writeReplacement(restored, reason: "restore")
-        let editedMeanwhile = mutationRevision != revision
-        do {
-            try requireUnchanged()
-        } catch {
-            save(reason: "restore")
-            throw error
+        guard try await replaceLibrary(with: restored, reason: "restore", expectedMutationRevision: expectedMutationRevision) else {
+            throw ChangedDuringRestore()
         }
-        loadState.withLock { state in
-            state.applied = true
-            state.unapplied = nil
-            state.contentsWereLost = false
-            state.writeError = nil
-        }
-        library = restored
-        if isUnread { isUnread = false }
-        prunePins()
-        releaseLoadWaiters()
-        // The edit's own write may land after the restore's.
-        if editedMeanwhile { save(reason: "restore") }
     }
 
-    /// Writes `replacement` after the writes already queued. An edit made meanwhile may be
-    /// written before it or after it: the caller then saves the library it settles on.
-    private func writeReplacement(_ replacement: [BookSource], reason: String) async throws {
+    /// Writes `replacement` beside the library's file, then, in one turn of the main actor,
+    /// checks that the library is still the one it was made for, puts it in the file's place and
+    /// publishes it: no edit falls between the check and either. False, with file and memory as
+    /// they were, when it is not.
+    private func replaceLibrary(with replacement: [BookSource], reason: String, expectedMutationRevision: Int?) async throws -> Bool {
         let url = fileURL
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        let (temporaryURL, bytes): (URL, Int) = try await withCheckedThrowingContinuation { continuation in
             Self.persistQueue.async {
-                continuation.resume(with: Result {
-                    let bytes = try Self.writeLibrary(replacement, to: url)
-                    DiskWriteTally.record(Self.diskWriteTallyName, reason: "\(reason) sources=\(replacement.count)", bytes: bytes)
-                })
+                continuation.resume(with: Result { try Self.writeTemporaryLibrary(replacement, for: url) })
             }
             #if DEBUG
             onReplacementQueued?()
             #endif
         }
+        guard expectedMutationRevision == nil || expectedMutationRevision == mutationRevision else {
+            Self.removeTemporaryLibrary(temporaryURL)
+            return false
+        }
+        writeSequence += 1
+        // A save asked for before this one and not written yet is refused from here on.
+        _ = try Self.commit(temporaryURL, to: url, sequence: writeSequence, state: loadState)
+        DiskWriteTally.record(Self.diskWriteTallyName, reason: "\(reason) sources=\(replacement.count)", bytes: bytes)
+        loadState.withLock { state in
+            state.applied = true
+            state.unapplied = nil
+        }
+        // Timed: when this turn of the main thread also encoded and wrote the file, it killed a
+        // device.
+        SourcePerfTrace.span("sources.replace", "\(reason) count=\(replacement.count)") {
+            library = replacement
+            if isUnread { isUnread = false }
+            prunePins()
+        }
+        releaseLoadWaiters()
+        return true
     }
 
     #if DEBUG
@@ -1597,25 +1592,25 @@ class BookSourceStore: @MainActor ObservableObject {
             AppLogger.error("Book sources were not saved: their file has not been read", context: ["reason": reason])
             return
         }
-        guard pendingWrite.replace(with: sources, reason: reason) else { return }
+        writeSequence += 1
+        guard pendingWrite.replace(with: sources, sequence: writeSequence, reason: reason) else { return }
         let url = fileURL
         let pendingWrite = self.pendingWrite
         let loadState = self.loadState
         Self.persistQueue.async {
-            guard let (snapshot, reason) = pendingWrite.take() else { return }
+            guard let (snapshot, sequence, reason) = pendingWrite.take() else { return }
             do {
-                let bytes = try Self.writeLibrary(snapshot, to: url)
-                loadState.withLock {
-                    $0.contentsWereLost = false
-                    $0.writeError = nil
-                }
+                let (temporaryURL, bytes) = try Self.writeTemporaryLibrary(snapshot, for: url)
+                guard try Self.commit(temporaryURL, to: url, sequence: sequence, state: loadState) else { return }
                 DiskWriteTally.record(
                     Self.diskWriteTallyName,
                     reason: "\(reason) sources=\(snapshot.count)",
                     bytes: bytes
                 )
             } catch {
-                loadState.withLock { $0.writeError = error }
+                loadState.withLock {
+                    if sequence > $0.writtenSequence { $0.writeError = error }
+                }
                 AppLogger.cache("BookSourceStore could not write book_sources.json", error: error)
             }
         }
@@ -1625,6 +1620,30 @@ class BookSourceStore: @MainActor ObservableObject {
     nonisolated static let diskWriteTallyName = "bookSources"
 
     private nonisolated let pendingWrite = PendingSourceWrite()
+
+    /// Numbers the libraries asked to be written, in the order they were made.
+    private var writeSequence = 0
+
+    /// Puts a written library in the file's place, unless the file already holds a later one.
+    /// The lock keeps two of them from passing the check together.
+    private nonisolated static func commit(_ temporaryURL: URL, to url: URL, sequence: Int,
+                                           state: OSAllocatedUnfairLock<LoadState>) throws -> Bool {
+        do {
+            let isLatest = try state.withLock { state in
+                guard sequence > state.writtenSequence else { return false }
+                try replaceFile(at: url, with: temporaryURL)
+                state.writtenSequence = sequence
+                state.contentsWereLost = false
+                state.writeError = nil
+                return true
+            }
+            if !isLatest { removeTemporaryLibrary(temporaryURL) }
+            return isLatest
+        } catch {
+            removeTemporaryLibrary(temporaryURL)
+            throw error
+        }
+    }
 
     /// How much encoded JSON is gathered before it goes to the file.
     private nonisolated static let libraryWriteChunkBytes = 1 << 20
@@ -1640,6 +1659,34 @@ class BookSourceStore: @MainActor ObservableObject {
     /// Returns how many bytes it wrote.
     @discardableResult
     nonisolated static func writeLibrary(_ sources: [BookSource], to url: URL) throws -> Int {
+        let (temporaryURL, bytes) = try writeTemporaryLibrary(sources, for: url)
+        do {
+            try replaceFile(at: url, with: temporaryURL)
+        } catch {
+            removeTemporaryLibrary(temporaryURL)
+            throw error
+        }
+        return bytes
+    }
+
+    /// rename(2) replaces the old file in one step: a crash mid-write leaves the previous
+    /// library in place, never half a file.
+    private nonisolated static func replaceFile(at url: URL, with temporaryURL: URL) throws {
+        guard rename(temporaryURL.path, url.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
+    private nonisolated static func removeTemporaryLibrary(_ temporaryURL: URL) {
+        do {
+            try FileManager.default.removeItem(at: temporaryURL)
+        } catch {
+            AppLogger.cache("BookSourceStore could not remove a partial library write", error: error)
+        }
+    }
+
+    /// Writes the library's JSON to a new file beside `url`.
+    private nonisolated static func writeTemporaryLibrary(_ sources: [BookSource], for url: URL) throws -> (URL, bytes: Int) {
         let fileManager = FileManager.default
         let temporaryURL = url.deletingLastPathComponent()
             .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
@@ -1652,18 +1699,9 @@ class BookSourceStore: @MainActor ObservableObject {
             let closed = Result { try handle.close() }
             let bytes = try written.get()
             try closed.get()
-            // rename(2) replaces the old file in one step: a crash mid-write leaves the
-            // previous library in place, never half a file.
-            guard rename(temporaryURL.path, url.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            return bytes
+            return (temporaryURL, bytes)
         } catch {
-            do {
-                try fileManager.removeItem(at: temporaryURL)
-            } catch {
-                AppLogger.cache("BookSourceStore could not remove a partial library write", error: error)
-            }
+            removeTemporaryLibrary(temporaryURL)
             throw error
         }
     }
@@ -1789,6 +1827,7 @@ extension BookSource {
 private final class PendingSourceWrite: @unchecked Sendable {
     private let lock = NSLock()
     private var snapshot: [BookSource]?
+    private var sequence = 0
     /// Why the saves folded into the waiting write were asked for, in the order first asked,
     /// each with how many times — counted, not listed, so a burst of saves stays a short
     /// breadcrumb and does not push the rest out of Crashlytics' log tail.
@@ -1796,11 +1835,12 @@ private final class PendingSourceWrite: @unchecked Sendable {
 
     /// Stores the newest snapshot. True when no write was waiting for one, so the caller
     /// has to queue it.
-    func replace(with newSnapshot: [BookSource], reason: String) -> Bool {
+    func replace(with newSnapshot: [BookSource], sequence: Int, reason: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let needsWrite = snapshot == nil
         snapshot = newSnapshot
+        self.sequence = sequence
         if let index = reasons.firstIndex(where: { $0.name == reason }) {
             reasons[index].count += 1
         } else {
@@ -1810,7 +1850,7 @@ private final class PendingSourceWrite: @unchecked Sendable {
     }
 
     /// The waiting snapshot and why it was saved: `sync`, `delete×3+sync`.
-    func take() -> ([BookSource], reason: String)? {
+    func take() -> ([BookSource], sequence: Int, reason: String)? {
         lock.lock()
         defer { lock.unlock() }
         guard let current = snapshot else { return nil }
@@ -1819,6 +1859,6 @@ private final class PendingSourceWrite: @unchecked Sendable {
             .joined(separator: "+")
         snapshot = nil
         reasons = []
-        return (current, reason)
+        return (current, sequence, reason)
     }
 }

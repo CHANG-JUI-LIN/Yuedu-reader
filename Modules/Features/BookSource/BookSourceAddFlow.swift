@@ -214,6 +214,7 @@ final class BookSourceAddFlow: ObservableObject {
             return
         }
         networkImportLoading = true
+        importRequest += 1
         let asked = draft
         Task {
             defer { networkImportLoading = false }
@@ -254,15 +255,20 @@ final class BookSourceAddFlow: ObservableObject {
     // MARK: Review
 
     /// The import sheet in front and what is typed in it. An import that had to wait goes on only
-    /// while this is what it was asked with: cancelled or edited meanwhile, it would clear the
-    /// new text and close the sheet.
+    /// while this is what it was asked with and no other was asked for: it would clear newer text
+    /// and close the sheet, or show the pack picked before the last one.
     private struct Draft: Equatable {
         let showsImport, showsNetworkImport: Bool
         let json, urlString: String
+        let request: Int
     }
 
+    /// Counts the imports asked for: two files picked one after the other leave the same sheet.
+    private var importRequest = 0
+
     private var draft: Draft {
-        Draft(showsImport: showsImport, showsNetworkImport: showsNetworkImport, json: importJSON, urlString: importURLString)
+        Draft(showsImport: showsImport, showsNetworkImport: showsNetworkImport, json: importJSON, urlString: importURLString,
+              request: importRequest)
     }
 
     /// A 語音源 (Legado HttpTTS) pack goes to its own list, decided by the classifier that
@@ -294,6 +300,7 @@ final class BookSourceAddFlow: ObservableObject {
     /// that fails, the sheet stays as it is, with what was pasted or typed.
     private func queueImportReview(_ pack: ParsedPack) {
         guard case .bookSources = pack else { return showReview(pack) }
+        importRequest += 1
         let asked = draft
         store.whenRead { [weak self] isLoaded in
             guard let self, draft == asked else { return }

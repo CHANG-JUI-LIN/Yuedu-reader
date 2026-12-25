@@ -124,6 +124,42 @@ struct BookOriginSearchServiceTests {
         #expect(search.origins.isEmpty)
     }
 
+    @Test("自動換源 cancelled while a 目錄 downloads does not mark its source as failed")
+    func cancelledSwitchMarksNothing() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CancelledSwitch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = makeSource("cancelled-switch")
+        let store = BookSourceStore(directory: directory)
+        store.replaceSourcesAndSave([source])
+        let fetcher = ScriptedOriginFetcher([
+            source.bookSourceUrl: .success([book("射鵰英雄傳", "金庸", in: source)]),
+        ], tocWaitsUntilCancelled: true)
+        let settings = GlobalSettings.shared
+        let loadsInfo = settings.changeSourceLoadInfo, loadsToc = settings.changeSourceLoadToc
+        let loadsWordCount = settings.changeSourceLoadWordCount
+        // Only the switch itself asks for the 目錄.
+        settings.changeSourceLoadInfo = false
+        settings.changeSourceLoadToc = false
+        settings.changeSourceLoadWordCount = false
+        defer {
+            settings.changeSourceLoadInfo = loadsInfo
+            settings.changeSourceLoadToc = loadsToc
+            settings.changeSourceLoadWordCount = loadsWordCount
+        }
+        let search = ChangeSourceSearch(fetcher: fetcher, sourceStore: store)
+        search.start(ChangeSourceTarget(title: "射鵰英雄傳", author: "金庸", bookId: UUID()), sources: [source])
+        try await finished(search)
+        #expect(search.origins.count == 1)
+
+        let attempt = Task { await search.firstLoadable(kind: .text) }
+        for await _ in fetcher.tocStarted { break }
+        attempt.cancel()
+        #expect(await attempt.value == nil)
+        #expect(search.failedKeys.isEmpty)
+        store.waitForQueuedWrites()
+    }
+
     private func finished(_ search: ChangeSourceSearch) async throws {
         for await searching in search.$isSearching.values where !searching { return }
     }
@@ -402,7 +438,15 @@ private final class ScriptedOriginFetcher: BookSourceFetching, @unchecked Sendab
     private let lock = NSLock()
     private var queried: [String] = []
 
-    init(_ script: [String: Result<[OnlineBook], Error>], waitsUntilCancelled: Set<String> = []) {
+    private let tocWaitsUntilCancelled: Bool
+    /// Yields when a 目錄 is asked for.
+    let tocStarted: AsyncStream<Void>
+    private let tocStart: AsyncStream<Void>.Continuation
+
+    init(_ script: [String: Result<[OnlineBook], Error>], waitsUntilCancelled: Set<String> = [],
+         tocWaitsUntilCancelled: Bool = false) {
+        (tocStarted, tocStart) = AsyncStream.makeStream()
+        self.tocWaitsUntilCancelled = tocWaitsUntilCancelled
         self.script = script
         self.waitsUntilCancelled = waitsUntilCancelled
     }
@@ -460,6 +504,15 @@ private final class ScriptedOriginFetcher: BookSourceFetching, @unchecked Sendab
         onFirstPageReady: (([OnlineChapterRef]) -> Void)?,
         forceRefresh: Bool
     ) async throws -> TOCPackage {
+        tocStart.yield()
+        if tocWaitsUntilCancelled {
+            // Ends by cancellation only, and then as the network does: with its own error.
+            do {
+                try await Task.sleep(nanoseconds: 600 * 1_000_000_000)
+            } catch {
+                throw URLError(.cancelled)
+            }
+        }
         throw NSError(domain: "ScriptedOriginFetcher", code: 2)
     }
 

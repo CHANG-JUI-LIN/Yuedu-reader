@@ -305,7 +305,7 @@ extension ReaderView {
                 let opening = try await ShelfVersionSwitch(store: store, dependencies: dependencies)
                     .commit(from: bookId, to: versionID, readingFrom: spine)
                 handOver(to: versionID, opening: opening, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Cancelled before anything was written: the book still reads from here.
             } catch {
                 AppLogger.error("換源: switching to another version failed", error: error,
@@ -331,7 +331,7 @@ extension ReaderView {
                 let opening = try await ShelfVersionSwitch(store: store, dependencies: dependencies)
                     .commit(from: bookId, to: copy.id, readingFrom: spine)
                 handOver(to: copy.id, opening: opening, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Cancelled before the commit: the book still reads from here. A copy already
                 // taken stays off the shelf, read again by the next switch to it.
             } catch {
@@ -392,7 +392,7 @@ extension ReaderView {
                 }
                 try Task.checkCancellation()
                 try await commitSourceSwitch(to: origin, toc: tocPackage, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // The user cancelled the wait. Nothing was committed and the source is not
                 // known to be bad, so it must not be flagged as a failed origin.
             } catch {
@@ -503,7 +503,7 @@ extension ReaderView {
             search.stop()
             do {
                 try await commitSourceSwitch(to: origin, toc: toc, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Cancelled before the commit: the book keeps the source it had.
             } catch {
                 AppLogger.error("換源: automatic change source commit failed", error: error,
@@ -590,7 +590,7 @@ extension ReaderView {
                 let opening = try await versions.commit(from: bookId, to: copyID, readingFrom: spine)
                 readerViewModel.changeSource.clearFailure(origin)
                 handOver(to: copyID, opening: opening, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Nothing was committed and the source is not known to be bad.
             } catch {
                 readerViewModel.changeSource.markFailed(origin)

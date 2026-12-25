@@ -1014,7 +1014,8 @@ final class ChangeSourceSearch: ObservableObject {
             do {
                 return try await prepareTOCPackage(for: origin)
             } catch {
-                guard !(error is CancellationError) else { return nil }
+                // A cancelled request ends in the network's own error, and says nothing of the source.
+                guard !Task.isCancelled, !(error is CancellationError) else { return nil }
                 AppLogger.network("⟐ auto change source candidate failed", error: error,
                                   context: ["source": origin.sourceName])
                 markFailed(origin)

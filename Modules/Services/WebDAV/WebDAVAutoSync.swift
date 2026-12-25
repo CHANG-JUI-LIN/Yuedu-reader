@@ -160,8 +160,11 @@ final class WebDAVAutoSync {
     private func pullIfNewer() async {
         do {
             // Taken before the server is asked: a source added from here on is on no backup.
-            await BookSourceStore.shared.readIfNeeded()
             let sourcesRevision = BookSourceStore.shared.mutationRevision
+            // Only a restore the user asks for replaces a file that cannot be read.
+            guard await BookSourceStore.shared.readIfNeeded() else {
+                throw BookSourceStore.ImportError.libraryUnreadable
+            }
             guard let remote = try await newerRemoteBackup() else {
                 AppLogger.sync("webdav auto: nothing newer on the server", level: .notice)
                 return

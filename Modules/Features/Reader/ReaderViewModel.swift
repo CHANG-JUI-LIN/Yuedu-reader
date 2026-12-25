@@ -348,7 +348,7 @@ final class ReaderViewModel: ObservableObject {
     func loadOtherOrigins(
         book: ReadingBook,
         currentSourceId: UUID?,
-        enabledSources: [BookSource],
+        enabledSources: [BookSource]? = nil,
         store: BookStore,
         forceRefresh: Bool = false,
         readingChapter: ChangeSourceTarget.ReadingChapter? = nil
@@ -438,6 +438,7 @@ final class ReaderViewModel: ObservableObject {
     func readerClosed() {
         afterSourcesRead = nil
         cancelPendingSourceSwitch()
+        stopChangeSourceSearch()
     }
 
     /// 自動換源 (Legado `autoChangeSource`): which origin it switches to is only known once one

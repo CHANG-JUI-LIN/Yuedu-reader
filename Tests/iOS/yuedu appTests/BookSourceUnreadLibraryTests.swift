@@ -159,7 +159,7 @@ final class BookSourceUnreadLibraryTests {
         let added = try #require(store.sources.first)
         #expect(ICloudSyncManager.updatedShadowEntry(
             existing: deletion, currentHash: "a",
-            fallbackUpdatedAt: Date(timeIntervalSince1970: TimeInterval(added.lastUpdateTime + 1) / 1000)
+            fallbackUpdatedAt: Date(timeIntervalSince1970: TimeInterval(added.lastUpdateTime) / 1000)
         )?.deleted == false)
     }
 
@@ -301,6 +301,77 @@ final class BookSourceUnreadLibraryTests {
         #expect(try savedSources().map(\.bookSourceUrl) == [Self.source(4).bookSourceUrl])
     }
 
+    @Test("a refused replacement never touches the file, so an app killed right then loses nothing")
+    func refusedReplacementLeavesTheFile() async throws {
+        let original = try write([Self.source(1)])
+        let store = BookSourceStore(directory: directory)
+        #expect(await store.readIfNeeded())
+        // The edit is in memory only: what the file holds afterwards is the replacement's doing.
+        let revision = store.mutationRevision
+        store.onReplacementQueued = { store.replaceSources([Self.source(1), Self.source(3)]) }
+        defer { store.onReplacementQueued = nil }
+        #expect(try await !store.replaceSourcesFromSync([Self.source(2)], expectedMutationRevision: revision))
+        #expect(try Data(contentsOf: library) == original)
+        await #expect(throws: BookSourceStore.ChangedDuringRestore.self) {
+            try await store.restoreLibrary([Self.source(2)], expectedMutationRevision: store.mutationRevision)
+        }
+        #expect(try Data(contentsOf: library) == original)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["book_sources.json"])
+    }
+
+    @Test("a restore asked for while a sync that will be refused is writing is what the file keeps")
+    func restoreDuringARefusedSync() async throws {
+        try write([Self.source(1)])
+        let store = BookSourceStore(directory: directory)
+        #expect(await store.readIfNeeded())
+        let release = BookSourceStore.holdWrites()
+        var restore: Task<Void, Error>?
+        var addition: Result<Void, Error>?
+        store.onReplacementQueued = {
+            store.onReplacementQueued = { release() }
+            addition = Result { try store.add(Self.source(3)) }
+            restore = Task { try await store.restoreLibrary([Self.source(4)]) }
+        }
+        let applied = try await store.replaceSourcesFromSync([Self.source(2)], expectedMutationRevision: store.mutationRevision)
+        #expect(!applied)
+        try #require(addition).get()
+        try await #require(restore).value
+        store.waitForQueuedWrites()
+        #expect(store.sources.map(\.id) == [Self.source(4).id])
+        #expect(try savedSources().map(\.id) == [Self.source(4).id])
+    }
+
+    @Test("a restore nobody asked for never replaces a library that cannot be read")
+    func automaticRestoreLeavesAnUnreadFile() async throws {
+        let original = try write([Self.source(1)])
+        setReadable(library, false)
+        let store = BookSourceStore(directory: directory)
+        #expect(await !store.readIfNeeded())
+        await #expect(throws: BookSourceStore.ImportError.self) {
+            try await store.restoreLibrary([Self.source(4)], expectedMutationRevision: store.mutationRevision)
+        }
+        setReadable(library, true)
+        #expect(try Data(contentsOf: library) == original)
+    }
+
+    @Test("a source added while the library is first read counts as a change, and the read itself does not")
+    func revisionCountsChangesOnly() async throws {
+        try write([Self.source(1)])
+        let untouched = BookSourceStore(directory: directory)
+        let before = untouched.mutationRevision
+        #expect(await untouched.readIfNeeded())
+        #expect(untouched.mutationRevision == before)
+
+        let store = BookSourceStore(directory: directory)
+        let revision = store.mutationRevision
+        try store.add(Self.source(3))
+        await #expect(throws: BookSourceStore.ChangedDuringRestore.self) {
+            try await store.restoreLibrary([Self.source(4)], expectedMutationRevision: revision)
+        }
+        #expect(store.sources.count == 2)
+        store.waitForQueuedWrites()
+    }
+
     @Test("a restore nobody asked for gives way to a source added before or during it")
     func automaticRestoreKeepsAnEdit() async throws {
         try write([Self.source(1)])
@@ -419,6 +490,24 @@ final class BookSourceUnreadLibraryTests {
         #expect(plan.entries.map(\.state) == [.existing, .new])
         #expect(try flow.importCoordinator.confirmImport() == 1)
         #expect(Set(store.sources.map(\.bookSourceName)) == ["mine", "pack"])
+    }
+
+    @Test("of two packs asked for while the library is read, the last one is listed")
+    func lastPackWins() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let store = BookSourceStore(directory: directory) { url in
+            gate.wait()
+            return BookSourceStore.readLibrary(at: url)
+        }
+        let flow = BookSourceAddFlow(store: store)
+        flow.showsImport = true
+        for number in 1...2 {
+            flow.importText(String(decoding: try JSONEncoder().encode([Self.source(number)]), as: UTF8.self))
+        }
+        gate.signal()
+        #expect(await store.readIfNeeded())
+        flow.presentQueuedImportReview()
+        #expect(flow.importCoordinator.pending?.plan.entries.map(\.source.bookSourceName) == ["2"])
     }
 
     @Test("an import that waited for the library leaves what was typed since")
