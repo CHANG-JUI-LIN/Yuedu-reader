@@ -6,7 +6,8 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 
 1. 版本號在 `xcconfig/Yuedu-reader_version.xcconfig`，和 iOS 共用。
 2. 寫 `Technotes/ReleaseNotes/mac-<版本>.md`，它就是發行頁的說明。沒有這個檔，發行會停下。
-3. 合併到 main 之後，在 [Actions 的「Mac DMG」](https://github.com/CHANG-JUI-LIN/Yuedu-reader/actions/workflows/mac-dmg.yml) 按 Run workflow，選 main，勾選「發行到 GitHub Releases」。
+3. 先不勾選發行跑一次，把做好的 DMG 裝到一台登入 iCloud、帳號有 Pro 的 Mac 上：打開書選一段字按右鍵，「筆記」沒有鎖頭而且能寫。雲端 Mac 沒有登入 iCloud，測不到這一項。
+4. 合併到 main 之後，在 [Actions 的「Mac DMG」](https://github.com/CHANG-JUI-LIN/Yuedu-reader/actions/workflows/mac-dmg.yml) 按 Run workflow，選 main，勾選「發行到 GitHub Releases」。
 
 流程依序是：建置 Release 版、簽章、做 DMG、送 Apple 公證、把公證結果釘進 DMG、照使用者的步驟安裝並打開一本書，最後建立標籤 `mac-v<版本>-<build>` 和發行頁。任何一步失敗都不會發行。不勾選就只做 DMG，放在該次執行的 artifact `dmg`；`details` 裡有 dSYM、公證紀錄和測試截圖。
 
