@@ -35,3 +35,9 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 - Developer ID 發行的 App [不能用 App 內購買和「使用 Apple 登入」](https://developer.apple.com/help/account/reference/supported-capabilities-macos/)。CloudKit、鑰匙圈共享、推播可以，但要多嵌入一份 Developer ID 描述檔。Mac 版從 iCloud 認出 Pro，所以發行版用 `Targets/YueduMac/YueduMac-DeveloperID.entitlements` 簽章，描述檔由 `scripts/mac_dmg/profile.py` 向 Apple 取得。沒有密鑰時的 ad-hoc 版沒有 iCloud，會把每個人都當成沒有 Pro。
 - Release 版的 bundle id 和 iOS App 相同。Mac 上已經裝了 App Store 的 iOS 版時，兩者會不會搶同一個容器，Apple 沒有文件說明，也還沒實測。
 - DMG 版不會自動更新，使用者要自己回發行頁下載新版。
+
+## 已測和沒測的
+
+2026-12-25 在雲端 Mac（macOS 27，Apple 晶片）用 ad-hoc 簽章試跑（3.0.4 build 22）：DMG 掛載後顯示 App 和「應用程式」，複製進去能打開，匯入 EPUB、雙擊開書、翻頁、結束都正常。App 是 Intel 和 Apple 晶片通用。
+
+還沒測：Developer ID 簽章、公證、描述檔（等密鑰）；macOS 14–26；Intel Mac；從瀏覽器下載後第一次打開的提示。
