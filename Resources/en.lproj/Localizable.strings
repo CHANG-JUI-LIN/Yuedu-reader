@@ -1649,6 +1649,10 @@
 "Mac.ImportBooks" = "Import Books…";
 "Mac.ControlsMenu" = "Controls";
 "Mac.NewGroup" = "New Group…";
+"Mac.Find" = "Find…";
+"Mac.FindNext" = "Find Next";
+"Mac.FindPrevious" = "Find Previous";
+"Mac.NoBookmarksHint" = "Press ⌘D on a page you want to remember, or click the bookmark button in the top-right corner.";
 "實際大小" = "Actual Size";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";

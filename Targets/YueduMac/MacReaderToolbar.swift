@@ -31,13 +31,21 @@ final class MacReaderToolbar {
         }
     }
 
+    /// A note is open beside its text. It hangs from the page, so the bar stays as it is.
+    var noteIsOpen = false {
+        didSet {
+            if oldValue, !noteIsOpen { panelClosedAt = NSApp.currentEvent?.timestamp }
+        }
+    }
+
     /// The time of the event that closed the last popover. AppKit closes one for a press outside it,
     /// then hands the pages that same press.
     private var panelClosedAt: TimeInterval?
 
-    /// Whether `press` is the one that closes, or just closed, one of the toolbar's popovers.
+    /// Whether `press` is the one that closes, or just closed, one of the toolbar's popovers or a
+    /// note.
     func closesPanel(_ press: NSEvent) -> Bool {
-        panelIsOpen || panelClosedAt == press.timestamp
+        panelIsOpen || noteIsOpen || panelClosedAt == press.timestamp
     }
 
     /// The window the pages are in. Its notifications stop with this object, which the reader owns.

@@ -36,21 +36,41 @@ final class MacReaderSession {
     private(set) var readsRightToLeft = false
     private(set) var position = CoreTextReadingPosition.chapterStart(0)
     private(set) var failure: String?
-    /// The contents popover is open: the toolbar's button and the 顯示方式 menu both open it.
-    var showsContents = false {
-        didSet { toolbar.panelIsOpen = showsContents || showsAppearance }
+    /// The toolbar's popover that is open: its button and the menu bar both open it.
+    var openPanel: MacReaderPanel? {
+        didSet { toolbar.panelIsOpen = openPanel != nil }
     }
-    /// The appearance popover is open.
-    var showsAppearance = false {
-        didSet { toolbar.panelIsOpen = showsContents || showsAppearance }
+    /// The note being written, in a popover beside its text. Written to the book as it closes.
+    var openNote: MacReaderNote? {
+        didSet {
+            toolbar.noteIsOpen = openNote != nil
+            if let oldValue, oldValue !== openNote { write(oldValue) }
+        }
     }
+    /// The highlight whose note the reader asked to delete, until they say what goes with it.
+    var annotationToDelete: Bookmark?
+    /// The text the reader selected on the pages shown.
+    var selection: MacReaderTextRange?
+    /// The search result the pages show, washed in the search colour.
+    var searchHit: MacReaderTextRange?
+    /// Places the reader left for a chapter, a mark or a search result, the last one last.
+    var returnPlaces: [CoreTextReadingPosition] = []
+    /// Page turns until 返回 leaves the page: the reader stays. ⌘[ still goes back.
+    var turnsShowingReturn = 0
+    /// The book's bookmarks, highlights and notes; nil for a file outside the library.
+    let marks: MacReaderMarks?
+    /// 書內搜尋: the last search and its results, kept while the book is open.
+    let search = ReaderBookSearchSession()
     /// The size the window last settled at.
     private(set) var viewport: CGSize = .zero
 
     /// The window's toolbar, which hides while the reader reads.
     @ObservationIgnored let toolbar = MacReaderToolbar()
-    @ObservationIgnored private var engine: BrowserLayoutPageEngine?
-    @ObservationIgnored private var publication: PublicationSession?
+    @ObservationIgnored private(set) var engine: BrowserLayoutPageEngine?
+    /// The chapters' text for the search, read from the book and not from its layout.
+    @ObservationIgnored private(set) var chapterTexts: EPUBChapterTextSource?
+    /// The jump to a search result, which waits for its chapter.
+    @ObservationIgnored var searchJump: Task<Void, Never>?
     @ObservationIgnored private var opening: Task<Void, Never>?
     /// The page shown, or the first of the two.
     @ObservationIgnored private var pageIndex = 0
@@ -73,11 +93,11 @@ final class MacReaderSession {
     /// wait (none, at a place just chosen or a book just opened), until all of them are laid out.
     /// When more came, that turn is spent on them.
     @ObservationIgnored private var pagesSeenByWaitingTurn: Int?
-    @ObservationIgnored private let bookID: String
+    @ObservationIgnored let bookID: String
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private let record: MacReadingRecord?
     /// The window closed the book: nothing still running for it shows or saves a place.
-    @ObservationIgnored private var isClosed = false
+    @ObservationIgnored private(set) var isClosed = false
     /// The engine from the moment the book starts opening, so a close while it opens stops it too
     /// (`engine` is set once the reader's own place can show).
     @ObservationIgnored private var laidOutBy: BrowserLayoutPageEngine?
@@ -98,6 +118,7 @@ final class MacReaderSession {
         self.bookID = bookID
         self.style = style
         self.record = record
+        marks = record.map { MacReaderMarks(library: $0.library, bookID: $0.bookID) }
         position = start
         Self.openSessions.add(self)
     }
@@ -123,7 +144,11 @@ final class MacReaderSession {
     /// write it on its own.
     func close(writesShelf: Bool = true) {
         guard !isClosed else { return }
+        // A note still open is written before the book lets go of its record.
+        openNote = nil
         isClosed = true
+        search.stop()
+        searchJump?.cancel()
         pendingTurns = 0
         landsOnChapterEnd = nil
         opening?.cancel()
@@ -225,7 +250,7 @@ final class MacReaderSession {
             laidOutBy = engine
             engine.writingModes = modes
             engine.onChapterReady = { [weak self] spine in self?.chapterBecameReady(spine) }
-            publication = session
+            chapterTexts = EPUBChapterTextSource(session: session)
             title = session.bookTitle
             readsRightToLeft = modes.direction.isRTL
             chapterTitles = (0..<resource.chapterCount).map { resource.chapterTitle(at: $0) }
@@ -283,7 +308,7 @@ final class MacReaderSession {
         guard let path = UserDefaults.standard.string(forKey: "mac-snapshot-page"),
               case .page(_, let start) = shown.pages[0].content else { return }
         let view = MacReaderSurfaceView(frame: CGRect(origin: .zero, size: shown.arrangement.viewport))
-        view.show(shown)
+        view.show(shown, marks: pageMarks)
         view.writeSnapshot(to: URL(fileURLWithPath: "\(path)-\(start.spineIndex)-\(start.charOffset).png"))
     }
     #endif
@@ -293,18 +318,20 @@ final class MacReaderSession {
     func turn(by delta: Int) {
         guard engine != nil else { return }
         toolbar.pageTurned()
+        if turnsShowingReturn > 0 { turnsShowingReturn -= 1 }
         pendingTurns += delta
         makePendingTurns()
     }
 
-    /// Opens chapter `spineIndex` at its first page.
-    func openChapter(_ spineIndex: Int) async {
-        guard let engine, chapterTitles.indices.contains(spineIndex) else { return }
+    /// Opens the page that holds `place`: a chapter's start, a mark, a search result, or a place
+    /// the reader came from.
+    func open(_ place: CoreTextReadingPosition) async {
+        guard let engine, chapterTitles.indices.contains(place.spineIndex) else { return }
         landsOnChapterEnd = nil
         pendingTurns = 0
         pagesSeenByWaitingTurn = nil
-        show(.chapterStart(spineIndex), arrival: .chosen)
-        await engine.preloadChapter(at: spineIndex)
+        show(place, arrival: .chosen)
+        await engine.preloadChapter(at: place.spineIndex)
         if !isClosed, placeIsPending { show(position) }
     }
 
@@ -472,17 +499,27 @@ final class MacReaderSession {
             revision: spreadsShown, arrangement: laidOutFor.arrangement, readsRightToLeft: readsRightToLeft,
             pages: contents.enumerated().map { offset, content in
                 guard case .page(_, let start) = content else {
-                    return MacReaderSpread.Page(content: content, text: "", footer: nil)
+                    return MacReaderSpread.Page(content: content, text: "", footer: nil, range: nil)
                 }
                 return MacReaderSpread.Page(content: content, text: engine.spokenText(forPage: first + offset),
-                                            footer: footer(forPageAt: start, in: engine, colors: colors))
+                                            footer: footer(forPageAt: start, in: engine, colors: colors),
+                                            range: .page(startingAt: start, in: engine))
             },
-            colors: colors
+            colors: colors, chapter: chapterText(of: contents, in: engine)
         )
         spread = shown
+        // What was selected on the pages before is not on these.
+        if let selection, !shown.shows(selection) { self.selection = nil }
         #if DEBUG
         snapshotForCheck(shown)
         #endif
+    }
+
+    /// The text the pages' offsets count in; nil while none of it is laid out.
+    private func chapterText(of contents: [BrowserPageContent], in engine: BrowserLayoutPageEngine) -> MacReaderChapterText? {
+        guard case .page(_, let start) = contents.first, let text = engine.chapterText(forSpine: start.spineIndex) else { return nil }
+        return MacReaderChapterText(spineIndex: start.spineIndex, text: text as NSString,
+                                    paragraphs: engine.chapterParagraphRanges(forSpine: start.spineIndex))
     }
 
     /// What is under the page that starts at `start`: its number in the chapter and the place in

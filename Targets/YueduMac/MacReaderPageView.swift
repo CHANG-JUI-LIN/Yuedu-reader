@@ -15,9 +15,14 @@ enum MacPageTurn {
 /// It is the window's first responder, so the arrow keys, Page Up and Down and the space bar turn
 /// the page whatever was clicked last in the toolbar; the page views draw and are read by
 /// VoiceOver, and take no clicks.
-final class MacReaderSurfaceView: NSView {
+///
+/// A click turns the page, over text as well, so a double-click turns two and selects no word: text
+/// is selected by dragging over it, and a right-click takes the word under the pointer.
+final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
     private(set) var spread: MacReaderSpread?
+    private var marks = MacReaderPageMarks()
     private let pages = [MacReaderPageView(), MacReaderPageView()]
+    private let markViews = [MacReaderMarksView(), MacReaderMarksView()]
     private let footers = [MacReaderFooterView(), MacReaderFooterView()]
     /// The colour around and under the pages before the first of them shows.
     var emptyBackground: NSColor = .textBackgroundColor {
@@ -30,6 +35,8 @@ final class MacReaderSurfaceView: NSView {
         didSet { for page in pages { page.onTurn = onTurn } }
     }
     var onEnlargeText: (() -> Void)?
+    /// The open book, whose text is selected and marked here.
+    weak var reader: MacReaderSession?
     /// The bar over the pages' top margin, shown and hidden by where the pointer is.
     weak var toolbar: MacReaderToolbar?
 
@@ -38,7 +45,7 @@ final class MacReaderSurfaceView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        for view in pages + footers {
+        for view in pages + markViews + footers {
             view.isHidden = true
             addSubview(view)
         }
@@ -51,9 +58,20 @@ final class MacReaderSurfaceView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ newSpread: MacReaderSpread?) {
-        guard newSpread?.revision != spread?.revision else { return }
+    func show(_ newSpread: MacReaderSpread?, marks newMarks: MacReaderPageMarks) {
+        let isNewSpread = newSpread?.revision != spread?.revision
+        guard isNewSpread || newMarks != marks else { return }
         spread = newSpread
+        marks = newMarks
+        for index in markViews.indices {
+            guard let newSpread, newSpread.pages.indices.contains(index) else {
+                markViews[index].isHidden = true
+                continue
+            }
+            markViews[index].isHidden = false
+            markViews[index].show(newMarks, onPage: index, of: newSpread)
+        }
+        guard isNewSpread else { return }
         for index in pages.indices {
             let page = newSpread.flatMap { $0.pages.indices.contains(index) ? $0.pages[index] : nil }
             pages[index].isHidden = page == nil
@@ -70,15 +88,19 @@ final class MacReaderSurfaceView: NSView {
         #endif
     }
 
-    /// Where the pages sit in the window as it is now, which during a live resize is not the size
-    /// they were laid out for.
+    /// How far right of the area they were laid out for the pages sit: not 0 during a live resize,
+    /// when the window is not that area's size.
+    private var pagesOffset: CGFloat {
+        spread.map { ((bounds.width - $0.arrangement.viewport.width) / 2).rounded(.down) } ?? 0
+    }
+
     private func placePages() {
         guard let spread else { return }
-        let offset = ((bounds.width - spread.arrangement.viewport.width) / 2).rounded(.down)
         for index in pages.indices {
             let frame = spread.arrangement.frame(ofPage: index, readsRightToLeft: spread.readsRightToLeft)
-                .offsetBy(dx: offset, dy: 0)
+                .offsetBy(dx: pagesOffset, dy: 0)
             pages[index].frame = frame
+            markViews[index].frame = frame
             footers[index].frame = MacPageArrangement.footerFrame(inPage: frame)
         }
     }
@@ -118,11 +140,27 @@ final class MacReaderSurfaceView: NSView {
             event.charactersIgnoringModifiers == " "
                 ? (event.modifierFlags.contains(.shift) ? .backward : .forward) : nil
         }
-        guard let turn else {
+        if let turn {
+            onTurn?(turn)
+        } else if event.charactersIgnoringModifiers != Self.escape || !putAway() {
             super.keyDown(with: event)
-            return
         }
-        onTurn?(turn)
+    }
+
+    private static let escape = "\u{1B}"
+
+    /// Esc puts away the selection, or else the search result on the page.
+    /// - Returns: false with neither.
+    private func putAway() -> Bool {
+        guard let reader else { return false }
+        if reader.selection != nil {
+            reader.selection = nil
+        } else if reader.search.isNavigating {
+            reader.endSearchStepping()
+        } else {
+            return false
+        }
+        return true
     }
 
     /// ⌘= enlarges the text as the menu's ⌘+ does: on most keyboards + is Shift and =, and the menu
@@ -136,33 +174,199 @@ final class MacReaderSurfaceView: NSView {
         return true
     }
 
-    /// The pages take no clicks of their own: the window's left and right halves turn.
+    /// The pages take no clicks of their own: they reach this view, which tells text from margin.
     override func hitTest(_ point: NSPoint) -> NSView? {
         super.hitTest(point) == nil ? nil : self
     }
 
-    /// Whether the click under way began on the pages, below the bar.
-    private var pressBeganOnPages = false
+    // MARK: - Clicking and selecting
 
-    /// The strip the bar lies in turns no page: a press there moves the window or aims for the bar.
-    /// Nor does the press that closes a popover.
+    /// A press on the pages that is still down.
+    private struct Press {
+        let start: CGPoint
+        /// Where in the chapter a selection dragged from here is anchored; nil with no text shown.
+        let anchor: Int?
+        /// Released where it began it turns the page, or opens the mark under it.
+        var isClick: Bool
+    }
+
+    private var press: Press?
+
+    /// How far the pointer goes with the button down before it selects: a click that slips a
+    /// little still turns the page.
+    private static let dragThreshold: CGFloat = 4
+
+    /// Where `event` is in the area the pages were laid out for.
+    private func pagePoint(_ event: NSEvent) -> CGPoint {
+        let point = convert(event.locationInWindow, from: nil)
+        return CGPoint(x: point.x - pagesOffset, y: point.y)
+    }
+
+    /// The strip the bar lies in is not the pages': a press there moves the window or aims for the
+    /// bar. Nor is the press that closes a popover.
+    private func isOnPages(_ event: NSEvent) -> Bool {
+        toolbar.map { !$0.isInTopBand(event.locationInWindow) && !$0.closesPanel(event) } ?? true
+    }
+
+    /// A press puts away what was selected, and that click does no more. With Shift it moves the
+    /// selection's nearer end to the pointer; with Control it is a right-click.
     override func mouseDown(with event: NSEvent) {
-        pressBeganOnPages = toolbar.map { !$0.isInTopBand(event.locationInWindow) && !$0.closesPanel(event) } ?? true
+        press = nil
+        guard isOnPages(event) else { return }
+        if event.modifierFlags.contains(.control) {
+            menu(for: event).map { NSMenu.popUpContextMenu($0, with: event, for: self) }
+            return
+        }
+        let point = pagePoint(event)
+        let caret = spread?.caret(nearest: point)
+        if event.modifierFlags.contains(.shift), let selected = reader?.selection?.range, let caret {
+            let anchor = caret < selected.location + selected.length / 2 ? NSMaxRange(selected) : selected.location
+            press = Press(start: point, anchor: anchor, isClick: false)
+            select(from: anchor, to: caret)
+            return
+        }
+        press = Press(start: point, anchor: caret, isClick: reader?.selection == nil)
+        reader?.selection = nil
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let press, let anchor = press.anchor else { return }
+        let point = pagePoint(event)
+        guard !press.isClick || hypot(point.x - press.start.x, point.y - press.start.y) >= Self.dragThreshold,
+              let caret = spread?.caret(nearest: point) else { return }
+        // Moved, and still between the same two characters: not a selection yet.
+        guard !press.isClick || caret != anchor else { return }
+        self.press?.isClick = false
+        select(from: anchor, to: caret)
     }
 
     /// A press that moved the window reaches the pages as its release alone.
     override func mouseUp(with event: NSEvent) {
-        defer { pressBeganOnPages = false }
-        let point = convert(event.locationInWindow, from: nil)
-        guard pressBeganOnPages, bounds.contains(point) else { return }
-        onTurn?(point.x < bounds.midX ? .left : .right)
+        defer { press = nil }
+        guard let press, press.isClick, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        let point = pagePoint(event)
+        if let note = note(at: point) {
+            reader?.showNote(on: note)
+        } else if let highlight = highlight(at: point) {
+            reader?.selection = highlight.textRange
+            NSMenu.popUpContextMenu(selectionMenu(), with: event, for: self)
+        } else {
+            onTurn?(convert(event.locationInWindow, from: nil).x < bounds.midX ? .left : .right)
+        }
+    }
+
+    private func select(from anchor: Int, to caret: Int) {
+        guard let chapter = spread?.chapter else { return }
+        let range = NSRange(location: min(anchor, caret), length: abs(anchor - caret))
+        reader?.selection = range.length > 0 ? MacReaderTextRange(spineIndex: chapter.spineIndex, range: range) : nil
+    }
+
+    /// The highlight whose note badge is at `point`.
+    private func note(at point: CGPoint) -> Bookmark? {
+        let point = CGPoint(x: point.x + pagesOffset, y: point.y)
+        let id = markViews.lazy.filter { !$0.isHidden }.compactMap { $0.note(at: $0.convert(point, from: self)) }.first
+        return id.flatMap { id in reader?.marks?.highlights.first { $0.id == id } }
+    }
+
+    /// The highlight or underline drawn over the text at `point`.
+    private func highlight(at point: CGPoint) -> Bookmark? {
+        guard let spread, let chapter = spread.chapter, let character = spread.character(at: point) else { return nil }
+        return reader?.marks?.annotation(covering: MacReaderTextRange(spineIndex: chapter.spineIndex, range: character))
+    }
+
+    // MARK: - The menu on the text
+
+    /// The right-click menu acts on what is selected. Off the selection it takes the highlight
+    /// under the pointer, or the word.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard isOnPages(event), let reader, let spread, let chapter = spread.chapter else { return nil }
+        let point = pagePoint(event)
+        if let selection = reader.selection, spread.rects(of: selection.range).contains(where: { $0.contains(point) }) {
+            return selectionMenu()
+        }
+        guard let character = spread.character(at: point) else { return nil }
+        reader.selection = highlight(at: point)?.textRange
+            ?? MacReaderTextRange(spineIndex: chapter.spineIndex, range: chapter.word(at: character.location))
+        return selectionMenu()
+    }
+
+    private static let highlightColors: [(color: AnnotationColor, title: String)] = [
+        (.yellow, "黃色"), (.green, "綠色"), (.blue, "藍色"), (.pink, "粉色"), (.orange, "橙色"),
+    ]
+
+    /// What the reader can do with the selection, under the iOS selection menu's names.
+    private func selectionMenu() -> NSMenu {
+        let menu = NSMenu()
+        guard let reader else { return menu }
+        let annotation = reader.selectedAnnotation
+        if reader.marks != nil {
+            let highlights = NSMenu()
+            for (color, title) in Self.highlightColors {
+                let item = MacActionMenuItem(localized(title)) { reader.annotateSelection(style: .highlight, color: color) }
+                item.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(paletteColors: [color.uiColor]))
+                item.state = annotation?.annotationStyle == .highlight && annotation?.annotationColor == color ? .on : .off
+                highlights.addItem(item)
+            }
+            highlights.addItem(.separator())
+            let underline = MacActionMenuItem(localized("下劃線")) { reader.annotateSelection(style: .underline, color: .yellow) }
+            underline.state = annotation?.annotationStyle == .underline ? .on : .off
+            highlights.addItem(underline)
+            let submenu = NSMenuItem(title: localized("重點"), action: nil, keyEquivalent: "")
+            submenu.submenu = highlights
+            menu.addItem(submenu)
+            menu.addItem(MacActionMenuItem(localized("筆記")) { reader.writeNoteOnSelection() })
+            menu.addItem(.separator())
+        }
+        menu.addItem(MacActionMenuItem(localized("複製")) { reader.copySelection() })
+        if reader.dictionaryTerm != nil {
+            menu.addItem(MacActionMenuItem(localized("查字典")) { [weak self] in self?.lookUpSelection() })
+        }
+        menu.addItem(MacActionMenuItem(localized("搜尋書籍")) {
+            guard let text = reader.selectedText else { return }
+            reader.runSearch(text)
+            reader.openPanel = .search
+        })
+        if let annotation {
+            menu.addItem(.separator())
+            menu.addItem(MacActionMenuItem(localized("刪除標註")) {
+                reader.selection = nil
+                reader.delete(annotation)
+            })
+        }
+        return menu
+    }
+
+    /// The system dictionary on the selection, beside it.
+    private func lookUpSelection() {
+        guard let reader, let term = reader.dictionaryTerm, let selection = reader.selection,
+              let line = spread?.rects(of: selection.range).first else { return }
+        showDefinition(for: NSAttributedString(string: term), at: CGPoint(x: line.minX + pagesOffset, y: line.maxY))
+    }
+
+    /// 編輯 › 拷貝.
+    @objc func copy(_ sender: Any?) { reader?.copySelection() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(copy(_:)) || reader?.selection != nil
     }
 
     // MARK: - The pointer and the toolbar
 
-    override func mouseEntered(with event: NSEvent) { toolbar?.pointerMoved(to: event.locationInWindow) }
-    override func mouseMoved(with event: NSEvent) { toolbar?.pointerMoved(to: event.locationInWindow) }
-    override func mouseExited(with event: NSEvent) { toolbar?.pointerLeft() }
+    override func mouseEntered(with event: NSEvent) { pointerMoved(event) }
+    override func mouseMoved(with event: NSEvent) { pointerMoved(event) }
+    override func mouseExited(with event: NSEvent) {
+        toolbar?.pointerLeft()
+        NSCursor.arrow.set()
+    }
+
+    /// Over text the pointer is the text cursor, lying down in vertical text.
+    private func pointerMoved(_ event: NSEvent) {
+        toolbar?.pointerMoved(to: event.locationInWindow)
+        let isOverText = toolbar?.isInTopBand(event.locationInWindow) != true && spread?.character(at: pagePoint(event)) != nil
+        let textCursor: NSCursor = markViews[0].isVertical ? .iBeamCursorForVerticalLayout : .iBeam
+        (isOverText ? textCursor : .arrow).set()
+    }
 
     // MARK: - VoiceOver
 
@@ -305,9 +509,29 @@ final class MacReaderFooterView: NSView {
     }
 }
 
+/// A menu item that runs what it was made with.
+private final class MacActionMenuItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(runItem(_:)), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    @objc private func runItem(_ sender: Any?) { run() }
+}
+
 /// The pages in SwiftUI.
 struct MacReaderSurface: NSViewRepresentable {
+    let reader: MacReaderSession
     let spread: MacReaderSpread?
+    let marks: MacReaderPageMarks
     let emptyBackground: NSColor
     var toolbar: MacReaderToolbar?
     var onSizeSettled: (CGSize) -> Void = { _ in }
@@ -323,9 +547,10 @@ struct MacReaderSurface: NSViewRepresentable {
     func updateNSView(_ view: MacReaderSurfaceView, context: Context) {
         if view.emptyBackground != emptyBackground { view.emptyBackground = emptyBackground }
         view.toolbar = toolbar
+        view.reader = reader
         view.onSizeSettled = onSizeSettled
         view.onTurn = onTurn
         view.onEnlargeText = onEnlargeText
-        view.show(spread)
+        view.show(spread, marks: marks)
     }
 }

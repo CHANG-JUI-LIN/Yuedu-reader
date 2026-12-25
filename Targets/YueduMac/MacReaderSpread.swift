@@ -60,6 +60,8 @@ struct MacReaderSpread {
         /// The page number and the place in the book; nil while the page or its chapter is still
         /// being laid out.
         let footer: ReaderBarRenderModel?
+        /// The text the page holds, for the bookmarks and notes on it; nil without the book's text.
+        let range: ReaderPageBookmarkRange?
     }
 
     /// Rises with every spread shown, for the view to tell a new one.
@@ -69,6 +71,9 @@ struct MacReaderSpread {
     /// In reading order. One in a spread its chapter ends on: the other half stays blank.
     let pages: [Page]
     let colors: Colors
+    /// The chapter the pages are from, for selecting its text and finding marks on them. Nil while
+    /// the pages hold none of it.
+    let chapter: MacReaderChapterText?
 
     /// The colours of what is not the book's own text: the area around the pages, the page numbers
     /// and the toolbar over them.
