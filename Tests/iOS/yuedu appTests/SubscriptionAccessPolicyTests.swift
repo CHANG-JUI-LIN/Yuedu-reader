@@ -38,6 +38,22 @@ struct SubscriptionAccessPolicyTests {
         #expect(SubscriptionICloudMirrorPolicy.action(ownedCount: 1, revokedCount: 1) == .store)
     }
 
+    @Test("the Mac goes by the mirror it last read until iCloud says otherwise")
+    func keptMirrorFollowsTheICloudAccount() {
+        let lifetime = CachedSubscriptionEntitlement(isProActive: true, expiresAt: nil)
+        let revoked = CachedSubscriptionEntitlement(isProActive: false, expiresAt: nil)
+
+        // Offline is not "not subscribed".
+        #expect(SubscriptionICloudMirrorPolicy.entitlement(kept: lifetime, after: .unreadable) == lifetime)
+        #expect(SubscriptionICloudMirrorPolicy.entitlement(kept: nil, after: .unreadable) == nil)
+        // The mirror's own answer replaces it, a revocation too.
+        #expect(SubscriptionICloudMirrorPolicy.entitlement(kept: nil, after: .entitlement(lifetime)) == lifetime)
+        #expect(SubscriptionICloudMirrorPolicy.entitlement(kept: lifetime, after: .entitlement(revoked)) == revoked)
+        // Another iCloud account, or none, does not keep the last one's Pro.
+        #expect(SubscriptionICloudMirrorPolicy.entitlement(kept: lifetime, after: .absent) == nil)
+        #expect(SubscriptionICloudMirrorPolicy.entitlement(kept: lifetime, after: .signedOut) == nil)
+    }
+
     @Test("guest purchases require a choice while signed-in purchases continue")
     func purchasePromptPolicy() {
         #expect(SubscriptionAccessPolicy.purchaseAction(isAuthenticated: false) == .promptGuest)

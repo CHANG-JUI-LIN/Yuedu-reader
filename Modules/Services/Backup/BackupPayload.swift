@@ -299,11 +299,23 @@ enum BackupPayload {
     /// A backup made before 2026-12-25 left out the versions kept beside a book, and the merge
     /// reads a version not in it as deleted: from one that holds none, those of the books it
     /// does hold stay.
+    ///
+    /// The book on the shelf here is one of those too where a 換源 since the backup moved the
+    /// shelf to it: the backup puts back the copy switched from, and the one read since stays
+    /// beside it with the other versions, as 換源 back would leave them.
     static func keepingVersions(of held: [ReadingBook], in backup: [ReadingBook]) -> [ReadingBook] {
         guard !backup.contains(where: { $0.versionOf != nil }) else { return backup }
         let restored = Set(backup.map(\.id))
-        return backup + held.filter { book in
-            !restored.contains(book.id) && book.versionOf.map(restored.contains) == true
+        // The backup's copy of each work, by the book the shelf shows for it here.
+        var shelfIDs = Dictionary(uniqueKeysWithValues: restored.map { ($0, $0) })
+        for book in held where restored.contains(book.id) {
+            if let shown = book.versionOf, shelfIDs[shown] == nil { shelfIDs[shown] = book.id }
+        }
+        return backup + held.compactMap { book in
+            guard !restored.contains(book.id), let shelfID = shelfIDs[book.versionOf ?? book.id] else { return nil }
+            var version = book
+            version.versionOf = shelfID
+            return version
         }
     }
 

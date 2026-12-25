@@ -48,7 +48,9 @@ jobs:
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
           bash scripts/sim.sh name
           only=()
-          for name in AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests BookmarkStablePositionTests \
+          for name in AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests AuthAndICloudConfigurationTests \
+            BookmarkStablePositionTests ReaderPremiumVisibilityPolicyTests SubscriptionAccessPolicyTests \
+            SubscriptionEntitlementFilterTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
             ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests; do
