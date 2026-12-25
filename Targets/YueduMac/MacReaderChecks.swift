@@ -29,7 +29,8 @@ import AppKit
 /// - `note:<text>`: types into the open note. `note-delete`: presses its trash button.
 ///   `find:<text>`: searches the book for it.
 ///   `hit:<n>`: goes to a result. `escape`: presses Esc.
-/// - `menu-escape`: puts the Esc key in the app's queue, where an open menu reads it.
+/// - `menu-escape`: puts the Esc key in the app's queue, where an open menu reads it. `menu-submenu`:
+///   puts ↓ and → there, which open the submenu of its first item.
 /// - `pro:YES|NO`: as if the reader had Pro, or not (`-mac-check-pro YES` from the start).
 /// - `answer:<title>`: presses a button of the alert over the window.
 /// - `log`: logs the pages shown, their footers, the toolbar and what is marked, selected and found.
@@ -214,6 +215,15 @@ enum MacReaderChecks {
                                             windowNumber: window.windowNumber, context: nil, characters: "\u{1B}",
                                             charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53) {
                 parts[0] == "escape" ? window.sendEvent(event) : NSApp.postEvent(event, atStart: false)
+            }
+        case "menu-submenu":
+            for (key, code) in [(NSEvent.SpecialKey.downArrow, 125), (.rightArrow, 124)] as [(NSEvent.SpecialKey, UInt16)] {
+                let character = String(key.unicodeScalar)
+                if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0,
+                                                windowNumber: window.windowNumber, context: nil, characters: character,
+                                                charactersIgnoringModifiers: character, isARepeat: false, keyCode: code) {
+                    NSApp.postEvent(event, atStart: false)
+                }
             }
         case "answer":
             let button = window.attachedSheet?.contentView.flatMap { find(NSButton.self, in: $0) { $0.title == value } }
