@@ -25,6 +25,7 @@ import AppKit
 /// - `edit:<title>`: picks an item of the menu bar by its title.
 /// - `note:<text>`: types into the open note. `find:<text>`: searches the book for it.
 ///   `hit:<n>`: goes to a result. `escape`: presses Esc.
+/// - `menu-escape`: puts the Esc key in the app's queue, where an open menu reads it.
 /// - `answer:<title>`: presses a button of the alert over the window.
 /// - `log`: logs the pages shown, their footers, the toolbar and what is marked, selected and found.
 /// - `snap:<path>`: draws the window, toolbar included, into a PNG, and an open popover into
@@ -170,8 +171,11 @@ enum MacReaderChecks {
             }
         case "click":
             guard let line = line(of: value, reader) else { return }
-            mouse(.leftMouseDown, at: CGPoint(x: line.midX, y: line.midY), surface)
-            mouse(.leftMouseUp, at: CGPoint(x: line.midX, y: line.midY), surface)
+            // Out of the timer, which has to run on while a menu the click opened is up.
+            DispatchQueue.main.async {
+                mouse(.leftMouseDown, at: CGPoint(x: line.midX, y: line.midY), surface)
+                mouse(.leftMouseUp, at: CGPoint(x: line.midX, y: line.midY), surface)
+            }
         case "menu":
             let names = value.split(separator: "|").map(String.init)
             guard names.count == 2, let line = line(of: names[0], reader),
@@ -185,11 +189,11 @@ enum MacReaderChecks {
         case "note": reader.openNote?.text = value
         case "find": reader.runSearch(value)
         case "hit": reader.openSearchHit(at: Int(value) ?? 0)
-        case "escape":
+        case "escape", "menu-escape":
             if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                             windowNumber: window.windowNumber, context: nil, characters: "\u{1B}",
                                             charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53) {
-                window.sendEvent(event)
+                parts[0] == "escape" ? window.sendEvent(event) : NSApp.postEvent(event, atStart: false)
             }
         case "answer":
             let button = window.attachedSheet?.contentView.flatMap { find(NSButton.self, in: $0) { $0.title == value } }

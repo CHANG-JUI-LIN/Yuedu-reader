@@ -198,66 +198,96 @@ extension FocusedValues {
 /// §4.5): 編輯 searches the book; 控制項目 turns to the next and the previous page in reading order
 /// (the shortcuts Preview gives them), goes back after a jump and bookmarks the page; 顯示方式 opens
 /// the book's contents, bookmarks and notes and sets the text's size.
+///
+/// Each menu's items are a view of their own: a view follows what the book has (a bookmark, search
+/// results, a place to go back to) as it changes, and `Commands` themselves do not.
 struct MacReaderCommands: Commands {
     let appearance: MacReaderAppearance
-    @FocusedValue(\.macReader) private var reader
+    @FocusedValue(\.macReader) private var focused
+
+    /// Nil when no window in front reads a book, or its book did not open.
+    private var reader: MacReaderSession? { focused.flatMap { $0.failure == nil ? $0 : nil } }
 
     var body: some Commands {
         CommandMenu(localized("Mac.ControlsMenu")) {
-            Button(localized("下一頁")) { reader?.turn(by: 1) }
-                .keyboardShortcut(.downArrow, modifiers: [.option, .command])
-                .disabled(noBook)
-            Button(localized("上一頁")) { reader?.turn(by: -1) }
-                .keyboardShortcut(.upArrow, modifiers: [.option, .command])
-                .disabled(noBook)
-            Divider()
-            Button(localized("返回")) { reader?.goBack() }
-                .keyboardShortcut("[")
-                .disabled(noBook || reader?.returnPlaces.isEmpty != false)
-            Divider()
-            Button(localized(reader?.isBookmarked == true ? "移除書籤" : "加入書籤")) { reader?.toggleBookmark() }
-                .keyboardShortcut("d")
-                .disabled(noBook || reader?.canBookmark != true)
+            MacReaderControlItems(reader: reader)
         }
         // A book is searched, not a text field: this takes the place of the text views' own items.
         CommandGroup(replacing: .textEditing) {
-            Button(localized("Mac.Find")) { reader?.toggle(.search) }
-                .keyboardShortcut("f")
-                .disabled(noBook)
-            Button(localized("Mac.FindNext")) { reader?.stepSearch(by: 1) }
-                .keyboardShortcut("g")
-                .disabled(noResults)
-            Button(localized("Mac.FindPrevious")) { reader?.stepSearch(by: -1) }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
-                .disabled(noResults)
+            MacReaderFindItems(reader: reader)
         }
         CommandGroup(before: .sidebar) {
-            Button(localized("目錄")) { reader?.toggle(.contents) }
-                .keyboardShortcut("t")
-                .disabled(noBook)
-            Button(localized("書籤")) { reader?.toggle(.bookmarks) }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(noBook || reader?.marks == nil)
-            Button(localized("筆記")) { reader?.toggle(.notes) }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(noBook || reader?.marks == nil)
-            Divider()
-            Button(localized("放大")) { appearance.stepFontSize(by: 1) }
-                .keyboardShortcut("+")
-                .disabled(noBook || !appearance.canEnlargeFont)
-            Button(localized("縮小")) { appearance.stepFontSize(by: -1) }
-                .keyboardShortcut("-")
-                .disabled(noBook || !appearance.canShrinkFont)
-            Button(localized("實際大小")) { appearance.resetFontSize() }
-                .keyboardShortcut("0")
-                .disabled(noBook)
-            Divider()
+            MacReaderViewItems(reader: reader, appearance: appearance)
         }
     }
+}
 
-    /// No window in front reads a book, or its book did not open.
-    private var noBook: Bool { reader == nil || reader?.failure != nil }
-    private var noResults: Bool { noBook || reader?.search.hits.isEmpty != false }
+/// 控制項目.
+private struct MacReaderControlItems: View {
+    let reader: MacReaderSession?
+
+    var body: some View {
+        Button(localized("下一頁")) { reader?.turn(by: 1) }
+            .keyboardShortcut(.downArrow, modifiers: [.option, .command])
+            .disabled(reader == nil)
+        Button(localized("上一頁")) { reader?.turn(by: -1) }
+            .keyboardShortcut(.upArrow, modifiers: [.option, .command])
+            .disabled(reader == nil)
+        Divider()
+        Button(localized("返回")) { reader?.goBack() }
+            .keyboardShortcut("[")
+            .disabled(reader?.returnPlaces.isEmpty != false)
+        Divider()
+        Button(localized(reader?.isBookmarked == true ? "移除書籤" : "加入書籤")) { reader?.toggleBookmark() }
+            .keyboardShortcut("d")
+            .disabled(reader?.canBookmark != true)
+    }
+}
+
+/// 編輯's 尋找 items.
+private struct MacReaderFindItems: View {
+    let reader: MacReaderSession?
+
+    var body: some View {
+        Button(localized("Mac.Find")) { reader?.toggle(.search) }
+            .keyboardShortcut("f")
+            .disabled(reader == nil)
+        Button(localized("Mac.FindNext")) { reader?.stepSearch(by: 1) }
+            .keyboardShortcut("g")
+            .disabled(reader?.search.hits.isEmpty != false)
+        Button(localized("Mac.FindPrevious")) { reader?.stepSearch(by: -1) }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+            .disabled(reader?.search.hits.isEmpty != false)
+    }
+}
+
+/// 顯示方式's reader items.
+private struct MacReaderViewItems: View {
+    let reader: MacReaderSession?
+    let appearance: MacReaderAppearance
+
+    var body: some View {
+        Button(localized("目錄")) { reader?.toggle(.contents) }
+            .keyboardShortcut("t")
+            .disabled(reader == nil)
+        Button(localized("書籤")) { reader?.toggle(.bookmarks) }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(reader?.marks == nil)
+        Button(localized("筆記")) { reader?.toggle(.notes) }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .disabled(reader?.marks == nil)
+        Divider()
+        Button(localized("放大")) { appearance.stepFontSize(by: 1) }
+            .keyboardShortcut("+")
+            .disabled(reader == nil || !appearance.canEnlargeFont)
+        Button(localized("縮小")) { appearance.stepFontSize(by: -1) }
+            .keyboardShortcut("-")
+            .disabled(reader == nil || !appearance.canShrinkFont)
+        Button(localized("實際大小")) { appearance.resetFontSize() }
+            .keyboardShortcut("0")
+            .disabled(reader == nil)
+        Divider()
+    }
 }
 
 #Preview {
