@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import UIKit
 
@@ -11,7 +12,7 @@ import UIKit
 /// WebDAV holds one whole-file backup, not mergeable records as iCloud does, so a restore
 /// replaces what is here and a backup replaces what is there. Neither runs over changes the
 /// other side has not seen: `hasUnsentChanges` is set as each session begins, since one can end
-/// without reaching the background, and cleared only by the backup made after it; what is
+/// without reaching the background, and cleared only by a backup begun after it; what is
 /// changed while a restore downloads is looked for as it is applied (`LocalEdits`); and a backup
 /// first checks that no other device has backed up since this one last synced. When both sides
 /// changed, auto sync stops (`isPausedByConflict`) and raises `WebDAVManager.pendingConflict`, which
@@ -33,6 +34,7 @@ final class WebDAVAutoSync {
     /// is still all there is.
     private var sessions = 0
     private var isInForeground = false
+    private var placeMoves: AnyCancellable?
 
     private static let unsentChangesKey = "webdav_auto_unsent_changes"
     private static let pausedKey = "webdav_auto_paused_conflict"
@@ -54,11 +56,25 @@ final class WebDAVAutoSync {
         set { defaults.set(newValue, forKey: Self.unsentChangesKey) }
     }
 
-    /// A backup begun in session `session` went through. In the foreground there may be a change
-    /// since, or one to come before the app is ended.
-    private func noteBackup(of session: Int) {
-        guard !isInForeground, session == sessions else { return }
+    /// The session a backup begins after, or nil for one begun in the foreground: a change made
+    /// while it uploads is not in it, even when it ends in the background.
+    private var endedSession: Int? { isInForeground ? nil : sessions }
+
+    /// A backup begun after `session` went through.
+    private func noteBackup(after session: Int?) {
+        guard let session, session == endedSession else { return }
         hasUnsentChanges = false
+    }
+
+    /// Listening goes on in the background after the backup made on the way there.
+    private func watchPlaces() {
+        guard placeMoves == nil, let store = manager.boundBookStore else { return }
+        placeMoves = store.placeMoved.sink { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isInForeground, self.isEnabled, !self.hasUnsentChanges else { return }
+                self.hasUnsentChanges = true
+            }
+        }
     }
 
     /// Both sides changed; auto sync waits for the person's choice. Kept across launches.
@@ -90,6 +106,7 @@ final class WebDAVAutoSync {
     func sceneEnteredBackground() {
         needsPull = true
         isInForeground = false
+        watchPlaces()
         guard isEnabled else { return }
         // Also here: auto sync may have been turned on during the session.
         hasUnsentChanges = true
@@ -140,9 +157,9 @@ final class WebDAVAutoSync {
         try await manager.resolveConflict(keepRemote: keepRemote)
         setPaused(false)
         guard !keepRemote, isEnabled else { return }
-        let session = sessions
+        let session = endedSession
         try await manager.backup()
-        noteBackup(of: session)
+        noteBackup(after: session)
     }
 
     // MARK: Passes
@@ -206,7 +223,7 @@ final class WebDAVAutoSync {
     }
 
     private func pushIfSafe() async {
-        let session = sessions
+        let session = endedSession
         do {
             // A failed look leaves the backup undone: uploading blind could replace a newer
             // backup another device made while this one could not reach the server.
@@ -216,7 +233,7 @@ final class WebDAVAutoSync {
             }
             try Task.checkCancellation()
             try await manager.backup()
-            noteBackup(of: session)
+            noteBackup(after: session)
         } catch {
             if Task.isCancelled { return }
             AppLogger.sync("webdav auto: backup failed: \(error.localizedDescription)", level: .error)

@@ -24,6 +24,9 @@ struct LocalEdits: Sendable {
     let settings: Items
     private(set) var modules: Items = [:]
     private(set) var photos: Items = [:]
+    /// Each book's saved position. A place never stands in the way of a restore: one read
+    /// meanwhile is kept, and the rest of the backup goes in around it.
+    private(set) var positions: [String: ReadingPositionSyncItem] = [:]
 
     /// The stores as they are in this turn of the main actor. `finishReading` adds what is read
     /// from files.
@@ -38,6 +41,7 @@ struct LocalEdits: Sendable {
 
     /// False, for a restore that must not run, when the sources' file cannot be read.
     mutating func finishReading(stores: Stores) async throws -> Bool {
+        positions = Self.savedPositions()
         guard await stores.sources.readIfNeeded() else { return false }
         sources = await stores.sources.unchangedSources(since: sourcesRevision)
         modules = try await Self.moduleItems(in: stores)
@@ -93,8 +97,14 @@ struct LocalEdits: Sendable {
         try Self.check(Self.items(of: now), since: Self.items(of: rules), against: Self.items(of: backup))
     }
 
-    func checkModules(against backup: WebDAVLibraryExtras.Modules, in stores: Stores) async throws {
-        try Self.check(await Self.moduleItems(in: stores), since: modules, against: Self.items(of: backup))
+    func checkModules(_ now: WebDAVLibraryExtras.Modules, against backup: WebDAVLibraryExtras.Modules) throws {
+        try Self.check(Self.items(of: now), since: modules, against: Self.items(of: backup))
+    }
+
+    /// Their switches and values alone, once the backup's modules are in.
+    func checkPreferences(_ now: [RuleModulePreferenceSyncItem], against backup: [RuleModulePreferenceSyncItem]) throws {
+        let start = modules.filter { $0.key.hasPrefix(Self.preferencePrefix) }
+        try Self.check(Self.items(of: now), since: start, against: Self.items(of: backup))
     }
 
     func checkHome(_ now: HomeConfigurations?, against backup: HomeConfigurations) throws {
@@ -117,6 +127,39 @@ struct LocalEdits: Sendable {
         try Self.check(now, since: settings, against: held)
     }
 
+    // MARK: Places
+
+    /// `backup` with this device's place in each book read since the start.
+    func keepingPlaces(of now: [ReadingBook], in backup: [ReadingBook]) -> [ReadingBook] {
+        let before = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let held = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return backup.map { book in
+            guard let mine = held[book.id], let start = before[book.id], !mine.isAtPlace(of: start) else { return book }
+            var kept = book
+            kept.currentPosition = mine.currentPosition
+            kept.lastOpenedDate = mine.lastOpenedDate
+            kept.mangaChapterIndex = mine.mangaChapterIndex
+            kept.mangaPage = mine.mangaPage
+            kept.audioChapterIndex = mine.audioChapterIndex
+            kept.audioTimeSeconds = mine.audioTimeSeconds
+            return kept
+        }
+    }
+
+    /// The backup's positions, without those of the books read since the start.
+    func withoutPlacesMoved(_ backup: [ReadingPositionSyncItem]) -> [ReadingPositionSyncItem] {
+        withoutPlacesMoved(backup, now: Self.savedPositions())
+    }
+
+    func withoutPlacesMoved(_ backup: [ReadingPositionSyncItem],
+                            now: [String: ReadingPositionSyncItem]) -> [ReadingPositionSyncItem] {
+        backup.filter { now[$0.bookId] == positions[$0.bookId] }
+    }
+
+    private static func savedPositions() -> [String: ReadingPositionSyncItem] {
+        Dictionary(JSONFileReadingPositionStore().syncItems().map { ($0.item.bookId, $0.item) }, uniquingKeysWith: { first, _ in first })
+    }
+
     // MARK: Items
 
     private static func hash(_ value: some Encodable) -> String { ICloudSyncManager.stableHash(value) }
@@ -134,7 +177,8 @@ struct LocalEdits: Sendable {
     }
 
     /// The shelf, without what reading and the app itself change: the place, when it was opened,
-    /// and what a chapter check or an open finds. A backup holds no other record.
+    /// and what a chapter check or an open finds. The versions kept beside it are not looked at:
+    /// changing to one changes the shelf.
     static func items(of books: [ReadingBook]) -> Items {
         items(books.filter(\.isInBookshelf), id: { $0.id.uuidString }, hash: { book in
             var set = book.hashedForSync()
@@ -158,8 +202,14 @@ struct LocalEdits: Sendable {
     /// changes without the reader.
     static func items(of backup: WebDAVLibraryExtras.Modules) -> Items {
         items(backup.modules, id: { "module/\($0.id)" }, hash: { $0.subscriptionURL.map(hash) ?? hash($0) })
-            .merging(items(backup.preferences, id: { "preference/\($0.id)" }, hash: { hash($0.settings) })) { first, _ in first }
+            .merging(items(of: backup.preferences)) { first, _ in first }
             .merging(items(backup.repositories, id: { "repository/\($0.url.absoluteString)" }, hash: { hash($0.url) })) { first, _ in first }
+    }
+
+    private static let preferencePrefix = "preference/"
+
+    private static func items(of preferences: [RuleModulePreferenceSyncItem]) -> Items {
+        items(preferences, id: { preferencePrefix + $0.id }, hash: { hash($0.settings) })
     }
 
     private static func moduleItems(in stores: Stores) async throws -> Items {
@@ -173,6 +223,8 @@ struct LocalEdits: Sendable {
         if home.defaultsUntouched != true { found["defaults"] = hash(home.sections) }
         if home.defaultsDeleted { found["defaultsDeleted"] = "" }
         if let selected = home.selected { found["selected"] = selected.rawValue }
+        let order = home.listings.map(\.id.rawValue)
+        if order.count > 1 { found["order"] = hash(order) }
         return found
     }
 
@@ -195,5 +247,12 @@ struct LocalEdits: Sendable {
         var found = items(settings.aggregation ?? [], id: { "aggregation/\($0.id)" }, hash: hash)
         if let order = settings.fillOrder { found[fillOrderID] = hash(order) }
         return found
+    }
+}
+
+private extension ReadingBook {
+    func isAtPlace(of other: ReadingBook) -> Bool {
+        (currentPosition, mangaChapterIndex, mangaPage, audioChapterIndex, audioTimeSeconds)
+            == (other.currentPosition, other.mangaChapterIndex, other.mangaPage, other.audioChapterIndex, other.audioTimeSeconds)
     }
 }

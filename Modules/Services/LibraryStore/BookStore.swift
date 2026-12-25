@@ -561,6 +561,9 @@ class BookStore: @MainActor ObservableObject {
     /// lifecycle save publishes the latest summary before the library reappears —
     /// by writing that same position again with notification, which must therefore
     /// publish even though the value did not change.
+    /// Sends when a book's place moves by reading or listening here, not by a sync or a restore.
+    let placeMoved = PassthroughSubject<Void, Never>()
+
     private func applyPositionUpdate(
         bookId: UUID,
         force: Bool,
@@ -581,6 +584,7 @@ class BookStore: @MainActor ObservableObject {
                 unpublishedPositionBookIDs.insert(bookId)
             }
         }
+        if moved { placeMoved.send() }
         persistPositionUpdateIfNeeded(bookId: bookId, updatedBook: records[idx], force: force)
     }
 

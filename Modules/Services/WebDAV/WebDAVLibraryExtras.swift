@@ -26,18 +26,26 @@ enum WebDAVLibraryExtras {
                 repositories: try repositories.syncList())
     }
 
+    /// - Parameter start: for an automatic restore (`BackupPayload.apply`).
     static func restoreModules(_ data: Data, library: RuleModuleLibrary,
-                               repositories: RuleModuleRepositoryStore = RuleModuleRepositoryStore()) async throws {
+                               repositories: RuleModuleRepositoryStore = RuleModuleRepositoryStore(),
+                               unlessEditedSince start: LocalEdits? = nil) async throws {
         let backup = try JSONDecoder().decode(Modules.self, from: data)
         let store = library.store
         // Nothing else writes the folder between the read and the apply here; a module added
         // in that instant refuses the restore, which is then reported.
-        guard try store.applySync(backup.modules, expecting: store.syncItems()),
-              try repositories.applySync(backup.repositories, expecting: repositories.syncList()) else {
+        let held = try await modules(library: library, repositories: repositories)
+        try start?.checkModules(held, against: backup)
+        guard try store.applySync(backup.modules, expecting: held.modules),
+              try repositories.applySync(backup.repositories, expecting: held.repositories) else {
+            if start != nil { throw LocalEdits.WouldBeLost() }
             throw CocoaError(.fileWriteUnknown)
         }
         await library.load()
-        await library.applyPreferencesFromSync(backup.preferences)
+        try await MainActor.run {
+            try start?.checkPreferences(library.preferenceSyncItems, against: backup.preferences)
+            library.applyPreferencesFromSync(backup.preferences)
+        }
     }
 
     // MARK: The home
@@ -116,9 +124,12 @@ enum WebDAVLibraryExtras {
         return try encoder.encode(backup)
     }
 
-    static func restoreSettings(_ data: Data, fillOrder: MetadataFillOrderStore, aggregation: AggregationSettingsStore) async throws {
+    /// - Parameter check: made in the same turn of the main actor as the change.
+    static func restoreSettings(_ data: Data, fillOrder: MetadataFillOrderStore, aggregation: AggregationSettingsStore,
+                                check: @MainActor @Sendable (Settings) throws -> Void = { _ in }) async throws {
         let backup = try JSONDecoder().decode(Settings.self, from: data)
-        await MainActor.run {
+        try await MainActor.run {
+            try check(backup)
             if let order = backup.fillOrder { fillOrder.applyFromSync(order) }
             if let settings = backup.aggregation { aggregation.applyFromSync(settings) }
         }

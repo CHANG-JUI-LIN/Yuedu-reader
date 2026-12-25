@@ -198,11 +198,16 @@ final class WebDAVManager: @MainActor ObservableObject {
         "/yuedu/" + name
     }
 
-    /// Only explicit shelf records and durable metadata leave this device. The
-    /// reading-only registry and automatic cache pointers are never backup data.
-    nonisolated static func bookshelfBackupData(from data: Data) throws -> Data {
-        let books = try JSONDecoder().decode([ReadingBook].self, from: data)
-        return try JSONEncoder().encode(books.filter(\.isInBookshelf).map { $0.strippedForSync() })
+    /// Only explicit shelf records, the versions kept beside them (`ReadingBook.versionOf`) and
+    /// durable metadata leave this device. The books only read and automatic cache pointers are
+    /// never backup data.
+    ///
+    /// - Parameter readingData: the records off the shelf, where the versions are.
+    nonisolated static func bookshelfBackupData(from data: Data, readingData: Data? = nil) throws -> Data {
+        let decoder = JSONDecoder()
+        let books = try decoder.decode([ReadingBook].self, from: data)
+            + (readingData.map { try decoder.decode([ReadingBook].self, from: $0) } ?? [])
+        return try JSONEncoder().encode(books.filter { $0.isInBookshelf || $0.versionOf != nil }.map { $0.strippedForSync() })
     }
 
     /// Download backup from WebDAV and overwrite local data (includes conflict detection).

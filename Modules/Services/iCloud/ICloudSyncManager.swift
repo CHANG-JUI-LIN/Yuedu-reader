@@ -1182,6 +1182,7 @@ final class ICloudSyncManager: ObservableObject {
             }
         }
         guard let scope = await onMain("sync.read.homePhotoScope", "", { home.photoScope }) else { return false }
+        let readAt = Date()
         let local = try stored(in: scope)
         var uploaded = false
         for photo in local {
@@ -1197,6 +1198,7 @@ final class ICloudSyncManager: ObservableObject {
             id: { $0.id },
             hash: { Self.stableHash($0) },
             fallbackUpdatedAt: { _ in Date.distantPast },
+            localReadAt: readAt,
             applyLocally: { merged in
                 guard let scope = await onMain("sync.read.homePhotoScope", "", { home.photoScope }) else { return false }
                 // Changed during the round trip, or naming something this home does not hold yet.
@@ -1285,7 +1287,8 @@ final class ICloudSyncManager: ObservableObject {
         localReadAt: Date = Date(),
         applyLocally: ([T]) async throws -> Bool
     ) async throws -> CloudSyncMergeResult<T> {
-        let restoredAt = SyncRestoreDates.date(for: shadowKey)
+        // One noted after `local` was read is the next merge's.
+        let restoredAt = SyncRestoreDates.date(for: shadowKey).flatMap { $0 < localReadAt ? $0 : nil }
         let remote = try await downloadRecords(recordName, as: T.self, id: id, fallbackUpdatedAt: fallbackUpdatedAt)
         // What the cloud holds is a newer build's, which this one would write back without
         // what it cannot name (`leavesAlone`): nothing is merged, uploaded or applied until

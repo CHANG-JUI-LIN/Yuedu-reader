@@ -141,6 +141,55 @@ struct WebDAVAutoSyncTests {
             #expect(sync.hasUnsentChanges)
         }
     }
+
+    @Test("a backup begun in the foreground does not clear the mark when it ends in the background")
+    func foregroundBackup() async throws {
+        @MainActor final class Held { var sync: WebDAVAutoSync?; var left = 0 }
+        let held = Held()
+        try await withServer({ method, path in
+            // Leaves the app at the first upload: the backup on the way out is refused.
+            if method == "PUT" {
+                await MainActor.run {
+                    if held.left == 0 { held.sync?.sceneEnteredBackground() }
+                    held.left += 1
+                }
+            }
+            return Self.answer([:], method, path)
+        }) { manager, defaults in
+            let sync = WebDAVAutoSync(manager: manager, defaults: defaults)
+            sync.sceneBecameActive()
+            await sync.waitForPass()
+            held.sync = sync
+            sync.autoSyncTurnedOn()
+            await sync.waitForPass()
+            #expect(held.left > 1)
+            #expect(sync.hasUnsentChanges)
+        }
+    }
+
+    @Test("listening that goes on after the background backup is unsent")
+    func listeningInTheBackground() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("WebDAVAutoSyncTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = BookStore(metadataFileURL: folder.appendingPathComponent("books.json"))
+        var book = ReadingBook(title: "有聲書", contentFilename: "a.m4b")
+        book.isInBookshelf = true
+        store.records = [book]
+        let bound = WebDAVManager.shared.boundBookStore
+        WebDAVManager.shared.bind(bookStore: store)
+        defer { if let bound { WebDAVManager.shared.bind(bookStore: bound) } }
+        try await withServer({ Self.answer([:], $0, $1) }) { manager, defaults in
+            let sync = WebDAVAutoSync(manager: manager, defaults: defaults)
+            sync.sceneBecameActive()
+            await sync.waitForPass()
+            sync.sceneEnteredBackground()
+            await sync.waitForPass()
+            #expect(!sync.hasUnsentChanges)
+            store.updateAudioPosition(bookId: book.id, chapter: 1, time: 30, totalChapters: 3)
+            #expect(sync.hasUnsentChanges)
+        }
+    }
 }
 
 @Suite("Local edits against a backup")
@@ -180,6 +229,54 @@ struct LocalEditsTests {
         var added = ReadingBook(title: "另一本", contentFilename: "b.txt")
         added.isInBookshelf = true
         #expect(LocalEdits.items(of: [book, added]).count == 2)
+    }
+
+    @Test("a book read since the restore began keeps its place, and the others take the backup's")
+    @MainActor func places() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LocalEditsTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = BookStore(metadataFileURL: folder.appendingPathComponent("books.json"))
+        var read = ReadingBook(title: "漫畫", contentFilename: "a.cbz")
+        read.isInBookshelf = true
+        var closed = ReadingBook(title: "另一本", contentFilename: "b.cbz")
+        closed.isInBookshelf = true
+        store.records = [read, closed]
+        let start = try LocalEdits(bookStore: store)
+        store.updateMangaPosition(bookId: read.id, chapter: 8, page: 2, totalChapters: 10)
+
+        var backup = [read, closed]
+        for index in backup.indices { backup[index].mangaChapterIndex = 3 }
+        backup[0].title = "改過的書名"
+        let kept = start.keepingPlaces(of: store.syncedBooks, in: backup)
+        #expect(kept.map(\.mangaChapterIndex) == [8, 3])
+        #expect(kept.map(\.mangaPage) == [2, 0])
+        #expect(kept[0].title == "改過的書名")
+
+        let place = ReadingPositionSyncItem(bookId: read.id.uuidString, position: CoreTextReadingPosition(spineIndex: 1, charOffset: 0))
+        #expect(start.withoutPlacesMoved([place], now: [place.bookId: place]).isEmpty)
+        #expect(start.withoutPlacesMoved([place], now: [:]) == [place])
+    }
+
+    @Test("versions kept beside a book survive a backup that holds none")
+    func versions() {
+        let book = ReadingBook(title: "書", contentFilename: "")
+        var version = ReadingBook(title: "書", contentFilename: "")
+        version.versionOf = book.id
+        var orphan = ReadingBook(title: "別的", contentFilename: "")
+        orphan.versionOf = UUID()
+        #expect(BackupPayload.keepingVersions(of: [book, version, orphan], in: [book]).map(\.id) == [book.id, version.id])
+        var other = ReadingBook(title: "新", contentFilename: "")
+        other.versionOf = book.id
+        #expect(BackupPayload.keepingVersions(of: [book, version], in: [book, other]).map(\.id) == [book.id, other.id])
+    }
+
+    @Test("the order of the 首頁配置 is the reader's")
+    func homeOrder() {
+        let first = HomeConfiguration(id: HomeConfigurationID(rawValue: "a"), name: "A")
+        let second = HomeConfiguration(id: HomeConfigurationID(rawValue: "b"), name: "B")
+        #expect(LocalEdits.items(of: HomeConfigurations(sections: [], configurations: [first, second]))
+            != LocalEdits.items(of: HomeConfigurations(sections: [], configurations: [second, first])))
     }
 
     @Test("預設 the app made is not the reader's change")
