@@ -192,22 +192,10 @@ struct ReaderBookSearchView: View {
     }
 
     private func failure(_ error: ReaderBookSearchError) -> some View {
-        let title: String, message: String
-        switch error {
-        case .invalidPattern:
-            title = localized("正規表示式有誤")
-            message = localized("檢查表示式的寫法後再試一次。")
-        case .timedOut:
-            title = localized("搜尋已停止")
-            message = localized("這個正規表示式運算太久，換個寫法再試一次。")
-        case .unsupported:
-            title = localized("無法搜尋")
-            message = localized("這本書沒有可以搜尋的文字。")
-        }
-        return ContentUnavailableView {
-            UnavailableLabel(title, systemImage: "exclamationmark.magnifyingglass")
+        ContentUnavailableView {
+            UnavailableLabel(error.title, systemImage: "exclamationmark.magnifyingglass")
         } description: {
-            Text(message).font(DSFont.unavailableDescription).foregroundStyle(DSColor.textSecondary)
+            Text(error.message).font(DSFont.unavailableDescription).foregroundStyle(DSColor.textSecondary)
         }
     }
 
@@ -259,13 +247,10 @@ struct ReaderBookSearchView: View {
     }
 
     private func attributedSnippet(_ snippet: ReaderBookSearchSnippet) -> AttributedString {
-        var text = AttributedString((snippet.continuesBefore ? "…" : "") + snippet.leading)
-        var match = AttributedString(snippet.match)
+        var match = AttributeContainer()
         match.font = DSFont.subheadline.weight(.semibold)
         match.foregroundColor = DSColor.accent
-        text.append(match)
-        text.append(AttributedString(snippet.trailing + (snippet.continuesAfter ? "…" : "")))
-        return text
+        return snippet.attributed(matchStyle: match)
     }
 
     private func submit(_ text: String) {

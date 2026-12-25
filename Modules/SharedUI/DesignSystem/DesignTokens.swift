@@ -301,7 +301,7 @@ enum DSUIColor {
     static let border = themed(\.appBorder, fallback: .systemGray4)
 
     /// `DSColor.readerSearchHit`.
-    static let readerSearchHit = UIColor.systemYellow.withAlphaComponent(0.4)
+    static let readerSearchHit = ReaderMarkColor.searchHit
 
     /// A 段評 bubble the site marks hot: the app's own bubbles, and a style's empty emphasis
     /// slot. One fixed colour, as it is baked into the bubble's picture on a day or a night page.

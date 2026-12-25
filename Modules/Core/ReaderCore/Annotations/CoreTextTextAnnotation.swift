@@ -1,7 +1,9 @@
 import Foundation
-
 #if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 extension AnnotationColor {
     var uiColor: PlatformColor {
@@ -14,7 +16,6 @@ extension AnnotationColor {
         }
     }
 }
-#endif
 
 // MARK: - Text Annotation
 
