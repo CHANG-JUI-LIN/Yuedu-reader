@@ -27,6 +27,10 @@
     {
       "file": "Package.swift",
       "change": "LNSystemMarqueeLabel by path (../LNSystemMarqueeLabel) instead of by URL; the exclude list drops Info.plist and LNPopupController.xcodeproj, which are not vendored."
+    },
+    {
+      "file": "LNPopupController/LNPopupController/Private/LNPopupController.mm",
+      "change": "+_statusBarHeightForView: returns the window's top safe area and no longer reads UIStatusBarManager.statusBarHidden when that is 0. The status bar, home indicator, screen edge and pointer lock child lookups call it while UIKit resolves the status bar; newer 27.x UIKit (27.4's, not 27.2's) carries out the pending status bar update inside that getter, which asks the same lookups again (Crashlytics 62ebd1d8, cad4d74b). Unchanged upstream as of 4.6.7. Guarded by PopupStatusBarLookupTests; drop when upstream stops reading it there."
     }
   ],
   "removeWhen": "Delete these four Packages/LN* folders and add https://github.com/LeoNatan/LNPopupUI as a remote package again, if its history is ever trimmed."
