@@ -7,6 +7,8 @@ name = os.path.basename(app)
 
 format = "ULFO"
 filesystem = "HFS+"
+# The mounted image's own icon: the app's, which Xcode draws from AppIcon.icon.
+icon = os.path.join(app, "Contents/Resources/AppIcon.icns")
 files = [app]
 symlinks = {"Applications": "/Applications"}
 hide_extensions = [name]
