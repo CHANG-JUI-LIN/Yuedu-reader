@@ -36,6 +36,8 @@ final class MacReaderSession {
     private(set) var readsRightToLeft = false
     private(set) var position = CoreTextReadingPosition.chapterStart(0)
     private(set) var failure: String?
+    /// The book's window is the app's main one: the menu bar is this book's.
+    var isInFront = false
     /// The toolbar's popover that is open: its button and the menu bar both open it.
     var openPanel: MacReaderPanel? {
         didSet { toolbar.panelIsOpen = openPanel != nil }

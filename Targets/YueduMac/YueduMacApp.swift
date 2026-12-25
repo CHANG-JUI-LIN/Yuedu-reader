@@ -23,13 +23,13 @@ struct YueduMacApp: App {
         }
         .commands {
             MacLibraryCommands(bookImport: appDelegate.bookImport)
-            MacReaderCommands(appearance: appDelegate.readerAppearance)
+            MacReaderCommands(appearance: appDelegate.readerAppearance, frontBook: appDelegate.frontBook)
         }
 
         // Keyed by the book: opening a book that has a window brings that window forward.
         // No 新增視窗: a book window always reads a book.
         WindowGroup(id: MacWindowID.book, for: MacBookWindowTarget.self) { $target in
-            MacBookWindow(target: target)
+            MacBookWindow(target: target, frontBook: appDelegate.frontBook)
                 .environmentObject(appDelegate.library)
                 .environment(appDelegate.readerAppearance)
         }
@@ -39,13 +39,14 @@ struct YueduMacApp: App {
     }
 }
 
-/// Owns the app's one library, so quitting can wait for it to be written, its 匯入書籍… and how
-/// every open book is drawn.
+/// Owns the app's one library, so quitting can wait for it to be written, its 匯入書籍…, how every
+/// open book is drawn, and which of them is in front.
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let library = BookStore()
     let bookImport = MacBookImport()
     let readerAppearance = MacReaderAppearance()
+    let frontBook = MacFrontBook()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         readerAppearance.followDevice()

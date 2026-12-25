@@ -149,7 +149,7 @@ final class MacReaderToolbar {
     }
 }
 
-private extension NSWindow {
+extension NSWindow {
     /// Calls `body` on the main actor each time this window posts `name`, until the returned
     /// observer goes.
     func observeNotification(_ name: Notification.Name, _ body: @escaping @MainActor () -> Void) -> Any {
