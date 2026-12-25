@@ -530,6 +530,38 @@ final class BookSourceUnreadLibraryTests {
         #expect(flow.importCoordinator.pending == nil)
     }
 
+    @Test("a pasted pack that waited for the library is listed though a sheet was opened meanwhile")
+    func pastedPackOutlivesAnOpenedSheet() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let store = BookSourceStore(directory: directory) { url in
+            gate.wait()
+            return BookSourceStore.readLibrary(at: url)
+        }
+        let flow = BookSourceAddFlow(store: store)
+        flow.importText(String(decoding: try JSONEncoder().encode([Self.source(2)]), as: UTF8.self))
+        flow.showsImport = true
+        gate.signal()
+        #expect(await store.readIfNeeded())
+        #expect(!flow.showsImport)
+        flow.presentQueuedImportReview()
+        #expect(flow.importCoordinator.pending?.plan.entries.map(\.source.bookSourceName) == ["2"])
+    }
+
+    @Test("an edit that could not be written is written on the way to the background")
+    func failedSaveIsRetriedOnTheWayOut() async throws {
+        try write([Self.source(1)])
+        let store = BookSourceStore(directory: directory)
+        #expect(await store.readIfNeeded())
+        #expect(chmod(directory.path, 0o555) == 0)
+        try store.add(Self.source(3))
+        store.waitForQueuedWrites()
+        #expect(chmod(directory.path, 0o755) == 0)
+        #expect(try savedSources().count == 1)
+        store.flushPendingWrites()
+        store.waitForQueuedWrites()
+        #expect(try savedSources().count == 2)
+    }
+
     // MARK: Kept copies
 
     @Test("a partial copy under the name does not stop the bytes from being kept, and the same bytes are kept once")

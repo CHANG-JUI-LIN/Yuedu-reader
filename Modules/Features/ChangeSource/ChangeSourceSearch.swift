@@ -982,6 +982,8 @@ final class ChangeSourceSearch: ObservableObject {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            // A cancelled request ends in the network's own error, and says nothing of the source.
+            guard !Task.isCancelled else { throw CancellationError() }
             AppLogger.network("⟐ changeSource word count failed", error: error,
                               context: ["source": origin.sourceName, "chapter": ref.title])
             probe.wordCount = -1

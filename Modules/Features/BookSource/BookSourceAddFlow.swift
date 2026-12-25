@@ -222,10 +222,10 @@ final class BookSourceAddFlow: ObservableObject {
             do {
                 (data, _) = try await URLSession.trusting.data(from: url)
             } catch {
-                if draft == asked { fail(error.localizedDescription) }
+                if asked.stands(in: draft) { fail(error.localizedDescription) }
                 return
             }
-            guard draft == asked else { return }
+            guard asked.stands(in: draft) else { return }
             guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
                 fail(localized("無法解析伺服器回應"))
                 return
@@ -261,6 +261,14 @@ final class BookSourceAddFlow: ObservableObject {
         let showsImport, showsNetworkImport: Bool
         let json, urlString: String
         let request: Int
+
+        /// Whether an import asked for with this goes on now that the flow holds `current`.
+        /// 粘貼源 has no sheet of its own, so one opened since does not cancel it.
+        func stands(in current: Draft) -> Bool {
+            let hadNoSheet = !showsImport && !showsNetworkImport
+            return self == current
+                || hadNoSheet && json == current.json && urlString == current.urlString && request == current.request
+        }
     }
 
     /// Counts the imports asked for: two files picked one after the other leave the same sheet.
@@ -303,7 +311,7 @@ final class BookSourceAddFlow: ObservableObject {
         importRequest += 1
         let asked = draft
         store.whenRead { [weak self] isLoaded in
-            guard let self, draft == asked else { return }
+            guard let self, asked.stands(in: draft) else { return }
             guard isLoaded else { return fail(BookSourceStore.ImportError.libraryUnreadable.localizedDescription) }
             showReview(pack)
         }

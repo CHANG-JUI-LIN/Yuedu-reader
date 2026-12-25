@@ -1535,10 +1535,6 @@ class BookSourceStore: @MainActor ObservableObject {
         // A save asked for before this one and not written yet is refused from here on.
         _ = try Self.commit(temporaryURL, to: url, sequence: writeSequence, state: loadState)
         DiskWriteTally.record(Self.diskWriteTallyName, reason: "\(reason) sources=\(replacement.count)", bytes: bytes)
-        loadState.withLock { state in
-            state.applied = true
-            state.unapplied = nil
-        }
         // Timed: when this turn of the main thread also encoded and wrote the file, it killed a
         // device.
         SourcePerfTrace.span("sources.replace", "\(reason) count=\(replacement.count)") {
@@ -1635,6 +1631,10 @@ class BookSourceStore: @MainActor ObservableObject {
                 state.writtenSequence = sequence
                 state.contentsWereLost = false
                 state.writeError = nil
+                // Only a loaded library is saved and a replacement takes the file's place, so a
+                // read still under way has nothing left to say: it must not report the old bytes.
+                state.applied = true
+                state.unapplied = nil
                 return true
             }
             if !isLatest { removeTemporaryLibrary(temporaryURL) }
@@ -1735,8 +1735,10 @@ class BookSourceStore: @MainActor ObservableObject {
     /// in flight — and book sources are user data, not a cache that can be refetched. It used
     /// to wait on the main thread; a 50 000-source save in flight then held the scene
     /// transition past the background watchdog. A background task holds the app instead.
+    /// A write that failed is made again: the app may be ended before the next edit would.
     func flushPendingWrites() {
         let hold = BackgroundTaskHold(name: "bookSources.persist")
+        if loadState.withLock({ $0.writeError }) != nil { save(reason: "retry") }
         Self.persistQueue.async { hold.release() }
     }
 
