@@ -1,0 +1,174 @@
+# Packs the Mac app as a disk image, and publishes it on GitHub Releases when asked to.
+# How a release is made, and the secrets it needs: Technotes/MacRelease.md.
+#
+# Started by hand from the Actions page. A push to a work branch that changes the packing itself
+# runs it too, without publishing.
+name: Mac DMG
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "發行到 GitHub Releases（只能從 main）"
+        type: boolean
+        default: false
+  push:
+    branches:
+      - "claude/**"
+    paths:
+      - "scripts/mac_dmg.sh"
+      - "scripts/mac_dmg/**"
+      - ".github/workflows/mac-dmg.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-dmg-${{ github.ref }}
+  # A release under way is not cut off by the next push.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  package:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      OUT: ${{ github.workspace }}/build/mac-dmg
+      # Which of the signing secrets the repository has: their names go in the log, never their values.
+      HAS_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE_P12 != '' }}
+      HAS_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD != '' }}
+      HAS_NOTARY_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
+      HAS_NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' }}
+      HAS_NOTARY_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID != '' }}
+    outputs:
+      version: ${{ steps.app.outputs.version }}
+      build: ${{ steps.app.outputs.build }}
+    steps:
+      - name: Look for the signing secrets
+        id: signing
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          missing=()
+          [ "$HAS_CERTIFICATE" = true ] || missing+=(MAC_CERTIFICATE_P12)
+          [ "$HAS_CERTIFICATE_PASSWORD" = true ] || missing+=(MAC_CERTIFICATE_PASSWORD)
+          [ "$HAS_NOTARY_KEY" = true ] || missing+=(APP_STORE_CONNECT_PRIVATE_KEY)
+          [ "$HAS_NOTARY_KEY_ID" = true ] || missing+=(APP_STORE_CONNECT_KEY_ID)
+          [ "$HAS_NOTARY_ISSUER" = true ] || missing+=(APP_STORE_CONNECT_ISSUER_ID)
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signed ad hoc, for trying only. Missing secrets: ${missing[*]}"
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::Nothing is published without Developer ID signing and notarization."
+              exit 1
+            fi
+          fi
+          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases are made from main."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - name: Look for the release notes
+        if: inputs.publish
+        run: |
+          version="$(sed -nE 's/^MARKETING_VERSION = (.*)$/\1/p' xcconfig/Yuedu-reader_version.xcconfig)"
+          test -f "Technotes/ReleaseNotes/mac-$version.md" || { echo "::error::Technotes/ReleaseNotes/mac-$version.md is missing."; exit 1; }
+      - uses: actions/cache@v4
+        with:
+          path: ~/spm
+          key: spm-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Build
+        run: SPM_PACKAGES=~/spm scripts/mac_dmg.sh archive "$OUT"
+      - name: Import the Developer ID certificate
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_TEXT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identity" ]; then
+            echo "::error::MAC_CERTIFICATE_P12 holds no valid Developer ID Application certificate with its private key."
+            security find-identity -p codesigning "$keychain"
+            exit 1
+          fi
+          # The key may have been saved as the .p8 file's text or as its base64.
+          key="$RUNNER_TEMP/notary.p8"
+          case "$NOTARY_KEY_TEXT" in
+            *"BEGIN PRIVATE KEY"*) printf '%s\n' "$NOTARY_KEY_TEXT" > "$key" ;;
+            *) printf '%s' "$NOTARY_KEY_TEXT" | base64 --decode > "$key" ;;
+          esac
+          echo "MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "NOTARY_KEY=$key" >> "$GITHUB_ENV"
+      - name: Sign, pack and notarize
+        env:
+          NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: scripts/mac_dmg.sh pack "$OUT"
+      - name: Remove the certificate
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+      - name: Install it and read a book
+        run: scripts/mac_dmg.sh check "$OUT"
+      - name: Version
+        id: app
+        run: |
+          plist="$OUT/YueduReader.app/Contents/Info.plist"
+          echo "version=$(plutil -extract CFBundleShortVersionString raw "$plist")" >> "$GITHUB_OUTPUT"
+          echo "build=$(plutil -extract CFBundleVersion raw "$plist")" >> "$GITHUB_OUTPUT"
+          (cd "$OUT/YueduReader.xcarchive" && zip -qry "$OUT/dSYMs.zip" dSYMs)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          if-no-files-found: error
+          path: |
+            build/mac-dmg/*.dmg
+            build/mac-dmg/*.sha256
+      # The symbols read a crash report from this build later.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: details
+          path: |
+            build/mac-dmg/dSYMs.zip
+            build/mac-dmg/archive.log
+            build/mac-dmg/notarization*.json
+            build/mac-dmg/check
+
+  publish:
+    needs: package
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmg
+          path: dmg
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+          BUILD: ${{ needs.package.outputs.build }}
+        run: |
+          (cd dmg && sha256sum --check ./*.sha256)
+          gh release create "mac-v$VERSION-$BUILD" dmg/*.dmg dmg/*.sha256 --target "$GITHUB_SHA" \
+            --title "閱讀 Mac 版 $VERSION（build $BUILD）" \
+            --notes-file "Technotes/ReleaseNotes/mac-$VERSION.md"
