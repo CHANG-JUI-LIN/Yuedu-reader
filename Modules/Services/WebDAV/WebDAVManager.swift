@@ -88,7 +88,7 @@ final class WebDAVManager: @MainActor ObservableObject {
 
     /// Bound at launch so a restore can reload the live bookshelf without
     /// requiring an app restart. Mirrors `ICloudSyncManager.bind(bookStore:)`.
-    private weak var boundBookStore: BookStore?
+    private(set) weak var boundBookStore: BookStore?
 
     /// Dedicated session for WebDAV. `URLSession.shared` reuses pooled
     /// connections aggressively and surfaces a dropped keep-alive connection as
@@ -230,15 +230,15 @@ final class WebDAVManager: @MainActor ObservableObject {
 
     /// Restore without the cross-device conflict check, for `WebDAVAutoSync`, which has
     /// already compared the server's backup with this device's state. Throws
-    /// `BookSourceStore.ChangedDuringRestore`, with nothing restored, when the sources changed
-    /// after `sourcesRevision`.
-    nonisolated func restoreAcceptingRemote(sourcesRevision: Int) async throws {
-        try await performRestore(skipConflictCheck: true, sourcesRevision: sourcesRevision)
+    /// `LocalEdits.WouldBeLost` when the backup would replace what the reader changed after
+    /// `start`.
+    nonisolated func restoreAcceptingRemote(unlessEditedSince start: LocalEdits) async throws {
+        try await performRestore(skipConflictCheck: true, unlessEditedSince: start)
     }
 
     // MARK: - Private Restore Implementation
 
-    nonisolated private func performRestore(skipConflictCheck: Bool, sourcesRevision: Int? = nil) async throws {
+    nonisolated private func performRestore(skipConflictCheck: Bool, unlessEditedSince start: LocalEdits? = nil) async throws {
         await setSync(true, message: "還原中…")
         defer { Task { @MainActor in self.isSyncing = false } }
 
@@ -271,7 +271,7 @@ final class WebDAVManager: @MainActor ObservableObject {
             files[name] = try await getIfPresent(path: Self.remotePath(name))
         }
         let bookStore = await MainActor.run { boundBookStore }
-        try await BackupPayload.apply(files, bookStore: bookStore, sourcesRevision: sourcesRevision)
+        try await BackupPayload.apply(files, bookStore: bookStore, unlessEditedSince: start)
 
         await MainActor.run {
             self.lastSyncDate = Date()

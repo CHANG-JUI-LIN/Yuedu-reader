@@ -134,4 +134,47 @@ struct ICloudSyncShadowCommitTests {
         )
         #expect(result.committed == result.merge.shadow)
     }
+
+    /// An item deleted, synced, and brought back by a backup the user restored: its own date is
+    /// older than the deletion, here and in the cloud. It used to be deleted again.
+    @Test func whatARestoredBackupBroughtBackOutlivesItsDeletion() throws {
+        let back = Item(id: "S", text: "source", editedAt: t0)
+        let tombstone = SyncShadowEntry(updatedAt: t1, hash: "", deleted: true)
+
+        func merge(shadow: [String: SyncShadowEntry], deletedAt: Date, restoredAt: Date?) -> (values: [Item], shadow: [String: SyncShadowEntry], shouldApplyLocally: Bool) {
+            ICloudSyncManager.resolveMerge(
+                local: [back], remote: [FirestoreSyncRecord(id: "S", value: nil, updatedAt: deletedAt, deleted: true)], shadow: shadow,
+                id: { $0.id }, hash: hash, fallbackUpdatedAt: { $0.editedAt }, restoredAt: restoredAt, now: t3
+            )
+        }
+        #expect(merge(shadow: ["S": tombstone], deletedAt: t1, restoredAt: nil).values.isEmpty)
+        // Deleted on this device, and on another.
+        for shadow in [["S": tombstone], [:]] {
+            let kept = merge(shadow: shadow, deletedAt: t1, restoredAt: t2)
+            #expect(kept.values == [back])
+            #expect(!kept.shouldApplyLocally)
+            // It goes up alive, newer than the deletion every device has.
+            #expect(kept.shadow["S"] == SyncShadowEntry(updatedAt: t2, hash: hash(back), deleted: false))
+            // The other device, which has it deleted, takes it.
+            let other = ICloudSyncManager.resolveMerge(
+                local: [], remote: [live(back, at: t2)], shadow: ["S": tombstone],
+                id: { $0.id }, hash: hash, fallbackUpdatedAt: { $0.editedAt }, now: t3
+            )
+            #expect(other.values == [back])
+        }
+        // Deleted on another device after the restore.
+        #expect(merge(shadow: ["S": tombstone], deletedAt: t2.addingTimeInterval(1), restoredAt: t2).values.isEmpty)
+    }
+
+    @Test func aRestoreIsNotedForEveryCollectionItsFilesHold() throws {
+        let suite = "ICloudSyncShadowCommitTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        ICloudSyncManager.noteRestored([BackupPayload.FileName.replaceRules], at: t1, in: defaults)
+        #expect(defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("yd_sync_restored_at_") }.count == 1)
+        ICloudSyncManager.noteRestored(BackupPayload.FileName.restorable, at: t2, in: defaults)
+        let noted = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("yd_sync_restored_at_") }
+        #expect(noted.count == 10)
+        #expect(noted.values.allSatisfy { $0 as? Date == t2 })
+    }
 }

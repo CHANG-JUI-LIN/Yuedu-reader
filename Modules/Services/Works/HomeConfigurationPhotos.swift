@@ -164,9 +164,8 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
         return try files.filter { $0.pathExtension == "jpg" && names.contains($0.deletingPathExtension().lastPathComponent) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
             .map { file in
-                let digest = SHA256.hash(data: try Data(contentsOf: file))
-                return Stored(name: file.deletingPathExtension().lastPathComponent,
-                              contentHash: digest.map { String(format: "%02x", $0) }.joined(), url: file)
+                try Stored(name: file.deletingPathExtension().lastPathComponent,
+                           contentHash: HomePhotoSyncItem.contentHash(of: Data(contentsOf: file)), url: file)
             }
     }
 
@@ -311,4 +310,8 @@ struct HomePhotoSyncItem: Codable, Equatable, Sendable {
     let contentHash: String
 
     var id: String { "\(kind.rawValue)/\(name)" }
+
+    static func contentHash(of photo: Data) -> String {
+        SHA256.hash(data: photo).map { String(format: "%02x", $0) }.joined()
+    }
 }

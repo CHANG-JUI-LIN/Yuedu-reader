@@ -18,10 +18,12 @@ enum WebDAVLibraryExtras {
     }
 
     static func modulesData(library: RuleModuleLibrary, repositories: RuleModuleRepositoryStore = RuleModuleRepositoryStore()) async throws -> Data {
-        let store = library.store
-        let backup = Modules(modules: try store.syncItems(), preferences: await library.preferenceSyncItems,
-                             repositories: try repositories.syncList())
-        return try encoder.encode(backup)
+        try encoder.encode(await modules(library: library, repositories: repositories))
+    }
+
+    static func modules(library: RuleModuleLibrary, repositories: RuleModuleRepositoryStore) async throws -> Modules {
+        Modules(modules: try library.store.syncItems(), preferences: await library.preferenceSyncItems,
+                repositories: try repositories.syncList())
     }
 
     static func restoreModules(_ data: Data, library: RuleModuleLibrary,

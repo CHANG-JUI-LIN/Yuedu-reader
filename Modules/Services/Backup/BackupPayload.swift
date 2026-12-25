@@ -146,51 +146,72 @@ enum BackupPayload {
     ///   iCloud sync merges (`BookStore.snapshotForSync`): the books only read here and what
     ///   each device keeps for itself (downloads, update badges) stay. Nil before the app has
     ///   bound one, when the file is written for the next launch to read.
-    /// - Parameter sourcesRevision: for a restore the user did not ask for: throws
-    ///   `BookSourceStore.ChangedDuringRestore`, with nothing restored, when the sources changed
-    ///   after it.
-    static func apply(_ files: [String: Data], bookStore: BookStore?, sourcesRevision: Int? = nil) async throws {
-        if let data = files[FileName.bookSources] {
-            let sources = try JSONDecoder().decode([BookSource].self, from: data)
-            try await BookSourceStore.shared.restoreLibrary(sources, expectedMutationRevision: sourcesRevision)
+    /// - Parameter start: for a restore the user did not ask for, what this device held when it
+    ///   began: throws `LocalEdits.WouldBeLost` when the backup would replace what the reader
+    ///   changed since. Every store is checked before the first is written, and again as its
+    ///   turn comes; one already restored by then held no such change.
+    static func apply(_ files: [String: Data], bookStore: BookStore?, unlessEditedSince start: LocalEdits? = nil) async throws {
+        let stores = await MainActor.run { LocalEdits.Stores.shared }
+        let decoder = JSONDecoder()
+        let sources = try files[FileName.bookSources].map { try decoder.decode([BookSource].self, from: $0) }
+        let books = try files[FileName.books].map { try decoder.decode([ReadingBook].self, from: $0) }
+        let rules = try files[FileName.replaceRules].map { try decoder.decode([ReplaceRule].self, from: $0) }
+
+        if let start {
+            try await check(files, sources: sources, books: books, rules: rules, bookStore: bookStore, stores: stores, since: start)
+        } else {
+            // What this backup holds is wanted, though a sync has it down as deleted.
+            ICloudSyncManager.noteRestored(files.keys)
         }
 
-        if let data = files[FileName.books] {
-            let books = try JSONDecoder().decode([ReadingBook].self, from: data)
+        if let sources { try await restoreSources(sources, into: stores.sources, unlessEditedSince: start) }
+
+        if let books {
             if let bookStore {
-                try await restoreShelf(books, into: bookStore)
-            } else {
+                try await restoreShelf(books, into: bookStore, unlessEditedSince: start)
+            } else if let data = files[FileName.books] {
                 try data.write(to: StorageLocations.booksMetadataFile, options: .atomic)
             }
             // A legacy UserDefaults entry from before the file migration.
             UserDefaults.standard.removeObject(forKey: "yd_books_meta")
         }
 
-        if let data = files[FileName.replaceRules] {
-            _ = try JSONDecoder().decode([ReplaceRule].self, from: data)
-            try data.write(to: replaceRulesFile, options: .atomic)
-            await MainActor.run { ReplaceRuleStore.shared.reloadFromDisk() }
+        if let rules, let data = files[FileName.replaceRules] {
+            // One turn of the main actor, as an edit is: none falls between the check and the write.
+            try await MainActor.run {
+                try start?.checkRules(ReplaceRuleStore.shared.rules, against: rules)
+                try data.write(to: replaceRulesFile, options: .atomic)
+                ReplaceRuleStore.shared.reloadFromDisk()
+            }
         }
 
-        let (library, home, fillOrder, aggregation) = await MainActor.run {
-            (RuleModuleLibrary.shared, HomePageStore.shared, MetadataFillOrderStore.shared, AggregationSettingsStore.shared)
-        }
         if let data = files[FileName.modules] {
-            try await WebDAVLibraryExtras.restoreModules(data, library: library)
+            try await start?.checkModules(against: decoder.decode(WebDAVLibraryExtras.Modules.self, from: data), in: stores)
+            try await WebDAVLibraryExtras.restoreModules(data, library: stores.library)
         }
         // The photos are those of what the restored home holds, so only after it.
-        if let data = files[FileName.home],
-           try await WebDAVLibraryExtras.restoreHome(data, home: home),
-           let photos = files[FileName.homePhotos] {
-            try await WebDAVLibraryExtras.restoreHomePhotos(photos, home: home)
+        if let data = files[FileName.home] {
+            // Before the home is, which takes the photos of what it no longer holds out of reach.
+            let photos = files[FileName.homePhotos]
+            if let start, let photos {
+                try await start.checkPhotos(against: decoder.decode(WebDAVLibraryExtras.Photos.self, from: photos), in: stores.home)
+            }
+            let isRestored = try await MainActor.run {
+                if let start, let home = try readableHome(data) { try start.checkHome(stores.home.home, against: home) }
+                return try stores.home.restore(fromBackup: data)
+            }
+            if isRestored, let photos {
+                try await WebDAVLibraryExtras.restoreHomePhotos(photos, home: stores.home)
+            }
         }
         if let data = files[FileName.exploreSettings] {
-            try await WebDAVLibraryExtras.restoreSettings(data, fillOrder: fillOrder, aggregation: aggregation)
+            try await start?.checkSettings(against: decoder.decode(WebDAVLibraryExtras.Settings.self, from: data), in: stores)
+            try await WebDAVLibraryExtras.restoreSettings(data, fillOrder: stores.fillOrder, aggregation: stores.aggregation)
         }
 
         // After the shelf, so the books they belong to are held.
         if let data = files[FileName.readingPositions] {
-            let items = try JSONDecoder().decode([ReadingPositionSyncItem].self, from: data)
+            let items = try decoder.decode([ReadingPositionSyncItem].self, from: data)
             let written = JSONFileReadingPositionStore().applySyncItems(items)
             AppLogger.sync("⟐ backup restore: \(written) reading positions written", level: .notice)
         }
@@ -203,15 +224,66 @@ enum BackupPayload {
         if let data = files[FileName.readerSettings] {
             try await restoreReaderSettings(data)
         }
+
+        // Again: a sync that was under way read this device as it was before.
+        if start == nil { ICloudSyncManager.noteRestored(files.keys) }
+    }
+
+    /// Whether anything the reader changed since `start` would go, before anything is written.
+    private static func check(_ files: [String: Data], sources: [BookSource]?, books: [ReadingBook]?, rules: [ReplaceRule]?,
+                              bookStore: BookStore?, stores: LocalEdits.Stores, since start: LocalEdits) async throws {
+        let decoder = JSONDecoder()
+        if let sources { _ = try await start.checkSources(against: sources, in: stores.sources) }
+        if let books, let bookStore {
+            try start.checkBooks(await MainActor.run { bookStore.syncedBooks }, against: books)
+        }
+        if let rules { try start.checkRules(await MainActor.run { ReplaceRuleStore.shared.rules }, against: rules) }
+        if let data = files[FileName.modules] {
+            try await start.checkModules(against: decoder.decode(WebDAVLibraryExtras.Modules.self, from: data), in: stores)
+        }
+        if let data = files[FileName.home], let home = try readableHome(data) {
+            try start.checkHome(await stores.home.home, against: home)
+            if let photos = files[FileName.homePhotos] {
+                try await start.checkPhotos(against: decoder.decode(WebDAVLibraryExtras.Photos.self, from: photos), in: stores.home)
+            }
+        }
+        if let data = files[FileName.exploreSettings] {
+            try await start.checkSettings(against: decoder.decode(WebDAVLibraryExtras.Settings.self, from: data), in: stores)
+        }
+    }
+
+    /// Nil for a newer build's home, which `HomePageStore.restore` leaves alone.
+    private static func readableHome(_ data: Data) throws -> HomeConfigurations? {
+        struct Version: Decodable { let schemaVersion: Int }
+        let decoder = JSONDecoder()
+        guard try decoder.decode(Version.self, from: data).schemaVersion <= HomePage.currentSchemaVersion else { return nil }
+        return try decoder.decode(HomeConfigurations.self, from: data)
+    }
+
+    /// Checked again when the sources changed after the check: an iCloud sync's own apply is no
+    /// reason to stop.
+    private static func restoreSources(_ sources: [BookSource], into store: BookSourceStore,
+                                       unlessEditedSince start: LocalEdits?) async throws {
+        guard let start else { return try await store.restoreLibrary(sources) }
+        for _ in 0..<3 {
+            let revision = try await start.checkSources(against: sources, in: store)
+            do {
+                return try await store.restoreLibrary(sources, expectedMutationRevision: revision)
+            } catch is BookSourceStore.ChangedDuringRestore {
+                AppLogger.sync("⟐ backup restore: the sources changed during the write; checking again", level: .notice)
+            }
+        }
+        throw LocalEdits.WouldBeLost()
     }
 
     /// The backup's shelf in place of this one, through the merge the iCloud sync applies.
     /// The merge is refused when the shelf moved while it was encoded (a page turn, a
     /// narrated paragraph); it is then made again from the shelf as it is now.
-    private static func restoreShelf(_ books: [ReadingBook], into store: BookStore) async throws {
+    private static func restoreShelf(_ books: [ReadingBook], into store: BookStore, unlessEditedSince start: LocalEdits?) async throws {
         for _ in 0..<3 {
-            let (snapshot, revision) = await MainActor.run { (store.snapshotForSync(books), store.mutationRevision) }
+            let (snapshot, revision, held) = await MainActor.run { (store.snapshotForSync(books), store.mutationRevision, store.syncedBooks) }
             guard let snapshot else { continue }
+            try start?.checkBooks(held, against: books)
             let prepared = try await BookStore.encodeSyncSnapshot(snapshot)
             let applied = await MainActor.run { store.applySyncSnapshot(prepared) }
             if applied { return }

@@ -1493,6 +1493,11 @@ class BookSourceStore: @MainActor ObservableObject {
         return try await replaceLibrary(with: synced, reason: "sync", expectedMutationRevision: expectedMutationRevision)
     }
 
+    /// The sources, when nothing changed them since `revision`.
+    func unchangedSources(since revision: Int) -> [BookSource]? {
+        mutationRevision == revision ? sources : nil
+    }
+
     /// The library changed while a restore that must not replace an edit was running.
     struct ChangedDuringRestore: Error {}
 

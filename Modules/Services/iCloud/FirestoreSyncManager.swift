@@ -799,6 +799,20 @@ enum FirestoreSyncMerge {
     }
 }
 
+/// When the user restored a backup in place of a merged collection, until a merge has taken it
+/// in (`ICloudSyncManager.noteRestored`).
+enum SyncRestoreDates {
+    private static let prefix = "yd_sync_restored_at_"
+
+    static func date(for collection: String, defaults: UserDefaults = .standard) -> Date? {
+        defaults.object(forKey: prefix + collection) as? Date
+    }
+
+    static func set(_ date: Date?, for collection: String, defaults: UserDefaults = .standard) {
+        defaults.set(date, forKey: prefix + collection)
+    }
+}
+
 enum SyncShadowStore {
     private static let prefix = "yd_firestore_shadow_"
 

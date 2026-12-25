@@ -281,6 +281,28 @@ final class ICloudSyncManager: ObservableObject {
         SyncShadowStore.forgetLiveEntries(shadowBookSources, defaults: defaults)
     }
 
+    /// The user restored a backup holding these files (`BackupPayload.FileName`). What it brought
+    /// back is newer than any deletion made before now, though its own date is older: without
+    /// this the next merge deletes it again, here and on every device.
+    nonisolated static func noteRestored(_ files: some Sequence<String>, at date: Date = Date(), in defaults: UserDefaults = .standard) {
+        for file in files {
+            for collection in collectionsRestored[file] ?? [] { SyncRestoreDates.set(date, for: collection, defaults: defaults) }
+        }
+    }
+
+    /// The merged collections each file of a backup replaces. The settings are records always
+    /// there, and an appearance or a reading setup comes in as an import, dated by it.
+    nonisolated private static let collectionsRestored: [String: [String]] = [
+        BackupPayload.FileName.bookSources: [shadowBookSources],
+        BackupPayload.FileName.books: [shadowBooks],
+        BackupPayload.FileName.replaceRules: [shadowReplaceRules],
+        BackupPayload.FileName.modules: [shadowRuleModules, shadowRuleModulePreferences, shadowRuleModuleRepositories],
+        BackupPayload.FileName.home: [shadowHomeConfigurations],
+        BackupPayload.FileName.homePhotos: [shadowHomePhotos],
+        BackupPayload.FileName.exploreSettings: [shadowAggregationSettings],
+        BackupPayload.FileName.readingPositions: [shadowReadingPositions],
+    ]
+
     nonisolated private static let shadowReplaceRules = "icloud_replaceRules_v2"
     nonisolated private static let shadowCommentBubbleStyles = "icloud_commentBubbleStyles_v2"
     nonisolated private static let shadowCommentBubbleSelection = "icloud_commentBubbleSelection_v2"
@@ -562,7 +584,9 @@ final class ICloudSyncManager: ObservableObject {
             // so a stop leaves what a failed upload leaves — the next sync does the rest.
             try Task.checkCancellation()
             // 2. Replace rules (singleton store).
-            let localRules = await onMain("sync.read.rules") { ReplaceRuleStore.shared.rules }
+            let (localRules, rulesRevision) = await onMain("sync.read.rules") {
+                (ReplaceRuleStore.shared.rules, ReplaceRuleStore.shared.revision)
+            }
             let ruleMerge = try await mergeType(
                 recordName: Self.replaceRulesRecordName,
                 shadowKey: Self.shadowReplaceRules,
@@ -571,8 +595,12 @@ final class ICloudSyncManager: ObservableObject {
                 hash: { Self.stableHash($0) },
                 fallbackUpdatedAt: { _ in Date.distantPast },
                 applyLocally: { merged in
-                    await onMain("sync.apply.rules", "count=\(merged.count)") { ReplaceRuleStore.shared.replaceRulesFromSync(merged) }
-                    return true
+                    // Refused when a rule was changed, or a backup restored, during the round trip.
+                    await onMain("sync.apply.rules", "count=\(merged.count)") {
+                        guard ReplaceRuleStore.shared.revision == rulesRevision else { return false }
+                        ReplaceRuleStore.shared.replaceRulesFromSync(merged)
+                        return true
+                    }
                 }
             )
             changedRemote = changedRemote || ruleMerge.uploaded
@@ -1257,6 +1285,7 @@ final class ICloudSyncManager: ObservableObject {
         localReadAt: Date = Date(),
         applyLocally: ([T]) async throws -> Bool
     ) async throws -> CloudSyncMergeResult<T> {
+        let restoredAt = SyncRestoreDates.date(for: shadowKey)
         let remote = try await downloadRecords(recordName, as: T.self, id: id, fallbackUpdatedAt: fallbackUpdatedAt)
         // What the cloud holds is a newer build's, which this one would write back without
         // what it cannot name (`leavesAlone`): nothing is merged, uploaded or applied until
@@ -1276,6 +1305,7 @@ final class ICloudSyncManager: ObservableObject {
             editedAt: editedAt,
             kept: kept,
             firstMergeKeepsRemote: firstMergeKeepsRemote,
+            restoredAt: restoredAt,
             now: localReadAt
         )
         let uploaded = try await uploadRecords(
@@ -1296,6 +1326,11 @@ final class ICloudSyncManager: ObservableObject {
         )
         if loadedShadow != shadow {
             SyncShadowStore.save(shadowKey, shadow)
+        }
+        // Uploaded and recorded. One noted since is the next merge's: this one read the device
+        // as it was before that restore.
+        if let restoredAt, SyncRestoreDates.date(for: shadowKey) == restoredAt {
+            SyncRestoreDates.set(nil, for: shadowKey)
         }
         AppLogger.sync("merge \(recordName): local=\(local.count) remote=\(remote.records.count) → \(result.values.count), uploaded=\(uploaded), applyLocally=\(result.shouldApplyLocally), applied=\(applied)", level: .notice)
         if !applied {
@@ -1418,6 +1453,8 @@ final class ICloudSyncManager: ObservableObject {
     ///   a shadow the local item's clock is only when its file was saved, and a reader opened
     ///   after a reinstall, before the positions arrived, saved chapter 1 a minute ago: newest
     ///   wins uploaded it over the place read on every device (FB-179).
+    /// - Parameter restoredAt: when the user last restored a backup in place of the local store
+    ///   (`noteRestored`): an item held here outlives a deletion made before it.
     nonisolated static func resolveMerge<T>(
         local allLocal: [T],
         remote: [FirestoreSyncRecord<T>],
@@ -1428,6 +1465,7 @@ final class ICloudSyncManager: ObservableObject {
         editedAt: ((T) -> Date?)? = nil,
         kept: ([T]) -> [T] = { $0 },
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
+        restoredAt: Date? = nil,
         now: Date = Date()
     ) -> (values: [T], shadow: [String: SyncShadowEntry], shouldApplyLocally: Bool) {
         let localFingerprint = allLocal.map { collectionFingerprint((id: id($0), hash: hash($0))) }
@@ -1445,6 +1483,16 @@ final class ICloudSyncManager: ObservableObject {
         var localIDs = Set<String>(minimumCapacity: local.count)
         for v in local {
             localIDs.insert(id(v))
+        }
+        if let restoredAt {
+            var deletions = shadow.filter(\.value.deleted).mapValues(\.updatedAt)
+            for record in remote where record.deleted {
+                deletions[record.id] = max(record.updatedAt, deletions[record.id] ?? .distantPast)
+            }
+            for value in local {
+                guard let deletedAt = deletions[id(value)], deletedAt < restoredAt else { continue }
+                shadow[id(value)] = SyncShadowEntry(updatedAt: restoredAt, hash: hash(value), deleted: false)
+            }
         }
         // Local deletions: an id we synced before but no longer have locally was
         // deleted on this device → tombstone it (newer than the remote copy) so the
