@@ -477,7 +477,8 @@ final class DetailReaderBackSwipeUITests: XCTestCase {
             read.tap()
             waitForMangaPage(app)
             XCTAssertFalse(read.exists, "Opening must stay in the reader")
-            showMangaControls(app, expecting: "Page 1 of 3")
+            // A copy left off the shelf keeps its place (maintainer, 2026-10-13).
+            showMangaControls(app, expecting: entry == 1 ? "Page 1 of 3" : "Page 2 of 3")
             attachScreenshot(app, named: "Manga reader - \(fromSearch ? "search" : "explore") detail - entry \(entry)")
             if entry == 1 {
                 // With the controls up, a tap on a turning zone only puts them away.
@@ -490,6 +491,12 @@ final class DetailReaderBackSwipeUITests: XCTestCase {
                     .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
                 waitForMangaControlsHidden(app, because: "Turning the page must put the controls away")
                 showMangaControls(app, expecting: "Page 2 of 3")
+            } else {
+                // Back to the first page, where the next test expects the same book to open.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)))
+                waitForMangaControlsHidden(app, because: "Turning back must put the controls away")
+                showMangaControls(app, expecting: "Page 1 of 3")
             }
             app.navigationBars.buttons["Back"].tap()
             if offShelf { declineShelvePrompt(app, "Don't Add") }

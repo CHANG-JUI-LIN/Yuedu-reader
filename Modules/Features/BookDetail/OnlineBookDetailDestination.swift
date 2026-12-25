@@ -29,6 +29,8 @@ struct OnlineBookDetailDestination: View {
     /// On 作品詳情, the work's versions, which 換源 lists first (unified library 5f-3; a search
     /// result's page too, 5f-4c).
     private let workVersions: BookDetailInfoChoice?
+    /// `WorkDetailView.readerStack`, for the text page: the others open their players in a cover.
+    private let readerStack: DetailReaderStack?
     /// The bookshelf's reader coordinator, given to the text page only: its reader
     /// opens through the coordinator, while the audiobook page's player does not.
     private let textPageReaderNavigator: ReaderNavigationCoordinator?
@@ -44,8 +46,10 @@ struct OnlineBookDetailDestination: View {
         shelfCopyId: UUID? = nil,
         onRemoveFromShelf: (() -> Void)? = nil,
         textPageReaderNavigator: ReaderNavigationCoordinator? = nil,
-        workVersions: BookDetailInfoChoice? = nil
+        workVersions: BookDetailInfoChoice? = nil,
+        readerStack: DetailReaderStack? = nil
     ) {
+        self.readerStack = readerStack
         self.entry = entry
         self.shelfCopyId = shelfCopyId
         self.onRemoveFromShelf = onRemoveFromShelf
@@ -96,7 +100,8 @@ struct OnlineBookDetailDestination: View {
                     sourceSwitchBookId: shelfCopyId,
                     onRemoveFromShelf: onRemoveFromShelf,
                     onSourceKindChange: switchPage,
-                    workVersions: workVersions
+                    workVersions: workVersions,
+                    readerStack: readerStack
                 )
                 .environment(\.readerNavigator, textPageReaderNavigator ?? inheritedReaderNavigator)
             }
@@ -125,7 +130,8 @@ struct OnlineBookDetailDestination: View {
                     sourceSwitchBookId: shelfCopyId,
                     onRemoveFromShelf: onRemoveFromShelf,
                     onSourceKindChange: switchPage,
-                    workVersions: workVersions
+                    workVersions: workVersions,
+                    readerStack: readerStack
                 )
                 .environment(\.readerNavigator, textPageReaderNavigator ?? inheritedReaderNavigator)
             }

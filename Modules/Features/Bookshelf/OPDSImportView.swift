@@ -10,6 +10,7 @@ extension View {
 
 private struct RemoteLibraryDestinations: ViewModifier {
     @Environment(\.exploreZoom) private var zoom
+    @Environment(\.detailReaderStack) private var detailReaderStack
 
     func body(content: Content) -> some View {
         content
@@ -26,7 +27,7 @@ private struct RemoteLibraryDestinations: ViewModifier {
                 WebDAVDirectoryView(route: route).exploreZoomDestination(route, zoom: zoom)
             }
             .navigationDestination(for: WorkDetailRoute.self) { route in
-                WorkDetailView(route: route)
+                WorkDetailView(route: route, readerStack: detailReaderStack)
             }
     }
 }

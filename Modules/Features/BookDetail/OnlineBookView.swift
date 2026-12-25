@@ -47,6 +47,8 @@ struct OnlineBookView: View {
     // above this detail. Its stable binding avoids a navigation layout loop.
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.appDependencies) private var dependencies
+    /// `WorkDetailView.readerStack`.
+    private let readerStack: DetailReaderStack?
     @State private var pushed: OnlineBookDetailPush?
     @StateObject private var genres = SourceGenreLinks()
     /// 讀者評論: what a module's readers wrote about the book (`WorkReviews`).
@@ -104,8 +106,10 @@ struct OnlineBookView: View {
         onRemoveFromShelf: (() -> Void)? = nil,
         onContinueReading: ((Int?) -> Void)? = nil,
         onSourceKindChange: ((BookOrigin) -> Void)? = nil,
-        workVersions: BookDetailInfoChoice? = nil
+        workVersions: BookDetailInfoChoice? = nil,
+        readerStack: DetailReaderStack? = nil
     ) {
+        self.readerStack = readerStack
         self.searchBook = nil
         self.sourceSwitchBookId = sourceSwitchBookId
         self.onRemoveFromShelf = onRemoveFromShelf
@@ -126,8 +130,10 @@ struct OnlineBookView: View {
         onRemoveFromShelf: (() -> Void)? = nil,
         onContinueReading: ((Int?) -> Void)? = nil,
         onSourceKindChange: ((BookOrigin) -> Void)? = nil,
-        workVersions: BookDetailInfoChoice? = nil
+        workVersions: BookDetailInfoChoice? = nil,
+        readerStack: DetailReaderStack? = nil
     ) {
+        self.readerStack = readerStack
         self.searchBook = searchBook
         self.sourceSwitchBookId = sourceSwitchBookId
         self.onRemoveFromShelf = onRemoveFromShelf
@@ -1162,7 +1168,11 @@ struct OnlineBookView: View {
                 showReader = true
                 return
             }
-            pushed = .reader(targetBookId)
+            if let readerStack {
+                readerStack.push(.book(targetBookId), onClose: readerDidClose)
+            } else {
+                pushed = .reader(targetBookId)
+            }
             openingReader = false
         }
     }

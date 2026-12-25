@@ -37,7 +37,7 @@ private struct SearchResultNavigationModifier<Destination: View>: ViewModifier {
                     destination: destination
                 )
                 // The tab root's works (unified search 4c-3).
-                .navigationDestination(for: UnifiedSearchResultRoute.self, destination: UnifiedSearchDestination.init(route:))
+                .navigationDestination(for: UnifiedSearchResultRoute.self, destination: { UnifiedSearchDestination(route: $0) })
         }
     }
 }
@@ -68,9 +68,9 @@ private struct SearchPagePushDestination: View {
     var body: some View {
         switch push {
         case .result(let route):
-            SearchResultDestination(route: route)
+            SearchResultDestination(route: route, isOnPath: false)
         case .work(let route):
-            UnifiedSearchDestination(route: route)
+            UnifiedSearchDestination(route: route, isOnPath: false)
         }
     }
 }
@@ -86,16 +86,21 @@ private struct SearchPagePushDestination: View {
 private struct SearchResultDestination: View {
     let route: BookSearchResultRoute
     private let work: WorkDetailRoute?
+    /// Pushed by value, not by the page's own item destination (`WorkDetailView.readerStack`).
+    private let isOnPath: Bool
     @EnvironmentObject private var bookStore: BookStore
+    @Environment(\.detailReaderStack) private var detailReaderStack
 
-    init(route: BookSearchResultRoute) {
+    init(route: BookSearchResultRoute, isOnPath: Bool = true) {
         self.route = route
+        self.isOnPath = isOnPath
         work = WorkDetailRoute(searchResult: route.snapshot)
     }
 
     var body: some View {
         if let work {
-            WorkDetailView(route: work, searchResults: [work.nodeKey: route.snapshot])
+            WorkDetailView(route: work, searchResults: [work.nodeKey: route.snapshot],
+                           readerStack: isOnPath ? detailReaderStack : nil)
                 .environmentObject(bookStore)
         } else {
             ContentUnavailableView {
@@ -110,15 +115,20 @@ private struct SearchResultDestination: View {
 /// in `init` from the selection frozen at the tap, as `SearchResultDestination` is.
 private struct UnifiedSearchDestination: View {
     private let parts: UnifiedSearchDestinationParts?
+    /// Pushed by value, not by the page's own item destination (`WorkDetailView.readerStack`).
+    private let isOnPath: Bool
     @EnvironmentObject private var bookStore: BookStore
+    @Environment(\.detailReaderStack) private var detailReaderStack
 
-    init(route: UnifiedSearchResultRoute) {
+    init(route: UnifiedSearchResultRoute, isOnPath: Bool = true) {
+        self.isOnPath = isOnPath
         parts = route.snapshot.destination()
     }
 
     var body: some View {
         if let parts {
-            WorkDetailView(route: parts.route, searchResults: parts.searchResults, searchVersions: parts.versions)
+            WorkDetailView(route: parts.route, searchResults: parts.searchResults, searchVersions: parts.versions,
+                           readerStack: isOnPath ? detailReaderStack : nil)
                 .environmentObject(bookStore)
         } else {
             ContentUnavailableView {
@@ -387,7 +397,7 @@ struct BookSearchView: View {
         .modifier(
             SearchResultNavigationModifier(
                 mode: .current,
-                destination: SearchResultDestination.init(route:)
+                destination: { SearchResultDestination(route: $0) }
             )
         )
         // The page's only item-based destination (see `SearchPagePush`).

@@ -115,6 +115,7 @@ struct LibraryTabRoot: View {
             .exploreRouteDestinations(openBrowser: { browserEntry = BrowserEntryPresentation(entry: $0) })
             .remoteLibraryDestinations()
             .publicLibraryDestinations()
+            .detailReaderDestinations()
             .navigationDestination(isPresented: $showsRemoteLibrarySettings) {
                 RemoteLibrarySettingsView()
             }
@@ -142,6 +143,7 @@ struct LibraryTabRoot: View {
             .environmentObject(store)
         }
         .environment(\.openPublicLibraryBooks, .onto($path))
+        .detailReaders(on: $path)
         .environment(\.explorePush, .onto($path, store: store))
         // A source's discover page and a module's page searched from their own corner (2026-11-26).
         .environment(\.offersPageSearch, true)

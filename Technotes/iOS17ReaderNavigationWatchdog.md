@@ -88,6 +88,35 @@ The iOS 17 coordinator regression also exposed that UIKit can release an
 externally removed reader before reconciliation. An idle, cleared weak
 controller reference must release the session too; a staged push remains guarded.
 
+## A detail's reader on a tab's path
+
+2026-12-25, iOS 27.2 simulator: opening an online book from 搜索 froze the app at 立即閱讀, one
+layout pass at ~100% CPU for up to tens of seconds, when the machine was busy. The loop, from
+lldb breakpoints in a sustained freeze, one line per step and nothing else between them:
+
+```
+NavigationAuthority.enqueueRequest        (UpdateViewDestinationRequestProcessor.PreferenceDebouncer)
+UnifiedSearchDestination.body → WorkDetailView → OnlineBookDetailDestination → OnlineBookView
+NavigationAuthority.enqueueRequest        (again: OnlineBookView's navigationDestination(item:))
+```
+
+An item destination asks the stack to update what it shows each time its page's body runs, and
+the stack ran the bodies of the covered pages again to answer. `Equatable` views do not stop it:
+with `UnifiedSearchDestination`, and then the item destination itself, made `.equatable()`, their
+`==` was never called during the loop and the bodies ran all the same.
+
+探索 froze the same way, less often: one round in seven under load, for 38 s.
+
+A 作品詳情 that is on a tab's path by value (搜索, 探索, 資源庫) now pushes its reader onto that
+path (`DetailReaderStack`, `WorkDetailView.readerStack`). A page pushed by item (iOS 17's
+results, a related work) keeps the item destination: growing the path from there loses its place
+(search postmortem, guardrail 11).
+
+To reproduce, load the Mac's cores once the app is up and run
+`testSearchDetailReaderLoadsAndReturns`. The test passes even when the app froze for part of its
+wait, so count `⟐ route(search snapshot)` lines per second in the simulator's log: about 12 at
+most in a normal open, about 100 in the loop. Without load it rarely shows.
+
 ## Regression
 
 Prepare and serve `scripts/navigation_swipe_fixture.py` for the installed app.

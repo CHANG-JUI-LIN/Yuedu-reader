@@ -176,6 +176,7 @@ private struct ExploreHomeRoot: View {
                 .homeEditDestinations()
                 .remoteLibraryDestinations()
                 .publicLibraryDestinations()
+                .detailReaderDestinations()
             } else if sourceStore.isUnread {
                 BookSourceLibraryUnreadView { sourceStore.whenRead { _ in } }
             } else {
@@ -204,6 +205,7 @@ private struct ExploreHomeRoot: View {
         // The store's card carousel is off the home for now (Phase 5 plan, decision 27): a store
         // page's book opens 作品詳情 as the home's cards do. `PublicLibraryBookSheet` stays.
         .environment(\.openPublicLibraryBooks, .onto($path))
+        .detailReaders(on: $path)
         .environment(\.explorePush, .onto($path, store: store))
         .environment(\.exploreZoom, ExploreZoomContext(transitions: zoomTransitions, namespace: zoomNamespace))
         .environment(\.homeDefaults, defaultsContext)

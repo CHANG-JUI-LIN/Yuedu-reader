@@ -38,7 +38,9 @@ struct SearchTabRoot: View {
             SearchView(isTabRoot: true)
                 .remoteLibraryDestinations()
                 .publicLibraryDestinations()
+                .detailReaderDestinations()
         }
+        .detailReaders(on: $navigation.path)
         .environment(\.searchTabNavigation, navigation)
         .environment(\.openPublicLibraryBooks, .onto(navigation))
     }
