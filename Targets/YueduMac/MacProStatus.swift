@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Security
+import StoreKit
 
 /// Whether the reader has 閱讀Pro on this Mac.
 ///
