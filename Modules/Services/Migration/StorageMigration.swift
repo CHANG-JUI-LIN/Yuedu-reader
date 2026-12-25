@@ -19,6 +19,13 @@ import Foundation
 enum StorageMigration {
     private static let completedKey = "yd_app_storage_migration_v1_completed"
 
+    /// Everything was moved out of Documents, on this launch or an earlier one.
+    static var isComplete: Bool { UserDefaults.standard.bool(forKey: completedKey) }
+
+    static var legacyBookSourcesFile: URL {
+        StorageLocations.documents.appendingPathComponent("book_sources.json")
+    }
+
     static func runIfNeeded(
         userDefaults: UserDefaults = .standard,
         fileManager: FileManager = .default

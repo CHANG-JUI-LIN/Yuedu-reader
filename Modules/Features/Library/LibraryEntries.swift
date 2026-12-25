@@ -291,6 +291,7 @@ struct LibrarySourceEntry: View {
     /// The group whose page the card is on, the one 移動到分組 takes it out of.
     var listedGroup: String?
     let onSearch: () -> Void
+    @State private var pinFailure: String?
 
     var body: some View {
         NavigationLink(value: ExploreNavigationRoute.source(sourceURL: source.bookSourceUrl)) {
@@ -305,7 +306,12 @@ struct LibrarySourceEntry: View {
                 source: source,
                 onEdit: { sheet = .edit(source) },
                 onPinToTop: {
-                    BookSourceStore.shared.pinToTop(id: source.id)
+                    do {
+                        try BookSourceStore.shared.pinToTop(id: source.id)
+                    } catch {
+                        pinFailure = error.localizedDescription
+                        return
+                    }
                     UIAccessibility.post(notification: .announcement, argument: localized("已置頂"))
                 },
                 onLogin: { sheet = .login(source) },
@@ -318,6 +324,7 @@ struct LibrarySourceEntry: View {
         }
         // On the card, not in the menu: a context menu's content is gone once it closes.
         .bookSourceDeleteConfirmation(for: source, pendingDeletion: $pendingDeletion)
+        .operationFailureAlert($pinFailure)
     }
 }
 
@@ -347,7 +354,9 @@ struct LibrarySourcesView: View {
             .padding(.vertical, DSSpacing.sm)
         }
         .overlay {
-            if sources.isEmpty {
+            if sourceStore.isUnread {
+                BookSourceLibraryUnreadView { sourceStore.whenRead { _ in } }
+            } else if sources.isEmpty {
                 ContentUnavailableView { UnavailableLabel(localized("沒有來源配置"), systemImage: "square.grid.2x2") }
             }
         }

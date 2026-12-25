@@ -75,14 +75,19 @@ final class BookSourceImportCoordinator: ObservableObject {
     /// Parses `data` and presents the confirmation list. Throws the same parse errors the
     /// direct importers throw, so each entry point keeps reporting failures its own way.
     func present(data: Data, fileExtension ext: String) throws {
-        present(sources: try store.parseForImport(data: data, fileExtension: ext))
+        try present(sources: try store.parseForImport(data: data, fileExtension: ext))
     }
 
     func present(json: String) throws {
-        present(sources: try store.parseForImport(json: json))
+        try present(sources: try store.parseForImport(json: json))
     }
 
-    func present(sources: [BookSource]) {
+    /// Throws `libraryUnreadable` rather than build the list against a library that is not read:
+    /// every row would be 新增 and ticked, and confirming it once the library reads again would
+    /// write over the sources the user has edited. A caller waits for the read first
+    /// (`BookSourceStore.whenRead`), or this waits for it on the main thread.
+    func present(sources: [BookSource]) throws {
+        try store.requireLibrary()
         // A fresh group choice per import; the keep-switches carry over.
         options.groupName = nil
         options.addsToExistingGroups = false

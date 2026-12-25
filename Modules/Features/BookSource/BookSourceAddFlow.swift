@@ -227,7 +227,6 @@ final class BookSourceAddFlow: ObservableObject {
                 fail(localized("無法解析伺服器回應"))
                 return
             }
-            importURLString = ""
             // `queueImportReview` closes this sheet and sequences the review list.
             importText(text)
         }
@@ -276,8 +275,23 @@ final class BookSourceAddFlow: ObservableObject {
     /// Nothing is written until the reader confirms: every route parses, then shows the
     /// confirmation list. When a sheet is still on screen the list waits for its real
     /// `onDismiss`: presenting on the frame the previous sheet dismisses is unreliable.
+    ///
+    /// A 來源配置 pack is compared with the library, so it waits for the library's read; when
+    /// that fails, the sheet stays as it is, with what was pasted or typed.
     private func queueImportReview(_ pack: ParsedPack) {
+        guard case .bookSources = pack else { return showReview(pack) }
+        store.whenRead { [weak self] isLoaded in
+            guard isLoaded else {
+                self?.fail(BookSourceStore.ImportError.libraryUnreadable.localizedDescription)
+                return
+            }
+            self?.showReview(pack)
+        }
+    }
+
+    private func showReview(_ pack: ParsedPack) {
         importJSON = ""
+        importURLString = ""
         if showsImport || showsNetworkImport {
             queuedImportPack = pack
             showsImport = false
@@ -296,7 +310,11 @@ final class BookSourceAddFlow: ObservableObject {
     private func present(_ pack: ParsedPack) {
         switch pack {
         case .bookSources(let sources):
-            importCoordinator.present(sources: sources)
+            do {
+                try importCoordinator.present(sources: sources)
+            } catch {
+                fail(error.localizedDescription)
+            }
         case .ttsSources(let sources):
             ttsSourceReview = PendingTTSSourceReview(sources: sources)
         }
@@ -309,6 +327,16 @@ final class BookSourceAddFlow: ObservableObject {
         } catch {
             fail(error.localizedDescription)
         }
+    }
+
+    /// The screen in front, which shows `message`: an alert on a screen under a sheet does not
+    /// appear until the sheet is gone, and a refusal keeps the sheet.
+    enum MessageHost { case screen, importSheet, networkSheet, review }
+
+    var messageHost: MessageHost {
+        if importCoordinator.pending != nil { return .review }
+        if showsImport { return .importSheet }
+        return showsNetworkImport ? .networkSheet : .screen
     }
 
     private func fail(_ text: String) {
@@ -343,7 +371,7 @@ private struct BookSourceAddFlowPresentations: ViewModifier {
             .sheet(isPresented: $flow.showsEditor) {
                 AdaptiveSheetContainer(maxWidth: DSLayout.readableExpandedWidth) {
                     BookSourceEditView(source: BookSource()) { source in
-                        flow.store.add(source)
+                        try flow.store.add(source)
                     }
                 }
             }
@@ -351,6 +379,7 @@ private struct BookSourceAddFlowPresentations: ViewModifier {
                 AdaptiveSheetContainer(maxWidth: DSLayout.readablePanelWidth) {
                     BookSourceImportSheet(flow: flow)
                 }
+                .messageAlert(of: flow, on: .importSheet)
             }
             .fileImporter(
                 isPresented: $flow.showsFirstLevelImportFile,
@@ -361,6 +390,7 @@ private struct BookSourceAddFlowPresentations: ViewModifier {
                 AdaptiveSheetContainer(maxWidth: DSLayout.readablePanelWidth) {
                     BookSourceNetworkImportSheet(flow: flow)
                 }
+                .messageAlert(of: flow, on: .networkSheet)
             }
             .sheet(item: $coordinator.pending) { _ in
                 BookSourceImportReviewSheet(
@@ -368,6 +398,7 @@ private struct BookSourceAddFlowPresentations: ViewModifier {
                     onConfirm: flow.commitImportReview,
                     onCancel: { coordinator.cancel() }
                 )
+                .messageAlert(of: flow, on: .review)
             }
             .ttsSourceImportReview($flow.ttsSourceReview) { count in
                 flow.message = BookSourceAddFlow.Message(
@@ -378,17 +409,32 @@ private struct BookSourceAddFlowPresentations: ViewModifier {
             .fullScreenCover(isPresented: $flow.showsDisclaimer, onDismiss: flow.afterDisclaimerDismissal) {
                 SourceDisclaimerView { flow.acceptDisclaimer() }
             }
-            .alert(
-                flow.message?.isError == true ? localized("操作失敗") : localized("完成"),
-                isPresented: Binding(
-                    get: { flow.message != nil },
-                    set: { if !$0 { flow.message = nil } }
-                )
-            ) {
-                Button(localized("確定"), role: .cancel) {}
-            } message: {
-                Text(flow.message?.text ?? "")
-            }
+            .messageAlert(of: flow, on: .screen)
+    }
+}
+
+private struct BookSourceAddFlowMessageAlert: ViewModifier {
+    @ObservedObject var flow: BookSourceAddFlow
+    let host: BookSourceAddFlow.MessageHost
+
+    func body(content: Content) -> some View {
+        content.alert(
+            flow.message?.isError == true ? localized("操作失敗") : localized("完成"),
+            isPresented: Binding(
+                get: { flow.message != nil && flow.messageHost == host },
+                set: { if !$0, flow.messageHost == host { flow.message = nil } }
+            )
+        ) {
+            Button(localized("確定"), role: .cancel) {}
+        } message: {
+            Text(flow.message?.text ?? "")
+        }
+    }
+}
+
+private extension View {
+    func messageAlert(of flow: BookSourceAddFlow, on host: BookSourceAddFlow.MessageHost) -> some View {
+        modifier(BookSourceAddFlowMessageAlert(flow: flow, host: host))
     }
 }
 

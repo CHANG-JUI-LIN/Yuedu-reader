@@ -39,7 +39,7 @@ final class ShelfSearchModel {
         if indexedRevision != revision {
             _ = await store.workIndex.current()
             guard !Task.isCancelled else { return }
-            indexedRevision = revision
+            if store.workIndex.sourcesRead { indexedRevision = revision }
         }
         let provider = ShelfProvider(store: store)
         let books = provider.searchCopies(query)

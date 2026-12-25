@@ -447,7 +447,9 @@ extension ReaderView {
               ShelfWork.isSourceCopy(opened), let sourceId = opened.bookSourceId else { return }
         Task { @MainActor in
             await BookSourceStore.shared.waitUntilLoaded()
-            guard book?.bookSourceId == sourceId, BookSourceStore.shared.source(id: sourceId) == nil else { return }
+            // A library whose file did not decode has lost the source; the user has not deleted it.
+            guard book?.bookSourceId == sourceId, BookSourceStore.shared.source(id: sourceId) == nil,
+                  !BookSourceStore.shared.contentsWereLost else { return }
             autoChangeSource(after: .sourceMissingOnOpen)
         }
     }

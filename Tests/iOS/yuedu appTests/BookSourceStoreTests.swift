@@ -115,7 +115,7 @@ struct BookSourceStoreTests {
     }
 
     @Test("置頂／置底 move a source to either end without disturbing the others")
-    func pinToTopAndBottomReorderSources() {
+    func pinToTopAndBottomReorderSources() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -123,11 +123,11 @@ struct BookSourceStoreTests {
         let sources = (0..<4).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[2].id)
+        try store.pinToTop(id: sources[2].id)
         #expect(store.sources.map(\.id)
             == [sources[2].id, sources[0].id, sources[1].id, sources[3].id])
 
-        store.pinToBottom(id: sources[0].id)
+        try store.pinToBottom(id: sources[0].id)
         #expect(store.sources.map(\.id)
             == [sources[2].id, sources[1].id, sources[3].id, sources[0].id])
     }
@@ -144,14 +144,14 @@ struct BookSourceStoreTests {
         }
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[2].id)
-        store.pinToBottom(id: sources[0].id)
+        try store.pinToTop(id: sources[2].id)
+        try store.pinToBottom(id: sources[0].id)
 
         #expect(store.sources.allSatisfy { $0.lastUpdateTime == 1000 })
     }
 
     @Test("unknown ids are no-ops; re-pinning a pinned source refreshes its timestamp")
-    func unknownIDsAreNoOpsAndRepinRefreshesTimestamp() {
+    func unknownIDsAreNoOpsAndRepinRefreshesTimestamp() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -159,15 +159,15 @@ struct BookSourceStoreTests {
         let sources = (0..<3).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[0].id)
+        try store.pinToTop(id: sources[0].id)
         let firstPin = store.pinRecord(for: sources[0].id)
-        store.pinToBottom(id: sources[2].id)
+        try store.pinToBottom(id: sources[2].id)
 
-        store.pinToTop(id: sources[0].id)      // re-pin: newest-first, timestamp refreshes
-        store.pinToBottom(id: sources[2].id)   // re-pin: same
-        store.pinToTop(id: UUID())             // unknown ids must not reorder anything
-        store.pinToBottom(id: UUID())
-        store.unpin(id: UUID())
+        try store.pinToTop(id: sources[0].id)      // re-pin: newest-first, timestamp refreshes
+        try store.pinToBottom(id: sources[2].id)   // re-pin: same
+        try store.pinToTop(id: UUID())             // unknown ids must not reorder anything
+        try store.pinToBottom(id: UUID())
+        try store.unpin(id: UUID())
 
         let secondPin = store.pinRecord(for: sources[0].id)
         #expect(secondPin?.position == .top)
@@ -177,7 +177,7 @@ struct BookSourceStoreTests {
     }
 
     @Test("置頂 pins to the head and 取消置頂 restores the original position")
-    func pinToTopThenUnpinRestoresPosition() {
+    func pinToTopThenUnpinRestoresPosition() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -185,19 +185,19 @@ struct BookSourceStoreTests {
         let sources = (0..<5).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[3].id)
+        try store.pinToTop(id: sources[3].id)
         #expect(store.pinRecord(for: sources[3].id)?.position == .top)
         #expect(store.pinRecord(for: sources[3].id)?.originalIndex == 3)
         #expect(store.sources.map(\.id)
             == [sources[3].id, sources[0].id, sources[1].id, sources[2].id, sources[4].id])
 
-        store.unpin(id: sources[3].id)
+        try store.unpin(id: sources[3].id)
         #expect(store.pinRecord(for: sources[3].id) == nil)
         #expect(store.sources.map(\.id) == sources.map(\.id))
     }
 
     @Test("置底 pins to the tail and 取消置底 restores the original position")
-    func pinToBottomThenUnpinRestoresPosition() {
+    func pinToBottomThenUnpinRestoresPosition() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -205,18 +205,18 @@ struct BookSourceStoreTests {
         let sources = (0..<5).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToBottom(id: sources[1].id)
+        try store.pinToBottom(id: sources[1].id)
         #expect(store.pinRecord(for: sources[1].id)?.position == .bottom)
         #expect(store.sources.map(\.id)
             == [sources[0].id, sources[2].id, sources[3].id, sources[4].id, sources[1].id])
 
-        store.unpin(id: sources[1].id)
+        try store.unpin(id: sources[1].id)
         #expect(store.pinRecord(for: sources[1].id) == nil)
         #expect(store.sources.map(\.id) == sources.map(\.id))
     }
 
     @Test("multiple 置頂 pins coexist, newest first")
-    func pinToTopKeepsNewestFirst() {
+    func pinToTopKeepsNewestFirst() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -224,8 +224,8 @@ struct BookSourceStoreTests {
         let sources = (0..<4).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[2].id)
-        store.pinToTop(id: sources[1].id)   // newer pin lands above the older one
+        try store.pinToTop(id: sources[2].id)
+        try store.pinToTop(id: sources[1].id)   // newer pin lands above the older one
 
         #expect(store.sources.map(\.id)
             == [sources[1].id, sources[2].id, sources[0].id, sources[3].id])
@@ -237,7 +237,7 @@ struct BookSourceStoreTests {
     }
 
     @Test("multiple 置底 pins coexist, newest first")
-    func pinToBottomKeepsNewestFirst() {
+    func pinToBottomKeepsNewestFirst() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -245,8 +245,8 @@ struct BookSourceStoreTests {
         let sources = (0..<4).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToBottom(id: sources[0].id)
-        store.pinToBottom(id: sources[1].id)   // newer pin sits above the older one
+        try store.pinToBottom(id: sources[0].id)
+        try store.pinToBottom(id: sources[1].id)   // newer pin sits above the older one
 
         #expect(store.sources.map(\.id)
             == [sources[2].id, sources[3].id, sources[1].id, sources[0].id])
@@ -255,7 +255,7 @@ struct BookSourceStoreTests {
     }
 
     @Test("取消置頂 clamps to the list when sources were deleted meanwhile")
-    func unpinClampsWhenListShrank() {
+    func unpinClampsWhenListShrank() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -263,15 +263,15 @@ struct BookSourceStoreTests {
         let sources = (0..<5).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[4].id)   // originalIndex = 4
+        try store.pinToTop(id: sources[4].id)   // originalIndex = 4
         store.delete(ids: [sources[1].id, sources[2].id, sources[3].id])
-        store.unpin(id: sources[4].id)
+        try store.unpin(id: sources[4].id)
 
         #expect(store.sources.map(\.id) == [sources[0].id, sources[4].id])
     }
 
     @Test("deleting a pinned source clears its pin record")
-    func deleteClearsPinRecord() {
+    func deleteClearsPinRecord() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -279,7 +279,7 @@ struct BookSourceStoreTests {
         let sources = (0..<3).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[2].id)
+        try store.pinToTop(id: sources[2].id)
         store.delete(id: sources[2].id)
 
         #expect(store.pinRecord(for: sources[2].id) == nil)
@@ -287,7 +287,7 @@ struct BookSourceStoreTests {
     }
 
     @Test("add() never lands above a 置頂 source")
-    func addRespectsTopPin() {
+    func addRespectsTopPin() throws {
         let store = BookSourceStore.shared
         let previousSources = store.sources
         defer { store.replaceSourcesFromSync(previousSources) }
@@ -295,11 +295,11 @@ struct BookSourceStoreTests {
         let sources = (0..<3).map(makeSource)
         store.replaceSourcesFromSync(sources)
 
-        store.pinToTop(id: sources[2].id)
+        try store.pinToTop(id: sources[2].id)
         var newcomer = BookSource()
         newcomer.bookSourceName = "New"
         newcomer.bookSourceUrl = "https://example.com/new"
-        store.add(newcomer)
+        try store.add(newcomer)
 
         #expect(store.sources.map(\.id)
             == [sources[2].id, newcomer.id, sources[0].id, sources[1].id])
@@ -362,7 +362,7 @@ struct BookSourceStoreTests {
 
         let existing = (0..<2).map(makeSource)
         store.replaceSourcesFromSync(existing)
-        store.pinToBottom(id: existing[1].id)
+        try store.pinToBottom(id: existing[1].id)
 
         let newcomers = (5..<8).map(makeSource)
         _ = try store.importFromJSON(try encodeSources(newcomers))
@@ -618,7 +618,7 @@ struct BookSourceStoreTests {
         for index in 0..<5 {
             store.toggle(id: store.sources[index].id)
         }
-        store.pinToTop(id: store.sources[40].id)
+        try store.pinToTop(id: store.sources[40].id)
         store.waitForQueuedWrites()
 
         let reloaded = BookSourceStore(directory: directory)
@@ -821,7 +821,7 @@ struct BookSourceStoreTests {
         let readReleased = DispatchSemaphore(value: 0)
         let store = BookSourceStore(directory: directory) { _ in
             readReleased.wait()
-            return sources
+            return .read(sources)
         }
 
         let mainAnswered = DispatchSemaphore(value: 0)
@@ -836,9 +836,9 @@ struct BookSourceStoreTests {
 
         // The snapshot's main-actor turn is queued before the heartbeat: a snapshot that waits
         // on the main thread keeps the heartbeat from running until the 5 s deadline.
-        let reading = Task { await store.loadedSnapshot() }
+        let reading = Task { try await store.loadedSnapshot() }
         DispatchQueue.main.async { mainAnswered.signal() }
-        let snapshot = await reading.value
+        let snapshot = try await reading.value
 
         #expect(answeredInTime.withLock { $0 })
         #expect(snapshot.sources.map(\.id) == sources.map(\.id))

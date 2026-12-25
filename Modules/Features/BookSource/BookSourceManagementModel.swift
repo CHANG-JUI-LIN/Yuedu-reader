@@ -45,6 +45,8 @@ final class BookSourceManagementModel: ObservableObject {
     /// changing: a toggle, a selection, a validation badge, a header count.
     @Published private(set) var contentVersion = 0
     @Published private(set) var counts = Counts()
+    /// The library's file cannot be read: there is nothing to list, and that is not "no sources".
+    @Published private(set) var libraryIsUnread = false
     /// A row to bring into view once the rebuild that moved it has landed.
     @Published private(set) var scrollRequest: HostedCollectionListScrollRequest<Item>?
 
@@ -310,6 +312,7 @@ final class BookSourceManagementModel: ObservableObject {
             counts.enabled = enabled
             counts.discover = discover
             if counts != self.counts { self.counts = counts }
+            if libraryIsUnread != store.isUnread { libraryIsUnread = store.isUnread }
             rebuildFilterPage(animated: animated)
         }
         if let id = pendingRevealID {

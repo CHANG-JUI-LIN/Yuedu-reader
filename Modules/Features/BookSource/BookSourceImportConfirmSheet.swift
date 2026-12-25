@@ -13,6 +13,11 @@ struct BookSourceImportConfirmSheet: View {
     @ObservedObject var handler: BookSourceDeepLinkHandler
 
     var body: some View {
+        page.operationFailureAlert($handler.refusal)
+    }
+
+    @ViewBuilder
+    private var page: some View {
         if case .reviewing = handler.phase {
             // The confirmation list brings its own navigation chrome and needs the full
             // height, so it replaces the compact sheet rather than nesting inside it.

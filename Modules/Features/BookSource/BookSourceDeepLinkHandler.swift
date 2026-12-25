@@ -28,6 +28,10 @@ final class BookSourceDeepLinkHandler: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
+    /// Why the pack was not taken, shown over the page it was refused on: the link can be
+    /// confirmed again, and the list keeps its ticks and edits. `.failed` is for a pack that
+    /// could not be downloaded or parsed.
+    @Published var refusal: String?
 
     /// Holds the confirmation list and its import options. A deep link can arrive while
     /// 書源管理 is nowhere on screen, so this route owns its own coordinator rather than
@@ -36,10 +40,10 @@ final class BookSourceDeepLinkHandler: ObservableObject {
 
     /// Entry point from `.onOpenURL`. Non-import URLs are silently dropped.
     /// A new import URL replaces a finished (succeeded/failed) phase, but is
-    /// ignored while an import is already in flight so we never cancel a
-    /// download the user already confirmed.
+    /// ignored while an import is already in flight, or its list is under review, so we never
+    /// cancel a download the user already confirmed or drop the edits made in the list.
     func handle(url: URL) {
-        if case .importing = phase { return }
+        if phase == .importing || phase == .reviewing { return }
         guard let sourceURL = BookSourceImportDeepLink.sourceURL(from: url) else {
             return
         }
@@ -72,7 +76,7 @@ final class BookSourceDeepLinkHandler: ObservableObject {
         do {
             phase = .succeeded(count: try coordinator.confirmImport())
         } catch {
-            phase = .failed(message: error.localizedDescription)
+            refusal = error.localizedDescription
         }
     }
 
@@ -92,7 +96,12 @@ final class BookSourceDeepLinkHandler: ObservableObject {
             // Parse only. The user picks what to keep in the confirmation list, so a link
             // can no longer overwrite sources without showing what it contains.
             let sources = try BookSourceStore.shared.parseForImport(data: data, fileExtension: ext)
-            coordinator.present(sources: sources)
+            guard await BookSourceStore.shared.readIfNeeded() else {
+                phase = .confirming(sourceURL: sourceURL)
+                refusal = BookSourceStore.ImportError.libraryUnreadable.localizedDescription
+                return
+            }
+            try coordinator.present(sources: sources)
             phase = .reviewing
         } catch {
             phase = .failed(message: error.localizedDescription)

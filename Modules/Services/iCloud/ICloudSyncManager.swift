@@ -269,7 +269,18 @@ final class ICloudSyncManager: ObservableObject {
     // Local merge shadows (per-id updatedAt/hash/deleted) for the auto-merge sync, new with
     // the `_v2` records: the ones before them say what was in step with the old records.
     nonisolated private static let shadowBooks = "icloud_books_v2"
-    nonisolated private static let shadowBookSources = "icloud_bookSources_v2"
+    nonisolated static let shadowBookSources = "icloud_bookSources_v2"
+    /// The library here starts empty though nobody emptied it (`BookSourceStore.onContentsMissing`).
+    /// With the synced sources still on record, the next merge would delete them on every device;
+    /// without, it brings them back.
+    nonisolated static func forgetSyncedBookSources() {
+        forgetSyncedBookSources(in: .standard)
+    }
+
+    nonisolated static func forgetSyncedBookSources(in defaults: UserDefaults) {
+        SyncShadowStore.forgetLiveEntries(shadowBookSources, defaults: defaults)
+    }
+
     nonisolated private static let shadowReplaceRules = "icloud_replaceRules_v2"
     nonisolated private static let shadowCommentBubbleStyles = "icloud_commentBubbleStyles_v2"
     nonisolated private static let shadowCommentBubbleSelection = "icloud_commentBubbleSelection_v2"
@@ -501,36 +512,58 @@ final class ICloudSyncManager: ObservableObject {
         do {
             // 1. Book sources (singleton store). A launch sync runs before the library file is
             // read; the snapshot waits for that read without holding the main thread.
-            let (localSources, sourceMutationRevision) = await BookSourceStore.shared.loadedSnapshot()
             var changedRemote = false
-
-            let sourceMerge = try await mergeType(
-                recordName: Self.bookSourcesRecordName,
-                shadowKey: Self.shadowBookSources,
-                local: localSources,
-                id: { $0.id.uuidString },
-                hash: { Self.stableHash($0) },
-                fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) },
-                kept: BookSourceStore.dedupedByURL,
-                applyLocally: { merged in
-                    // The network merge can outlive a user deletion. Only apply its result when
-                    // the store still has the exact snapshot that was merged; otherwise the
-                    // deletion remains local and the next sync can publish its tombstone.
-                    // Timed because this is the apply that killed a device: it runs on the
-                    // main actor, and until `save()` moved to a background queue it carried a
-                    // ~3 MB encode and a synchronous file write with it. The span is the
-                    // evidence that it stays cheap.
-                    await MainActor.run {
-                        SourcePerfTrace.span("sync.apply.sources", "count=\(merged.count)") {
-                            BookSourceStore.shared.replaceSourcesFromSync(
-                                merged,
-                                expectedMutationRevision: sourceMutationRevision
-                            )
+            var sourceCount = 0
+            var sourceError: Error?
+            var sourceSnapshot: (sources: [BookSource], mutationRevision: Int)?
+            do {
+                sourceSnapshot = try await BookSourceStore.shared.loadedSnapshot()
+            } catch {
+                // Left out before the merge, not refused at the apply: the merge uploads first,
+                // and every source it did not see here would go up as deleted.
+                sourceError = error
+                AppLogger.sync("⟐ sync(\(reason)): book sources left out, their file cannot be read or written", error: error)
+            }
+            if let (localSources, sourceMutationRevision) = sourceSnapshot {
+                let sourceMerge = try await mergeType(
+                    recordName: Self.bookSourcesRecordName,
+                    shadowKey: Self.shadowBookSources,
+                    local: localSources,
+                    id: { $0.id.uuidString },
+                    hash: { Self.stableHash($0) },
+                    fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) },
+                    kept: BookSourceStore.dedupedByURL,
+                    applyLocally: { merged in
+                        // The network merge can outlive a user deletion. Only apply its result when
+                        // the store still has the exact snapshot that was merged; otherwise the
+                        // deletion remains local and the next sync can publish its tombstone.
+                        // Timed because this is the apply that killed a device: it runs on the
+                        // main actor, and until `save()` moved to a background queue it carried a
+                        // ~3 MB encode and a synchronous file write with it. The span is the
+                        // evidence that it stays cheap.
+                        let applied = await MainActor.run {
+                            SourcePerfTrace.span("sync.apply.sources", "count=\(merged.count)") {
+                                BookSourceStore.shared.replaceSourcesFromSync(
+                                    merged,
+                                    expectedMutationRevision: sourceMutationRevision
+                                )
+                            }
+                        }
+                        // Recorded as synced only once they are in the file: a source on record
+                        // and not in the file is, on the next launch, one deleted here.
+                        guard applied else { return false }
+                        do {
+                            try await BookSourceStore.shared.writesLanded()
+                            return true
+                        } catch {
+                            sourceError = error
+                            return false
                         }
                     }
-                }
-            )
-            changedRemote = changedRemote || sourceMerge.uploaded
+                )
+                changedRemote = sourceMerge.uploaded
+                sourceCount = sourceMerge.values.count
+            }
 
             // Each step starts only while the pass is wanted: when the background time runs
             // out (`syncOnTheWayToTheBackground`) it stops between steps, each of which has
@@ -902,6 +935,7 @@ final class ICloudSyncManager: ObservableObject {
             }
             // Everything else went through; the pass still did not, so it is reported as the
             // failure it is and the last-sync date stays where it was.
+            if let sourceError { throw sourceError }
             if let stylePictureError { throw stylePictureError }
             if let moduleError { throw moduleError }
             if let homeError { throw homeError }
@@ -909,7 +943,7 @@ final class ICloudSyncManager: ObservableObject {
                 lastSyncDate = date
                 statusMessage = localized("iCloud 同步成功")
             }
-            AppLogger.sync("sync(\(reason)): done — \(sourceMerge.values.count) sources, \(ruleMerge.values.count) rules, uploadedBookFiles=\(uploadedBookFileCount)", level: .notice)
+            AppLogger.sync("sync(\(reason)): done — \(sourceCount) sources, \(ruleMerge.values.count) rules, uploadedBookFiles=\(uploadedBookFileCount)", level: .notice)
         } catch {
             if Task.isCancelled {
                 // Not a failure to show: iOS took the background time back, and the next
@@ -1965,6 +1999,12 @@ final class ICloudSyncManager: ObservableObject {
         }
 
         let data = try Data(contentsOf: assetURL)
+        if file.recordName == "book_sources" {
+            let decoded = try JSONDecoder().decode([BookSource].self, from: data)
+            try await BookSourceStore.shared.restoreLibrary(decoded)
+            AppLogger.sync("restore: \(decoded.count) book source(s)", level: .notice)
+            return
+        }
         try FileManager.default.createDirectory(
             at: file.localURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -1972,17 +2012,6 @@ final class ICloudSyncManager: ObservableObject {
         try data.write(to: file.localURL, options: .atomic)
 
         AppLogger.sync("restore: downloaded \(file.recordName) bytes=\(data.count)", level: .notice)
-
-        if file.recordName == "book_sources" {
-            if let decoded = try? JSONDecoder().decode([BookSource].self, from: data) {
-                AppLogger.sync("restore: decoded \(decoded.count) book source(s)", level: .notice)
-                await MainActor.run {
-                    BookSourceStore.shared.replaceSources(decoded)
-                }
-            } else {
-                AppLogger.sync("restore: book_sources downloaded but FAILED to decode [BookSource]", level: .error)
-            }
-        }
 
         if file.recordName == "books_meta" {
             UserDefaults.standard.removeObject(forKey: "yd_books_meta")

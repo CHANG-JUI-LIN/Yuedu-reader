@@ -61,6 +61,12 @@ enum BackupPayload {
     static func collect(includesCustomization: Bool) async throws -> [String: Data] {
         var files: [String: Data] = [:]
 
+        // Once the library is read and its saves are in the file. One that did not decode would
+        // replace the good one an earlier backup holds.
+        _ = try await BookSourceStore.shared.loadedSnapshot()
+        guard !BookSourceStore.shared.contentsWereLost else {
+            throw BookSourceStore.ImportError.libraryUnreadable
+        }
         files[FileName.bookSources] = try contentsIfPresent(StorageLocations.bookSourcesFile)
 
         // After the saves already queued for the shelf have landed. Only explicit shelf
@@ -143,8 +149,7 @@ enum BackupPayload {
     static func apply(_ files: [String: Data], bookStore: BookStore?) async throws {
         if let data = files[FileName.bookSources] {
             let sources = try JSONDecoder().decode([BookSource].self, from: data)
-            try data.write(to: StorageLocations.bookSourcesFile, options: .atomic)
-            await MainActor.run { BookSourceStore.shared.replaceSources(sources) }
+            try await BookSourceStore.shared.restoreLibrary(sources)
         }
 
         if let data = files[FileName.books] {

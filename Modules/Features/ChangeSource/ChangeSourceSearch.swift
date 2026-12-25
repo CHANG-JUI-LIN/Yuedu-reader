@@ -431,6 +431,9 @@ final class ChangeSourceSearch: ObservableObject {
         start(forceRefresh: true)
     }
 
+    /// The search could not start, the library being unread, and starts once it is read.
+    private var waitsForLibrary = false
+
     private func start(forceRefresh: Bool) {
         guard let target else { return }
         // The sheet opened again on what another name found: that list is in no cache.
@@ -443,6 +446,22 @@ final class ChangeSourceSearch: ObservableObject {
         probing.removeAll()
         emptyGroupPrompt = nil
         error = nil
+        waitsForLibrary = false
+
+        // An unread library has no source to search: the empty result would be saved as this
+        // book's list, and the chosen group dropped for having no sources.
+        guard sourceStore.ensureLoaded() else {
+            isSearching = false
+            error = localized("無法讀取來源配置資料")
+            waitsForLibrary = true
+            sourceStore.whenLoaded { [weak self] _ in
+                guard let self, self.waitsForLibrary else { return }
+                self.start(forceRefresh: forceRefresh)
+            }
+            sourceStore.whenRead { _ in }
+            finishArrivals()
+            return
+        }
 
         if !forceRefresh, editedTitle == nil, let bookId = target.bookId,
            let cached = ChangeSourceCache.shared.freshEntry(for: bookId, days: GlobalSettings.shared.searchCacheDays) {
@@ -522,6 +541,7 @@ final class ChangeSourceSearch: ObservableObject {
     /// then on the search competes with the one fetch the user waits on (Legado's `getToc`
     /// opens with `stopSearch()`).
     func stop() {
+        waitsForLibrary = false
         searchTask?.cancel()
         searchTask = nil
         cancelResearch()
@@ -653,13 +673,20 @@ final class ChangeSourceSearch: ObservableObject {
     // MARK: Long press (Legado change_source_item.xml)
 
     func pinToTop(sourceId: UUID) {
-        sourceStore.pinToTop(id: sourceId)
-        rerank()
+        pin { try sourceStore.pinToTop(id: sourceId) }
     }
 
     func pinToBottom(sourceId: UUID) {
-        sourceStore.pinToBottom(id: sourceId)
-        rerank()
+        pin { try sourceStore.pinToBottom(id: sourceId) }
+    }
+
+    private func pin(_ change: () throws -> Void) {
+        do {
+            try change()
+            rerank()
+        } catch {
+            reportError(error.localizedDescription)
+        }
     }
 
     /// 停用: the source leaves the search, and its results leave the list. A book reading from

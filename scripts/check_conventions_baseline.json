@@ -106,7 +106,6 @@
     "Modules/Services/Works/ImportedMetadataStore.swift": 1,
     "Modules/Services/Works/WorkDecisionsStore.swift": 1,
     "Modules/Services/iCloud/FirestoreSyncManager.swift": 1,
-    "Modules/Services/iCloud/ICloudSyncManager.swift": 1,
     "Targets/Yuedu/SharedApp/AppearanceCustomizationBundle.swift": 1,
     "Targets/Yuedu/SharedApp/AppearanceThemeExtrasApplier.swift": 1,
     "Targets/Yuedu/SharedApp/DefaultCoverLibrary.swift": 1,

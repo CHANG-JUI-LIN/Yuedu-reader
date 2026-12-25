@@ -4775,3 +4775,4 @@
 "有 %d 章沒有下載" = "%d Chapters Not Downloaded";
 "只會匯出已下載的 %d 章。" = "Only the %d downloaded chapters will be exported.";
 "沒有已下載的章節。" = "No chapters have been downloaded.";
+"BookSource.Error.LibraryUnreadable" = "The sources file can't be read right now. Try again later.";
