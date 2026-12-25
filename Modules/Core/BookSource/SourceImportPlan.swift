@@ -88,12 +88,7 @@ final class SourceImportPlan<Source: ImportableSource>: ObservableObject {
         var updateIDs: Set<Int> = []
 
         for (index, source) in incoming.enumerated() {
-            let state: SourceImportItemState
-            if let localClock = existingClock(source.importIdentityKey) {
-                state = localClock < source.importUpdateClock ? .update : .existing
-            } else {
-                state = .new
-            }
+            let state = Self.state(of: source, localClock: existingClock(source.importIdentityKey))
             entries.append(Entry(id: index, source: source, state: state))
             switch state {
             case .new:
@@ -194,6 +189,38 @@ final class SourceImportPlan<Source: ImportableSource>: ObservableObject {
         }
     }
 
+    /// Compares again the rows whose item in the library changed while the list was open (a sync
+    /// brought it, or an edit). A ticked row that would now write over a copy not older than it
+    /// is unticked, as it would have been from the start; edits and other ticks stay.
+    /// Returns whether a row was unticked.
+    func compareAgain(before: (String) -> Int64?, now: (String) -> Int64?) -> Bool {
+        var updated = entries
+        var unticked: Set<Int> = []
+        for index in updated.indices {
+            let source = updated[index].source
+            let clock = now(source.importIdentityKey)
+            guard clock != before(source.importIdentityKey) else { continue }
+            let id = updated[index].id
+            let state = Self.state(of: source, localClock: clock)
+            updated[index].state = state
+            newIDs.remove(id)
+            updateIDs.remove(id)
+            switch state {
+            case .new: newIDs.insert(id)
+            case .update: updateIDs.insert(id)
+            case .existing: if selectedIDs.contains(id) { unticked.insert(id) }
+            }
+        }
+        entries = updated
+        selectedIDs.subtract(unticked)
+        return !unticked.isEmpty
+    }
+
+    private static func state(of source: Source, localClock: Int64?) -> SourceImportItemState {
+        guard let localClock else { return .new }
+        return localClock < source.importUpdateClock ? .update : .existing
+    }
+
     /// Applies a per-row JSON edit. The row keeps its position and its ticked state; its
     /// state badge is recomputed because the edit can change the identity key or the
     /// declared `lastUpdateTime`.
@@ -205,12 +232,7 @@ final class SourceImportPlan<Source: ImportableSource>: ObservableObject {
               let parsed = Source.importParse(editedJSON: json) else {
             return false
         }
-        let state: SourceImportItemState
-        if let localClock = existingClock(parsed.importIdentityKey) {
-            state = localClock < parsed.importUpdateClock ? .update : .existing
-        } else {
-            state = .new
-        }
+        let state = Self.state(of: parsed, localClock: existingClock(parsed.importIdentityKey))
         newIDs.remove(id)
         updateIDs.remove(id)
         switch state {

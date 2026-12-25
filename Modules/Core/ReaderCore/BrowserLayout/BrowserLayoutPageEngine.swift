@@ -77,7 +77,7 @@ final class BrowserLayoutPageEngine {
     private var themedEmbedSpines: Set<Int> = []
     private var themeTextColor: PlatformColor
     private var themeBackgroundColor: PlatformColor
-    private var cachedReaderBackgroundImageURL: URL?
+    private var cachedReaderBackgroundKey: ReaderBackgroundKey?
     private var cachedReaderBackgroundImage: PlatformImage?
 
     // MARK: - Per-chapter state
@@ -1314,11 +1314,25 @@ final class BrowserLayoutPageEngine {
     /// artwork a laid-out page draws for itself, and decoding it per page turn is not
     /// something a loading screen should pay for.
     private func currentReaderBackgroundImage() -> PlatformImage? {
-        let url = settings.readerBackgroundImageURL
-        guard cachedReaderBackgroundImageURL != url else { return cachedReaderBackgroundImage }
-        cachedReaderBackgroundImageURL = url
-        cachedReaderBackgroundImage = url.flatMap { PlatformImage(contentsOfFile: $0.path) }
+        let key = ReaderBackgroundKey(url: settings.readerBackgroundImageURL, pageSize: renderSize,
+                                      scale: settings.displayScale)
+        guard cachedReaderBackgroundKey != key else { return cachedReaderBackgroundImage }
+        cachedReaderBackgroundKey = key
+        cachedReaderBackgroundImage = key.url.flatMap { PlatformImage(contentsOfFile: $0.path) }
+        #if canImport(UIKit)
+        // A photo is kept as imported, and scaling twelve megapixels down took longer than
+        // the rest of the page, for every page and every snapshot of a turn.
+        cachedReaderBackgroundImage = cachedReaderBackgroundImage.map {
+            ReaderPageBackground.fitted($0, toPage: key.pageSize, scale: key.scale)
+        }
+        #endif
         return cachedReaderBackgroundImage
+    }
+
+    private struct ReaderBackgroundKey: Equatable {
+        let url: URL?
+        let pageSize: CGSize
+        let scale: CGFloat
     }
 
     func applyThemeChange(textColor: PlatformColor, backgroundColor: PlatformColor) {
@@ -1390,13 +1404,18 @@ final class BrowserLayoutPageEngine {
         let (spine, local) = localPosition(for: globalPage)
         guard let layout = browserChapters[spine] else { return nil }
         let list = layout.displayList(forPage: local, themeTextColor: themeTextColor, oldThemeColor: layout.themeTextColor)
-        return DisplayListRenderer.render(
-            list,
-            size: renderSize,
-            backgroundColor: themeBackgroundColor,
-            readerBackgroundImage: currentReaderBackgroundImage(),
-            bars: pageBarsProvider?(globalPage)
-        )
+        return SourcePerfTrace.span(
+            "reader.pageSnapshot", "page=\(globalPage) scale=\(settings.displayScale)", thresholdMs: 16
+        ) {
+            DisplayListRenderer.render(
+                list,
+                size: renderSize,
+                scale: settings.displayScale,
+                backgroundColor: themeBackgroundColor,
+                readerBackgroundImage: currentReaderBackgroundImage(),
+                bars: pageBarsProvider?(globalPage)
+            )
+        }
     }
     #endif
 

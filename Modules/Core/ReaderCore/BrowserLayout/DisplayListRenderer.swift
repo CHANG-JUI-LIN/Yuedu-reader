@@ -16,15 +16,18 @@ import UIKit
 /// (solid / dotted / dashed), clipped to the box.
 enum DisplayListRenderer {
 
+    /// `scale` is pixels per point. A picture shown in a page's place passes its display's,
+    /// or its text is soft and grey beside the page drawn live (回饋中心 #368).
     static func render(
         _ list: DisplayList,
         size: CGSize,
+        scale: CGFloat = 1,
         backgroundColor: UIColor = .white,
         readerBackgroundImage: UIImage? = nil,
         bars: ReaderPageBars? = nil
     ) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        format.scale = scale
         format.opaque = true
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let bounds = CGRect(origin: .zero, size: size)

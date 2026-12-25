@@ -2701,12 +2701,9 @@ static os_log_t __LNPopupFrameworkLogger(const char* category)
 		return 0;
 	}
 	
-	if(view.window.safeAreaInsets.top == 0)
-	{
-		//Probably 🤷‍♂️ an old iPhone
-		return view.window.windowScene.statusBarManager.statusBarHidden ? 0 : 20;
-	}
-	
+	//Yuedu patch (VENDOR-MANIFEST.json): never ask the status bar manager here. UIKit calls this while it resolves the
+	//status bar, and by iPadOS 27.3.1 (not in 27.2) statusBarHidden carries out the pending update, which calls this again. A status bar
+	//on screen is part of the window's safe area, so no top inset means no status bar.
 	return view.window.safeAreaInsets.top;
 }
 

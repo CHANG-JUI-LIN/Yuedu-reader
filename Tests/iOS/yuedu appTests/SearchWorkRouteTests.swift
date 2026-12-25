@@ -32,7 +32,7 @@ struct SearchWorkRouteTests {
     func firstOrigin() throws {
         let first = source("https://a.test"), second = source("https://b.test")
         let store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync([first, second])
+        store.replaceSourcesAndSave([first, second])
         let result = SearchBook(name: "三體", author: "劉慈欣",
                                 origins: [origin(first, url: "/book/1", intro: "<p>地球往事</p>"), origin(second, url: "/book/9")])
 
@@ -55,7 +55,7 @@ struct SearchWorkRouteTests {
     func audioOrigin() throws {
         let aggregate = source("https://aggregate.test")
         let store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync([aggregate])
+        store.replaceSourcesAndSave([aggregate])
         let textURL = try dataURL(["book_id": "b1", "sources": "番茄", "tab": "小说", "url": ""])
         let audioURL = try dataURL(["book_id": "b1", "sources": "番茄", "tab": "听书", "url": ""])
         let result = SearchBook(name: "測試書", author: "作者",

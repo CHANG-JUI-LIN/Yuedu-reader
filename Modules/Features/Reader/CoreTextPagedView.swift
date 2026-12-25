@@ -1570,23 +1570,10 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 }
                 let leftImage = fixedLayoutPair.leftPage.flatMap { currentEngine.renderSnapshot(forPage: $0) }
                 let rightImage = fixedLayoutPair.rightPage.flatMap { currentEngine.renderSnapshot(forPage: $0) }
-                guard leftImage != nil || rightImage != nil else { return nil }
-                let reference = leftImage ?? rightImage!
-                let pageWidth = reference.size.width
-                let pageHeight = max(leftImage?.size.height ?? reference.size.height, rightImage?.size.height ?? reference.size.height)
-                let resultSize = CGSize(width: pageWidth * 2 + spreadGutter, height: pageHeight)
-                let renderer = UIGraphicsImageRenderer(size: resultSize)
-                return renderer.image { context in
-                    UIColor(currentTheme.backgroundColor).setFill()
-                    context.fill(CGRect(origin: .zero, size: resultSize))
-                    leftImage?.draw(in: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
-                    rightImage?.draw(in: CGRect(
-                        x: pageWidth + spreadGutter,
-                        y: 0,
-                        width: pageWidth,
-                        height: pageHeight
-                    ))
-                }
+                return ReaderSpreadSnapshot.compose(
+                    left: leftImage, right: rightImage, gutter: spreadGutter,
+                    backgroundColor: UIColor(currentTheme.backgroundColor)
+                )
             }
 
             // The pages the spread on screen pairs (`displayViewController`): a chapter that
@@ -1602,24 +1589,10 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 secondary = nil
             }
 
-            let pageWidth = primary.size.width
-            let pageHeight = max(primary.size.height, secondary?.size.height ?? primary.size.height)
-            let resultSize = CGSize(width: pageWidth * 2 + spreadGutter, height: pageHeight)
-            let renderer = UIGraphicsImageRenderer(size: resultSize)
-            return renderer.image { context in
-                UIColor(currentTheme.backgroundColor).setFill()
-                context.fill(CGRect(origin: .zero, size: resultSize))
-
-                let leftImage = isRTL ? secondary : primary
-                let rightImage = isRTL ? primary : secondary
-                leftImage?.draw(in: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
-                rightImage?.draw(in: CGRect(
-                    x: pageWidth + spreadGutter,
-                    y: 0,
-                    width: pageWidth,
-                    height: pageHeight
-                ))
-            }
+            return ReaderSpreadSnapshot.compose(
+                left: isRTL ? secondary : primary, right: isRTL ? primary : secondary,
+                gutter: spreadGutter, backgroundColor: UIColor(currentTheme.backgroundColor)
+            )
         }
 
         /// `spineIndex` is the chapter whose layout landed, or nil for a change that

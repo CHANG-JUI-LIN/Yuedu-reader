@@ -111,7 +111,7 @@ struct RelatedRowTests {
         store.saveReadingBook(ReadingBook(title: "三體", author: "劉慈欣", source: "local_epub", contentFilename: "a.epub"))
         var waits = 0
         let service = WorkIndexService(store: store, directory: folder.appendingPathComponent("Works"),
-                                       makeContext: Self.noContext, waitForSources: { waits += 1 })
+                                       makeContext: Self.noContext, waitForSources: { waits += 1; return true })
         var applies = 0
         service.willApplyForTesting = { applies += 1 }
 
@@ -129,6 +129,25 @@ struct RelatedRowTests {
         WorkIndexService.waitForPendingSavesForTesting()
     }
 
+    @Test("with the book sources unread the local books are indexed, and the sources are asked for again")
+    func unreadSources() async throws {
+        let (folder, cleanup) = try folder()
+        defer { cleanup() }
+        let store = BookStore(metadataFileURL: folder.appendingPathComponent("books_meta.json"))
+        defer { store.waitForQueuedWrites() }
+        store.saveReadingBook(ReadingBook(title: "三體", author: "劉慈欣", source: "local_epub", contentFilename: "a.epub"))
+        var answers = [false, true]
+        let service = WorkIndexService(store: store, directory: folder.appendingPathComponent("Works"),
+                                       makeContext: Self.noContext, waitForSources: { answers.removeFirst() })
+        #expect(await service.current().works.count == 1)
+        #expect(!service.sourcesRead)
+        _ = await service.current()
+        #expect(service.sourcesRead)
+        _ = await service.current()
+        #expect(answers.isEmpty)
+        WorkIndexService.waitForPendingSavesForTesting()
+    }
+
     @Test("a refresh dropped by a shelf change is not retried; the last index stands")
     func droppedIsNotRetried() async throws {
         let (folder, cleanup) = try folder()
@@ -137,7 +156,7 @@ struct RelatedRowTests {
         defer { store.waitForQueuedWrites() }
         store.saveReadingBook(ReadingBook(title: "三體", author: "劉慈欣", source: "local_epub", contentFilename: "a.epub"))
         let service = WorkIndexService(store: store, directory: folder.appendingPathComponent("Works"),
-                                       makeContext: Self.noContext, waitForSources: {})
+                                       makeContext: Self.noContext, waitForSources: { true })
         var applies = 0
         service.willApplyForTesting = {
             applies += 1

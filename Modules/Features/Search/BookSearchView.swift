@@ -632,7 +632,9 @@ struct BookSearchView: View {
 
     @ViewBuilder
     private var hintView: some View {
-        if enabledSources.isEmpty, !offersPublicLibraries {
+        if sourceStore.isUnread {
+            BookSourceLibraryUnreadView { sourceStore.whenRead { _ in } }
+        } else if enabledSources.isEmpty, !offersPublicLibraries {
             ContentUnavailableView {
                 UnavailableLabel(localized("尚未設置來源配置"), systemImage: "exclamationmark.triangle")
             } description: {
@@ -695,6 +697,25 @@ struct BookSearchView: View {
                 othersAnswer = true
             }
         }
+        guard sourceStore.isUnread else { return askSources(othersAnswer: othersAnswer) }
+        // The file could not be read: that is not "no sources". Read again for this search.
+        let asked = trimmedQuery
+        guard !asked.isEmpty else { return }
+        if othersAnswer {
+            submittedQuery = asked
+            recentQueries = recentQueries.recording(asked)
+        }
+        sourceStore.whenRead { isLoaded in
+            guard trimmedQuery == asked else { return }
+            if isLoaded {
+                askSources(othersAnswer: othersAnswer)
+            } else {
+                errorMsg = localized("無法讀取來源配置資料")
+            }
+        }
+    }
+
+    private func askSources(othersAnswer: Bool) {
         switch SearchSubmitPlan.decide(hasSources: !enabledSources.isEmpty, sourcesLoaded: sourceStore.isLoaded,
                                        othersAnswer: othersAnswer) {
         case .sources:

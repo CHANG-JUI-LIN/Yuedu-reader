@@ -303,6 +303,9 @@ class LanWebServer: @MainActor ObservableObject {
         // GET /api/sources — book source list
         if method == "GET" && path == "/api/sources" {
             let sources = BookSourceStore.shared.sources
+            guard !BookSourceStore.shared.isUnreadable else {
+                return (503, jsonType, Data(#"{"error":"sources cannot be read"}"#.utf8))
+            }
             let dtos = sources.map { SourceDTO(source: $0) }
             let data = (try? encoder.encode(dtos)) ?? Data("[]".utf8)
             return (200, jsonType, data)

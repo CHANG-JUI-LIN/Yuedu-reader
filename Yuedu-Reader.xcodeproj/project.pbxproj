@@ -7,15 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		4D0C00000000000000000022 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000021 /* SwiftSoup */; };
-		4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001F /* ReadiumZIPFoundation */; };
-		4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001D /* ReadiumStreamer */; };
-		4D0C0000000000000000001C /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001B /* ReadiumShared */; };
-		4D0C0000000000000000001A /* iosMath in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000019 /* iosMath */; };
-		4D0C00000000000000000018 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000017 /* FirebaseCrashlytics */; };
-		4D0C00000000000000000016 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000015 /* FirebaseCore */; };
-		4D0C00000000000000000013 /* YueduCoreText in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000011 /* YueduCoreText */; };
-		4D0C00000000000000000014 /* YueduCoreTextTypography in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000012 /* YueduCoreTextTypography */; };
 		1C081706E1002E557584EDC6 /* YueduCoreTextTypography in Frameworks */ = {isa = PBXBuildFile; productRef = 3D3ACA9A6DDE978E3B91280C /* YueduCoreTextTypography */; };
 		1E90D290C84CF7DFB61183AB /* yuedu_app_Widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2EE60C00FD763A43CFCAC2A0 /* yuedu_app_ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -41,6 +32,15 @@
 		46A6AB892FCD4ED60071B397 /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = 46A6AB882FCD4ED60071B397 /* FirebaseRemoteConfig */; };
 		46A6AB8B2FCD4ED60071B397 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 46A6AB8A2FCD4ED60071B397 /* FirebaseStorage */; };
 		46A6AB8D2FCD4ED60071B397 /* FirebaseStorageCombine-Community in Frameworks */ = {isa = PBXBuildFile; productRef = 46A6AB8C2FCD4ED60071B397 /* FirebaseStorageCombine-Community */; };
+		4D0C00000000000000000013 /* YueduCoreText in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000011 /* YueduCoreText */; };
+		4D0C00000000000000000014 /* YueduCoreTextTypography in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000012 /* YueduCoreTextTypography */; };
+		4D0C00000000000000000016 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000015 /* FirebaseCore */; };
+		4D0C00000000000000000018 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000017 /* FirebaseCrashlytics */; };
+		4D0C0000000000000000001A /* iosMath in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000019 /* iosMath */; };
+		4D0C0000000000000000001C /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001B /* ReadiumShared */; };
+		4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001D /* ReadiumStreamer */; };
+		4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001F /* ReadiumZIPFoundation */; };
+		4D0C00000000000000000022 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000021 /* SwiftSoup */; };
 		54FF42D0FA99075B5C91D59B /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 7F41A49C749809CDAB632913 /* ReadiumZIPFoundation */; };
 		54FF42D1FA99075B5C91D59B /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 54FF42D2FA99075B5C91D59B /* ReadiumShared */; };
 		54FF42D3FA99075B5C91D59B /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 54FF42D4FA99075B5C91D59B /* ReadiumStreamer */; };
@@ -109,11 +109,11 @@
 		460D36662F51C5B9006E774C /* yuedu appTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "yuedu appTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		460D36702F51C5B9006E774C /* yuedu appUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "yuedu appUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4639A10E2FFD2ACF008040BE /* YueduPro.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; name = YueduPro.storekit; path = Configuration/YueduPro.storekit; sourceTree = "<group>"; };
+		4D0C00000000000000000002 /* YueduReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YueduReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D0C0000000000000000000B /* YueduMac.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = YueduMac.xcconfig; sourceTree = "<group>"; };
 		4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		4D0C0000000000000000000B /* YueduMac.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = YueduMac.xcconfig; sourceTree = "<group>"; };
 		E661223F57364063B509666C /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
-		4D0C00000000000000000002 /* YueduReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YueduReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -149,6 +149,11 @@
 			path = "Tests/iOS-UI";
 			sourceTree = "<group>";
 		};
+		4D0C00000000000000000009 /* Targets/YueduMac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Targets/YueduMac;
+			sourceTree = "<group>";
+		};
 		501150730FA6492E85D96D0235061651 /* Widget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -173,11 +178,6 @@
 				BB22CC33DD44EE55FF66AA11BB22CC33 /* Exceptions for "ShareExtension" folder in "Yuedu-Reader ShareExtension" target */,
 			);
 			path = ShareExtension;
-			sourceTree = "<group>";
-		};
-		4D0C00000000000000000009 /* Targets/YueduMac */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Targets/YueduMac;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -236,20 +236,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A3F2826CDEDB4D2F4B5CF845 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		CB9AB3CEC68FA4821DD057BF /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		4D0C00000000000000000004 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -263,6 +249,20 @@
 				4D0C00000000000000000016 /* FirebaseCore in Frameworks */,
 				4D0C00000000000000000014 /* YueduCoreTextTypography in Frameworks */,
 				4D0C00000000000000000013 /* YueduCoreText in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A3F2826CDEDB4D2F4B5CF845 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CB9AB3CEC68FA4821DD057BF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -442,6 +442,39 @@
 			productReference = 460D36702F51C5B9006E774C /* yuedu appUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		4D0C00000000000000000001 /* Yuedu Mac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4D0C00000000000000000006 /* Build configuration list for PBXNativeTarget "Yuedu Mac" */;
+			buildPhases = (
+				4D0C00000000000000000003 /* Sources */,
+				4D0C00000000000000000004 /* Frameworks */,
+				4D0C00000000000000000005 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				460D365B2F51C5B8006E774C /* Resources */,
+				4D0C00000000000000000009 /* Targets/YueduMac */,
+				A10000000000000000000002 /* Modules */,
+			);
+			name = "Yuedu Mac";
+			packageProductDependencies = (
+				4D0C00000000000000000021 /* SwiftSoup */,
+				4D0C0000000000000000001F /* ReadiumZIPFoundation */,
+				4D0C0000000000000000001D /* ReadiumStreamer */,
+				4D0C0000000000000000001B /* ReadiumShared */,
+				4D0C00000000000000000019 /* iosMath */,
+				4D0C00000000000000000017 /* FirebaseCrashlytics */,
+				4D0C00000000000000000015 /* FirebaseCore */,
+				4D0C00000000000000000012 /* YueduCoreTextTypography */,
+				4D0C00000000000000000011 /* YueduCoreText */,
+			);
+			productName = "Yuedu Mac";
+			productReference = 4D0C00000000000000000002 /* YueduReader.app */;
+			productType = "com.apple.product-type.application";
+		};
 		C7BCB242F4C3B08FEE1E0216 /* Yuedu-Reader ShareExtension */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 769A042B4AB48419646F9829 /* Build configuration list for PBXNativeTarget "Yuedu-Reader ShareExtension" */;
@@ -463,39 +496,6 @@
 			productName = "Yuedu-Reader ShareExtension";
 			productReference = 81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
-		};
-		4D0C00000000000000000001 /* Yuedu Mac */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 4D0C00000000000000000006 /* Build configuration list for PBXNativeTarget "Yuedu Mac" */;
-			buildPhases = (
-				4D0C00000000000000000003 /* Sources */,
-				4D0C00000000000000000004 /* Frameworks */,
-				4D0C00000000000000000005 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				4D0C00000000000000000009 /* Targets/YueduMac */,
-				A10000000000000000000002 /* Modules */,
-				460D365B2F51C5B8006E774C /* Resources */,
-			);
-			name = "Yuedu Mac";
-			packageProductDependencies = (
-				4D0C00000000000000000021 /* SwiftSoup */,
-				4D0C0000000000000000001F /* ReadiumZIPFoundation */,
-				4D0C0000000000000000001D /* ReadiumStreamer */,
-				4D0C0000000000000000001B /* ReadiumShared */,
-				4D0C00000000000000000019 /* iosMath */,
-				4D0C00000000000000000017 /* FirebaseCrashlytics */,
-				4D0C00000000000000000015 /* FirebaseCore */,
-				4D0C00000000000000000012 /* YueduCoreTextTypography */,
-				4D0C00000000000000000011 /* YueduCoreText */,
-			);
-			productName = "Yuedu Mac";
-			productReference = 4D0C00000000000000000002 /* YueduReader.app */;
-			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
@@ -597,6 +597,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4D0C00000000000000000005 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A7AB3F6FF378C0265BF4C90D /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -610,13 +617,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				D698BFBD3CA24E3C9A05AD4B /* GoogleService-Info.plist in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		4D0C00000000000000000005 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -689,14 +689,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		FAFEC42AFCA7FB37C3C8EE88 /* Sources */ = {
+		4D0C00000000000000000003 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		4D0C00000000000000000003 /* Sources */ = {
+		FAFEC42AFCA7FB37C3C8EE88 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1114,6 +1114,86 @@
 			};
 			name = Release;
 		};
+		4D0C00000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D0C0000000000000000000B /* YueduMac.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 65DHH783G3;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader.dev;
+				PRODUCT_MODULE_NAME = yuedu_app;
+				PRODUCT_NAME = YueduReader;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_DEPRECATE_APPLICATION_MAIN = YES;
+				SWIFT_UPCOMING_FEATURE_DISABLE_OUTWARD_ACTOR_ISOLATION = YES;
+				SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES = YES;
+				SWIFT_UPCOMING_FEATURE_GLOBAL_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_IMPORT_OBJC_FORWARD_DECLS = YES;
+				SWIFT_UPCOMING_FEATURE_ISOLATED_DEFAULT_VALUES = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_UPCOMING_FEATURE_NONFROZEN_ENUM_EXHAUSTIVITY = YES;
+				SWIFT_UPCOMING_FEATURE_REGION_BASED_ISOLATION = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		4D0C00000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4D0C0000000000000000000B /* YueduMac.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEVELOPMENT_TEAM = 65DHH783G3;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader;
+				PRODUCT_MODULE_NAME = yuedu_app;
+				PRODUCT_NAME = YueduReader;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_DEPRECATE_APPLICATION_MAIN = YES;
+				SWIFT_UPCOMING_FEATURE_DISABLE_OUTWARD_ACTOR_ISOLATION = YES;
+				SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES = YES;
+				SWIFT_UPCOMING_FEATURE_GLOBAL_CONCURRENCY = YES;
+				SWIFT_UPCOMING_FEATURE_IMPORT_OBJC_FORWARD_DECLS = YES;
+				SWIFT_UPCOMING_FEATURE_ISOLATED_DEFAULT_VALUES = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_UPCOMING_FEATURE_NONFROZEN_ENUM_EXHAUSTIVITY = YES;
+				SWIFT_UPCOMING_FEATURE_REGION_BASED_ISOLATION = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 		61425AD8B03743B687E0D0AF /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1202,86 +1282,6 @@
 			};
 			name = Debug;
 		};
-		4D0C00000000000000000007 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = 4D0C0000000000000000000B /* YueduMac.xcconfig */;
-			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				COMBINE_HIDPI_IMAGES = YES;
-				DEVELOPMENT_TEAM = 65DHH783G3;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader.dev;
-				PRODUCT_MODULE_NAME = yuedu_app;
-				PRODUCT_NAME = YueduReader;
-				SDKROOT = macosx;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_STRICT_CONCURRENCY = complete;
-				SWIFT_UPCOMING_FEATURE_DEPRECATE_APPLICATION_MAIN = YES;
-				SWIFT_UPCOMING_FEATURE_DISABLE_OUTWARD_ACTOR_ISOLATION = YES;
-				SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES = YES;
-				SWIFT_UPCOMING_FEATURE_GLOBAL_CONCURRENCY = YES;
-				SWIFT_UPCOMING_FEATURE_IMPORT_OBJC_FORWARD_DECLS = YES;
-				SWIFT_UPCOMING_FEATURE_ISOLATED_DEFAULT_VALUES = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_UPCOMING_FEATURE_NONFROZEN_ENUM_EXHAUSTIVITY = YES;
-				SWIFT_UPCOMING_FEATURE_REGION_BASED_ISOLATION = YES;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Debug;
-		};
-		4D0C00000000000000000008 /* Release */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = 4D0C0000000000000000000B /* YueduMac.xcconfig */;
-			buildSettings = {
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				COMBINE_HIDPI_IMAGES = YES;
-				DEVELOPMENT_TEAM = 65DHH783G3;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader;
-				PRODUCT_MODULE_NAME = yuedu_app;
-				PRODUCT_NAME = YueduReader;
-				SDKROOT = macosx;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_STRICT_CONCURRENCY = complete;
-				SWIFT_UPCOMING_FEATURE_DEPRECATE_APPLICATION_MAIN = YES;
-				SWIFT_UPCOMING_FEATURE_DISABLE_OUTWARD_ACTOR_ISOLATION = YES;
-				SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES = YES;
-				SWIFT_UPCOMING_FEATURE_GLOBAL_CONCURRENCY = YES;
-				SWIFT_UPCOMING_FEATURE_IMPORT_OBJC_FORWARD_DECLS = YES;
-				SWIFT_UPCOMING_FEATURE_ISOLATED_DEFAULT_VALUES = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_UPCOMING_FEATURE_NONFROZEN_ENUM_EXHAUSTIVITY = YES;
-				SWIFT_UPCOMING_FEATURE_REGION_BASED_ISOLATION = YES;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1321,6 +1321,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		4D0C00000000000000000006 /* Build configuration list for PBXNativeTarget "Yuedu Mac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D0C00000000000000000007 /* Debug */,
+				4D0C00000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		769A042B4AB48419646F9829 /* Build configuration list for PBXNativeTarget "Yuedu-Reader ShareExtension" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1339,18 +1348,13 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		4D0C00000000000000000006 /* Build configuration list for PBXNativeTarget "Yuedu Mac" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				4D0C00000000000000000007 /* Debug */,
-				4D0C00000000000000000008 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/swift-toolkit";
+		};
 		9E73816D0186A1DA34077B88 /* XCLocalSwiftPackageReference "Packages/SwiftSoup" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/SwiftSoup;
@@ -1362,10 +1366,6 @@
 		D8654E038B484E472D6D37EA /* XCLocalSwiftPackageReference "Packages/CLexbor" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/CLexbor;
-		};
-		4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "Packages/swift-toolkit";
 		};
 /* End XCLocalSwiftPackageReference section */
 
@@ -1429,50 +1429,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		4D0C00000000000000000021 /* SwiftSoup */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = SwiftSoup;
-		};
-		4D0C0000000000000000001F /* ReadiumZIPFoundation */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 46935AA62F52E48600662F9D /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
-			productName = ReadiumZIPFoundation;
-		};
-		4D0C0000000000000000001D /* ReadiumStreamer */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */;
-			productName = ReadiumStreamer;
-		};
-		4D0C0000000000000000001B /* ReadiumShared */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */;
-			productName = ReadiumShared;
-		};
-		4D0C00000000000000000019 /* iosMath */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */;
-			productName = iosMath;
-		};
-		4D0C00000000000000000017 /* FirebaseCrashlytics */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseCrashlytics;
-		};
-		4D0C00000000000000000015 /* FirebaseCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
-			productName = FirebaseCore;
-		};
-		4D0C00000000000000000011 /* YueduCoreText */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
-			productName = YueduCoreText;
-		};
-		4D0C00000000000000000012 /* YueduCoreTextTypography */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
-			productName = YueduCoreTextTypography;
-		};
 		3D3ACA9A6DDE978E3B91280C /* YueduCoreTextTypography */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
@@ -1584,6 +1540,50 @@
 			productName = "FirebaseStorageCombine-Community";
 		};
 		489E6E08B47AA3AC9F140CAD /* SwiftSoup */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SwiftSoup;
+		};
+		4D0C00000000000000000011 /* YueduCoreText */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
+			productName = YueduCoreText;
+		};
+		4D0C00000000000000000012 /* YueduCoreTextTypography */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
+			productName = YueduCoreTextTypography;
+		};
+		4D0C00000000000000000015 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		4D0C00000000000000000017 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
+		};
+		4D0C00000000000000000019 /* iosMath */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */;
+			productName = iosMath;
+		};
+		4D0C0000000000000000001B /* ReadiumShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */;
+			productName = ReadiumShared;
+		};
+		4D0C0000000000000000001D /* ReadiumStreamer */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4D0C00000000000000000010 /* XCLocalSwiftPackageReference "Packages/swift-toolkit" */;
+			productName = ReadiumStreamer;
+		};
+		4D0C0000000000000000001F /* ReadiumZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46935AA62F52E48600662F9D /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ReadiumZIPFoundation;
+		};
+		4D0C00000000000000000021 /* SwiftSoup */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SwiftSoup;
 		};

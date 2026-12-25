@@ -680,7 +680,6 @@ extension ReaderView {
         readerViewModel.loadOtherOrigins(
             book: b,
             currentSourceId: ShelfWork.isSourceCopy(b) ? b.bookSourceId : nil,
-            enabledSources: BookSourceStore.shared.enabledSources,
             store: store,
             forceRefresh: forceRefresh,
             readingChapter: changeSourceReadingChapter

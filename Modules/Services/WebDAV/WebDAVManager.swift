@@ -88,7 +88,7 @@ final class WebDAVManager: @MainActor ObservableObject {
 
     /// Bound at launch so a restore can reload the live bookshelf without
     /// requiring an app restart. Mirrors `ICloudSyncManager.bind(bookStore:)`.
-    private weak var boundBookStore: BookStore?
+    private(set) weak var boundBookStore: BookStore?
 
     /// Dedicated session for WebDAV. `URLSession.shared` reuses pooled
     /// connections aggressively and surfaces a dropped keep-alive connection as
@@ -198,11 +198,16 @@ final class WebDAVManager: @MainActor ObservableObject {
         "/yuedu/" + name
     }
 
-    /// Only explicit shelf records and durable metadata leave this device. The
-    /// reading-only registry and automatic cache pointers are never backup data.
-    nonisolated static func bookshelfBackupData(from data: Data) throws -> Data {
-        let books = try JSONDecoder().decode([ReadingBook].self, from: data)
-        return try JSONEncoder().encode(books.filter(\.isInBookshelf).map { $0.strippedForSync() })
+    /// Only explicit shelf records, the versions kept beside them (`ReadingBook.versionOf`) and
+    /// durable metadata leave this device. The books only read and automatic cache pointers are
+    /// never backup data.
+    ///
+    /// - Parameter readingData: the records off the shelf, where the versions are.
+    nonisolated static func bookshelfBackupData(from data: Data, readingData: Data? = nil) throws -> Data {
+        let decoder = JSONDecoder()
+        let books = try decoder.decode([ReadingBook].self, from: data)
+            + (readingData.map { try decoder.decode([ReadingBook].self, from: $0) } ?? [])
+        return try JSONEncoder().encode(books.filter { $0.isInBookshelf || $0.versionOf != nil }.map { $0.strippedForSync() })
     }
 
     /// Download backup from WebDAV and overwrite local data (includes conflict detection).
@@ -229,14 +234,16 @@ final class WebDAVManager: @MainActor ObservableObject {
     }
 
     /// Restore without the cross-device conflict check, for `WebDAVAutoSync`, which has
-    /// already compared the server's backup with this device's state.
-    nonisolated func restoreAcceptingRemote() async throws {
-        try await performRestore(skipConflictCheck: true)
+    /// already compared the server's backup with this device's state. Throws
+    /// `LocalEdits.WouldBeLost` when the backup would replace what the reader changed after
+    /// `start`.
+    nonisolated func restoreAcceptingRemote(unlessEditedSince start: LocalEdits) async throws {
+        try await performRestore(skipConflictCheck: true, unlessEditedSince: start)
     }
 
     // MARK: - Private Restore Implementation
 
-    nonisolated private func performRestore(skipConflictCheck: Bool) async throws {
+    nonisolated private func performRestore(skipConflictCheck: Bool, unlessEditedSince start: LocalEdits? = nil) async throws {
         await setSync(true, message: "還原中…")
         defer { Task { @MainActor in self.isSyncing = false } }
 
@@ -269,7 +276,7 @@ final class WebDAVManager: @MainActor ObservableObject {
             files[name] = try await getIfPresent(path: Self.remotePath(name))
         }
         let bookStore = await MainActor.run { boundBookStore }
-        try await BackupPayload.apply(files, bookStore: bookStore)
+        try await BackupPayload.apply(files, bookStore: bookStore, unlessEditedSince: start)
 
         await MainActor.run {
             self.lastSyncDate = Date()

@@ -248,7 +248,8 @@ extension BookCoverImage {
     /// source up by id, and resolves the rule on the source's host if it has not yet.
     static func resolveSource(_ id: UUID) async -> (baseURL: String, headers: [String: String])? {
         let store = BookSourceStore.shared
-        await store.waitUntilLoaded()
+        // A library that cannot be read has no header rule to give; the cover is asked for without.
+        await store.readIfNeeded()
         guard let source = store.source(id: id) else { return nil }
         let headers = await source.resolvedHeaders()
         return (source.bookSourceUrl, headers)

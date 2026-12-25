@@ -69,7 +69,7 @@ struct BookSourceManifestTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = BookSourceStore(directory: folder)
-        store.replaceSourcesFromSync([
+        store.replaceSourcesAndSave([
             source("https://a.example") { $0.searchUrl = "/s" },
             source("https://b.example") { $0.enabled = false },
             source("https://c.example") { $0.exploreUrl = "熱門::/hot" },

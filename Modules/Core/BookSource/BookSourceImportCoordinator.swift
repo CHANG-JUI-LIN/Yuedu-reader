@@ -40,6 +40,8 @@ final class BookSourceImportCoordinator: ObservableObject {
     /// re-derived because a per-row edit asks for one key at a time, and rebuilding the map
     /// per lookup would walk the whole library on every keystroke-committed edit.
     private var clocksForPending: [String: Int64] = [:]
+    /// The library's revision those clocks were read at.
+    private var revisionForPending = 0
 
     // Kept in `UserDefaults` directly rather than in `GlobalSettings`: these are import-time
     // options read only while this sheet is open, not app-wide appearance or reading state.
@@ -75,18 +77,24 @@ final class BookSourceImportCoordinator: ObservableObject {
     /// Parses `data` and presents the confirmation list. Throws the same parse errors the
     /// direct importers throw, so each entry point keeps reporting failures its own way.
     func present(data: Data, fileExtension ext: String) throws {
-        present(sources: try store.parseForImport(data: data, fileExtension: ext))
+        try present(sources: try store.parseForImport(data: data, fileExtension: ext))
     }
 
     func present(json: String) throws {
-        present(sources: try store.parseForImport(json: json))
+        try present(sources: try store.parseForImport(json: json))
     }
 
-    func present(sources: [BookSource]) {
+    /// Throws `libraryUnreadable` rather than build the list against a library that is not read:
+    /// every row would be 新增 and ticked, and confirming it once the library reads again would
+    /// write over the sources the user has edited. A caller waits for the read first
+    /// (`BookSourceStore.whenRead`), or this waits for it on the main thread.
+    func present(sources: [BookSource]) throws {
+        try store.requireLibrary()
         // A fresh group choice per import; the keep-switches carry over.
         options.groupName = nil
         options.addsToExistingGroups = false
         clocksForPending = store.existingUpdateClocks()
+        revisionForPending = store.mutationRevision
         pending = Pending(
             plan: SourceImportPlan(incoming: sources) { [clocksForPending] in clocksForPending[$0] }
         )
@@ -95,10 +103,20 @@ final class BookSourceImportCoordinator: ObservableObject {
     // MARK: Committing
 
     /// Writes the ticked rows and dismisses. Returns how many sources were written, or `0`
-    /// when nothing was pending or nothing was ticked.
+    /// when nothing was pending or nothing was ticked. Throws `importListOutdated`, with the list
+    /// still open, when a ticked source changed in the library since the list was built.
     @discardableResult
     func confirmImport() throws -> Int {
         guard let pending else { return 0 }
+        if store.mutationRevision != revisionForPending {
+            let before = clocksForPending
+            clocksForPending = store.existingUpdateClocks()
+            revisionForPending = store.mutationRevision
+            let now = clocksForPending
+            if pending.plan.compareAgain(before: { before[$0] }, now: { now[$0] }) {
+                throw BookSourceStore.ImportError.importListOutdated
+            }
+        }
         let selected = pending.plan.selectedSources
         guard !selected.isEmpty else {
             self.pending = nil

@@ -31,8 +31,8 @@ final class WorkIndexService {
     private var loaded = false
     private var writesBlocked = false
 
-    private let waitForSources: @MainActor () async -> Void
-    private var sourcesRead = false
+    private let waitForSources: @MainActor () async -> Bool
+    private(set) var sourcesRead = false
     private var inFlight: Task<Void, Never>?
     /// Someone asked while a refresh ran on a snapshot older than their question.
     private var rerunRequested = false
@@ -44,7 +44,7 @@ final class WorkIndexService {
         directory: URL,
         makeContext: @escaping @MainActor ([ReadingBook]) -> SourceRecordContext = WorkIndexService.liveContext,
         decisions: (@MainActor () -> [WorkDecision])? = nil,
-        waitForSources: @escaping @MainActor () async -> Void = { await BookSourceStore.shared.waitUntilLoaded() }
+        waitForSources: @escaping @MainActor () async -> Bool = { await BookSourceStore.shared.readIfNeeded() }
     ) {
         self.store = store
         self.fileURL = directory.appendingPathComponent("index.json")
@@ -71,7 +71,7 @@ final class WorkIndexService {
     /// The index as of now, for a reader of it. One refresh runs at a time: a caller arriving
     /// during one waits for it and one more run after it, which sees what changed meanwhile.
     ///
-    /// The first refresh waits until the book-source library is read; a copy's record derived
+    /// The first refresh waits for the book-source library's read; a copy's record derived
     /// before then has no source URL. A refresh dropped because the shelf changed mid-build
     /// (`refresh()` returning false) is not retried: the last index applied is returned, and
     /// the next caller refreshes again. So a caller can be one shelf change behind.
@@ -89,8 +89,9 @@ final class WorkIndexService {
 
     private func refreshWhileAsked() async {
         if !sourcesRead {
-            await waitForSources()
-            sourcesRead = true
+            // A library that cannot be read leaves the source copies without their source; the
+            // local books are still found. The next caller asks for it again.
+            sourcesRead = await waitForSources()
         }
         repeat {
             rerunRequested = false

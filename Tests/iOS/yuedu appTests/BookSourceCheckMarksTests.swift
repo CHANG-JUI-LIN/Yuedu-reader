@@ -142,7 +142,7 @@ struct BookSourceCheckMarksTests {
             .appendingPathComponent("BookSourceCheckMarks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync([fast, slow])
+        store.replaceSourcesAndSave([fast, slow])
         let fetcher = StoppedRunFetcher()
         let checker = BookSourceHealthChecker(fetcher: fetcher, store: store)
         checker.prepare(sources: [fast, slow])

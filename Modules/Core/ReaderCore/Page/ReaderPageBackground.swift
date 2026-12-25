@@ -7,6 +7,19 @@ enum ReaderPageBackground {
         image.draw(in: drawRect)
     }
 
+    /// `image` as `draw` puts it on a page, at the page's own pixels: drawing it there again
+    /// is a copy. A picture with no more pixels than the page is returned as it is.
+    nonisolated static func fitted(_ image: UIImage, toPage pageSize: CGSize, scale: CGFloat) -> UIImage {
+        let pagePixels = pageSize.width * pageSize.height * scale * scale
+        let imagePixels = image.size.width * image.size.height * image.scale * image.scale
+        guard pagePixels > 0, imagePixels > pagePixels else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        return UIGraphicsImageRenderer(size: pageSize, format: format).image { _ in
+            draw(image, in: CGRect(origin: .zero, size: pageSize))
+        }
+    }
+
     nonisolated static func imageRect(for imageSize: CGSize, in bounds: CGRect) -> CGRect {
         guard imageSize.width > 0, imageSize.height > 0, bounds.width > 0, bounds.height > 0 else {
             return bounds

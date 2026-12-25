@@ -50,7 +50,11 @@ final class MetadataFillCoordinator {
         self.store = store
         self.makeProviders = makeProviders ?? Self.liveProviders
         if makeProviders == nil {
-            prepare = { await RuleModuleLibrary.shared.loadIfNeeded() }
+            prepare = {
+                await RuleModuleLibrary.shared.loadIfNeeded()
+                // A copy whose source is not found is saved under a key that names none.
+                await BookSourceStore.shared.waitUntilLoaded()
+            }
         } else {
             prepare = {}
         }

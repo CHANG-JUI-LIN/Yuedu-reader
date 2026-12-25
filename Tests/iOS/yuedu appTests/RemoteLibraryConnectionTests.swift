@@ -109,6 +109,13 @@ struct RemoteLibraryConnectionTests {
         #expect(books.first?.remoteSource?.cachedFilename == nil)
         #expect(books.first?.contentFilename == "")
         #expect(throws: DecodingError.self) { try WebDAVManager.bookshelfBackupData(from: Data("invalid".utf8)) }
+
+        var version = ReadingBook(title: "Shelf", source: "https://b.example", contentFilename: "")
+        version.isInBookshelf = false
+        version.versionOf = shelf.id
+        let withVersions = try WebDAVManager.bookshelfBackupData(from: JSONEncoder().encode([shelf]),
+                                                                 readingData: JSONEncoder().encode([readingOnly, version]))
+        #expect(try JSONDecoder().decode([ReadingBook].self, from: withVersions).map(\.id) == [shelf.id, version.id])
     }
 
     @Test("shelf cover resolves the same authenticated connection session")

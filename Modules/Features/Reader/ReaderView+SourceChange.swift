@@ -305,7 +305,7 @@ extension ReaderView {
                 let opening = try await ShelfVersionSwitch(store: store, dependencies: dependencies)
                     .commit(from: bookId, to: versionID, readingFrom: spine)
                 handOver(to: versionID, opening: opening, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Cancelled before anything was written: the book still reads from here.
             } catch {
                 AppLogger.error("換源: switching to another version failed", error: error,
@@ -331,7 +331,7 @@ extension ReaderView {
                 let opening = try await ShelfVersionSwitch(store: store, dependencies: dependencies)
                     .commit(from: bookId, to: copy.id, readingFrom: spine)
                 handOver(to: copy.id, opening: opening, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Cancelled before the commit: the book still reads from here. A copy already
                 // taken stays off the shelf, read again by the next switch to it.
             } catch {
@@ -392,7 +392,7 @@ extension ReaderView {
                 }
                 try Task.checkCancellation()
                 try await commitSourceSwitch(to: origin, toc: tocPackage, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // The user cancelled the wait. Nothing was committed and the source is not
                 // known to be bad, so it must not be flagged as a failed origin.
             } catch {
@@ -405,6 +405,8 @@ extension ReaderView {
     /// Rebinds the shelf book to `origin` with its TOC already in hand and reopens it at the
     /// chapter being read. The one commit both a tapped switch and 自動換源 go through.
     private func commitSourceSwitch(to origin: BookOrigin, toc tocPackage: TOCPackage, since switchStartedAt: TimeInterval) async throws {
+        // A list that arrived after the switch was cancelled, or the reader closed.
+        try Task.checkCancellation()
         let oldIndex = currentChapterIndex
         let livePosition = readerSessionCoordinator?.state.location.coreTextPosition
         // Rebinds the source and carries the place on screen over to the new list
@@ -445,9 +447,11 @@ extension ReaderView {
     func autoChangeSourceIfSourceMissing() {
         guard GlobalSettings.shared.autoChangeSource, let opened = book, opened.isOnline,
               ShelfWork.isSourceCopy(opened), let sourceId = opened.bookSourceId else { return }
-        Task { @MainActor in
-            await BookSourceStore.shared.waitUntilLoaded()
-            guard book?.bookSourceId == sourceId, BookSourceStore.shared.source(id: sourceId) == nil else { return }
+        readerViewModel.whenSourcesRead {
+            // A library whose file did not decode has lost the source; the user has not deleted it.
+            guard GlobalSettings.shared.autoChangeSource,
+                  book?.bookSourceId == sourceId, BookSourceStore.shared.source(id: sourceId) == nil,
+                  !BookSourceStore.shared.contentsWereLost else { return }
             autoChangeSource(after: .sourceMissingOnOpen)
         }
     }
@@ -499,7 +503,7 @@ extension ReaderView {
             search.stop()
             do {
                 try await commitSourceSwitch(to: origin, toc: toc, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Cancelled before the commit: the book keeps the source it had.
             } catch {
                 AppLogger.error("換源: automatic change source commit failed", error: error,
@@ -586,7 +590,7 @@ extension ReaderView {
                 let opening = try await versions.commit(from: bookId, to: copyID, readingFrom: spine)
                 readerViewModel.changeSource.clearFailure(origin)
                 handOver(to: copyID, opening: opening, since: switchStartedAt)
-            } catch is CancellationError {
+            } catch where Task.isCancelled || error is CancellationError {
                 // Nothing was committed and the source is not known to be bad.
             } catch {
                 readerViewModel.changeSource.markFailed(origin)

@@ -91,8 +91,8 @@ struct BookSourceManagementModelTests {
         let f = Self.source("己", group: "漫畫")
         let harness = try await Harness(sources: [a, b, c, d, e, f], validates: false)
         defer { harness.remove() }
-        harness.store.pinToTop(id: e.id)
-        harness.store.pinToBottom(id: f.id)
+        try harness.store.pinToTop(id: e.id)
+        try harness.store.pinToBottom(id: f.id)
         await Self.mainQueueTurn()
         let model = harness.model
 
@@ -174,7 +174,7 @@ struct BookSourceManagementModelTests {
         #expect(model.group("都市")?.sourceIDs == [a.id, b.id, e.id])
 
         // 置頂 lists a source once, in 置頂組, under its bare id.
-        harness.store.pinToTop(id: a.id)
+        try harness.store.pinToTop(id: a.id)
         await Self.mainQueueTurn()
         #expect(Array(model.items.prefix(3))
             == [.header, .group(BookSourceRowGroup.topPinnedID), .source(a.id)])
@@ -265,7 +265,7 @@ struct BookSourceManagementModelTests {
                 .appendingPathComponent("BookSourceManagementModel-\(UUID().uuidString)")
             defaultsSuite = "BookSourceManagementModelTests.\(UUID().uuidString)"
             store = BookSourceStore(directory: directory)
-            store.replaceSourcesFromSync(sources ?? [okA, okB, fetchA, fetchB, contentA, okC])
+            store.replaceSourcesAndSave(sources ?? [okA, okB, fetchA, fetchB, contentA, okC])
             fetcher = ScriptedHealthFetcher(
                 fetchFailures: [fetchA.bookSourceUrl, fetchB.bookSourceUrl],
                 contentFailures: [contentA.bookSourceUrl]

@@ -768,7 +768,7 @@ extension ReaderHTMLUtilities {
         // marker attribute the renderer reads — the suffix itself must be stripped so SwiftSoup's
         // `src` parsing doesn't choke on its inner quotes.
         if clickStyle == "text" {
-            cleanedTag = markImageAsTextSized(cleanedTag, isWide: authoredClickStyle == "TEXT")
+            cleanedTag = markImageStyle(cleanedTag, authoredClickStyle == "TEXT" ? "TEXT" : "text")
         }
 
         // Same reason, different payload: a Legado `headers` option belongs to the image's own
@@ -811,7 +811,8 @@ extension ReaderHTMLUtilities {
                 sourceURL: target.sourceURL,
                 actionContext: target.actionContext
             )
-        else { return cleanedTag }
+        // A FULL picture that opens nothing is still one on a line of its own.
+        else { return clickStyle == "full" ? markImageStyle(cleanedTag, "full") : cleanedTag }
 
         // Keep FULL as inline HTML through newline normalization. Injecting a `<div>` here made
         // newline-based Legado chapters look as if they already had authored block structure, so
@@ -1047,14 +1048,14 @@ extension ReaderHTMLUtilities {
     }
 
     /// Inserts a `data-yd-imgstyle` marker as the first attribute of an `<img>` tag so the
-    /// renderer sizes it as a character of the surrounding text: `TEXT` for legado's wide
-    /// form, `text` otherwise. Idempotent.
-    private static func markImageAsTextSized(_ tag: String, isWide: Bool) -> String {
+    /// renderer sizes it as a character of the surrounding text (`TEXT` for legado's wide form,
+    /// `text` otherwise) or sets it on a line of its own (`full`). Idempotent.
+    private static func markImageStyle(_ tag: String, _ style: String) -> String {
         guard tag.range(of: "data-yd-imgstyle", options: .caseInsensitive) == nil,
               let r = tag.range(of: "<img", options: .caseInsensitive)
         else { return tag }
         var result = tag
-        result.replaceSubrange(r, with: "<img data-yd-imgstyle=\"\(isWide ? "TEXT" : "text")\"")
+        result.replaceSubrange(r, with: "<img data-yd-imgstyle=\"\(style)\"")
         return result
     }
 

@@ -52,16 +52,36 @@ struct AIProviderTests {
             #expect(body["max_tokens"] as? Int == (host == "api.deepseek.com" ? OpenAICompatibleProvider.deepSeekOutputTokens : 16_384))
             #expect((body["thinking"] != nil) == (host == "api.deepseek.com"))
             #expect(body["reasoning_effort"] as? String == (host == "api.deepseek.com" ? "high" : nil))
+            #expect(body["max_completion_tokens"] == nil)
+        }
+    }
+
+    /// FB-364: OpenAI's reasoning models refuse `max_tokens` and can refuse custom sampling
+    /// values, so every request to gpt-6.2-sol failed, the connection test's temperature 0 too.
+    /// A service on another host may know only `max_tokens` and keeps it.
+    @Test(arguments: [false, true])
+    func openAIGetsTheCompletionLimitAndNoSampling(stream: Bool) throws {
+        let request = LLMGenerationRequest(messages: [.init(role: .user, content: "fixture")], maxTokens: 8_192, temperature: 0, topP: 1)
+        for (host, isOpenAI) in [("api.openai.com", true), ("API.OpenAI.com", true), ("eu.api.openai.com", true),
+                                 ("openrouter.ai", false), ("api.openai.com.fixture.invalid", false), ("notapi.openai.com", false)] {
+            let provider = OpenAICompatibleProvider(endpoint: URL(string: "https://\(host)/v1/chat/completions")!,
+                                                    apiKey: "fixture", defaultModel: "gpt-6.2-sol")
+            let wire = try provider.makeURLRequest(for: request, model: "gpt-6.2-sol", stream: stream)
+            let body = try #require(try JSONSerialization.jsonObject(with: wire.httpBody!) as? [String: Any])
+            #expect(body["max_completion_tokens"] as? Int == (isOpenAI ? 8_192 : nil))
+            #expect(body["max_tokens"] as? Int == (isOpenAI ? nil : 8_192))
+            #expect(body["temperature"] as? Double == (isOpenAI ? nil : 0))
+            #expect(body["top_p"] as? Double == (isOpenAI ? nil : 1))
         }
     }
 
     /// Claude refuses temperature with top_p (every Claude 4 model), any temperature (Opus 4.7
     /// and later, Opus 5, Fable) or a non-default one (Sonnet 5), so every request to the
-    /// Anthropic preset came back 400. Other services must keep exactly what they were sent.
+    /// Anthropic preset came back 400. OpenAI has its own test above; other services keep theirs.
     @Test func anthropicGetsNoSamplingParametersAndOtherServicesKeepThem() throws {
         let request = LLMGenerationRequest(messages: [.init(role: .user, content: "fixture")], temperature: 0.2, topP: 1)
         for (host, sendsSampling) in [("api.anthropic.com", false), ("API.Anthropic.com", false),
-                                      ("api.deepseek.com", true), ("api.openai.com", true), ("openrouter.ai", true)] {
+                                      ("api.deepseek.com", true), ("openrouter.ai", true)] {
             let provider = OpenAICompatibleProvider(endpoint: URL(string: "https://\(host)/v1/chat/completions")!,
                                                     apiKey: "fixture", defaultModel: "fixture")
             let wire = try provider.makeURLRequest(for: request, model: "fixture", stream: false)
@@ -99,6 +119,41 @@ struct AIProviderTests {
         #expect(raw.finishReason == "stop")
         #expect(raw.usage?.completionTokensDetails?.reasoningTokens == 80)
         #expect(!raw.content.contains("private reasoning"))
+    }
+
+    /// OpenAI's reasoning models may think past the 60 s idle deadline, and a request answered in
+    /// one piece is silent until the last word. The answer is read as it is written instead, with
+    /// a longer deadline for the thinking, which OpenAI does not say it sends any sign of.
+    @Test func openAIGenerationReadsTheAnswerAsItIsWritten() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OpenAIGenerationFixture.self]
+        func generate(_ model: String) async throws -> LLMRawResponse {
+            try await OpenAICompatibleProvider(endpoint: URL(string: "https://api.openai.com/v1/chat/completions")!, apiKey: "fixture",
+                                               defaultModel: model, configuration: configuration)
+                .generate(.init(messages: [.init(role: .user, content: "fixture")]))
+        }
+        let raw = try await generate("gpt-6.2-sol")
+        try raw.validateCompletion()
+        #expect(raw.content == "Complete answer")
+        #expect(raw.finishReason == "stop")
+        #expect(raw.model == "gpt-6.2-sol-served")
+        // The usage chunk comes last, with no choices.
+        #expect(raw.usage?.completionTokensDetails?.reasoningTokens == 80)
+
+        await #expect(throws: LLMError.providerError("Unsupported parameter")) { try await generate("refused") }
+        await #expect(throws: LLMError.networkError(localized("串流回應在完成標記前中斷"))) { try await generate("cut-off") }
+    }
+
+    @Test func onlyOpenAIStreamsAskForUsageAndWaitLonger() throws {
+        for (host, isOpenAI) in [("api.openai.com", true), ("eu.api.openai.com", true), ("api.deepseek.com", false), ("fixture.invalid", false)] {
+            let provider = OpenAICompatibleProvider(endpoint: URL(string: "https://\(host)/v1/chat/completions")!, apiKey: "fixture", defaultModel: "fixture")
+            for stream in [true, false] {
+                let wire = try provider.makeURLRequest(for: .init(messages: [.init(role: .user, content: "fixture")]), model: "fixture", stream: stream)
+                let body = try #require(try JSONSerialization.jsonObject(with: wire.httpBody!) as? [String: Any])
+                #expect((body["stream_options"] as? [String: Bool]) == (isOpenAI && stream ? ["include_usage": true] : nil))
+                #expect(wire.timeoutInterval == (isOpenAI ? OpenAICompatibleProvider.openAIIdleTimeout : 60))
+            }
+        }
     }
 
     // MARK: - Error sanitising
@@ -315,6 +370,38 @@ private final class DeepSeekGenerationFixture: URLProtocol {
             #"data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}],"usage":{"completion_tokens":100,"completion_tokens_details":{"reasoning_tokens":80}}}"#,
             "data: [DONE]"
         ]
+        for event in events { client?.urlProtocol(self, didLoad: Data((event + "\n\n").utf8)) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// Answers by the model asked for; an answer is sent only to a request that asked to stream.
+private final class OpenAIGenerationFixture: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "api.openai.com" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var sent = Data()
+        if let input = request.httpBodyStream {
+            input.open()
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            while case let count = input.read(&buffer, maxLength: buffer.count), count > 0 { sent.append(contentsOf: buffer[..<count]) }
+            input.close()
+        }
+        let body = (try? JSONSerialization.jsonObject(with: sent)) as? [String: Any]
+        let model = body?["model"] as? String
+        let refused = model == "refused" || body?["stream"] as? Bool != true
+        let response = HTTPURLResponse(url: request.url!, statusCode: refused ? 400 : 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let events = refused ? [#"{"error":{"message":"Unsupported parameter"}}"#] : [
+            #"data: {"model":"gpt-6.2-sol-served","choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}],"usage":null}"#,
+            #"data: {"choices":[{"delta":{"content":"Complete "},"finish_reason":null}],"usage":null}"#,
+            #"data: {"choices":[{"delta":{"content":"answer"},"finish_reason":null}],"usage":null}"#,
+        ] + (model == "cut-off" ? [] : [
+            #"data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":null}"#,
+            #"data: {"choices":[],"usage":{"completion_tokens":100,"completion_tokens_details":{"reasoning_tokens":80}}}"#,
+            "data: [DONE]",
+        ])
         for event in events { client?.urlProtocol(self, didLoad: Data((event + "\n\n").utf8)) }
         client?.urlProtocolDidFinishLoading(self)
     }

@@ -12,7 +12,8 @@ import UIKit
 struct BookSourceEditView: View {
     @State private var source: BookSource
     private let original: BookSource
-    let onSave: (BookSource) -> Void
+    /// Throws when the source was not stored; the editor then stays, with everything typed.
+    let onSave: (BookSource) throws -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Bindable private var gs = GlobalSettings.shared
@@ -24,6 +25,7 @@ struct BookSourceEditView: View {
     @State private var showVariables = false
     @State private var showDiscardConfirm = false
     @State private var pasteFeedback: String? = nil
+    @State private var saveFailure: String?
 
     enum EditTab: String, CaseIterable, Identifiable {
         case base = "基本"
@@ -35,7 +37,7 @@ struct BookSourceEditView: View {
         var id: String { rawValue }
     }
 
-    init(source: BookSource, onSave: @escaping (BookSource) -> Void) {
+    init(source: BookSource, onSave: @escaping (BookSource) throws -> Void) {
         _source = State(initialValue: source)
         original = source
         self.onSave = onSave
@@ -44,6 +46,10 @@ struct BookSourceEditView: View {
     // MARK: Body
 
     var body: some View {
+        editor.operationFailureAlert($saveFailure)
+    }
+
+    private var editor: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker(localized("編輯分頁"), selection: $selectedTab) {
@@ -301,8 +307,12 @@ struct BookSourceEditView: View {
         if gs.bookSourceAutoComplete {
             toSave = Self.applyAutoComplete(toSave)
         }
-        onSave(toSave)
-        dismiss()
+        do {
+            try onSave(toSave)
+            dismiss()
+        } catch {
+            saveFailure = error.localizedDescription
+        }
     }
 
     /// Legado's ruleComplete() pass: every field tagged with a completion type is

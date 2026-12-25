@@ -131,19 +131,44 @@ enum BrowserAddedPicture: Equatable {
         return centredOnText(bubble, widthEm: bubbleWidthEm)
     }
 
-    /// `bubble` on a canvas with room under it, so drawn `widthEm` wide its middle is at the
-    /// text's. The package sets an inline picture's bottom on the baseline and has no
-    /// `vertical-align` for one, so the room under the bubble is part of the picture.
+    /// `bubble` without the blank rows over and under its drawing, set so that, drawn `widthEm`
+    /// wide, its middle is at the text's. The package puts an inline picture's bottom on the
+    /// baseline unless the image says how much of it is below (`withBaselineOffset(fromBottom:)`):
+    /// a bubble that reaches under the baseline says so, and one that stands clear of it has the
+    /// room under it in the picture.
     static func centredOnText(_ bubble: UIImage, widthEm: CGFloat) -> UIImage? {
         guard bubble.size.width > 0, bubble.size.height > 0, widthEm > 0 else { return nil }
+        let bubble = withoutBlankRows(bubble)
         // The picture is drawn `widthEm` wide, so one em is this many of its points.
         let em = bubble.size.width / widthEm
-        let under = max(0, textMiddle * em - bubble.size.height / 2)
-        let canvas = CGSize(width: bubble.size.width, height: bubble.size.height + under)
+        let below = bubble.size.height / 2 - textMiddle * em
+        if below >= 0 { return bubble.withBaselineOffset(fromBottom: below) }
+        let canvas = CGSize(width: bubble.size.width, height: bubble.size.height - below)
         let format = UIGraphicsImageRendererFormat()
         format.scale = bubble.scale
         format.opaque = false
         return UIGraphicsImageRenderer(size: canvas, format: format).image { _ in bubble.draw(at: .zero) }
+    }
+
+    /// `image` cut to the rows something is drawn in, at its full width: a source's bubble may
+    /// leave a blank band on one side, which would move it off the text's middle and make its
+    /// line taller. As it is when nothing is drawn or it has no bitmap.
+    private static func withoutBlankRows(_ image: UIImage) -> UIImage {
+        guard let bitmap = image.cgImage, image.imageOrientation == .up else { return image }
+        let width = bitmap.width, height = bitmap.height
+        var alpha = [UInt8](repeating: 0, count: width * height)
+        let drawn = alpha.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        func shows(_ row: Int) -> Bool { alpha[(row * width)..<((row + 1) * width)].contains { $0 > 0 } }
+        guard drawn, let top = (0..<height).first(where: shows), let bottom = (0..<height).last(where: shows),
+              bottom - top + 1 < height,
+              let cut = bitmap.cropping(to: CGRect(x: 0, y: top, width: width, height: bottom - top + 1)) else { return image }
+        return UIImage(cgImage: cut, scale: image.scale, orientation: .up)
     }
 
     /// A bubble's width in ems: a full-width character's, by the reader's 氣泡大小, as in a

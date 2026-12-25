@@ -24,6 +24,12 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
     /// after the response arrives trips it, so a long answer streaming token by token is fine.
     static let firstByteTimeout: TimeInterval = 60
 
+    /// OpenAI's read-idle timeout, up to the session's limit for a whole answer. Its models may
+    /// think for longer than `firstByteTimeout` before the first word, and its reference
+    /// describes no sign of life while they do. An unreachable host still fails at the system's
+    /// own connection limit, about 75 s.
+    static let openAIIdleTimeout: TimeInterval = 300
+
     private static let defaultSession: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = firstByteTimeout
@@ -78,9 +84,16 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
         let messages: [Message]
         /// `nil` is left out of the body, and the service uses its own default.
         let temperature: Double?
-        let maxTokens: Int
+        /// One limit under two names; `makeURLRequest` sends exactly one of them.
+        let maxTokens: Int?
+        let maxCompletionTokens: Int?
         let topP: Double?
         let stream: Bool?
+        struct StreamOptions: Encodable {
+            let includeUsage: Bool
+            enum CodingKeys: String, CodingKey { case includeUsage = "include_usage" }
+        }
+        let streamOptions: StreamOptions?
         struct Thinking: Encodable { let type: String }
         let thinking: Thinking?
         let reasoningEffort: String?
@@ -88,7 +101,9 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
         enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, thinking
             case reasoningEffort = "reasoning_effort"
+            case streamOptions = "stream_options"
             case maxTokens = "max_tokens"
+            case maxCompletionTokens = "max_completion_tokens"
             case topP = "top_p"
         }
     }
@@ -110,6 +125,13 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
         let message: String?
     }
 
+    /// OpenAI's own API, its regional hosts such as `eu.api.openai.com` included
+    /// (https://developers.openai.com/api/docs/guides/data-residency).
+    private static func isOpenAI(_ endpoint: URL) -> Bool {
+        guard let host = endpoint.host?.lowercased() else { return false }
+        return host == "api.openai.com" || host.hasSuffix(".api.openai.com")
+    }
+
     func makeURLRequest(
         for request: LLMGenerationRequest,
         model: String,
@@ -129,18 +151,30 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
         // Claude refuses them: the two together 400 on every Claude 4 model, any value 400s on
         // Opus 4.7 and later, Opus 5 and Fable, anything but the default on Sonnet 5. So every
         // request to the Anthropic preset failed, the connection test too. Claude gets neither
-        // and runs at its defaults; every other service is sent exactly what it was before.
-        let sendsSampling = endpoint.host?.lowercased() != "api.anthropic.com"
+        // and runs at its defaults.
+        //
+        // OpenAI deprecated max_tokens, and its reasoning models refuse it (FB-364, gpt-6.2-sol).
+        // Its reference also says a custom temperature or top_p can be refused while a model
+        // reasons, and gpt-6.2-sol cannot turn reasoning off, so OpenAI gets neither
+        // (https://developers.openai.com/api/reference/resources/chat). A service on any other
+        // host may know only max_tokens, and is sent what it was before.
+        let openAI = Self.isOpenAI(endpoint)
+        if openAI { urlRequest.timeoutInterval = Self.openAIIdleTimeout }
+        let sendsSampling = !openAI && endpoint.host?.lowercased() != "api.anthropic.com"
+        let outputLimit = deepSeek ? max(request.maxTokens ?? 0, Self.deepSeekOutputTokens)
+            : request.maxTokens ?? LLMGenerationRequest.defaultMaxTokens
         let body = ChatRequestBody(
             model: model,
             messages: request.messages.map {
                 ChatRequestBody.Message(role: $0.role.rawValue, content: $0.content)
             },
             temperature: sendsSampling ? request.temperature ?? 0.2 : nil,
-            maxTokens: deepSeek ? max(request.maxTokens ?? 0, Self.deepSeekOutputTokens)
-                : request.maxTokens ?? LLMGenerationRequest.defaultMaxTokens,
+            maxTokens: openAI ? nil : outputLimit,
+            maxCompletionTokens: openAI ? outputLimit : nil,
             topP: sendsSampling ? request.topP ?? 1.0 : nil,
             stream: stream ? true : nil,
+            // OpenAI reports a streamed answer's usage only when asked.
+            streamOptions: openAI && stream ? .init(includeUsage: true) : nil,
             thinking: deepSeek ? .init(type: effort == .off ? "disabled" : "enabled") : nil,
             reasoningEffort: deepSeek && effort != .off ? effort.rawValue : nil
         )
@@ -152,8 +186,8 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
 
     func generate(_ request: LLMGenerationRequest, model: String?) async throws -> LLMRawResponse {
         let useModel = model ?? defaultModel
-        if endpoint.host?.lowercased() == "api.deepseek.com" {
-            return try await generateDeepSeek(request, model: useModel)
+        if endpoint.host?.lowercased() == "api.deepseek.com" || Self.isOpenAI(endpoint) {
+            return try await generateStreaming(request, model: useModel)
         }
         let urlRequest = try makeURLRequest(for: request, model: useModel, stream: false)
 
@@ -205,7 +239,7 @@ final class OpenAICompatibleProvider: LLMProviding, @unchecked Sendable {
 
     /// Reasoning may take longer than a non-streaming request's idle deadline. Receive the
     /// provider's SSE activity throughout generation, retaining only final text and usage.
-    private func generateDeepSeek(_ request: LLMGenerationRequest, model: String) async throws -> LLMRawResponse {
+    private func generateStreaming(_ request: LLMGenerationRequest, model: String) async throws -> LLMRawResponse {
         do {
             let wire = try makeURLRequest(for: request, model: model, stream: true)
             let (bytes, response) = try await session.bytes(for: wire)

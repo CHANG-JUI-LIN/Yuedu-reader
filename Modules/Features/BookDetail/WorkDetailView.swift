@@ -210,6 +210,9 @@ struct WorkDetailView: View {
             .task(id: selected?.nodeKey) { await prepare(selected) }
             .task(id: openSearch) {
                 guard let openSearch else { return }
+                // The page searches by itself once: not with a library still unread.
+                await BookSourceStore.shared.waitUntilLoaded()
+                guard !Task.isCancelled else { return }
                 findSources(onOpen: true, keepsVersions: openSearch == .versions)
             }
             .task(id: tocLoad) {
@@ -928,7 +931,7 @@ struct WorkDetailView: View {
 
     /// How the automatic search stands: 「搜尋來源配置中…」, 「找到 2 個來源」, nothing yet.
     private var searchStatus: String {
-        finder.state.findSourcesValue(added: versions.count - listed.count, versionsLoaded: versionsLoaded,
+        libraryIsUnread ? localized("無法讀取來源配置資料") : finder.state.findSourcesValue(added: versions.count - listed.count, versionsLoaded: versionsLoaded,
                                       hasReadable: WorkVersions.primary(in: versions) != nil)
     }
 
@@ -971,6 +974,9 @@ struct WorkDetailView: View {
             work: other)
     }
 
+    /// The search asked for did not start: the source library cannot be read.
+    @State private var libraryIsUnread = false
+
     private func findSources() { findSources(onOpen: false, keepsVersions: finder.keepsVersions) }
 
     private func findSources(onOpen: Bool, keepsVersions: Bool = true) {
@@ -981,6 +987,16 @@ struct WorkDetailView: View {
         if onOpen {
             finder.findOnOpen(route, sources: BookSourceStore.shared.sources, keepsVersions: keepsVersions)
         } else {
+            guard BookSourceStore.shared.ensureLoaded() else {
+                libraryIsUnread = true
+                BookSourceStore.shared.whenLoaded { _ in
+                    guard libraryIsUnread else { return }
+                    findSources(onOpen: false, keepsVersions: keepsVersions)
+                }
+                BookSourceStore.shared.whenRead { _ in }
+                return
+            }
+            libraryIsUnread = false
             finder.find(route, sources: BookSourceStore.shared.sources, keepsVersions: keepsVersions)
         }
     }

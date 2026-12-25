@@ -88,7 +88,8 @@ enum OnlineChapterHTML {
     /// Marks each picture of the chapter's own that stands alone: the only thing its block holds
     /// besides blank text and line breaks, through a link or an inline element holding it alone
     /// (the legacy `singleImagePayload`), its block marked; or standing in the body, itself
-    /// marked. A 段評, an added picture and a `style:"text"` picture keep to their line.
+    /// marked. Other pictures and 段評 cards beside it leave its block one of pictures only, which
+    /// has no first line to indent. A 段評, an added picture and a picture whose source gave it a style are placed already.
     private static func markStandalonePictures(under root: Element) throws {
         // An `<svg>` is one picture to the legacy builder (its `.image(svgContent:)`), as to the package.
         for image in try root.select("img, svg").array() {
@@ -101,7 +102,7 @@ enum OnlineChapterHTML {
                     try image.addClass(standalonePictureClass)
                     break
                 }
-                guard holdsOnly(held, parent) else { break }
+                guard try holdsOnly(held, parent) else { break }
                 if pictureHolderTags.contains(tag) {
                     try parent.addClass(standalonePictureClass)
                     break
@@ -112,13 +113,19 @@ enum OnlineChapterHTML {
         }
     }
 
-    /// True when `element` is all `parent` shows: its other children are blank text, line
-    /// breaks and comments.
-    private static func holdsOnly(_ element: Element, _ parent: Element) -> Bool {
-        parent.getChildNodes().allSatisfy { node in
+    /// True when `parent` shows `element` and no text: its other children are blank text, line
+    /// breaks, comments, other pictures of the chapter's own and 段評 cards.
+    private static func holdsOnly(_ element: Element, _ parent: Element) throws -> Bool {
+        try parent.getChildNodes().allSatisfy { node in
             if node === element { return true }
             if let text = node as? TextNode { return text.getWholeText().allSatisfy(\.isWhitespace) }
-            if let other = node as? Element { return other.tagName().lowercased() == "br" }
+            if let other = node as? Element {
+                switch other.tagName().lowercased() {
+                case "br": return true
+                case "img", "svg": return !other.hasAttr(BrowserAddedContent.attributeName) && !other.hasAttr("data-yd-imgstyle")
+                default: return try isCard(other)
+                }
+            }
             return true
         }
     }
@@ -145,12 +152,12 @@ enum OnlineChapterHTML {
         for anchor in try root.select("a.\(reviewImageClass)").array() {
             // A FULL card is a block of its own (the legacy builder's `yd-review-full`), centred
             // at the size the image loader draws it to (`OnlineImageLoader`, `ReviewCardRaster`).
-            let isCard = try anchor.attr("data-yd-review-style").lowercased() == "full"
+            let isCard = try isCard(anchor)
             if isCard { try anchor.attr("style", "display:block;margin:0.5em 0;text-indent:0") }
             for image in try anchor.select("img").array() {
                 try image.attr(BrowserAddedContent.attributeName, "")
                 if isCard {
-                    try image.attr("style", "display:block;margin:0 auto;max-width:100%")
+                    try image.attr("style", blockPictureStyle)
                 } else {
                     try drawAsText(image, bubbleWidthEm: bubbleWidthEm, into: &pictures)
                 }
@@ -159,9 +166,32 @@ enum OnlineChapterHTML {
         // A `style:"text"` picture that opens nothing (its click configuration was not
         // understood) is the chapter's own and keeps its character, drawn as the others.
         for image in try root.select("img[data-yd-imgstyle]").array() where !image.hasAttr(BrowserAddedContent.attributeName) {
-            try drawAsText(image, bubbleWidthEm: bubbleWidthEm, into: &pictures)
+            if try image.attr("data-yd-imgstyle").lowercased() == "full" {
+                // A `style:"FULL"` picture that opens nothing (起點's 作家說): on a line of its own
+                // whatever its paragraph holds, as Legado sets it.
+                try image.attr("style", blockPictureStyle)
+            } else {
+                try drawAsText(image, bubbleWidthEm: bubbleWidthEm, into: &pictures)
+            }
         }
         return pictures
+    }
+
+    /// A picture on a block of its own, centred, no wider than the column.
+    private static let blockPictureStyle = "display:block;margin:0 auto;max-width:100%"
+
+    /// True for a 段評 the source draws as a card: marked `FULL`, or given no style and no bubble
+    /// the reader recognises. Legado sets every picture but a `TEXT` one on a line of its own
+    /// (`TextChapterLayout.setTypeImage`); left in the text, a card as wide as the column is
+    /// pushed off the page by the first-line indent.
+    private static func isCard(_ element: Element) throws -> Bool {
+        guard element.hasClass(reviewImageClass) else { return false }
+        if try element.attr("data-yd-review-style").lowercased() == "full" { return true }
+        let images = try element.select("img").array()
+        return try !images.isEmpty && images.allSatisfy { image in
+            try !image.hasAttr("data-yd-imgstyle")
+                && CommentBubbleSVGRecognizer.recognize(src: image.attr("src"), svgContent: nil) == nil
+        }
     }
 
     /// A Legado `style:"text"` picture (`data-yd-imgstyle`) as the legacy builder drew one: as

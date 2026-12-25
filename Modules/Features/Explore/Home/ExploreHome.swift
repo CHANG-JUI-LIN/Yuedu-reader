@@ -176,6 +176,8 @@ private struct ExploreHomeRoot: View {
                 .homeEditDestinations()
                 .remoteLibraryDestinations()
                 .publicLibraryDestinations()
+            } else if sourceStore.isUnread {
+                BookSourceLibraryUnreadView { sourceStore.whenRead { _ in } }
             } else {
                 // The source library is still being read (about a second at 50 000 sources); the
                 // home's default sections depend on whether it holds any, and are saved for good

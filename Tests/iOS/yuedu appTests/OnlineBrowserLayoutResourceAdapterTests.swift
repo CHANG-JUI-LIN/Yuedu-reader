@@ -299,6 +299,100 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect(inline.minX > 12 + 34, "a picture in a line of text stays in it: \(inline)")
     }
 
+    /// 作者說 stood two characters in and ran off the page's right edge (3.0.4): the source's card
+    /// opened nothing, or named no style, so the first-line indent moved a card as wide as the
+    /// column.
+    @Test("a source's card as wide as the column stays in it, however the source writes it", arguments: [
+        #"CARD{"style":"FULL","type":"qd"}"#,
+        #"CARD{"style":"FULL","type":"qd"}|CARD{"style":"FULL","click":"showCmt('1','2','3',123,'dp')"}"#,
+        #"CARD{"style":"FULL","type":"qd"}|CARD{"style":"FULL","type":"qd"}"#,
+        #"CARD{"type":"qd","click":"showCmt('1','2','3',123,'dp')"}"#,
+        #"末段。|CARD{"style":"FULL","type":"qd"}"#,
+    ], ["", "\n"])
+    func sourceCardsStayInTheColumn(shape: String, separator: String) async throws {
+        let svg = #"<svg width="1080" height="424" viewBox="0 0 1080 424" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="424" fill="gray"/><text x="60" y="70" font-size="44">作家說</text></svg>"#
+        let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+        let parts = shape.components(separatedBy: "|").map { part in
+            part.hasPrefix("CARD") ? "<img src=\"\(source),\(part.dropFirst(4))\">" : part
+        }
+        let raw = "第一段。\n第二段。\n" + parts.joined(separator: separator)
+        let html = await ChapterFetcher.shared.buildRenderableNormalizedHTML(
+            title: "第1章", plainTextContent: "第一段。\n第二段。", rawHTMLContent: raw,
+            reviewContext: ReaderHTMLUtilities.LegadoReviewContext(
+                sourceName: "起点", sourceURL: "https://m.qidian.com"))
+        // As fetched now, and as chapters cached before the FULL mark was kept.
+        for html in [html, html.replacingOccurrences(of: #" data-yd-imgstyle="full""#, with: "")] {
+            try await expectCardsInColumn(html, count: parts.count { $0.hasPrefix("<img") })
+        }
+    }
+
+    private func expectCardsInColumn(_ html: String, count: Int) async throws {
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: StubOnlineChapters(["第1章": html]), rules: { _ in [] })
+        let engine = await makeEngine(adapter)
+        defer { engine.cancelPendingWork() }
+        let layout = try #require(engine.testLayout(for: 0))
+        let cards = BrowserLayoutTestSupport.allImageFragments(layout.pages).map(\.rect.rawValue)
+        #expect(cards.count == count, "\(html)")
+        // The page is 300pt wide, its column 276pt between margins of 12.
+        for card in cards {
+            #expect(card.minX >= 11.5 && card.maxX <= 288.5, "\(card) in \(html.suffix(900))")
+        }
+    }
+
+    /// The bubbles a chapter can carry: a picture as it is, blank under it or not, the reader's
+    /// own count badge, and a source's bubble the reader recognises.
+    enum Bubble: String, CaseIterable { case picture, blankUnder, badge, recognized }
+
+    /// 起點's wide bubble stood on the baseline, above the text's middle, and made its line taller.
+    @Test("a 段評 bubble is centred on its line's text and leaves the line's height alone", arguments: Bubble.allCases)
+    func bubbleCentredOnText(_ kind: Bubble) async throws {
+        func picture(_ svg: String) -> String {
+            let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+            return #"<a href="ydreview://r?d=b" class="yd-review-image"><img data-yd-imgstyle="TEXT" src="\#(source)"></a>"#
+        }
+        let bubble = switch kind {
+        case .picture: picture(#"<svg width="60" height="40" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg"><rect width="60" height="40"/></svg>"#)
+        case .blankUnder: picture(#"<svg width="60" height="49" viewBox="0 0 60 49" xmlns="http://www.w3.org/2000/svg"><rect width="60" height="40"/></svg>"#)
+        case .badge: Self.review(9)
+        case .recognized: picture(##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="M2 2 H30 V24 H12 L6 30 V24 H2 Z" fill="#FFFFFF" stroke="#999999"/><text x="16" y="17" font-size="10" text-anchor="middle">12</text></svg>"##)
+        }
+        func lines(_ mark: String) async throws -> (BrowserChapterLayout, [CGFloat]) {
+            let html = Self.cached("<p>第一段。\(mark)</p><p>第二段。</p>", title: "第1章")
+            let engine = await makeEngine(OnlineBrowserLayoutResourceAdapter(
+                provider: StubOnlineChapters(["第1章": html]), rules: { _ in [] }))
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            return (layout, try ["第一段", "第二段"].map { text in
+                let range = (layout.sourceText as NSString).range(of: text)
+                return try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+                    .first { NSIntersectionRange($0.sourceRange, range).length > 0 }).baselineY
+            })
+        }
+        let (layout, with) = try await lines(bubble)
+        let (_, without) = try await lines("")
+        #expect(abs((with[1] - with[0]) - (without[1] - without[0])) < 0.1, "\(with) \(without)")
+        let fragment = try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages).first)
+        let rect = fragment.rect.rawValue
+        // The middle of the rows something is drawn in, read off the picture that is on the page.
+        let rows = try Self.drawnRows(try #require(fragment.image))
+        let middle = rect.minY + rect.height * (rows.lowerBound + rows.upperBound) / 2
+        #expect(abs((with[0] - middle) - 17 * BrowserAddedPicture.textMiddle) < 0.6,
+                "\(rect) rows \(rows) baseline \(with[0])")
+    }
+
+    /// The part of `image`'s height, from its top, that something visible is drawn in.
+    private static func drawnRows(_ image: UIImage) throws -> ClosedRange<CGFloat> {
+        let width = 60, height = 400
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try #require(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(try #require(image.cgImage), in: CGRect(x: 0, y: 0, width: width, height: height))
+        let rows = (0..<height).filter { row in (0..<width).contains { pixels[(row * width + $0) * 4 + 3] > 25 } }
+        return CGFloat(try #require(rows.first)) / CGFloat(height)...CGFloat(try #require(rows.last) + 1) / CGFloat(height)
+    }
+
     // MARK: - Title designs
 
     @Test("進階樣式 design: drawn in a picture the title starts with, the title's text kept and taking no room")

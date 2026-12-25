@@ -67,8 +67,9 @@ struct BookSourceAddFlowTests {
     }
 
     @Test("the review waits for the import sheet to dismiss, and writes nothing")
-    func reviewAfterTheSheet() {
+    func reviewAfterTheSheet() async {
         let store = BookSourceStore(directory: directory)
+        await store.readIfNeeded()
         let flow = BookSourceAddFlow(store: store)
         flow.showsImport = true
         flow.importJSON = oneSource

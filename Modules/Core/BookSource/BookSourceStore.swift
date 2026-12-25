@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import os
+import UIKit
 
 // MARK: - Pin State
 
@@ -54,7 +55,8 @@ class BookSourceStore: @MainActor ObservableObject {
         #endif
         return BookSourceStore(
             fileURL: StorageLocations.bookSourcesFile,
-            pinsFileURL: StorageLocations.support.appendingPathComponent("book_source_pins.json")
+            pinsFileURL: StorageLocations.support.appendingPathComponent("book_source_pins.json"),
+            onContentsMissing: ICloudSyncManager.forgetSyncedBookSources
         )
     }()
 
@@ -69,7 +71,7 @@ class BookSourceStore: @MainActor ObservableObject {
 
     /// Monotonic local mutation token used to prevent an in-flight cloud merge from writing an
     /// older snapshot over a deletion (or another user edit) that completed while the network
-    /// request was running.
+    /// request was running. Counts changes only: the file's library being published is none.
     nonisolated var mutationRevision: Int { snapshot.withLock { $0.mutationRevision } }
 
     /// What SwiftUI and `sourcesPublisher` observe. Its `didSet` is the library's single
@@ -78,13 +80,17 @@ class BookSourceStore: @MainActor ObservableObject {
         didSet {
             let library = self.library
             let positions = Self.positions(of: library)
+            let isChange = !isPublishingRead
             snapshot.withLock {
                 $0.library = library
                 $0.positions = positions
-                $0.mutationRevision += 1
+                if isChange { $0.mutationRevision += 1 }
             }
         }
     }
+
+    /// `library` is being set to what its file holds.
+    private var isPublishingRead = false
 
     /// The library as every reader sees it, on any thread. It shares `library`'s buffer: a
     /// copy-on-write handle, not a second copy of 50 000 sources.
@@ -128,17 +134,35 @@ class BookSourceStore: @MainActor ObservableObject {
     /// empty placeholder, so no caller can mistake "not read yet" for "no sources". A wait on
     /// the main thread is a `bookSources.waitOnMain` span, which `MainThreadMonitor` names:
     /// it shows which reader still runs before the read is done. Writing always waits.
+    ///
+    /// Empty when that first read found a file it could not read (`isLoaded` stays false).
     nonisolated var sources: [BookSource] {
         waitForRead()
         return snapshot.withLock { $0.library }
     }
 
-    /// Replaces the whole library in memory, without saving — what assigning `sources` did
-    /// before reads moved off the main actor.
+    /// Every edit of the library. Publishes a read that has landed first: published later, it
+    /// would put the file's library back over the edit.
+    private func setLibrary(_ edited: [BookSource]) {
+        ensureLoaded()
+        library = edited
+    }
+
+    #if DEBUG
+    /// Tests only: replaces the whole library in memory, without saving. The app replaces it
+    /// through `restoreLibrary`, `replaceSourcesFromSync` or a mutator, which save.
     func replaceSources(_ newValue: [BookSource]) {
         ensureLoaded()
         library = newValue
     }
+
+    /// Tests only: `replaceSources`, saved as an edit is.
+    func replaceSourcesAndSave(_ newValue: [BookSource]) {
+        setLibrary(Self.dedupedByURL(newValue))
+        save(reason: "test")
+        prunePins()
+    }
+    #endif
 
     /// `$sources`, for subscribers. Emits the placeholder `[]` until the library is read;
     /// use `whenLoaded` for anything that must not treat that as "no sources".
@@ -146,69 +170,214 @@ class BookSourceStore: @MainActor ObservableObject {
 
     // MARK: Loading
 
+    //
+    // One read covers both files, and there are three ways it can end for the library:
+    // - missing, or read: `isLoaded`, for good — nothing takes the library back to unread;
+    // - not decodable: its bytes are kept aside, and the library is loaded and empty;
+    // - not readable (before the first unlock, an I/O error): `isUnread`. The library is empty
+    //   in memory only. Nothing is written over the file, and nothing waiting for the library is
+    //   told it is empty. It is read again on unlock, on the app becoming active, and whenever
+    //   something needs it (`readIfNeeded`).
+
     private nonisolated let loadQueue = DispatchQueue(label: "com.yuedu.bookSourceStore.load", qos: .userInitiated)
-    private nonisolated let readDone = DispatchGroup()
+    private nonisolated let firstReadDone = DispatchGroup()
     private struct LoadState {
-        var read: [BookSource]?
-        /// Set once the read result has been assigned to `library` on the main thread.
+        /// The first read has ended, whatever it found: synchronous readers wait no more.
+        var firstReadEnded = false
+        var isReading = false
+        /// The files may have become readable while a read was running that may have tried them
+        /// before that.
+        var readsAgain = false
+        /// A library read and not published yet.
+        var unapplied: [BookSource]?
+        /// The library is what its file holds, and may be written over it.
         var applied = false
+        /// The pins are what their file holds, and may be written over it.
+        var pinsRead = false
+        var contentsWereLost = false
+        /// The library was read from where an older build kept it; its own file is not there yet.
+        var needsOwnFile = false
+        /// Why the last write of the library failed: the file holds an older library than memory.
+        var writeError: Error?
+        /// `writeSequence` of the library the file holds.
+        var writtenSequence = 0
     }
     private nonisolated let loadState = OSAllocatedUnfairLock(initialState: LoadState())
     private var loadWaiters: [([BookSource]) -> Void] = []
+    private var readWaiters: [(Bool) -> Void] = []
+    /// Reads the files again while one of them is unread.
+    private var recoverySignals: Set<AnyCancellable> = []
+    private nonisolated let readLibrary: @Sendable (URL) -> StoredFile<[BookSource]>
+    /// Told, off the main thread and before the library counts as loaded, that the library
+    /// starts empty without the user having emptied it: its file is missing or did not decode.
+    private nonisolated let onContentsMissing: @Sendable () -> Void
 
+    /// The library has been read and published. Never goes back to false.
     nonisolated var isLoaded: Bool { loadState.withLock { $0.applied } }
 
-    /// Reads the file on `loadQueue` and puts the result straight into `snapshot`, so a
-    /// background reader never waits for the main thread; the main thread then publishes it.
-    private nonisolated func startLoading(with readLibrary: @escaping @Sendable (URL) -> [BookSource]) {
-        readDone.enter()
-        let url = fileURL
+    /// The library's file is there and could not be read.
+    @Published private(set) var isUnread = false
+
+    /// `isUnread` for any thread.
+    nonisolated var isUnreadable: Bool {
+        loadState.withLock { $0.firstReadEnded && !$0.applied && $0.unapplied == nil }
+    }
+
+    /// The library's file did not decode and nothing has been saved over it since: the library
+    /// is empty without the user having emptied it.
+    nonisolated var contentsWereLost: Bool { loadState.withLock { $0.contentsWereLost } }
+
+    /// Reads what is still unread on `loadQueue`, one read at a time. The library goes straight
+    /// into `snapshot`, so a background reader never waits for the main thread; the main thread
+    /// then publishes it.
+    private nonisolated func startReading() {
+        let needs: (library: Bool, pins: Bool)? = loadState.withLock { state in
+            guard !state.isReading, !state.applied || !state.pinsRead else { return nil }
+            state.isReading = true
+            return (!state.applied, !state.pinsRead)
+        }
+        guard let needs else { return }
         loadQueue.async { [weak self] in
-            let read = readLibrary(url)
-            self?.snapshot.withLock {
+            guard let self else { return }
+            if needs.pins { readPinsFile() }
+            if needs.library { readLibraryFile() }
+            let isFirst = loadState.withLock { state in
+                defer { state.firstReadEnded = true }
+                return !state.firstReadEnded
+            }
+            if isFirst { firstReadDone.leave() }
+            DispatchQueue.main.async { [weak self] in self?.finishReading() }
+        }
+    }
+
+    /// A sign that the files can be read now. During a read it is kept for the end of it: that
+    /// read may have failed just before, and no other sign need follow.
+    private func readAgain() {
+        let isReading = loadState.withLock { state in
+            if state.isReading { state.readsAgain = true }
+            return state.isReading
+        }
+        if !isReading { startReading() }
+    }
+
+    private nonisolated func readLibraryFile() {
+        let (read, lost, isMissing): ([BookSource], Bool, Bool)
+        switch readLibrary(fileURL) {
+        case .unreadable: return
+        case .read(let sources): (read, lost, isMissing) = (sources, false, false)
+        case .missing: (read, lost, isMissing) = ([], false, true)
+        case .undecodable: (read, lost, isMissing) = ([], true, true)
+        }
+        if isMissing { onContentsMissing() }
+        loadState.withLock { state in
+            // A restore that finished meanwhile is newer than what this read found.
+            guard !state.applied else { return }
+            state.unapplied = read
+            state.contentsWereLost = lost
+            state.needsOwnFile = !isMissing && !FileManager.default.fileExists(atPath: fileURL.path)
+            snapshot.withLock {
                 $0.library = read
                 $0.positions = nil
             }
-            self?.loadState.withLock { $0.read = read }
-            self?.readDone.leave()
-            DispatchQueue.main.async { [weak self] in self?.applyLoadedLibrary() }
         }
     }
 
-    /// Waits for the read when it has not finished. A wait on the main thread is a
+    private nonisolated func readPinsFile() {
+        let read = StoredFile<[UUID: SourcePinRecord]>.load(pinsFileURL, named: "Book source pins") {
+            try JSONDecoder().decode([UUID: SourcePinRecord].self, from: $0)
+        }
+        switch read {
+        case .unreadable: return
+        case .read(let records): pins.withLock { $0 = records }
+        case .missing, .undecodable: break
+        }
+        loadState.withLock { $0.pinsRead = true }
+    }
+
+    private func finishReading() {
+        applyLoadedLibrary()
+        var (loaded, pinsRead, readsAgain) = loadState.withLock { state in
+            defer { state.readsAgain = false }
+            state.isReading = false
+            return (state.applied, state.pinsRead, state.readsAgain)
+        }
+        if isUnread == loaded { isUnread = !loaded }
+        if loaded, pinsRead {
+            if !recoverySignals.isEmpty {
+                recoverySignals.removeAll()
+                gatherPinned()
+            }
+        } else if recoverySignals.isEmpty {
+            for signal in [UIApplication.protectedDataDidBecomeAvailableNotification,
+                           UIApplication.didBecomeActiveNotification] {
+                NotificationCenter.default.publisher(for: signal)
+                    .sink { [weak self] _ in self?.readAgain() }
+                    .store(in: &recoverySignals)
+            }
+            // An unlock between the failed read and the lines above was heard by nobody.
+            if UIApplication.shared.isProtectedDataAvailable { readsAgain = true }
+        }
+        if readsAgain { startReading() }
+        // Who waits for the library is told what that read finds.
+        if readsAgain, !loaded { return }
+        let waiters = readWaiters
+        readWaiters.removeAll()
+        for waiter in waiters { waiter(loaded) }
+    }
+
+    /// Waits for the first read when it has not finished. A wait on the main thread is a
     /// `bookSources.waitOnMain` span.
     private nonisolated func waitForRead() {
-        if loadState.withLock({ $0.read != nil }) { return }
+        if loadState.withLock({ $0.firstReadEnded }) { return }
         if Thread.isMainThread {
-            SourcePerfTrace.span("bookSources.waitOnMain", thresholdMs: 1) { readDone.wait() }
+            SourcePerfTrace.span("bookSources.waitOnMain", thresholdMs: 1) { firstReadDone.wait() }
         } else {
-            readDone.wait()
+            firstReadDone.wait()
         }
     }
 
-    /// Before a write: the read has landed and been published, so the write cannot be
-    /// overwritten by the read's late apply.
-    private func ensureLoaded() {
+    /// Before a write: the first read has landed and been published, so the write cannot be
+    /// overwritten by the read's late apply. False when the library could not be read.
+    @discardableResult
+    func ensureLoaded() -> Bool {
         waitForRead()
         applyLoadedLibrary()
+        return isLoaded
+    }
+
+    /// Before anything is added to the library, or compared with it.
+    func requireLibrary() throws {
+        guard ensureLoaded() else {
+            startReading()
+            throw ImportError.libraryUnreadable
+        }
     }
 
     private func applyLoadedLibrary() {
-        let read: [BookSource]? = loadState.withLock { state in
-            guard !state.applied else { return nil }
+        let applied: (read: [BookSource], needsOwnFile: Bool)? = loadState.withLock { state in
+            guard !state.applied, let read = state.unapplied else { return nil }
             state.applied = true
-            return state.read ?? []
+            state.unapplied = nil
+            return (read, state.needsOwnFile)
         }
-        guard let read else { return }
-        library = read
-        prunePins()
+        guard let applied else { return }
+        isPublishingRead = true
+        library = applied.read
+        isPublishingRead = false
+        // A backup and the iCloud copy take the file, so what is on screen has to be in it.
+        if applied.needsOwnFile { save(reason: "migration") }
+        releaseLoadWaiters()
+    }
+
+    private func releaseLoadWaiters() {
         let waiters = loadWaiters
         loadWaiters.removeAll()
-        for waiter in waiters { waiter(read) }
+        for waiter in waiters { waiter(library) }
     }
 
     /// Calls `body` on the main thread with the library once it is read — immediately when it
-    /// already is. For decisions that must not run on the "not read yet" placeholder.
+    /// already is. For decisions that must not run on the "not read yet" placeholder. Not
+    /// called while the file cannot be read; what must not wait that long uses `whenRead`.
     @MainActor
     func whenLoaded(_ body: @escaping ([BookSource]) -> Void) {
         DispatchQueue.main.async { [self] in
@@ -224,48 +393,91 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    /// The library with its mutation token, read together once the file read has landed, for a
-    /// sync merge. The wait suspends: reading `sources` on the main thread first waited there
-    /// for the whole read — a launch sync held it 6.6 s on a 93 MB library (Crashlytics
-    /// 3b861b2c, `bookSources.waitOnMain`).
-    func loadedSnapshot() async -> (sources: [BookSource], mutationRevision: Int) {
-        await waitUntilLoaded()
-        return (sources, mutationRevision)
+    /// Calls `body` with whether the library is loaded: at once when it is, otherwise after a
+    /// read — the one running, or a new one.
+    func whenRead(_ body: @escaping (Bool) -> Void) {
+        // A library read and not published yet is there to be had.
+        applyLoadedLibrary()
+        guard !isLoaded else { return body(true) }
+        readWaiters.append(body)
+        startReading()
     }
 
-    /// Reads and dedupes the file; off the main thread. A missing file is an empty library;
-    /// an unreadable one is logged and also empty, as before (the next save would replace
-    /// it, which is the existing behaviour this change does not alter).
-    nonisolated static func readLibrary(at url: URL) -> [BookSource] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        return SourcePerfTrace.span("bookSources.load", "main=\(Thread.isMainThread)", thresholdMs: 1) {
-            do {
-                let data = try Data(contentsOf: url)
-                let decoded = try JSONDecoder().decode([BookSource].self, from: data)
+    /// `whenRead`, suspending.
+    @discardableResult
+    func readIfNeeded() async -> Bool {
+        await withCheckedContinuation { continuation in
+            whenRead { continuation.resume(returning: $0) }
+        }
+    }
+
+    /// The library with its mutation token and the time, read together once the file read has
+    /// landed, for a sync merge. What is not in it was deleted before `readAt`, and a source
+    /// added again later is newer than that deletion: `readAt` is the millisecond before, since a
+    /// source's own clock counts in whole ones. The wait suspends: reading `sources` on the main thread first waited there
+    /// for the whole read — a launch sync held it 6.6 s on a 93 MB library (Crashlytics
+    /// 3b861b2c, `bookSources.waitOnMain`).
+    ///
+    /// Throws when the file cannot be read, or does not take the library as it is now. A merge
+    /// takes a source it synced before and does not see here for one deleted here, and deletes
+    /// it on every device: neither an unread library nor, on the next launch, a file behind
+    /// what was recorded as synced may come to that.
+    func loadedSnapshot() async throws -> (sources: [BookSource], mutationRevision: Int, readAt: Date) {
+        guard await readIfNeeded() else { throw ImportError.libraryUnreadable }
+        let snapshot = (sources: sources, mutationRevision: mutationRevision,
+                        readAt: Date(timeIntervalSince1970: TimeInterval(Self.currentMillis() - 1) / 1000))
+        try await writesLanded()
+        return snapshot
+    }
+
+    /// Returns once every save asked for so far is in the file; one that failed is tried again.
+    func writesLanded() async throws {
+        for retries in [true, false] {
+            await withCheckedContinuation { continuation in
+                Self.persistQueue.async { continuation.resume() }
+            }
+            guard let error = loadState.withLock({ $0.writeError }) else { return }
+            guard retries else { throw error }
+            save(reason: "retry")
+        }
+    }
+
+    /// Reads and dedupes the file; off the main thread.
+    nonisolated static func readLibrary(at url: URL) -> StoredFile<[BookSource]> {
+        SourcePerfTrace.span("bookSources.load", "main=\(Thread.isMainThread)", thresholdMs: 1) {
+            StoredFile.load(url, named: "Book sources") { data in
                 // Clean up any duplicates a previous buggy sync may have persisted to disk.
-                return dedupedByURL(decoded)
-            } catch {
-                AppLogger.cache("Book sources could not be read", error: error, context: ["file": url.lastPathComponent])
-                return []
+                dedupedByURL(try JSONDecoder().decode([BookSource].self, from: data))
             }
         }
+    }
+
+    /// The shared store's read. While `StorageMigration` has not managed to move the library out
+    /// of Documents, a missing file means it is still there; starting empty would write a new
+    /// file, and the next launch's migration deletes the one in Documents as a stale copy.
+    /// Delete this with `StorageMigration`.
+    nonisolated static func readMigratingLibrary(at url: URL) -> StoredFile<[BookSource]> {
+        let read = readLibrary(at: url)
+        guard case .missing = read, !StorageMigration.isComplete else { return read }
+        return readLibrary(at: StorageMigration.legacyBookSourcesFile)
     }
 
     /// Persisted 置頂／置底 pin state, keyed by source id. Kept OUT of `BookSource` (and thus
     /// out of the exported/synced source JSON) so pinning never looks like a content edit:
     /// it must not advance `lastUpdateTime` or churn the sync merge (same contract as the
     /// ordering — array position is the display order, and pins are management state).
-    nonisolated var pinRecords: [UUID: SourcePinRecord] { pins.withLock { $0 } }
-    /// Written on the main actor only, each write announced through `objectWillChange` as
-    /// `@Published` did; behind a lock so the nonisolated init can read the file into it.
-    private nonisolated let pins: OSAllocatedUnfairLock<[UUID: SourcePinRecord]>
+    nonisolated var pinRecords: [UUID: SourcePinRecord] {
+        waitForRead()
+        return pins.withLock { $0 }
+    }
+    /// Written by the file read and on the main actor, each write there announced
+    /// through `objectWillChange` as `@Published` did.
+    private nonisolated let pins = OSAllocatedUnfairLock<[UUID: SourcePinRecord]>(initialState: [:])
 
     private func updatePins(_ body: (inout [UUID: SourcePinRecord]) -> Void) {
         objectWillChange.send()
-        // Read, change, write back: only the main actor writes, so no write lands in between.
-        var records = pins.withLock { $0 }
-        body(&records)
-        pins.withLock { [records] in $0 = records }
+        // In one turn of the lock: `readPinsFile` may put the saved pins here meanwhile.
+        pins.withLockUnchecked { body(&$0) }
     }
 
     /// The shared store's file lives under Application Support, not Documents: Documents is
@@ -279,7 +491,8 @@ class BookSourceStore: @MainActor ObservableObject {
     /// still being read.
     nonisolated convenience init(
         directory: URL,
-        readLibrary: @escaping @Sendable (URL) -> [BookSource] = BookSourceStore.readLibrary(at:)
+        readLibrary: @escaping @Sendable (URL) -> StoredFile<[BookSource]> = BookSourceStore.readLibrary(at:),
+        onContentsMissing: @escaping @Sendable () -> Void = {}
     ) {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -289,19 +502,23 @@ class BookSourceStore: @MainActor ObservableObject {
         self.init(
             fileURL: directory.appendingPathComponent("book_sources.json"),
             pinsFileURL: directory.appendingPathComponent("book_source_pins.json"),
-            readLibrary: readLibrary
+            readLibrary: readLibrary,
+            onContentsMissing: onContentsMissing
         )
     }
 
     private nonisolated init(
         fileURL: URL,
         pinsFileURL: URL,
-        readLibrary: @escaping @Sendable (URL) -> [BookSource] = BookSourceStore.readLibrary(at:)
+        readLibrary: @escaping @Sendable (URL) -> StoredFile<[BookSource]> = BookSourceStore.readMigratingLibrary(at:),
+        onContentsMissing: @escaping @Sendable () -> Void
     ) {
         self.fileURL = fileURL
         self.pinsFileURL = pinsFileURL
-        pins = OSAllocatedUnfairLock(initialState: Self.readPins(at: pinsFileURL))
-        startLoading(with: readLibrary)
+        self.readLibrary = readLibrary
+        self.onContentsMissing = onContentsMissing
+        firstReadDone.enter()
+        startReading()
     }
 
     // MARK: CRUD
@@ -313,8 +530,12 @@ class BookSourceStore: @MainActor ObservableObject {
     // sources took 27.9 s and `setEnabledByUser` 55.8 s, and a finished validation run
     // over 50,000 sources would have spent minutes there. Every method below edits one
     // local copy and assigns it once — one copy, one notification, one save.
+    //
+    // While the library is unread it is empty, so an edit that names a source finds none and
+    // changes nothing; what adds to the library or replaces it asks `ensureLoaded` first.
 
-    func add(_ source: BookSource) {
+    func add(_ source: BookSource) throws {
+        try requireLibrary()
         var stamped = source
         // Stamp the local-modification clock so this creation wins the iCloud sync merge
         // (see importSources for why lastUpdateTime doubles as the last-write-wins clock).
@@ -327,7 +548,7 @@ class BookSourceStore: @MainActor ObservableObject {
         } else {
             updated.insert(stamped, at: 0)
         }
-        replaceSources(updated)
+        setLibrary(updated)
         save(reason: "add")
     }
 
@@ -342,7 +563,7 @@ class BookSourceStore: @MainActor ObservableObject {
             // resurrected to the cloud copy on the next sync.
             updated.lastUpdateTime = Self.currentMillis()
             current[idx] = updated
-            replaceSources(current)
+            setLibrary(current)
             save(reason: "update")
         }
     }
@@ -358,7 +579,7 @@ class BookSourceStore: @MainActor ObservableObject {
         var updated = sources
         let removedCount = Self.remove(ids, from: &updated)
         if removedCount > 0 {
-            replaceSources(updated)
+            setLibrary(updated)
             dropPins(of: ids)
             save(reason: "delete")
         }
@@ -386,7 +607,7 @@ class BookSourceStore: @MainActor ObservableObject {
             current[idx].enabled.toggle()
             // The user's enable/disable must win the iCloud sync merge (advance the clock).
             current[idx].lastUpdateTime = Self.currentMillis()
-            replaceSources(current)
+            setLibrary(current)
             save(reason: "toggle")
         }
     }
@@ -402,7 +623,8 @@ class BookSourceStore: @MainActor ObservableObject {
     /// content, the sync merge hashes the encoded source, and seeding the merge from the
     /// local array already preserves this device's order — so a reorder must not register
     /// as an edit and churn the sync.
-    func pinToTop(id: UUID) {
+    func pinToTop(id: UUID) throws {
+        try requirePins()
         guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
         let originalIndex = pinRecords[id]?.originalIndex ?? idx
         var reordered = sources
@@ -412,7 +634,7 @@ class BookSourceStore: @MainActor ObservableObject {
         } else {
             reordered.insert(source, at: 0)
         }
-        replaceSources(reordered)
+        setLibrary(reordered)
         updatePins { $0[id] = SourcePinRecord(position: .top, originalIndex: originalIndex) }
         savePins()
         save(reason: "pinToTop")
@@ -421,7 +643,8 @@ class BookSourceStore: @MainActor ObservableObject {
     /// Moves a source to the tail of the list and marks it 置底. Newest-first like 置頂:
     /// the newest bottom pin sits at the group's head, right against the rest of the list.
     /// See `pinToTop(id:)` for the ordering and sync-clock contract.
-    func pinToBottom(id: UUID) {
+    func pinToBottom(id: UUID) throws {
+        try requirePins()
         guard let idx = sources.firstIndex(where: { $0.id == id }) else { return }
         let originalIndex = pinRecords[id]?.originalIndex ?? idx
         var reordered = sources
@@ -431,7 +654,7 @@ class BookSourceStore: @MainActor ObservableObject {
         } else {
             reordered.append(source)
         }
-        replaceSources(reordered)
+        setLibrary(reordered)
         updatePins { $0[id] = SourcePinRecord(position: .bottom, originalIndex: originalIndex) }
         savePins()
         save(reason: "pinToBottom")
@@ -441,7 +664,8 @@ class BookSourceStore: @MainActor ObservableObject {
     /// pinned — inserted before the first unpinned source at or after the recorded index,
     /// or after the last unpinned source when everything else is pinned. Pins ahead in the
     /// array shift indices, so the position clamps naturally when the list shrank meanwhile.
-    func unpin(id: UUID) {
+    func unpin(id: UUID) throws {
+        try requirePins()
         guard let record = pinRecords[id],
               let idx = sources.firstIndex(where: { $0.id == id }) else { return }
         updatePins { $0.removeValue(forKey: id) }
@@ -463,18 +687,29 @@ class BookSourceStore: @MainActor ObservableObject {
         } else {
             reordered.append(source)
         }
-        replaceSources(reordered)
+        setLibrary(reordered)
         savePins()
         save(reason: "unpin")
     }
 
     nonisolated func pinRecord(for id: UUID) -> SourcePinRecord? {
-        pins.withLock { $0[id] }
+        pinRecords[id]
     }
 
     // MARK: Pin Persistence
 
+    /// Before a pin changes: a pin set while the saved ones are unread would replace them all.
+    private func requirePins() throws {
+        ensureLoaded()
+        guard loadState.withLock({ $0.pinsRead }) else {
+            startReading()
+            throw ImportError.libraryUnreadable
+        }
+    }
+
     private func savePins() {
+        // Unread pins are still in the file.
+        guard loadState.withLock({ $0.pinsRead }) else { return }
         do {
             try JSONEncoder().encode(pinRecords).write(to: pinsFileURL, options: .atomic)
         } catch {
@@ -484,30 +719,39 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    /// The saved pins. No file means nothing was ever pinned; a file that cannot be read or
-    /// decoded is logged, because the pins it held are lost from the list.
-    private nonisolated static func readPins(at url: URL) -> [UUID: SourcePinRecord] {
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch CocoaError.fileReadNoSuchFile {
-            return [:]
-        } catch {
-            AppLogger.error("Book source pins could not be read", error: error)
-            return [:]
+    /// `sources` with the 置頂 ones first and the 置底 ones last, each group newest pin first, as
+    /// pinning leaves them. A list from a sync or a backup knows nothing of this device's pins.
+    private func arrangedByPins(_ sources: [BookSource]) -> [BookSource] {
+        let records = pinRecords
+        guard !records.isEmpty else { return sources }
+        func pinned(_ position: SourcePinPosition) -> [BookSource] {
+            sources.enumerated()
+                .compactMap { offset, source in
+                    records[source.id].flatMap { $0.position == position ? (offset, source, $0.pinnedAt) : nil }
+                }
+                .sorted { ($1.2, $0.0) < ($0.2, $1.0) }
+                .map(\.1)
         }
-        do {
-            return try JSONDecoder().decode([UUID: SourcePinRecord].self, from: data)
-        } catch {
-            AppLogger.error("Book source pins file does not decode", error: error, context: [
-                "bytes": data.count,
-            ])
-            return [:]
-        }
+        return pinned(.top) + sources.filter { records[$0.id] == nil } + pinned(.bottom)
     }
 
-    /// Drops pins whose source no longer exists (deleted locally, deduped by sync, etc.).
+    /// After the pins were read later than the library: a source added meanwhile went to an end
+    /// of the list the pinned ones hold.
+    private func gatherPinned() {
+        objectWillChange.send()
+        let current = sources
+        let gathered = arrangedByPins(current)
+        guard gathered.map(\.id) != current.map(\.id) else { return }
+        setLibrary(gathered)
+        save(reason: "pinsRead")
+    }
+
+    /// Drops pins whose source no longer exists, once a sync or a restore has replaced the
+    /// library. Not when the files are read: a library whose file was missing or did not decode
+    /// gets its sources back from the next sync, under the same ids, and their pins with them.
+    /// Until then a pin without a source is looked up by nothing.
     private func prunePins() {
+        guard loadState.withLock({ $0.applied && $0.pinsRead && !$0.contentsWereLost }) else { return }
         let liveIDs = Set(sources.map(\.id))
         let staleIDs = pinRecords.keys.filter { !liveIDs.contains($0) }
         guard !staleIDs.isEmpty else { return }
@@ -547,7 +791,7 @@ class BookSourceStore: @MainActor ObservableObject {
         let timed = Self.applyRespondTimes(respondTimes, to: &updated)
         let marked = Self.applyCheckMarks(marks, to: &updated)
         guard timed || marked else { return }
-        replaceSources(updated)
+        setLibrary(updated)
         save(reason: "checkResults")
     }
 
@@ -592,7 +836,7 @@ class BookSourceStore: @MainActor ObservableObject {
         guard !ids.isEmpty else { return }
         var updated = sources
         guard Self.applyEnabled(enabled, to: ids, in: &updated) else { return }
-        replaceSources(updated)
+        setLibrary(updated)
         save(reason: "setEnabled")
     }
 
@@ -630,7 +874,7 @@ class BookSourceStore: @MainActor ObservableObject {
         let disabled = Self.applyEnabled(false, to: disable.subtracting(delete), in: &updated)
         let removedCount = delete.isEmpty ? 0 : Self.remove(delete, from: &updated)
         guard timed || marked || disabled || removedCount > 0 else { return 0 }
-        replaceSources(updated)
+        setLibrary(updated)
         if removedCount > 0 {
             dropPins(of: delete)
         }
@@ -654,7 +898,7 @@ class BookSourceStore: @MainActor ObservableObject {
             changed = true
         }
         guard changed else { return }
-        replaceSources(updated)
+        setLibrary(updated)
         save(reason: "enabledByUser")
     }
 
@@ -698,7 +942,7 @@ class BookSourceStore: @MainActor ObservableObject {
             changed = true
         }
         guard changed else { return }
-        replaceSources(updated)
+        setLibrary(updated)
         save(reason: reason)
     }
 
@@ -747,7 +991,7 @@ class BookSourceStore: @MainActor ObservableObject {
             changed += 1
         }
         if changed > 0 {
-            replaceSources(updated)
+            setLibrary(updated)
             save(reason: "groupByDomain")
         }
         return changed
@@ -927,6 +1171,7 @@ class BookSourceStore: @MainActor ObservableObject {
         route: BookSourceImportRoute = .direct
     ) throws -> Int {
         guard !imported.isEmpty else { throw ImportError.parseError }
+        try requireLibrary()
         // iCloud/Firestore sync merges book sources last-write-wins, using `lastUpdateTime` as
         // the per-item clock (ties/older-remote win). A source's author-declared `lastUpdateTime`
         // is baked into the JSON — it is NOT a "modified locally now" time — so a freshly imported
@@ -1014,7 +1259,7 @@ class BookSourceStore: @MainActor ObservableObject {
                 where: { pinRecords[$0.id]?.position == .bottom }) ?? merged.count
             merged.insert(contentsOf: additions, at: insertionIndex)
         }
-        replaceSources(merged)
+        setLibrary(merged)
         save(reason: "import.\(route.rawValue)")
         return imported.count
     }
@@ -1230,29 +1475,86 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    @discardableResult
+    /// Puts what a sync merged in the file and in memory. False, changing neither, when the
+    /// library changed since `expectedMutationRevision`; throws, changing neither, when the file
+    /// cannot be written: memory ahead of what is recorded as synced would pass, on the next
+    /// sync, for an edit made here, and go over a newer one from another device.
     func replaceSourcesFromSync(
         _ syncedSources: [BookSource],
-        expectedMutationRevision: Int? = nil
-    ) -> Bool {
-        guard expectedMutationRevision == nil || expectedMutationRevision == mutationRevision else {
-            return false
-        }
+        expectedMutationRevision: Int
+    ) async throws -> Bool {
+        try requireLibrary()
+        guard expectedMutationRevision == mutationRevision else { return false }
         // Collapse any cross-device duplicates (same bookSourceUrl, different random id) the merge
         // couldn't unify, so an old cloud copy can't resurface next to a freshly imported one.
-        replaceSources(Self.dedupedByURL(syncedSources))
-        prunePins()
-        save(reason: "sync")
+        let synced = SourcePerfTrace.span("sync.prepare.sources", "count=\(syncedSources.count)") {
+            arrangedByPins(Self.dedupedByURL(syncedSources))
+        }
+        return try await replaceLibrary(with: synced, reason: "sync", expectedMutationRevision: expectedMutationRevision)
+    }
+
+    /// The sources, when nothing changed them since `revision`.
+    func unchangedSources(since revision: Int) -> [BookSource]? {
+        mutationRevision == revision ? sources : nil
+    }
+
+    /// The library changed while a restore that must not replace an edit was running.
+    struct ChangedDuringRestore: Error {}
+
+    /// Puts a backup's library in place of this one. When the user asked for it, the whole of it
+    /// is replaced, so this is also the way out of an unread library. Throws, changing nothing,
+    /// when the file cannot be written.
+    /// - Parameter expectedMutationRevision: for a restore nobody asked for: the library stays,
+    ///   and it throws, when the file cannot be read (`libraryUnreadable`) or the library has
+    ///   changed since (`ChangedDuringRestore`).
+    func restoreLibrary(_ backup: [BookSource], expectedMutationRevision: Int? = nil) async throws {
+        if let expectedMutationRevision {
+            try requireLibrary()
+            guard expectedMutationRevision == mutationRevision else { throw ChangedDuringRestore() }
+        }
+        let restored = arrangedByPins(Self.dedupedByURL(backup))
+        guard try await replaceLibrary(with: restored, reason: "restore", expectedMutationRevision: expectedMutationRevision) else {
+            throw ChangedDuringRestore()
+        }
+    }
+
+    /// Writes `replacement` beside the library's file, then, in one turn of the main actor,
+    /// checks that the library is still the one it was made for, puts it in the file's place and
+    /// publishes it: no edit falls between the check and either. False, with file and memory as
+    /// they were, when it is not.
+    private func replaceLibrary(with replacement: [BookSource], reason: String, expectedMutationRevision: Int?) async throws -> Bool {
+        let url = fileURL
+        let (temporaryURL, bytes): (URL, Int) = try await withCheckedThrowingContinuation { continuation in
+            Self.persistQueue.async {
+                continuation.resume(with: Result { try Self.writeTemporaryLibrary(replacement, for: url) })
+            }
+            #if DEBUG
+            onReplacementQueued?()
+            #endif
+        }
+        guard expectedMutationRevision == nil || expectedMutationRevision == mutationRevision else {
+            Self.removeTemporaryLibrary(temporaryURL)
+            return false
+        }
+        writeSequence += 1
+        // A save asked for before this one and not written yet is refused from here on.
+        _ = try Self.commit(temporaryURL, to: url, sequence: writeSequence, state: loadState)
+        DiskWriteTally.record(Self.diskWriteTallyName, reason: "\(reason) sources=\(replacement.count)", bytes: bytes)
+        // Timed: when this turn of the main thread also encoded and wrote the file, it killed a
+        // device.
+        SourcePerfTrace.span("sources.replace", "\(reason) count=\(replacement.count)") {
+            library = replacement
+            if isUnread { isUnread = false }
+            prunePins()
+        }
+        releaseLoadWaiters()
         return true
     }
 
-    /// Re-reads the on-disk store into memory. Used after an iCloud restore
-    /// overwrites `book_sources.json` so the live UI reflects it without a relaunch.
-    func reloadFromDisk() {
-        ensureLoaded()
-        replaceSources(Self.readLibrary(at: fileURL))
-        prunePins()
-    }
+    #if DEBUG
+    /// Tests only: called once a sync's or a restore's write is queued.
+    var onReplacementQueued: (() -> Void)?
+    #endif
 
     // MARK: Persistence
 
@@ -1287,19 +1589,29 @@ class BookSourceStore: @MainActor ObservableObject {
     /// `reason` names the mutator, and each write is counted under it (`DiskWriteTally`):
     /// a write is the whole library, so how often one runs is what decides the disk it costs.
     private func save(reason: String) {
-        guard pendingWrite.replace(with: sources, reason: reason) else { return }
+        guard isLoaded else {
+            AppLogger.error("Book sources were not saved: their file has not been read", context: ["reason": reason])
+            return
+        }
+        writeSequence += 1
+        guard pendingWrite.replace(with: sources, sequence: writeSequence, reason: reason) else { return }
         let url = fileURL
         let pendingWrite = self.pendingWrite
+        let loadState = self.loadState
         Self.persistQueue.async {
-            guard let (snapshot, reason) = pendingWrite.take() else { return }
+            guard let (snapshot, sequence, reason) = pendingWrite.take() else { return }
             do {
-                let bytes = try Self.writeLibrary(snapshot, to: url)
+                let (temporaryURL, bytes) = try Self.writeTemporaryLibrary(snapshot, for: url)
+                guard try Self.commit(temporaryURL, to: url, sequence: sequence, state: loadState) else { return }
                 DiskWriteTally.record(
                     Self.diskWriteTallyName,
                     reason: "\(reason) sources=\(snapshot.count)",
                     bytes: bytes
                 )
             } catch {
+                loadState.withLock {
+                    if sequence > $0.writtenSequence { $0.writeError = error }
+                }
                 AppLogger.cache("BookSourceStore could not write book_sources.json", error: error)
             }
         }
@@ -1309,6 +1621,34 @@ class BookSourceStore: @MainActor ObservableObject {
     nonisolated static let diskWriteTallyName = "bookSources"
 
     private nonisolated let pendingWrite = PendingSourceWrite()
+
+    /// Numbers the libraries asked to be written, in the order they were made.
+    private var writeSequence = 0
+
+    /// Puts a written library in the file's place, unless the file already holds a later one.
+    /// The lock keeps two of them from passing the check together.
+    private nonisolated static func commit(_ temporaryURL: URL, to url: URL, sequence: Int,
+                                           state: OSAllocatedUnfairLock<LoadState>) throws -> Bool {
+        do {
+            let isLatest = try state.withLock { state in
+                guard sequence > state.writtenSequence else { return false }
+                try replaceFile(at: url, with: temporaryURL)
+                state.writtenSequence = sequence
+                state.contentsWereLost = false
+                state.writeError = nil
+                // Only a loaded library is saved and a replacement takes the file's place, so a
+                // read still under way has nothing left to say: it must not report the old bytes.
+                state.applied = true
+                state.unapplied = nil
+                return true
+            }
+            if !isLatest { removeTemporaryLibrary(temporaryURL) }
+            return isLatest
+        } catch {
+            removeTemporaryLibrary(temporaryURL)
+            throw error
+        }
+    }
 
     /// How much encoded JSON is gathered before it goes to the file.
     private nonisolated static let libraryWriteChunkBytes = 1 << 20
@@ -1324,6 +1664,34 @@ class BookSourceStore: @MainActor ObservableObject {
     /// Returns how many bytes it wrote.
     @discardableResult
     nonisolated static func writeLibrary(_ sources: [BookSource], to url: URL) throws -> Int {
+        let (temporaryURL, bytes) = try writeTemporaryLibrary(sources, for: url)
+        do {
+            try replaceFile(at: url, with: temporaryURL)
+        } catch {
+            removeTemporaryLibrary(temporaryURL)
+            throw error
+        }
+        return bytes
+    }
+
+    /// rename(2) replaces the old file in one step: a crash mid-write leaves the previous
+    /// library in place, never half a file.
+    private nonisolated static func replaceFile(at url: URL, with temporaryURL: URL) throws {
+        guard rename(temporaryURL.path, url.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
+    private nonisolated static func removeTemporaryLibrary(_ temporaryURL: URL) {
+        do {
+            try FileManager.default.removeItem(at: temporaryURL)
+        } catch {
+            AppLogger.cache("BookSourceStore could not remove a partial library write", error: error)
+        }
+    }
+
+    /// Writes the library's JSON to a new file beside `url`.
+    private nonisolated static func writeTemporaryLibrary(_ sources: [BookSource], for url: URL) throws -> (URL, bytes: Int) {
         let fileManager = FileManager.default
         let temporaryURL = url.deletingLastPathComponent()
             .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
@@ -1336,18 +1704,9 @@ class BookSourceStore: @MainActor ObservableObject {
             let closed = Result { try handle.close() }
             let bytes = try written.get()
             try closed.get()
-            // rename(2) replaces the old file in one step: a crash mid-write leaves the
-            // previous library in place, never half a file.
-            guard rename(temporaryURL.path, url.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            return bytes
+            return (temporaryURL, bytes)
         } catch {
-            do {
-                try fileManager.removeItem(at: temporaryURL)
-            } catch {
-                AppLogger.cache("BookSourceStore could not remove a partial library write", error: error)
-            }
+            removeTemporaryLibrary(temporaryURL)
             throw error
         }
     }
@@ -1381,8 +1740,10 @@ class BookSourceStore: @MainActor ObservableObject {
     /// in flight — and book sources are user data, not a cache that can be refetched. It used
     /// to wait on the main thread; a 50 000-source save in flight then held the scene
     /// transition past the background watchdog. A background task holds the app instead.
+    /// A write that failed is made again: the app may be ended before the next edit would.
     func flushPendingWrites() {
         let hold = BackgroundTaskHold(name: "bookSources.persist")
+        if loadState.withLock({ $0.writeError }) != nil { save(reason: "retry") }
         Self.persistQueue.async { hold.release() }
     }
 
@@ -1390,6 +1751,14 @@ class BookSourceStore: @MainActor ObservableObject {
     nonisolated func waitForQueuedWrites() {
         Self.persistQueue.sync {}
     }
+
+    #if DEBUG
+    /// Tests only: holds every store's writes until the returned closure is called.
+    nonisolated static func holdWrites() -> () -> Void {
+        persistQueue.suspend()
+        return { persistQueue.resume() }
+    }
+    #endif
 
 
     // MARK: Errors
@@ -1401,6 +1770,10 @@ class BookSourceStore: @MainActor ObservableObject {
         case encryptedFormat(String)
         case tooLarge(Int)
         case notUTF8
+        /// This device's own library (or its pins) is there and cannot be read right now.
+        case libraryUnreadable
+        /// Sources the import list had ticked were changed while it was open.
+        case importListOutdated
 
         var errorDescription: String? {
             switch self {
@@ -1411,6 +1784,8 @@ class BookSourceStore: @MainActor ObservableObject {
                     ByteCountFormatter.string(fromByteCount: Int64(BookSourceStore.maxImportBytes), countStyle: .file)
                 )
             case .notUTF8: return localized("檔案不是 UTF-8 編碼，無法讀取來源配置。")
+            case .libraryUnreadable: return localized("BookSource.Error.LibraryUnreadable")
+            case .importListOutdated: return localized("BookSource.Error.ImportListOutdated")
             case .invalidData: return localized("無法讀取來源配置資料")
             case .parseError: return localized("無法解析來源配置資料")
             // The decoder's own words name the key or value a source's author has to fix.
@@ -1459,6 +1834,7 @@ extension BookSource {
 private final class PendingSourceWrite: @unchecked Sendable {
     private let lock = NSLock()
     private var snapshot: [BookSource]?
+    private var sequence = 0
     /// Why the saves folded into the waiting write were asked for, in the order first asked,
     /// each with how many times — counted, not listed, so a burst of saves stays a short
     /// breadcrumb and does not push the rest out of Crashlytics' log tail.
@@ -1466,11 +1842,12 @@ private final class PendingSourceWrite: @unchecked Sendable {
 
     /// Stores the newest snapshot. True when no write was waiting for one, so the caller
     /// has to queue it.
-    func replace(with newSnapshot: [BookSource], reason: String) -> Bool {
+    func replace(with newSnapshot: [BookSource], sequence: Int, reason: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let needsWrite = snapshot == nil
         snapshot = newSnapshot
+        self.sequence = sequence
         if let index = reasons.firstIndex(where: { $0.name == reason }) {
             reasons[index].count += 1
         } else {
@@ -1480,7 +1857,7 @@ private final class PendingSourceWrite: @unchecked Sendable {
     }
 
     /// The waiting snapshot and why it was saved: `sync`, `delete×3+sync`.
-    func take() -> ([BookSource], reason: String)? {
+    func take() -> ([BookSource], sequence: Int, reason: String)? {
         lock.lock()
         defer { lock.unlock() }
         guard let current = snapshot else { return nil }
@@ -1489,6 +1866,6 @@ private final class PendingSourceWrite: @unchecked Sendable {
             .joined(separator: "+")
         snapshot = nil
         reasons = []
-        return (current, reason)
+        return (current, sequence, reason)
     }
 }

@@ -138,7 +138,9 @@ struct BookSourceListView: View {
     var body: some View {
         AdaptiveSheetContainer(maxWidth: DSLayout.readableWideWidth) {
                 VStack(spacing: 0) {
-                    if model.counts.total == 0 {
+                    if model.libraryIsUnread {
+                        BookSourceLibraryUnreadView { store.whenRead { _ in } }
+                    } else if model.counts.total == 0 {
                         emptyView
                     } else {
                         sourceList
@@ -214,6 +216,7 @@ struct BookSourceListView: View {
                         } label: {
                             Label(localized("匯出"), systemImage: "square.and.arrow.up")
                         }
+                        .disabled(model.counts.total == 0)
                         Divider()
                         Button {
                             presentCheckOptions()
@@ -871,23 +874,28 @@ struct BookSourceListView: View {
     /// view and announce the outcome for VoiceOver (the merged row can't show its new
     /// position on its own).
     private func pinSourceToTop(_ source: BookSource) {
-        model.animateNextLibraryChange()
-        model.revealAfterNextRebuild(source.id)
-        store.pinToTop(id: source.id)
-        UIAccessibility.post(notification: .announcement, argument: localized("已置頂"))
+        changePin(of: source, announcement: localized("已置頂")) { try store.pinToTop(id: source.id) }
     }
 
     private func pinSourceToBottom(_ source: BookSource) {
-        model.animateNextLibraryChange()
-        model.revealAfterNextRebuild(source.id)
-        store.pinToBottom(id: source.id)
-        UIAccessibility.post(notification: .announcement, argument: localized("已置底"))
+        changePin(of: source, announcement: localized("已置底")) { try store.pinToBottom(id: source.id) }
     }
 
     private func unpinSource(_ source: BookSource, announcement: String) {
+        changePin(of: source, announcement: announcement) { try store.unpin(id: source.id) }
+    }
+
+    /// A refused change leaves no animation or scroll waiting for the next one. The model
+    /// rebuilds on a later turn, so asking for them after the change is in time for it.
+    private func changePin(of source: BookSource, announcement: String, _ change: () throws -> Void) {
+        do {
+            try change()
+        } catch {
+            importError = error.localizedDescription
+            return
+        }
         model.animateNextLibraryChange()
         model.revealAfterNextRebuild(source.id)
-        store.unpin(id: source.id)
         UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 

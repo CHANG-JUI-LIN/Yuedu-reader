@@ -98,14 +98,14 @@ final class FirestoreSyncManager: ObservableObject {
     }
 
     /// Called right after an iCloud (CloudKit) restore overwrites the local files.
-    /// Reloads the bound stores from disk so the bookshelf/sources update without a
-    /// relaunch. When Firestore data sync is enabled (future Android), it also makes
+    /// Reloads the bound stores from disk so the bookshelf updates without a relaunch (the
+    /// restore hands the sources to their store itself, `BookSourceStore.restoreLibrary`).
+    /// When Firestore data sync is enabled (future Android), it also makes
     /// the restored data authoritative by clearing the shadow and force-pushing, so
     /// remote tombstones can't re-delete it. With data sync off (current default),
     /// it just refreshes the live UI — iCloud stays the single source of truth.
     func adoptRestoredLocalData() async {
         await bookStore?.reloadFromDisk()
-        BookSourceStore.shared.reloadFromDisk()
         ReplaceRuleStore.shared.reloadFromDisk()
         AppLogger.sync("adopt: reloaded local stores from restored files", level: .notice)
 
@@ -420,17 +420,21 @@ final class FirestoreSyncManager: ObservableObject {
         }
 
         // On the main actor: reading `sources` before the library file is read waits there.
-        let localSources = await BookSourceStore.shared.loadedSnapshot().sources
+        let sourceSnapshot = try await BookSourceStore.shared.loadedSnapshot()
         let mergedSources = try await pullCollection(
             BookSource.self,
             key: "bookSources",
             collection: userRef.collection("bookSources"),
-            local: localSources,
+            local: sourceSnapshot.sources,
             id: { $0.id.uuidString },
             hash: { [weak self] in self?.stableHash($0) ?? "" },
             fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) }
         )
-        BookSourceStore.shared.replaceSourcesFromSync(mergedSources)
+        if try await !BookSourceStore.shared.replaceSourcesFromSync(
+            mergedSources, expectedMutationRevision: sourceSnapshot.mutationRevision
+        ) {
+            AppLogger.sync("pull: sources changed locally during the merge; keeping them for the next sync", level: .notice)
+        }
 
         let mergedRules = try await pullCollection(
             ReplaceRule.self,
@@ -530,7 +534,7 @@ final class FirestoreSyncManager: ObservableObject {
     private func pushBookSources() async throws {
         guard let uid = FirebaseAuthManager.shared.uid else { return }
         try await pushCollection(
-            await BookSourceStore.shared.loadedSnapshot().sources,
+            try await BookSourceStore.shared.loadedSnapshot().sources,
             key: "bookSources",
             collection: userDocument(uid).collection("bookSources"),
             id: { $0.id.uuidString },
@@ -795,6 +799,20 @@ enum FirestoreSyncMerge {
     }
 }
 
+/// When the user restored a backup in place of a merged collection, until a merge has taken it
+/// in (`ICloudSyncManager.noteRestored`).
+enum SyncRestoreDates {
+    private static let prefix = "yd_sync_restored_at_"
+
+    static func date(for collection: String, defaults: UserDefaults = .standard) -> Date? {
+        defaults.object(forKey: prefix + collection) as? Date
+    }
+
+    static func set(_ date: Date?, for collection: String, defaults: UserDefaults = .standard) {
+        defaults.set(date, forKey: prefix + collection)
+    }
+}
+
 enum SyncShadowStore {
     private static let prefix = "yd_firestore_shadow_"
 
@@ -809,6 +827,15 @@ enum SyncShadowStore {
     static func save(_ collection: String, _ entries: [String: SyncShadowEntry], defaults: UserDefaults = .standard) {
         guard let data = try? JSONEncoder().encode(entries) else { return }
         defaults.set(data, forKey: prefix + collection)
+    }
+
+    /// Forgets every item the collection holds as in step, and keeps its deletions: the next
+    /// merge takes what the cloud holds for new here, and no item missing here for deleted here.
+    static func forgetLiveEntries(_ collection: String, defaults: UserDefaults = .standard) {
+        let entries = load(collection, defaults: defaults)
+        let deletions = entries.filter { $0.value.deleted }
+        guard deletions.count != entries.count else { return }
+        save(collection, deletions, defaults: defaults)
     }
 
     static func clearAll(collections: [String]) {

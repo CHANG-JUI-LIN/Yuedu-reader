@@ -50,6 +50,8 @@ struct BookSourceImportReviewHost: View {
 
     @StateObject private var coordinator: BookSourceImportCoordinator
     @State private var failureMessage: String?
+    /// The library could not be read, so the list cannot be built yet; the pack waits here.
+    @State private var libraryIsUnread = false
 
     init(
         sources: [BookSource],
@@ -65,29 +67,43 @@ struct BookSourceImportReviewHost: View {
     }
 
     var body: some View {
-        BookSourceImportReviewSheet(
-            coordinator: coordinator,
-            onConfirm: commit,
-            onCancel: onCancel
-        )
-        .onAppear {
-            // `present` here rather than in an initialiser: `@StateObject` is only valid once
-            // the view is installed.
-            if coordinator.pending == nil {
-                coordinator.present(sources: sources)
+        Group {
+            if libraryIsUnread {
+                NavigationStack {
+                    BookSourceLibraryUnreadView(retry: buildList)
+                        .navigationTitle(localized("匯入來源配置"))
+                        .toolbarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(action: onCancel) { Image(systemName: "xmark") }
+                                    .accessibilityLabel(localized("取消"))
+                            }
+                        }
+                }
+            } else {
+                BookSourceImportReviewSheet(
+                    coordinator: coordinator,
+                    onConfirm: commit,
+                    onCancel: onCancel
+                )
             }
         }
-        .alert(
-            localized("操作失敗"),
-            isPresented: Binding(
-                get: { failureMessage != nil },
-                set: { if !$0 { failureMessage = nil } }
-            ),
-            presenting: failureMessage
-        ) { _ in
-            Button(localized("確定"), role: .cancel) { failureMessage = nil }
-        } message: { message in
-            Text(message)
+        // Here rather than in an initialiser: `@StateObject` is only valid once the view is
+        // installed.
+        .onAppear {
+            if coordinator.pending == nil { buildList() }
+        }
+        .operationFailureAlert($failureMessage)
+    }
+
+    private func buildList() {
+        BookSourceStore.shared.whenRead { _ in
+            do {
+                try coordinator.present(sources: sources)
+                libraryIsUnread = false
+            } catch {
+                libraryIsUnread = true
+            }
         }
     }
 

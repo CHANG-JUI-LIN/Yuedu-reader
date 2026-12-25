@@ -107,7 +107,7 @@ struct SourceCheckDiskWriteTests {
             configured[index].searchUrl = configured[index].bookSourceUrl + "/search?q={{key}}"
         }
         let store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync(configured)
+        store.replaceSourcesAndSave(configured)
         store.waitForQueuedWrites()
 
         let checker = BookSourceHealthChecker(
@@ -153,7 +153,7 @@ struct SourceCheckDiskWriteTests {
             return source
         }
         let store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync(sources)
+        store.replaceSourcesAndSave(sources)
         store.waitForQueuedWrites()
 
         // Every reading of the clock is 50 s after the last: 72 sources take an hour.
@@ -272,7 +272,7 @@ struct SourceCheckDiskWriteTests {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("SourceCheckDiskWrite-\(UUID().uuidString)")
         let store = BookSourceStore(directory: directory)
-        store.replaceSourcesFromSync([source])
+        store.replaceSourcesAndSave([source])
         let checker = BookSourceHealthChecker(fetcher: fetcher, store: store)
         checker.policy.checkDiscovery = false
         policy(&checker.policy)
