@@ -3,7 +3,7 @@
 # of the screen at each `shot:<name>` step. The steps are `-mac-check-steps`' own, listed in
 # Targets/YueduMac/MacReaderChecks.swift; the app is a Debug build.
 #
-# Usage: scripts/mac_check.sh <YueduReader.app> <book.epub | -> <output folder> <steps> [launch arguments…]
+# Usage: scripts/mac_check.sh <閱讀.app> <book.epub | -> <output folder> <steps> [launch arguments…]
 #   The book is imported as a picked file is. `-` opens the shelf's most recently read book instead.
 set -euo pipefail
 

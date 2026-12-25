@@ -81,5 +81,6 @@ xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'pla
 
 - `Technotes/Architecture.md` — architecture and pipelines; `../YueduCoreText/docs/` — the layout engine's integration and vertical-rl rules.
 - `.agents/skills/legado-compat/SKILL.md` — Legado source-pack compatibility (書源適配); its scripts make the decisions.
+- `Technotes/MacRelease.md` — packing, signing and publishing the Mac app's DMG (`scripts/mac_dmg.sh`, workflow `Mac DMG`).
 - `Technotes/Dependencies.md` — package versions: YueduCoreText (layout engine), Readium (EPUB), SwiftSoup (HTML), vendored LNPopupUI (now-playing bar), optional GoogleSignIn, CryptoSwift, Zip.
 - `CONTRIBUTING.md` — contribution process and licensing.
