@@ -435,10 +435,14 @@ final class ReaderViewModel: ObservableObject {
     }
 
     /// The reader has left for good: no source is switched for it any more.
+    ///
+    /// Publishes nothing: `ReaderTeardownProbe` calls this while SwiftUI takes the reader's views
+    /// down, and a `@Published` written then crashed iOS 17 on every close (overlapping access).
     func readerClosed() {
         afterSourcesRead = nil
-        cancelPendingSourceSwitch()
-        stopChangeSourceSearch()
+        changeSourceSwitchTask?.cancel()
+        changeSourceSwitchTask = nil
+        changeSource.cancelWork()
     }
 
     /// 自動換源 (Legado `autoChangeSource`): which origin it switches to is only known once one

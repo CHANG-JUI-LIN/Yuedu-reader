@@ -541,6 +541,13 @@ final class ChangeSourceSearch: ObservableObject {
     /// then on the search competes with the one fetch the user waits on (Legado's `getToc`
     /// opens with `stopSearch()`).
     func stop() {
+        cancelWork()
+        probing.removeAll()
+        isSearching = false
+    }
+
+    /// `stop()` for a screen being taken down: ends the work and publishes nothing.
+    func cancelWork() {
         waitsForLibrary = false
         searchTask?.cancel()
         searchTask = nil
@@ -548,8 +555,6 @@ final class ChangeSourceSearch: ObservableObject {
         enrichTask?.cancel()
         enrichTask = nil
         enrichQueue.removeAll()
-        probing.removeAll()
-        isSearching = false
         finishArrivals()
     }
 

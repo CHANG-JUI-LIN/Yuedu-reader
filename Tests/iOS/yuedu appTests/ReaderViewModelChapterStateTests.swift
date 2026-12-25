@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import yuedu_app
@@ -377,6 +378,30 @@ struct ReaderViewModelChapterStateTests {
 
         #expect(viewModel.changeSourcePendingOrigin == nil)
         await gate.open()
+    }
+
+    /// The reader closes while SwiftUI takes its views down, and iOS 17 crashed on a value
+    /// published then (3.0.4 build 22).
+    @Test("closing the reader cancels its source switch and publishes nothing")
+    func closingPublishesNothing() async throws {
+        let viewModel = makeViewModel(chapterFetcher: MockChapterFetcher())
+        let gate = SwitchGate()
+        let (ended, end) = AsyncStream.makeStream(of: Bool.self)
+        viewModel.beginSourceSwitch(to: makeOrigin()) {
+            await gate.wait()
+            end.yield(Task.isCancelled)
+        }
+        var published = 0
+        let watches = [viewModel.objectWillChange.sink { published += 1 },
+                       viewModel.changeSource.objectWillChange.sink { published += 1 }]
+
+        viewModel.readerClosed()
+
+        #expect(published == 0)
+        withExtendedLifetime(watches) {}
+        await gate.open()
+        var results = ended.makeAsyncIterator()
+        #expect(await results.next() == true)
     }
 
     @Test("a later success clears an origin's persisted failure flag")
