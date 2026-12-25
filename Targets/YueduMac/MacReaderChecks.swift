@@ -13,17 +13,19 @@ import AppKit
 /// - `turn`, `back`: a page forward or back. `spine:<n>`: opens that chapter.
 ///   `spine-turn:<n>`: opens it and turns a page forward before it is laid out.
 /// - `theme:<ReaderTheme>`, `two:YES|NO`, `size:<points>`: changes 閱讀背景, 雙頁 or 字體大小.
-/// - `key:<character>`: presses ⌘ and the character, for the window and then the menu bar (`key:shift+` with ⇧).
+/// - `key:<character>`: presses ⌘ and the character (`key:shift+` with ⇧).
 /// - `front`: brings the app to the front, which the menus' shortcuts and full screen need.
 /// - `window:<width>x<height>`: gives the window that size. `fullscreen`: enters or leaves full screen.
 /// - `pointer:top`, `pointer:page`: tells the pages the pointer is there, without moving it.
 /// - `contents`, `bookmarks`, `notes`, `appearance`, `search`, `close`: opens a popover, or closes the
 ///   one open, a note included.
 /// - `drag:<text>`: selects the text's first appearance on the pages with the mouse's own events.
-///   `click:<text>`: clicks its middle. Neither moves the pointer.
+///   `click:<text>`: clicks its middle. `point:<x>x<y>`: clicks the button there in a picture of the
+///   screen, in points from its top left. None of them moves the pointer.
 /// - `menu:<text>|<title>`: right-clicks the text and picks the item with that title.
-/// - `edit:<title>`: picks an item of the menu bar by its title.
-/// - `note:<text>`: types into the open note. `find:<text>`: searches the book for it.
+/// - `edit:<title>`: picks an item of the menu bar by its title. `menus`: logs the menu bar's items.
+/// - `note:<text>`: types into the open note. `note-delete`: presses its trash button.
+///   `find:<text>`: searches the book for it.
 ///   `hit:<n>`: goes to a result. `escape`: presses Esc.
 /// - `menu-escape`: puts the Esc key in the app's queue, where an open menu reads it.
 /// - `answer:<title>`: presses a button of the alert over the window.
@@ -186,7 +188,19 @@ enum MacReaderChecks {
         case "edit":
             NSApp.mainMenu?.items.forEach { $0.submenu?.update() }
             pick(value, in: NSApp.mainMenu)
+        case "menus":
+            for menu in (NSApp.mainMenu?.items ?? []).compactMap({ $0.submenu }) {
+                menu.update()
+                let items = menu.items.filter { !$0.isSeparatorItem }.map {
+                    "\($0.title) \($0.keyEquivalent)/\($0.keyEquivalentModifierMask.rawValue >> 17) \($0.isEnabled)"
+                }
+                AppLogger.info("[MacCheck] menu \(menu.title): \(items)")
+            }
+        case "point":
+            let place = value.split(separator: "x").compactMap { Double($0) }
+            if place.count == 2 { click(CGPoint(x: place[0], y: place[1])) }
         case "note": reader.openNote?.text = value
+        case "note-delete": reader.deleteOpenNote()
         case "find": reader.runSearch(value)
         case "hit": reader.openSearchHit(at: Int(value) ?? 0)
         case "escape", "menu-escape":
@@ -215,18 +229,37 @@ enum MacReaderChecks {
     private static let keyCodes: [String: UInt16] = ["=": 24, "+": 24, "-": 27, "0": 29, "t": 17, "d": 2, "f": 3,
                                                      "g": 5, "n": 45, "c": 8, "[": 33]
 
+    /// Through the app, as a key from the keyboard comes: the window in front is asked first, then
+    /// the menu bar.
     private static func press(_ key: String, in window: NSWindow) {
         let shift = key.hasPrefix("shift") && key.count > 5
         let character = shift ? String(key.dropFirst(5)) : key
+        let typed = shift ? character.uppercased() : character
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.command, .shift] : .command,
-                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                     characters: character, charactersIgnoringModifiers: character, isARepeat: false,
+                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                     context: nil, characters: typed, charactersIgnoringModifiers: typed, isARepeat: false,
                                      keyCode: keyCodes[character] ?? 0)
-        // The window's views are asked first, then the menu bar, as AppKit does for a real key.
-        let taken = event.map {
-            window.performKeyEquivalent(with: $0) || NSApp.mainMenu?.performKeyEquivalent(with: $0) == true
-        } ?? false
-        AppLogger.info("[MacCheck] ⌘\(key) taken=\(taken) active=\(NSApp.isActive) size=\(ReaderFontSizeSetting.stored)")
+        AppLogger.info("[MacCheck] ⌘\(key) active=\(NSApp.isActive) front=\(NSApp.keyWindow?.className ?? "none") size=\(ReaderFontSizeSetting.stored)")
+        if let event { NSApp.postEvent(event, atStart: false) }
+    }
+
+    /// Clicks what the window in front shows at `point` of the screen's picture. A button reads the
+    /// rest of its click from the app's queue.
+    private static func click(_ point: CGPoint) {
+        guard let screen = NSScreen.screens.first else { return }
+        let place = CGPoint(x: point.x, y: screen.frame.height - point.y)
+        let number = NSWindow.windowNumber(at: place, belowWindowWithWindowNumber: 0)
+        guard let window = NSApp.window(withWindowNumber: number) else {
+            AppLogger.error("[MacCheck] no window of the app at \(point)")
+            return
+        }
+        AppLogger.info("[MacCheck] click in \(window.className)")
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: window.convertPoint(fromScreen: place), modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            if let event { NSApp.postEvent(event, atStart: false) }
+        }
     }
 
     private static func log(_ surface: MacReaderSurfaceView, _ window: NSWindow) {

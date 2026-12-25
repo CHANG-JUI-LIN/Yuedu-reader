@@ -180,7 +180,7 @@ extension MacReaderSession {
 
     /// Keeps the reader's place for 返回, unless the pages shown already hold `place`.
     private func rememberPlace(leavingFor place: CoreTextReadingPosition) {
-        guard shownRange?.contains(place) != true else { return }
+        guard engine != nil, shownRange?.contains(place) != true else { return }
         returnPlaces.append(position)
         turnsShowingReturn = Self.returnLasts
     }
