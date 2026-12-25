@@ -204,6 +204,11 @@
   - 實測（雲端 Mac，macOS 27，真的 App，橫排 Gutenberg 和直排書各一本；快捷鍵用真的鍵盤，滑鼠事件是 App 自己送的，沒有用真的指標）：拖曳選字、右鍵選詞、⌘C、五色中的黃和綠、底線、寫筆記、改完重開還在、刪除筆記的兩個答案、點畫過線的字開選單、書籤（⌘D、工具列、清單點選、⇧⌘D）、目錄（⌘T）、⌘F 開關、⌘G／⇧⌘G（搜尋框開著時也行）、‹ › ✕、Esc、「返回」按鈕和 ⌘[、沒有結果、切到別的 App 再回來。
   - 沒有實測：查字典、⇧-點選延伸、跨兩頁拖曳、正則搜尋、VoiceOver、全螢幕、macOS 14–26、大本的書。
   - iOS：共用的部分跑了 14 組共 151 個測試，全部通過；沒有跑整套，也沒有開 iPhone 畫面看。
+- 2026-12-25：App 圖示。`Targets/YueduMac/AppIcon.icon`，Icon Composer 的分層檔，用 Icon Composer 打得開、改得動；`xcconfig/YueduMac.xcconfig` 指定它。
+  - 照 iPhone 圖示描成向量，分三層：書封、書頁、書籤。原圖畫死的厚度、陰影和亮邊交給系統的 Liquid Glass 畫；書頁和書封下緣的深色邊、書脊的線留在圖裡，因為 macOS 26 和更早的系統畫出來的邊比較淡，沒有這些線，淺色的書會糊進白底。
+  - 淺色是白底、深色是黑底，和 iPhone 一樣。透明和染色樣式由系統從同一個檔產生。
+  - macOS 14、15 不認得分層檔，Xcode 建置時自動產生 `AppIcon.icns`。`ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR = all` 讓它帶到 1024 px，不然最大只有 256 px。
+  - 雲端 Mac 上看過 macOS 15、26、27 的系統實際畫出來的圖示。macOS 14 沒看過（GitHub 已經沒有那個系統的機器）。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
 
