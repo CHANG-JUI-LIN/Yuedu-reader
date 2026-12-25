@@ -1,0 +1,53 @@
+# Builds the native macOS app on a GitHub Mac, so work done without a Mac at hand is compiled
+# against the real SDK. Pushes to a work branch run it; main does not.
+name: Mac
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "claude/**"
+    paths:
+      - "Modules/**"
+      - "Targets/YueduMac/**"
+      - "Packages/**"
+      - "Resources/**/*.strings"
+      - "Yuedu-Reader.xcodeproj/**"
+      - "xcconfig/YueduMac.xcconfig"
+      - "scripts/mac_check.sh"
+      - ".github/workflows/mac.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # The image with Xcode 27 on macOS 27.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+          sw_vers
+      - uses: actions/cache@v4
+        with:
+          path: ~/spm
+          key: spm-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
+            -clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation build 2>&1 \
+            | tee build.log | grep -E '(error|warning: unre|\*\* BUILD)' || { tail -60 build.log; exit 1; }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
