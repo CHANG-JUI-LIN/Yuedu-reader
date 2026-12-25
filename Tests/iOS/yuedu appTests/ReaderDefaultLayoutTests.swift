@@ -6,7 +6,7 @@ import Testing
 struct ReaderDefaultLayoutTests {
     @Test("body typography and page turning keep the app defaults")
     func bodyTypographyAndPageTurningKeepAppDefaults() {
-        #expect(GlobalSettings.defaultReaderFontSize == 18)
+        #expect(ReaderFontSizeSetting.defaultValue == 18)
         #expect(GlobalSettings.defaultReaderLineHeightMultiple == 1.65)
         #expect(GlobalSettings.defaultReaderParagraphSpacingMultiplier == 0.8)
         #expect(GlobalSettings.defaultReaderPageMarginH == 24)

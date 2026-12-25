@@ -46,7 +46,7 @@ struct ReadingStyleTests {
         var all = ReadingBaseline.allCases.map(\.values)
         all += ReadingStyleLibrary.builtIns.map { $0.values(for: .chinese) }
         for reading in all {
-            #expect(GlobalSettings.readerFontSizeRange.contains(reading.fontSize ?? 18))
+            #expect(ReaderFontSizeSetting.range.contains(reading.fontSize ?? 18))
             #expect((1.0...2.4).contains(reading.lineHeightMultiple ?? 1.6))
             #expect((0.3...1.2).contains(reading.paragraphSpacingMultiplier ?? 0.8))
             #expect(ReaderFirstLineIndent.range.contains(reading.firstLineIndent ?? 2))
@@ -63,7 +63,7 @@ struct ReadingStyleTests {
     /// A Chinese book on 自動 is set exactly as every book was before baselines.
     @Test func theChineseBaselineIsTheOldDefaults() {
         let chinese = ReadingBaseline.chinese.values
-        #expect(chinese.fontSize == GlobalSettings.defaultReaderFontSize)
+        #expect(chinese.fontSize == ReaderFontSizeSetting.defaultValue)
         #expect(chinese.lineHeightMultiple == GlobalSettings.defaultReaderLineHeightMultiple)
         #expect(chinese.paragraphSpacingMultiplier == GlobalSettings.defaultReaderParagraphSpacingMultiplier)
         #expect(chinese.pageMarginH == GlobalSettings.defaultReaderPageMarginH)

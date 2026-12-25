@@ -30,4 +30,19 @@ extension StablePositionResolving {
         else { return nil }
         return partner
     }
+
+    /// The first page of the spread after the one holding `page`: it opens after this one's last
+    /// page, which is its partner, or its only page where its chapter ends on it. Nil at the end of
+    /// a book of `pageCount` pages.
+    func nextSpreadStart(after page: Int, pageCount: Int) -> Int? {
+        let start = spreadStart(containing: page)
+        let last = spreadPartner(of: start, pageCount: pageCount) ?? start
+        return last + 1 < pageCount ? last + 1 : nil
+    }
+
+    /// The first page of the spread before the one holding `page`, nil at the book's start.
+    func previousSpreadStart(before page: Int) -> Int? {
+        let start = spreadStart(containing: page)
+        return start > 0 ? spreadStart(containing: start - 1) : nil
+    }
 }

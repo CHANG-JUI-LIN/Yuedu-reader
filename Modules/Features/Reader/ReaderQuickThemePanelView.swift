@@ -74,8 +74,8 @@ struct ReaderQuickThemePanelView: View {
     @State private var contentHeight = DSLayout.readerQuickPanelSheetHeight
     @State private var bottomSafeAreaInset: CGFloat = 0
 
-    private let minFontSize = GlobalSettings.readerFontSizeRange.lowerBound
-    private let maxFontSize = GlobalSettings.readerFontSizeRange.upperBound
+    private let minFontSize = ReaderFontSizeSetting.range.lowerBound
+    private let maxFontSize = ReaderFontSizeSetting.range.upperBound
 
     var body: some View {
         NavigationStack {
@@ -485,7 +485,7 @@ struct ReaderQuickThemePanelView: View {
     // MARK: - Actions
 
     private func adjustFontSize(_ delta: CGFloat) {
-        fontSize = GlobalSettings.clampedReaderFontSize((fontSize + delta).rounded())
+        fontSize = ReaderFontSizeSetting.stepped(fontSize, by: delta)
     }
 
     /// Turning it on hands the reader's mode to the device; turning it off keeps whatever

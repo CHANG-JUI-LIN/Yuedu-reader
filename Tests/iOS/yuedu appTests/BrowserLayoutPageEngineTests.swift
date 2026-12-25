@@ -25,6 +25,8 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
     var holdChapterHTMLRead: ((Int) async -> Void)?
     /// Every `chapterHTML` call, by chapter: a settled failure must not be read again.
     var chapterHTMLReads: [Int: Int] = [:]
+    /// Called for each picture a chapter asks for while it is being laid out.
+    var onImageLoad: (() -> Void)?
     var failChapterCSS: Set<Int> = []
     var preparedFontRequests: [Set<BrowserFontRequest>] = []
     /// The chapters are the reader's own, as an online chapter is (`OnlineChapterHTML`).
@@ -55,7 +57,10 @@ final class MockBrowserLayoutResource: BrowserLayoutResourceProviding {
         return .currentCompatibility(html: html, cssTexts: css)
     }
     func prefetchImages(forChapter index: Int, html: String, renderWidth: CGFloat) async -> [String: UIImage] { [:] }
-    func loadImage(forChapter index: Int, source: String, renderWidth: CGFloat) async -> UIImage? { nil }
+    func loadImage(forChapter index: Int, source: String, renderWidth: CGFloat) async -> UIImage? {
+        onImageLoad?()
+        return nil
+    }
     func fontResolver() -> BrowserFontResolver? { nil }
     func prepareFonts(requests: Set<BrowserFontRequest>) async {
         preparedFontRequests.append(requests)
@@ -670,6 +675,30 @@ struct BrowserLayoutPageEngineTests {
         }
         let first = try #require(textItems.first)
         #expect(first.color == UIColor.systemBlue)
+    }
+
+    /// The page's background picture loads after the chapter's colours are set and before its
+    /// first page is published: a theme picked then used to leave the old theme's text.
+    @Test func themeChangeDuringLayoutRecoloursTheChapter() async throws {
+        let chapter = MockBrowserLayoutResource.Chapter(
+            title: "Theme", href: "theme.xhtml", html: "<html><body><p>Theme text.</p></body></html>",
+            css: ["body { background-image: url(paper.png); }"]
+        )
+        let (engine, resource) = await makeEngine(chapters: [chapter])
+        var changes = 0
+        resource.onImageLoad = {
+            changes += 1
+            engine.applyThemeChange(textColor: .systemBlue, backgroundColor: .systemGray6)
+        }
+        await engine.invalidateLayout(newSize: CGSize(width: 320, height: 420), ensuringSpine: 0)
+        try #require(changes > 0)
+        let pageVC = try #require(engine.pageViewController(at: 0) as? BrowserLayoutPageViewController)
+        let colors = pageVC.pageView.displayList.items.compactMap { item -> UIColor? in
+            if case .text(let text) = item { return text.color }
+            return nil
+        }
+        #expect(!colors.isEmpty)
+        #expect(colors.allSatisfy { $0 == UIColor.systemBlue })
     }
 
     @Test func readingPositionRoundTrip() async throws {

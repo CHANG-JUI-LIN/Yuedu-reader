@@ -71,7 +71,7 @@ final class BrowserLayoutPageEngine {
     /// The pages' colours are baked at layout and a theme change does not lay out again
     /// (`applyThemeChange`); what it cannot recolour — regex-highlight decorations and a
     /// formula or svg drawn in the theme's text colour — asks for a layout instead.
-    private var appearanceNeedsRelayout = false
+    private(set) var appearanceNeedsRelayout = false
     /// Chapters laid out with a picture drawn in the theme's text colour
     /// (`BrowserExternalRenderRequest.usesThemeTextColor`, `drawsInThemeColors`).
     private var themedEmbedSpines: Set<Int> = []
@@ -513,9 +513,13 @@ final class BrowserLayoutPageEngine {
             // sees them; its cascade inputs are the admission configuration's.
             let writingMode = await chapterWritingMode(spineIndex)
             guard isCurrentWork(generation) else { return }
+            // The colours the chapter's text is laid out in, for a theme change to replace: one
+            // that comes before its first page is published has not touched them.
+            var laidOutTextColor = themeTextColor, laidOutBackgroundColor = themeBackgroundColor
             let evaluation = try await chapterEvaluation(for: spineIndex, input: input, writingMode: writingMode,
                                                          admitted: admitted) { bodyInlineStyle in
-                browserConfigInputs(html: html, bodyInlineStyle: bodyInlineStyle, writingMode: writingMode)
+                (laidOutTextColor, laidOutBackgroundColor) = (themeTextColor, themeBackgroundColor)
+                return browserConfigInputs(html: html, bodyInlineStyle: bodyInlineStyle, writingMode: writingMode)
             }
             guard isCurrentWork(generation) else { return }
             await loadBackgroundImages(evaluation.backgroundImageSources, forChapter: spineIndex,
@@ -609,8 +613,8 @@ final class BrowserLayoutPageEngine {
                 textUnits: facts.textUnits,
                 pictureOffsets: facts.pictureOffsets,
                 fontSize: settings.fontSize,
-                themeTextColor: self.themeTextColor,
-                themeBackgroundColor: themeBackgroundColor
+                themeTextColor: laidOutTextColor,
+                themeBackgroundColor: laidOutBackgroundColor
             )
             layout.diagnosticGeneration = generation
             layout.recordLifecycleBytes(nodeCount: facts.nodeCount, boxCount: facts.boxCount)
@@ -2242,4 +2246,6 @@ extension BrowserLayoutPageEngine {
 
 #if canImport(UIKit)
 extension BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProviding, PageBarsProviding {}
+#else
+extension BrowserLayoutPageEngine: StablePositionResolving {}
 #endif

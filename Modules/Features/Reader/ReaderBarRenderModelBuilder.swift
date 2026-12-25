@@ -44,122 +44,26 @@ final class ReaderBarRenderModelBuilder {
         displayScale: CGFloat,
         bodyFontPostScriptName: String?
     ) -> ReaderBarRenderModel {
-        let layout = layout.resolved(isChapterOpening: content.pageScope == .chapterOpening)
-        let margins = bar == .header ? layout.headerMargins : layout.footerMargins
-        let style = ReaderBarStyleResolver.resolve(
-            layout.style,
+        ReaderBarModelResolver.model(
+            for: bar,
+            layout: layout,
+            content: content,
             readerTextColor: readerTextColor,
+            horizontalPadding: horizontalPadding,
             userInterfaceStyle: userInterfaceStyle,
             bodyFontPostScriptName: bodyFontPostScriptName
-        )
-        let barSlots = ReaderBarSlot.slots(in: bar)
-        let slots = barSlots.map { slot in
-            layout.fields(in: slot).compactMap { field in
-                var fieldStyle = layout.style
-                fieldStyle.color = field.effectiveColor ?? layout.style.color
-                let resolved = ReaderBarStyleResolver.resolve(
-                    fieldStyle,
-                    readerTextColor: readerTextColor,
-                    userInterfaceStyle: userInterfaceStyle,
-                    bodyFontPostScriptName: bodyFontPostScriptName
-                )
-                let colorHex = ReaderOverlayPresentationResolver.rgbaHex(
-                    resolved.color, userInterfaceStyle: userInterfaceStyle
-                ) ?? "#000000FF"
-                return self.field(
-                    field,
-                    content: content,
-                    style: resolved,
-                    colorHex: colorHex,
-                    svgAssetStore: svgAssetStore,
-                    displayScale: displayScale
-                )
+        ) { field, style in
+            let colorHex = ReaderOverlayPresentationResolver.rgbaHex(
+                style.color, userInterfaceStyle: userInterfaceStyle
+            ) ?? "#000000FF"
+            guard let key = importedBatteryKey(
+                for: field, content: content, style: style, colorHex: colorHex, displayScale: displayScale
+            ) else { return nil }
+            guard let image = importedBatteries[key] else {
+                requestImportedBattery(key, svgAssetStore: svgAssetStore, style: style)
+                return nil
             }
-        }
-
-        return ReaderBarRenderModel(
-            bar: bar,
-            slots: slots,
-            font: style.font,
-            color: style.color,
-            opacity: style.opacity,
-            horizontalPadding: horizontalPadding,
-            showsDivider: bar == .header ? layout.showsHeaderDivider : layout.showsFooterDivider,
-            accessibilityValue: Self.accessibilityValue(
-                slots: barSlots,
-                layout: layout,
-                content: content
-            ),
-            leftPadding: margins.left.map { CGFloat($0) },
-            rightPadding: margins.right.map { CGFloat($0) },
-            showsComponentSeparators: layout.showsComponentSeparators,
-            syntheticBoldOffset: style.syntheticBoldOffset
-        )
-    }
-
-    /// Reads the bar the way it looks: slot order, then field order within a slot.
-    private static func accessibilityValue(
-        slots: [ReaderBarSlot],
-        layout: ReaderBarLayout,
-        content: ReaderOverlayContentSnapshot
-    ) -> String {
-        slots
-            .flatMap { layout.fields(in: $0) }
-            .compactMap { field in
-                let presentation = ReaderOverlayPresentationResolver.resolve(
-                    kind: field.kind,
-                    configuration: field.effectiveConfiguration,
-                    snapshot: content
-                )
-                guard !presentation.accessibilityValue.isEmpty else { return nil }
-                return "\(presentation.accessibilityLabel) \(presentation.accessibilityValue)"
-            }
-            .joined(separator: localized("、"))
-    }
-
-    /// A field that resolves to empty text is dropped rather than drawn, so a book
-    /// with no title or a chapter with no name does not leave a separator dot
-    /// hanging with nothing on one side of it.
-    private func field(
-        _ field: ReaderBarField,
-        content: ReaderOverlayContentSnapshot,
-        style: ReaderOverlayResolvedStyle,
-        colorHex: String,
-        svgAssetStore: ReaderOverlaySVGAssetStore?,
-        displayScale: CGFloat
-    ) -> ReaderBarRenderModel.Field? {
-        let importedKey = importedBatteryKey(
-            for: field,
-            content: content,
-            style: style,
-            colorHex: colorHex,
-            displayScale: displayScale
-        )
-        if let importedKey, importedBatteries[importedKey] == nil {
-            requestImportedBattery(importedKey, svgAssetStore: svgAssetStore, style: style)
-        }
-
-        let available: Set<UUID> = importedKey.flatMap {
-            importedBatteries[$0] != nil ? Set([$0.assetID]) : nil
-        } ?? []
-
-        let presentation = ReaderOverlayPresentationResolver.resolve(
-            kind: field.kind,
-            configuration: field.effectiveConfiguration,
-            snapshot: content,
-            availableSVGAssetIDs: available
-        )
-
-        switch presentation.content {
-        case .text(let value):
-            return value.isEmpty ? nil : .text(value, color: style.color)
-        case .progress(let value):
-            return .progress(value, color: style.color)
-        case .systemBattery(let level, let isCharging, let percentage):
-            return .battery(level: level, isCharging: isCharging, percentage: percentage, color: style.color)
-        case .importedBattery(_, let percentage):
-            guard let importedKey, let image = importedBatteries[importedKey] else { return nil }
-            return .image(image, percentage: percentage, color: style.color)
+            return (key.assetID, image)
         }
     }
 

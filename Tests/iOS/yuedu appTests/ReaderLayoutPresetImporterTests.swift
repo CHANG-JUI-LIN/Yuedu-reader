@@ -262,7 +262,7 @@ struct ReaderLayoutPresetImporterTests {
 
         #expect(large.fontSize == 60)
         #expect(oversized.fontSize == 60)
-        #expect(GlobalSettings.clampedReaderFontSize(61) == 60)
+        #expect(ReaderFontSizeSetting.clamped(61) == 60)
     }
 
     /// Every field decodes with `decodeIfPresent`, so an unrelated JSON object

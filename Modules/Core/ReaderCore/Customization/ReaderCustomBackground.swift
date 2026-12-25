@@ -1,5 +1,5 @@
+import CoreGraphics
 import Foundation
-import UIKit
 
 /// A reading background the user made and named — a colour or a picture — kept in the
 /// list beside 白色／護眼綠／棕色／黑色, choosable for either of the reader's modes under
@@ -112,14 +112,14 @@ enum ReaderBackgroundTone {
     }
 
     /// A picture by its average colour.
-    static func isDark(image: UIImage) -> Bool? {
+    static func isDark(image: PlatformImage) -> Bool? {
         averageColorHex(image: image).map { isDark(rgbHex: $0) }
     }
 
     /// The colour a picture averages to — drawn into one pixel, which is what the eye
     /// averages it to from reading distance. Also the page colour under the picture.
-    static func averageColorHex(image: UIImage) -> UInt32? {
-        guard let cgImage = image.cgImage else { return nil }
+    static func averageColorHex(image: PlatformImage) -> UInt32? {
+        guard let cgImage = image.platformCGImage else { return nil }
         var pixel = [UInt8](repeating: 0, count: 4)
         guard let context = CGContext(
             data: &pixel,

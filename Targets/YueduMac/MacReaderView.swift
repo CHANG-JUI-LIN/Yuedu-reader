@@ -1,10 +1,16 @@
 import SwiftUI
 
-/// A book open in its window (`MacBookWindow`): one page at a time, turned with the arrow keys, Page Up and Down,
-/// the space bar or a click on either half of the page (`MacReaderPageView`), and with the menu
-/// bar's 控制項目 and 顯示方式 menus (`MacReaderCommands`).
+/// A book open in its window (`MacBookWindow`): one page, or two side by side when 雙頁 is on and the
+/// window is wide enough, turned with the arrow keys, Page Up and Down, the space bar or a click on
+/// either half of the window (`MacReaderSurfaceView`), and with the menu bar's 控制項目 and 顯示方式
+/// menus (`MacReaderCommands`).
+///
+/// The pages fill the window to its top edge, and the toolbar lies over their top margin in the
+/// page's own colour: 目錄, the book's title and 外觀, hidden while the reader reads
+/// (`MacReaderToolbar`; Technotes/MacLayout-2026-12-16.md §4.4).
 struct MacReaderView: View {
     @Bindable var reader: MacReaderSession
+    @Environment(MacReaderAppearance.self) private var appearance
 
     var body: some View {
         Group {
@@ -12,36 +18,72 @@ struct MacReaderView: View {
                 ContentUnavailableView(localized("無法開啟書籍"), systemImage: "book.closed",
                                        description: Text(failure))
             } else {
-                MacReaderPage(
-                    content: reader.content,
-                    pageText: reader.pageText,
-                    background: reader.pageBackground,
+                MacReaderSurface(
+                    spread: reader.spread,
+                    emptyBackground: appearance.style.theme.builtInBackgroundColor,
+                    toolbar: reader.toolbar,
                     onSizeSettled: { size in Task { await reader.layOut(at: size) } },
                     onTurn: turn,
-                    onAppearanceChange: { reader.appearanceChanged(to: $0) }
+                    onEnlargeText: { appearance.stepFontSize(by: 1) }
                 )
+                .ignoresSafeArea()
             }
         }
+        .onChange(of: appearance.style, initial: true) { _, style in
+            Task { await reader.wear(style) }
+        }
+        #if DEBUG
+        .onAppear { MacReaderChecks.run(reader, appearance) }
+        #endif
         .navigationTitle(reader.title)
         .focusedSceneValue(\.macReader, reader)
-        .toolbar {
-            ToolbarItem {
-                Button { reader.showsContents.toggle() } label: {
-                    Label(localized("目錄"), systemImage: "list.bullet")
-                }
-                .help(localized("目錄"))
-                .popover(isPresented: $reader.showsContents, arrowEdge: .bottom) {
-                    contents
-                }
+        .toolbar { toolbarItems }
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .readingToolbar()
+        // The toolbar and its popovers are drawn for the page under them, not for the Mac's
+        // appearance: 黑色 worn in light mode still has light buttons.
+        .preferredColorScheme(colors.isDark ? .dark : .light)
+    }
+
+    private var colors: MacReaderSpread.Colors {
+        reader.spread?.colors ?? MacReaderSpread.Colors(appearance.style.theme)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button { reader.showsContents.toggle() } label: {
+                Label(localized("目錄"), systemImage: "list.bullet")
             }
-            ToolbarItem(placement: .status) {
-                Text(reader.progress, format: .percent.precision(.fractionLength(1)))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(localized("閱讀進度"))
-                    .accessibilityValue(reader.progress.formatted(.percent.precision(.fractionLength(1))))
+            .help(localized("目錄"))
+            .popover(isPresented: $reader.showsContents, arrowEdge: .bottom) {
+                contents
             }
         }
+        if #available(macOS 26, *) {
+            ToolbarItem(placement: .principal) { title }.sharedBackgroundVisibility(.hidden)
+        } else if #available(macOS 15, *) {
+            ToolbarItem(placement: .principal) { title }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { reader.showsAppearance.toggle() } label: {
+                Label(localized("外觀"), systemImage: "textformat.size")
+            }
+            .help(localized("外觀"))
+            .popover(isPresented: $reader.showsAppearance, arrowEdge: .bottom) {
+                MacReaderAppearancePanel(appearance: appearance,
+                                         holdsTwoPages: MacPageArrangement.holdsTwoPages(reader.viewport))
+            }
+        }
+    }
+
+    /// The book's title, small and grey in the middle of the bar, in place of the window's own
+    /// (`readingToolbar`).
+    private var title: some View {
+        Text(reader.title)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 
     /// The spine's chapters; picking one opens it at its first page.
@@ -58,6 +100,8 @@ struct MacReaderView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(index == reader.position.spineIndex ? .isSelected : [])
         }
+        // The popover's own material shows its edge: the list's white has none over a white page.
+        .scrollContentBackground(.hidden)
         .frame(width: 320, height: 420)
     }
 
@@ -71,6 +115,21 @@ struct MacReaderView: View {
     }
 }
 
+private extension View {
+    /// The window's own title gives way to the one in the toolbar's middle, and in full screen the
+    /// toolbar hides too, coming back with the pointer at the top edge. macOS 14 has neither
+    /// option: there the window's title stays beside the buttons, and the toolbar stays in full
+    /// screen.
+    @ViewBuilder
+    func readingToolbar() -> some View {
+        if #available(macOS 15, *) {
+            toolbar(removing: .title).windowToolbarFullScreenVisibility(.onHover)
+        } else {
+            self
+        }
+    }
+}
+
 extension FocusedValues {
     /// The book open in the window in front, for the menu bar.
     @Entry var macReader: MacReaderSession?
@@ -78,8 +137,9 @@ extension FocusedValues {
 
 /// The menu bar's reader items, under Apple Books' menu names (Technotes/MacLayout-2026-12-16.md
 /// §4.5): 控制項目 turns to the next and the previous page in reading order (the shortcuts Preview
-/// gives them); 顯示方式 opens the book's contents.
+/// gives them); 顯示方式 opens the book's contents and sets the text's size.
 struct MacReaderCommands: Commands {
+    let appearance: MacReaderAppearance
     @FocusedValue(\.macReader) private var reader
 
     var body: some Commands {
@@ -95,6 +155,17 @@ struct MacReaderCommands: Commands {
             Button(localized("目錄")) { reader?.showsContents.toggle() }
                 .keyboardShortcut("t")
                 .disabled(noBook)
+            Divider()
+            Button(localized("放大")) { appearance.stepFontSize(by: 1) }
+                .keyboardShortcut("+")
+                .disabled(noBook || !appearance.canEnlargeFont)
+            Button(localized("縮小")) { appearance.stepFontSize(by: -1) }
+                .keyboardShortcut("-")
+                .disabled(noBook || !appearance.canShrinkFont)
+            Button(localized("實際大小")) { appearance.resetFontSize() }
+                .keyboardShortcut("0")
+                .disabled(noBook)
+            Divider()
         }
     }
 
@@ -103,6 +174,8 @@ struct MacReaderCommands: Commands {
 }
 
 #Preview {
-    MacReaderPage(content: .loading(chapterTitle: "第一章", position: nil), pageText: "")
-        .frame(width: 600, height: 800)
+    MacReaderView(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), bookID: "preview",
+                                           style: MacReaderAppearance().style))
+        .environment(MacReaderAppearance())
+        .frame(width: 1100, height: 760)
 }

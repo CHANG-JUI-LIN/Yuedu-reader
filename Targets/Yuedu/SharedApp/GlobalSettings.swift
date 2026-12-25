@@ -26,66 +26,16 @@ enum ReaderCustomBackgroundMode: String, CaseIterable, Identifiable {
 
 // MARK: - Reader Theme
 
-enum ReaderTheme: String, CaseIterable {
-    case night = "夜間"
-    case white = "白天"
-    case green = "護眼綠"
-    case sepia = "護眼"
-
-    private static let userDefaultsKey = "yd_reader_theme"
-    private static let lastLightThemeKey = "lastLightTheme"
+extension ReaderTheme {
     private static let weChatAccent = UIColor(red: 56 / 255, green: 151 / 255, blue: 241 / 255, alpha: 1)
-    private static let weChatDayBackground = UIColor(red: 244 / 255, green: 245 / 255, blue: 247 / 255, alpha: 1)
-    private static let weChatNightBackground = UIColor.black
     private static let weChatNightBarBackground = UIColor(red: 26 / 255, green: 26 / 255, blue: 26 / 255, alpha: 1)
-    private static let eyeComfortGreenBackground = UIColor(
-        red: 207 / 255,
-        green: 232 / 255,
-        blue: 204 / 255,
-        alpha: 1
-    )
-
-    var titleKey: String {
-        switch self {
-        case .night: return "黑色"
-        case .white: return "白色"
-        case .green: return "護眼綠"
-        case .sepia: return "棕色"
-        }
-    }
-
-    var localizedTitle: String { localized(titleKey) }
-
-    static func loadPersisted() -> ReaderTheme {
-        let raw = UserDefaults.standard.string(forKey: userDefaultsKey) ?? ""
-        return ReaderTheme(rawValue: raw) ?? .white
-    }
-
-    /// Whether the reader has ever been given a background: none is stored until one is.
-    static var hasPersistedChoice: Bool {
-        UserDefaults.standard.string(forKey: userDefaultsKey) != nil
-    }
-
-    /// The most recently used non-night theme: the light mode's built-in background
-    /// while the reader sits on 黑色.
-    static var lastLightTheme: ReaderTheme {
-        let raw = UserDefaults.standard.string(forKey: lastLightThemeKey) ?? ""
-        return ReaderTheme(rawValue: raw) ?? .white
-    }
-
-    func persist() {
-        UserDefaults.standard.set(rawValue, forKey: Self.userDefaultsKey)
-        if self != .night {
-            UserDefaults.standard.set(rawValue, forKey: Self.lastLightThemeKey)
-        }
-    }
 
     var backgroundColor: Color {
         Color(uiColor: uiBackgroundColor)
     }
 
     var previewBackgroundColor: Color {
-        Color(uiColor: intrinsicUIBackgroundColor)
+        Color(uiColor: builtInBackgroundColor)
     }
 
     @MainActor
@@ -94,7 +44,7 @@ enum ReaderTheme: String, CaseIterable {
     }
 
     var previewTextColor: Color {
-        Color(uiColor: intrinsicUITextColor)
+        Color(uiColor: builtInTextColor)
     }
 
     var accentColor: Color {
@@ -119,16 +69,7 @@ enum ReaderTheme: String, CaseIterable {
 
     var uiBackgroundColor: UIColor {
         if let preset = activeAppearancePreset { return preset.background }
-        return intrinsicUIBackgroundColor
-    }
-
-    private var intrinsicUIBackgroundColor: UIColor {
-        switch self {
-        case .white: return Self.weChatDayBackground
-        case .green: return Self.eyeComfortGreenBackground
-        case .sepia: return UIColor(red: 244 / 255, green: 236 / 255, blue: 216 / 255, alpha: 1)
-        case .night: return Self.weChatNightBackground
-        }
+        return builtInBackgroundColor
     }
 
     /// Resolution order: a saved background's own text colour (it is a background of its
@@ -150,16 +91,7 @@ enum ReaderTheme: String, CaseIterable {
             return AppearanceThemePreset.hex(rgbHex)
         }
         if let preset = activeAppearancePreset { return preset.text }
-        return intrinsicUITextColor
-    }
-
-    private var intrinsicUITextColor: UIColor {
-        switch self {
-        case .white: return UIColor(red: 51 / 255, green: 51 / 255, blue: 51 / 255, alpha: 1)
-        case .green: return UIColor(red: 47 / 255, green: 61 / 255, blue: 47 / 255, alpha: 1)
-        case .sepia: return UIColor(red: 91 / 255, green: 70 / 255, blue: 54 / 255, alpha: 1)
-        case .night: return UIColor(red: 217 / 255, green: 217 / 255, blue: 217 / 255, alpha: 1)
-        }
+        return builtInTextColor
     }
 
     var uiAccentColor: UIColor {
@@ -190,15 +122,6 @@ enum ReaderTheme: String, CaseIterable {
             return UIColor(red: 191 / 255, green: 218 / 255, blue: 188 / 255, alpha: 1)
         case .sepia: return UIColor(red: 0.93, green: 0.91, blue: 0.83, alpha: 1)
         case .night: return Self.weChatNightBarBackground
-        }
-    }
-
-    var epubJSName: String {
-        switch self {
-        case .white: return "white"
-        case .green: return "green"
-        case .sepia: return "sepia"
-        case .night: return "night"
         }
     }
 }
@@ -490,7 +413,6 @@ struct ReaderKeepsScreenAwakeSyncRecord: Codable, Equatable, Sendable {
 @Observable
 class GlobalSettings {
     static let shared = GlobalSettings()
-    nonisolated static let defaultReaderFontSize = 18.0
     nonisolated static let defaultReaderLineHeightMultiple = 1.65
     nonisolated static let defaultReaderParagraphSpacingMultiplier = 0.8
     nonisolated static let defaultReaderPageMarginH = 24.0
@@ -594,7 +516,6 @@ class GlobalSettings {
     }
     static let readerCustomBackgroundsKey = "yd_reader_custom_backgrounds"
     nonisolated static let readerCustomBackgroundIDKey = "yd_reader_custom_background_id"
-    static let readerDarkModeKey = "yd_reader_dark_mode"
     private static let readerOverlayLayoutDataKey = "yd_reader_overlay_layout_data"
     private static let readerOverlayLayoutMigrationVersionKey = "yd_reader_overlay_layout_migration_version"
     private static let readerOverlayLayoutCorruptBackupKey = "yd_reader_overlay_layout_corrupt_backup"
@@ -961,7 +882,7 @@ class GlobalSettings {
         }
     }
     var readerSpreadMode: ReaderSpreadMode {
-        didSet { UserDefaults.standard.set(readerSpreadMode.rawValue, forKey: "yd_reader_spread_mode") }
+        didSet { readerSpreadMode.persist() }
     }
     var readerWritingMode: ReaderWritingMode {
         didSet {
@@ -1037,7 +958,7 @@ class GlobalSettings {
     /// (`ReaderBackgroundResolution.swift`; the user's call, 2026-09-30).
     var readerFollowSystemTheme: Bool {
         didSet {
-            UserDefaults.standard.set(readerFollowSystemTheme, forKey: "yd_reader_follow_system_theme")
+            UserDefaults.standard.set(readerFollowSystemTheme, forKey: ReaderMode.followsDeviceKey)
             recordReadingSettingEdit { $0.followsSystemTheme = readerFollowSystemTheme }
         }
     }
@@ -1051,7 +972,7 @@ class GlobalSettings {
     /// background also sits on — so making one put the reader in dark mode — and under
     /// 綁定閱讀主題 off the device's appearance alone, so the button did nothing there.
     var readerDarkMode: Bool {
-        didSet { UserDefaults.standard.set(readerDarkMode, forKey: Self.readerDarkModeKey) }
+        didSet { UserDefaults.standard.set(readerDarkMode, forKey: ReaderMode.darkKey) }
     }
     var readerTextUnderlineDecorationEnabled: Bool {
         didSet {
@@ -1789,26 +1710,9 @@ class GlobalSettings {
 
     var readerFontSize: Double {
         didSet {
-            UserDefaults.standard.set(readerFontSize, forKey: "yd_reader_font_size")
+            ReaderFontSizeSetting.persist(readerFontSize)
             recordReadingSettingEdit { $0.fontSize = readerFontSize }
         }
-    }
-
-    /// The one allowed range for the reader body font size, in points. Every editor and
-    /// every importer clamps through this.
-    ///
-    /// It used to be copied into four places. When the settings stepper's declared range
-    /// was widened to 10–40, the separate `min(32, max(12, …))` clamp inside
-    /// `ReaderSettingsView.fontSizeBinding` kept squashing each write back into 12–32, so
-    /// the control looked frozen at the old bounds. Add new call sites here, never a
-    /// fresh literal.
-    ///
-    /// The ceiling is 60 so low-vision readers can go past iOS's largest accessibility body
-    /// size (about 53 pt); the smallest iPhone still fits about five CJK characters a line.
-    nonisolated static let readerFontSizeRange: ClosedRange<CGFloat> = 10...60
-
-    static func clampedReaderFontSize(_ value: CGFloat) -> CGFloat {
-        min(readerFontSizeRange.upperBound, max(readerFontSizeRange.lowerBound, value))
     }
 
     /// 字距 in points, for the slider and for imported layout presets alike. Below zero
@@ -2266,9 +2170,7 @@ class GlobalSettings {
         readerFontWeight = ReaderBodyFontWeight.clamped(
             (UserDefaults.standard.object(forKey: "yd_reader_font_weight") as? Int) ?? ReaderBodyFontWeight.regular
         )
-        let persistedFontSize =
-            (UserDefaults.standard.object(forKey: "yd_reader_font_size") as? Double)
-            ?? Self.defaultReaderFontSize
+        let persistedFontSize = ReaderFontSizeSetting.stored
         readerFontSize = persistedFontSize
 
         if let savedLineHeightMultiple = UserDefaults.standard.object(forKey: "yd_line_height_multiple") as? Double {
@@ -2444,11 +2346,10 @@ class GlobalSettings {
         }
         let rawPageTurn = UserDefaults.standard.string(forKey: "yd_page_turn_style") ?? ""
         pageTurnStyle = PageTurnStyle(rawValue: rawPageTurn) ?? Self.defaultReaderPageTurnStyle
-        let rawSpreadMode = UserDefaults.standard.string(forKey: "yd_reader_spread_mode") ?? ""
-        let loadedSpreadMode = (ReaderSpreadMode(rawValue: rawSpreadMode) ?? .singlePage).normalizedForUserSelection
+        let loadedSpreadMode = ReaderSpreadMode.stored(default: .singlePage)
         readerSpreadMode = loadedSpreadMode
-        if rawSpreadMode != loadedSpreadMode.rawValue {
-            UserDefaults.standard.set(loadedSpreadMode.rawValue, forKey: "yd_reader_spread_mode")
+        if UserDefaults.standard.string(forKey: ReaderSpreadMode.defaultsKey) != loadedSpreadMode.rawValue {
+            loadedSpreadMode.persist()
         }
         let rawWritingMode = UserDefaults.standard.string(forKey: "yd_reader_writing_mode") ?? ""
         readerWritingMode = ReaderWritingMode(rawValue: rawWritingMode) ?? .horizontal
@@ -2470,8 +2371,8 @@ class GlobalSettings {
             (UserDefaults.standard.object(forKey: "yd_reader_pull_down_bookmark") as? Bool) ?? true
         readerAutoResume = UserDefaults.standard.bool(forKey: "yd_reader_auto_resume")
         readerShowsStatusBar = UserDefaults.standard.bool(forKey: "yd_reader_shows_status_bar")
-        readerFollowSystemTheme = Self.startingReaderFollowsDevice(
-            stored: UserDefaults.standard.object(forKey: "yd_reader_follow_system_theme") as? Bool,
+        readerFollowSystemTheme = ReaderMode.startingFollowsDevice(
+            stored: UserDefaults.standard.object(forKey: ReaderMode.followsDeviceKey) as? Bool,
             hasPickedBackground: ReaderTheme.hasPersistedChoice
         )
         readerTextUnderlineDecorationEnabled = UserDefaults.standard.bool(forKey: Self.readerTextUnderlineDecorationKey)
@@ -2619,8 +2520,8 @@ class GlobalSettings {
             .flatMap(UUID.init(uuidString:))
         readerCustomBackgrounds = savedBackgrounds
         readerCustomBackgroundID = wornBackgroundID
-        readerDarkMode = Self.startingReaderDarkMode(
-            stored: UserDefaults.standard.object(forKey: Self.readerDarkModeKey) as? Bool,
+        readerDarkMode = ReaderMode.startingDark(
+            stored: UserDefaults.standard.object(forKey: ReaderMode.darkKey) as? Bool,
             theme: ReaderTheme.loadPersisted(),
             wornBackgroundIsDark: savedBackgrounds.first { $0.id == wornBackgroundID }?.isDark == true,
             binds: UserDefaults.standard.bool(forKey: Self.appearanceBindReaderThemeKey)
