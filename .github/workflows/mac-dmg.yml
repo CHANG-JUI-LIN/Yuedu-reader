@@ -112,6 +112,16 @@ jobs:
           esac
           echo "MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "NOTARY_KEY=$key" >> "$GITHUB_ENV"
+      - name: Get the provisioning profile
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          profile="$RUNNER_TEMP/YueduMac.provisionprofile"
+          python3 scripts/mac_dmg/profile.py com.zhangruilin.yuedureader "$MAC_SIGN_IDENTITY" "$profile"
+          security cms -D -i "$profile" | plutil -extract Entitlements xml1 -o - -
+          echo "MAC_PROFILE=$profile" >> "$GITHUB_ENV"
       - name: Sign, pack and notarize
         env:
           NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}

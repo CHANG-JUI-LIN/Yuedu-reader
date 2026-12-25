@@ -12,6 +12,7 @@
 # `pack` reads the signing from the environment. Without MAC_SIGN_IDENTITY it signs ad hoc: the
 # image opens on the Mac that made it, and Gatekeeper refuses it on every other one.
 #   MAC_SIGN_IDENTITY  the "Developer ID Application" identity in the keychain
+#   MAC_PROFILE        its provisioning profile with the app's iCloud container (mac_dmg/profile.py)
 #   NOTARY_KEY         path of the App Store Connect API key (.p8)
 #   NOTARY_KEY_ID      that key's id
 #   NOTARY_ISSUER      the team's issuer id
@@ -64,10 +65,12 @@ notarize() {
 pack() {
   local identity="${MAC_SIGN_IDENTITY:-}" app="$OUT/$APP_NAME" sign
   if [[ -n "$identity" ]]; then
-    : "${NOTARY_KEY:?}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER:?}"
-    sign=(--force --timestamp --options runtime --sign "$identity")
+    : "${MAC_PROFILE:?}" "${NOTARY_KEY:?}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER:?}"
+    sign=(--force --timestamp --options runtime --sign "$identity"
+      --entitlements Targets/YueduMac/YueduMac-DeveloperID.entitlements)
   else
-    sign=(--force --options runtime --sign -)
+    # Without iCloud, which an ad hoc signature may not claim: this build sees nobody's Pro.
+    sign=(--force --options runtime --sign - --preserve-metadata=entitlements)
   fi
 
   rm -rf "$app"
@@ -78,7 +81,8 @@ pack() {
     find "$app/Contents" \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' -o -name '*.xpc' \)
     exit 1
   fi
-  codesign "${sign[@]}" --preserve-metadata=entitlements "$app"
+  [[ -z "$identity" ]] || cp "$MAC_PROFILE" "$app/Contents/embedded.provisionprofile"
+  codesign "${sign[@]}" "$app"
   codesign --verify --strict --verbose=2 "$app"
   local signature
   signature="$(codesign --display --verbose=2 --entitlements - "$app" 2>&1)"
@@ -86,6 +90,11 @@ pack() {
   # Apple refuses an app that lets a debugger attach.
   if [[ "$signature" == *get-task-allow* ]]; then
     echo "!! the app is signed for debugging (get-task-allow)"
+    exit 1
+  fi
+  # A release without it opens, and takes every reader for one without Pro.
+  if [[ -n "$identity" && "$signature" != *com.apple.developer.icloud-services* ]]; then
+    echo "!! the app is signed without iCloud"
     exit 1
   fi
 
