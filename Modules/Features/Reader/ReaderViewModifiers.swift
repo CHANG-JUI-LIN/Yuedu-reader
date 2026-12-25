@@ -33,6 +33,20 @@ extension View {
     }
 }
 
+/// 載入中… in the middle of the screen. Centred past the safe area, which grows and shrinks
+/// with the reading menu's bars: centred inside it, the spinner moved down as the menu came up.
+struct ReaderLoadingIndicator: View {
+    var body: some View {
+        ProgressView(localized("載入中…"))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+    }
+}
+
+#Preview("載入中") {
+    ReaderLoadingIndicator()
+}
+
 extension View {
     /// Makes a full-bleed loading surface tappable so it can raise the reader chrome.
     /// `ProgressView` and a plain background have no hit area of their own, so a stalled

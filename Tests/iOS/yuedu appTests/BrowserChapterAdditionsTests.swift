@@ -193,13 +193,18 @@ struct BrowserChapterAdditionsTests {
         }
     }
 
-    @Test("a bubble's picture leaves room under the bubble, so it sits at the middle of its line")
+    @Test("a bubble's picture has its middle at the middle of its line's text")
     func bubblePicture() throws {
         let image = try #require(BrowserAddedPicture.bubbleImage(count: "12", pointSize: 20, textColor: .black,
                                                                             pageBackground: .white))
         let bare = try #require(CommentBubbleSVGRecognizer.commentBadgeImage(count: "12", pointSize: 20, themeTextColor: .black,
                                                                                    pageBackground: .white))
-        #expect(image.size.width == bare.size.width && image.size.height >= bare.size.height)
+        #expect(image.size.width == bare.size.width)
+        let em = image.size.width / BrowserAddedPicture.bubbleWidthEm
+        let below = image.baselineOffsetFromBottom ?? 0
+        // With nothing under the baseline the picture may hold room under the bubble instead.
+        if below > 0 { #expect(abs(image.size.height / 2 - below - BrowserAddedPicture.textMiddle * em) < 0.5) }
+        else { #expect(image.size.height / 2 <= BrowserAddedPicture.textMiddle * em + 0.5) }
     }
 
     @Test("a hot bubble and a voice bubble are pictures of their own")

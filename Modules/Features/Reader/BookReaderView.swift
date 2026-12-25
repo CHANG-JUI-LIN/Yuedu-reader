@@ -290,8 +290,7 @@ private struct ReaderPreparingSurface: View {
                         onClose: onClose
                     )
                 } else {
-                    ProgressView(localized("載入中…"))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ReaderLoadingIndicator()
                         .readerLoadingChromeTap {
                             withAnimation(DSAnimation.readerChrome) { showsChrome.toggle() }
                         }

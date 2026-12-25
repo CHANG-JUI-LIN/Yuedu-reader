@@ -274,9 +274,9 @@ struct CommentBubbleSVGRecognizerTests {
             )
         )
 
-        // The picture is the badge on a canvas with room under it (`BrowserAddedPicture.centredOnText`).
+        // The picture is the badge without its blank rows, set on the text's middle
+        // (`BrowserAddedPicture.centredOnText`).
         #expect(renderedImage.size.width == expectedImage.size.width)
-        #expect(renderedImage.size.height >= expectedImage.size.height)
     }
 }
 

@@ -1948,12 +1948,7 @@ struct ReaderView: View {
                 .animation(DSAnimation.standard, value: readerTheme)
 
             if showsLoadingChrome {
-                VStack {
-                    Spacer()
-                    ProgressView(localized("載入中…"))
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
+                ReaderLoadingIndicator()
                 .readerLoadingChromeTap { toggleReaderChrome() }
                 .transition(accessibilityReduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             } else if usesFixedLayoutRenderer, let flEngine = epubRenderer.engine {
@@ -2025,7 +2020,7 @@ struct ReaderView: View {
                     scrollBody
                     if epubRenderer.scrollEngine != nil, !epubRenderer.scrollEngineReady {
                         readerSurfaceBackground
-                            .overlay { ProgressView(localized("載入中…")) }
+                            .overlay { ReaderLoadingIndicator() }
                             .readerLoadingChromeTap { toggleReaderChrome() }
                             .transition(.opacity)
                     }
@@ -2077,12 +2072,7 @@ struct ReaderView: View {
                 .ignoresSafeArea()
                 .transition(.opacity.animation(DSAnimation.standard))
             } else {
-                VStack {
-                    Spacer()
-                    ProgressView(localized("載入中…"))
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
+                ReaderLoadingIndicator()
                 .readerLoadingChromeTap { toggleReaderChrome() }
                 .transition(accessibilityReduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }

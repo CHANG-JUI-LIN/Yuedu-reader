@@ -365,6 +365,8 @@ extension ReaderView {
         // to be the same ink. 黑色's D9D9D9 took the system's white at 1.42:1.
         .accentColor(readerTheme.textColor)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // As `ReaderLoadingIndicator`: the message stays put when the menu comes up.
+        .ignoresSafeArea()
         .background {
             readerSurfaceBackground
                 .contentShape(Rectangle())
