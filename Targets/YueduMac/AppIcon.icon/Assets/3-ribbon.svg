@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="512" y1="168" x2="512" y2="461">
+      <stop offset="0" stop-color="#1A6DF5"/>
+      <stop offset="1" stop-color="#0B3A8C"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ribbon)" d="M635.2 174C666.7 168 695.9 166.7 727.8 170.8V461L681.5 415.6L635.2 461Z"/>
+</svg>

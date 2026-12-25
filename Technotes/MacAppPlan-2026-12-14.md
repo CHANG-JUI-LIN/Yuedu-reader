@@ -212,6 +212,11 @@
   - macOS 27 的選單預設不顯示符號圖示，鎖頭和「重點」裡的顏色圓點要設 `preferredImageVisibility`。
   - 實測（雲端 Mac，macOS 27）：沒有 Pro 時新增筆記會出現說明、不會先畫線；有 Pro 後說明自己關掉、可以寫；再變成沒有 Pro 時筆記只能讀、改不了。
   - **沒有實測**：真的從 iCloud 讀到 Pro。要用發行的簽章，在登入 iCloud、有 Pro 的 Mac 上試過才能發行。
+- 2026-12-25：App 圖示。`Targets/YueduMac/AppIcon.icon`，Icon Composer 的分層檔，用 Icon Composer 打得開、改得動；`xcconfig/YueduMac.xcconfig` 指定它。
+  - 照 iPhone 圖示描成向量，分三層：書封、書頁、書籤。原圖畫死的厚度、陰影和亮邊交給系統的 Liquid Glass 畫；書頁和書封下緣的深色邊、書脊的線留在圖裡，因為 macOS 26 和更早的系統畫出來的邊比較淡，沒有這些線，淺色的書會糊進白底。
+  - 淺色是白底、深色是黑底，和 iPhone 一樣。透明和染色樣式由系統從同一個檔產生。
+  - macOS 14、15 不認得分層檔，Xcode 建置時自動產生 `AppIcon.icns`。`ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR = all` 讓它帶到 1024 px，不然最大只有 256 px。
+  - 雲端 Mac 上看過 macOS 15、26、27 的系統實際畫出來的圖示。macOS 14 沒看過（GitHub 已經沒有那個系統的機器）。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
 
