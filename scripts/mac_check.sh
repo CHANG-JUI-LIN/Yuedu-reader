@@ -30,16 +30,23 @@ fi
 
 open -n -W --stdout "$LOG" --stderr "$OUT/app-errors.log" "$APP" --args "${ARGS[@]}" "$@" &
 OPENED=$!
-taken=0
+answered=0
 for (( waited = 0; waited < TIMEOUT * 2; waited++ )); do
   kill -0 "$OPENED" 2>/dev/null || break
-  shots=()
-  while IFS= read -r name; do shots+=("$name"); done < <(sed -n 's/.*\[MacCheck\] step shot:\([A-Za-z0-9_-]*\).*/\1/p' "$LOG")
-  while (( taken < ${#shots[@]} )); do
-    # A popover or a menu has opened by then.
-    sleep 1
-    screencapture -x "$OUT/${shots[$taken]}.png" || echo "!! no picture of ${shots[$taken]}"
-    taken=$((taken + 1))
+  asks=()
+  while IFS= read -r ask; do asks+=("$ask"); done < <(sed -nE 's/.*\[MacCheck\] step ((shot|type|app):[^ ]*).*/\1/p' "$LOG")
+  while (( answered < ${#asks[@]} )); do
+    ask="${asks[$answered]}" value="${asks[$answered]#*:}"
+    case "$ask" in
+      shot:*)
+        # A popover or a menu has opened by then.
+        sleep 1
+        screencapture -x "$OUT/$value.png" || echo "!! no picture of $value" ;;
+      type:shift+*) osascript -e "tell application \"System Events\" to keystroke \"${value#shift+}\" using {command down, shift down}" || echo "!! could not type $value" ;;
+      type:*) osascript -e "tell application \"System Events\" to keystroke \"$value\" using command down" || echo "!! could not type $value" ;;
+      app:*) open -a "$value" ;;
+    esac
+    answered=$((answered + 1))
   done
   sleep 0.5
 done

@@ -33,7 +33,9 @@ import AppKit
 /// - `snap:<path>`: draws the window, toolbar included, into a PNG, and an open popover into
 ///   `<path>-popover.png`.
 /// - `shot:<name>`: leaves everything as it is for a moment, for `scripts/mac_check.sh` to take a
-///   picture of the screen. `quit`: quits the app.
+///   picture of the screen. `type:<character>`: the script types ⌘ and the character
+///   (`type:shift+` with ⇧) on the keyboard. `app:<name>`: it brings another app to the front.
+///   `quit`: quits the app.
 @MainActor
 enum MacReaderChecks {
     private static var checksCommands = UserDefaults.standard.bool(forKey: "mac-check-commands")
@@ -215,6 +217,8 @@ enum MacReaderChecks {
                 NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                    context: nil, subtype: 0, data1: 0, data2: 0).map { NSApp.postEvent($0, atStart: false) }
             case "main": window.makeMain()
+            case "needs": NSApp.mainMenu?.items.compactMap { $0.submenu }.forEach { $0.delegate?.menuNeedsUpdate?($0) }
+            case "open": NSApp.mainMenu?.items.compactMap { $0.submenu }.forEach { $0.delegate?.menuWillOpen?($0) }
             case "menu": NSApp.mainMenu?.items.compactMap { $0.submenu }.forEach { $0.delegate?.menuNeedsUpdate?($0); $0.delegate?.menuWillOpen?($0); $0.delegate?.menuDidClose?($0) }
             case "away": NSApp.deactivate()
             case "key": window.resignKey(); window.becomeKey()
@@ -237,7 +241,7 @@ enum MacReaderChecks {
             let button = window.attachedSheet?.contentView.flatMap { find(NSButton.self, in: $0) { $0.title == value } }
             AppLogger.info("[MacCheck] alert button \(value) found=\(button != nil)")
             button?.performClick(nil)
-        case "shot": resumes = .now + 3
+        case "shot", "type", "app": resumes = .now + 3
         case "quit": NSApp.terminate(nil)
         case "log":
             log(surface, window)
