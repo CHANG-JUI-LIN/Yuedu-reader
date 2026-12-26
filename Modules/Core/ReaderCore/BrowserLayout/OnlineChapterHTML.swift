@@ -113,21 +113,40 @@ enum OnlineChapterHTML {
         }
     }
 
-    /// True when `parent` shows `element` and no text: its other children are blank text, line
-    /// breaks, comments, other pictures of the chapter's own and 段評 cards.
+    /// True when `parent` shows `element` and no text: its other children are blank or invisible
+    /// text, empty inline elements, line breaks, comments, other pictures of the chapter's own
+    /// and cards.
     private static func holdsOnly(_ element: Element, _ parent: Element) throws -> Bool {
         try parent.getChildNodes().allSatisfy { node in
             if node === element { return true }
-            if let text = node as? TextNode { return text.getWholeText().allSatisfy(\.isWhitespace) }
             if let other = node as? Element {
                 switch other.tagName().lowercased() {
                 case "br": return true
-                case "img", "svg": return !other.hasAttr(BrowserAddedContent.attributeName) && !other.hasAttr("data-yd-imgstyle")
-                default: return try isCard(other)
+                case "img", "svg":
+                    return try !other.hasAttr(BrowserAddedContent.attributeName)
+                        && ["", "full"].contains(other.attr("data-yd-imgstyle").lowercased())
+                default: return try showsNothing(other) || isCard(other)
                 }
             }
-            return true
+            return showsNothing(node)
         }
+    }
+
+    /// Inline elements that show only what is in them.
+    private static let plainInlineTags: Set<String> = [
+        "a", "b", "em", "font", "i", "s", "small", "span", "strong", "sub", "sup", "u",
+    ]
+
+    /// True for blank text, zero-width characters, comments, and inline elements holding only those.
+    private static func showsNothing(_ node: Node) -> Bool {
+        if let text = node as? TextNode {
+            return text.getWholeText().unicodeScalars.allSatisfy {
+                $0.properties.isWhitespace || $0.properties.isDefaultIgnorableCodePoint
+            }
+        }
+        guard let element = node as? Element else { return true }
+        return plainInlineTags.contains(element.tagName().lowercased())
+            && element.getChildNodes().allSatisfy(showsNothing)
     }
 
     // MARK: - 段評
@@ -153,7 +172,10 @@ enum OnlineChapterHTML {
             // A FULL card is a block of its own (the legacy builder's `yd-review-full`), centred
             // at the size the image loader draws it to (`OnlineImageLoader`, `ReviewCardRaster`).
             let isCard = try isCard(anchor)
-            if isCard { try anchor.attr("style", "display:block;margin:0.5em 0;text-indent:0") }
+            if isCard {
+                try anchor.attr("style", "display:block;margin:0.5em 0;text-indent:0")
+                try makeInlineWrappersBlocks(around: anchor)
+            }
             for image in try anchor.select("img").array() {
                 try image.attr(BrowserAddedContent.attributeName, "")
                 if isCard {
@@ -165,12 +187,16 @@ enum OnlineChapterHTML {
         }
         // A `style:"text"` picture that opens nothing (its click configuration was not
         // understood) is the chapter's own and keeps its character, drawn as the others.
-        for image in try root.select("img[data-yd-imgstyle]").array() where !image.hasAttr(BrowserAddedContent.attributeName) {
-            if try image.attr("data-yd-imgstyle").lowercased() == "full" {
-                // A `style:"FULL"` picture that opens nothing (起點's 作家說): on a line of its own
-                // whatever its paragraph holds, as Legado sets it.
+        for image in try root.select("img").array() where !image.hasAttr(BrowserAddedContent.attributeName) {
+            let style = try image.attr("data-yd-imgstyle").lowercased()
+            if try style == "full" || (style.isEmpty && drawsCard(image)) {
+                // A picture that opens nothing and is `style:"FULL"`, or is a card by what it
+                // draws (起點's 作家說): on a line of its own whatever its paragraph holds and
+                // however that is indented, as Legado sets it.
+                try image.attr("data-yd-imgstyle", "full")
                 try image.attr("style", blockPictureStyle)
-            } else {
+                try makeInlineWrappersBlocks(around: image)
+            } else if !style.isEmpty {
                 try drawAsText(image, bubbleWidthEm: bubbleWidthEm, into: &pictures)
             }
         }
@@ -179,6 +205,29 @@ enum OnlineChapterHTML {
 
     /// A picture on a block of its own, centred, no wider than the column.
     private static let blockPictureStyle = "display:block;margin:0 auto;max-width:100%"
+
+    /// Makes each inline element around a card, up to its paragraph, a block: the package sets a
+    /// block inside an inline element in the text's line, where the first-line indent pushes a
+    /// card as wide as the column off the page.
+    private static func makeInlineWrappersBlocks(around card: Element) throws {
+        var parent = card.parent()
+        while let wrapper = parent, !blockTags.contains(wrapper.tagName().lowercased()) {
+            let style = try wrapper.attr("style").trimmingCharacters(in: .whitespacesAndNewlines)
+            let separator = style.isEmpty || style.hasSuffix(";") ? "" : ";"
+            try wrapper.attr("style", style + separator + "display:block")
+            parent = wrapper.parent()
+        }
+    }
+
+    /// True for an SVG that reads as a review card, whichever way its source wrote it: the same
+    /// readings `ReviewCardRaster` draws one by. A card behind a web address is not known here.
+    private static func drawsCard(_ image: Element) throws -> Bool {
+        let source = try image.attr("src")
+        guard source.hasPrefix("data:image/svg"),
+              CommentBubbleSVGRecognizer.recognize(src: source, svgContent: nil) == nil,
+              let svg = CommentBubbleSVGRecognizer.svgString(src: source, svgContent: nil) else { return false }
+        return ReviewCardContent.extract(from: svg) != nil || ReviewCardSVGMetrics.textCard(in: svg) != nil
+    }
 
     /// True for a 段評 the source draws as a card: marked `FULL`, or given no style and no bubble
     /// the reader recognises. Legado sets every picture but a `TEXT` one on a line of its own
