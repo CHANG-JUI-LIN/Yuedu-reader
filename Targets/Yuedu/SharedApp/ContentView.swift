@@ -345,17 +345,17 @@ struct ContentView: View {
     /// and customize tab icon assets without changing the feature screens.
     @ViewBuilder
     private var tabView: some View {
-        if #available(iOS 26.0, *) {
-            roleTabsTabView
-        } else if #available(iOS 18.0, *) {
-            visibleTabsTabView
+        if #available(iOS 18.0, *) {
+            valueTabsTabView
         } else {
-            // iOS 17's TabView keys each tab by its position, so showing or hiding a tab
-            // rebuilds every tab after it — and a rebuilt NavigationStack gets a second
-            // navigation controller while its root still belongs to the first. iOS 17.5
-            // leaves that tab blank; iOS 17.0 lays one navigation item out in two bars and
-            // throws "Layout requested for visible navigation bar … top item belongs to a
-            // different navigation bar" (Crashlytics fe741015, on 書架, which sits after 探索).
+            // `.tabItem` tabs are known to the TabView by their position, so showing, hiding or
+            // moving a tab gives a tab on screen a new page — and its NavigationStack a second
+            // navigation controller while its root still belongs to the first: "Layout requested
+            // for visible navigation bar … top item belongs to a different navigation bar"
+            // (Crashlytics fe741015). iOS 17 does it to the selected tab every time (17.0
+            // throws, 17.5 leaves the tab blank); iOS 26.4 does it now and then, when the tabs
+            // change within a moment of a tab switch. `Tab(value:)` tabs, known by their value,
+            // did not in the same runs, but they are iOS 18+.
             // A new identity per tab set replaces every tab together with the one
             // navigation controller that hosts its stack. Placeholders for hidden tabs
             // (`EmptyView`) did not help: they take no position. Remove this when iOS 17
@@ -396,26 +396,33 @@ struct ContentView: View {
         }
     }
 
-    /// 搜索 as iOS 26's search tab, as Apple Music has it: while a page scrolls and the bar shrinks
-    /// (`rootTabBarMinimizeStyle()`), it stands apart on the right as its own button beside the
-    /// shrunk current tab; in the full bar it is the rightmost tab (iOS 27.2 simulator). That takes
-    /// the `.search` role, which `Tab` carries and `.tabItem` does not. The system places a search
-    /// tab itself, so 搜索 takes the role only while it is already the last tab, as it is by
-    /// default: a reader who moved it (#92, `rootTabOrderIDs`) keeps it where they put it, as a
-    /// plain tab. Before iOS 26 there is no shrunk bar to stand apart from, so those versions keep
-    /// `visibleTabsTabView`.
-    @available(iOS 26.0, *)
-    private var roleTabsTabView: some View {
+    /// Each tab known by its value, so its page and navigation controller stay its own whatever
+    /// tabs come, go or move around it (`tabView`).
+    @available(iOS 18.0, *)
+    private var valueTabsTabView: some View {
         let tabs = gs.visibleRootTabs
         return TabView(selection: rootTabSelection) {
             ForEach(tabs) { tab in
-                Tab(value: tab, role: tab == .search && tab == tabs.last ? .search : nil) {
+                Tab(value: tab, role: rootTabRole(for: tab, in: tabs)) {
                     rootTabPage(for: tab)
                 } label: {
                     rootTabItemLabel(for: tab)
                 }
             }
         }
+    }
+
+    /// 搜索 as iOS 26's search tab, as Apple Music has it: while a page scrolls and the bar shrinks
+    /// (`rootTabBarMinimizeStyle()`), it stands apart on the right as its own button beside the
+    /// shrunk current tab; in the full bar it is the rightmost tab (iOS 27.2 simulator). The system
+    /// places a search tab itself, so 搜索 takes the role only while it is already the last tab, as
+    /// it is by default: a reader who moved it (#92, `rootTabOrderIDs`) keeps it where they put it,
+    /// as a plain tab. Before iOS 26 there is no shrunk bar to stand apart from, so there it is
+    /// always a plain tab.
+    @available(iOS 18.0, *)
+    private func rootTabRole(for tab: RootTabItem, in tabs: [RootTabItem]) -> TabRole? {
+        guard #available(iOS 26.0, *), tab == .search, tab == tabs.last else { return nil }
+        return .search
     }
 
     private var shouldHideRootTabLabels: Bool {

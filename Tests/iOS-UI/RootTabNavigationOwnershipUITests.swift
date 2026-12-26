@@ -14,6 +14,8 @@ final class RootTabNavigationOwnershipUITests: XCTestCase {
     /// Every tab shown. Passed at each launch, so a run starts from the full bar whatever an
     /// earlier run left saved.
     private static let allTabs = "(explore, bookshelf, library, settings, search)"
+    /// 书架, 资源库, 设置 and 搜索.
+    private static let tabsWithoutExplore = "(bookshelf, library, settings, search)"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -28,7 +30,7 @@ final class RootTabNavigationOwnershipUITests: XCTestCase {
     func testTabsStillDrawAfterATabBeforeThemIsHidden() throws {
         let app = try Self.launch()
         // Visit 书架 first: a tab's stack is only built when the tab is first shown.
-        Self.tab("书架", in: app).tap()
+        Self.open("书架", in: app)
         XCTAssertTrue(Self.shelfOptions(in: app).waitForExistence(timeout: 10), "书架 never showed")
 
         Self.openTabCustomization(in: app)
@@ -44,24 +46,81 @@ final class RootTabNavigationOwnershipUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [drawn], timeout: 10), .completed,
                        "设置 is blank after 探索 was hidden: \(app.debugDescription)")
 
-        Self.tab("书架", in: app).tap()
+        Self.open("书架", in: app)
         XCTAssertTrue(
             Self.shelfOptions(in: app).waitForExistence(timeout: 10),
             "书架 is blank after 探索 was hidden: \(app.debugDescription)"
         )
     }
 
+    /// Crashlytics fe741015 on iOS 26.4.2 (3.0.3 build 161), as its breadcrumbs tell it: 搜索
+    /// moved before 设置, 探索 hidden, 资源库 looked at and then hidden too, and the same
+    /// exception on 搜索 a few seconds later. These steps alone never brought it back on iOS
+    /// 26.4.1: `.tabItem` tabs threw only when the tabs changed within a moment of a tab switch,
+    /// about once in 50 random changes, too soon after a tap for a UI test to reach.
+    @MainActor
+    func testSearchMovedBeforeSettingsStillDrawsAfterTabsBeforeItAreHidden() throws {
+        let app = try Self.launch(order: "(explore, bookshelf, library, search, settings)")
+        Self.open("搜索", in: app)
+        XCTAssertTrue(Self.searchField(in: app).waitForExistence(timeout: 10), "搜索 never showed")
+
+        Self.openTabCustomization(in: app)
+        Self.flip("探索", in: app)
+        Self.open("资源库", in: app)
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "资源库 never showed")
+        Self.hideLibrary(in: app)
+        Self.assertTabsDraw(in: app)
+    }
+
+    /// The default order, where 搜索 is last and takes the search role.
+    @MainActor
+    func testSearchStillDrawsAfterLibraryBeforeItIsHidden() throws {
+        let app = try Self.launch(tabs: Self.tabsWithoutExplore)
+        Self.open("搜索", in: app)
+        XCTAssertTrue(Self.searchField(in: app).waitForExistence(timeout: 10), "搜索 never showed")
+
+        Self.hideLibrary(in: app)
+        Self.assertTabsDraw(in: app)
+    }
+
     // MARK: - Helpers
+
+    @MainActor
+    private static func searchField(in app: XCUIApplication) -> XCUIElement {
+        app.searchFields.firstMatch
+    }
+
+    @MainActor
+    private static func hideLibrary(in app: XCUIApplication) {
+        openTabCustomization(in: app)
+        flip("资源库", in: app)
+        XCTAssertFalse(tab("资源库", in: app).exists, "资源库 is still on the tab bar")
+    }
+
+    /// Twice round the tabs: the exception is thrown by a layout pass, which can come with a
+    /// later switch than the first.
+    @MainActor
+    private static func assertTabsDraw(in app: XCUIApplication) {
+        for round in 1...2 {
+            open("搜索", in: app)
+            XCTAssertTrue(searchField(in: app).waitForExistence(timeout: 10),
+                          "搜索 is blank after 资源库 was hidden (round \(round)): \(app.debugDescription)")
+            open("书架", in: app)
+            XCTAssertTrue(shelfOptions(in: app).waitForExistence(timeout: 10),
+                          "书架 is blank after 资源库 was hidden (round \(round)): \(app.debugDescription)")
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
 
     /// Under a StoreKit test session: without one, iOS 17.5 puts a system Apple ID sign-in over
     /// the app on every launch.
     @MainActor
-    private static func launch() throws -> XCUIApplication {
+    private static func launch(tabs: String = allTabs, order: String = "()") throws -> XCUIApplication {
         _ = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())
         let app = XCUIApplication()
         // Pro: 底部标签栏 is a Pro setting.
         app.launchArguments = ["-onboarding.completed", "YES", "-debug-force-pro",
-                               "-yd_root_tab_visible_ids", Self.allTabs,
+                               "-yd_root_tab_visible_ids", tabs, "-yd_root_tab_order_ids", order,
                                "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         XCTAssertTrue(tab("书架", in: app).waitForExistence(timeout: 20), "no tab bar")
@@ -71,6 +130,28 @@ final class RootTabNavigationOwnershipUITests: XCTestCase {
     @MainActor
     private static func tab(_ title: String, in app: XCUIApplication) -> XCUIElement {
         app.tabBars.buttons[title].firstMatch
+    }
+
+    /// Shows a tab. On iOS 26 the 搜索 tab, last in the bar, folds the others into one button that
+    /// goes back to the tab before it. A tap in the first seconds after a fresh install can be
+    /// lost, so it counts once the tab says it is selected.
+    @MainActor
+    private static func open(_ title: String, in app: XCUIApplication) {
+        let button = tab(title, in: app)
+        if !button.waitForExistence(timeout: 2) {
+            let folded = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "value == %@", "已折叠")).firstMatch
+            XCTAssertTrue(folded.waitForExistence(timeout: 5), "no \(title) tab: \(app.debugDescription)")
+            folded.tap()
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "no \(title) tab: \(app.debugDescription)")
+        }
+        // The 搜索 button folds away with the others once its tab is open.
+        let opened = NSPredicate { _, _ in !button.exists || button.isSelected }
+        for _ in 0..<3 where !opened.evaluate(with: nil) {
+            button.tap()
+            _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: opened, object: nil)], timeout: 5)
+        }
+        XCTAssertTrue(opened.evaluate(with: nil), "\(title) did not open: \(app.debugDescription)")
     }
 
     /// In 書架's own navigation bar, so it exists only while the shelf is drawn.
@@ -83,7 +164,7 @@ final class RootTabNavigationOwnershipUITests: XCTestCase {
     @MainActor
     private static func openTabCustomization(in app: XCUIApplication) {
         guard !app.switches["搜索"].firstMatch.exists else { return }
-        tab("设置", in: app).tap()
+        open("设置", in: app)
         let appearance = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "外观主题")).firstMatch
         XCTAssertTrue(appearance.waitForExistence(timeout: 10), "no 外观主题 row")
         appearance.tap()
