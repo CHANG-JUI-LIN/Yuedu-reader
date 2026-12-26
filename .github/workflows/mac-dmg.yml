@@ -12,6 +12,9 @@ on:
         description: "發行到 GitHub Releases（只能從 main）"
         type: boolean
         default: false
+      archive_run:
+        description: "不重新建置，改用這次執行建好的 App（填 run id），用來試打包；不能發行"
+        default: ""
   push:
     branches:
       - "claude/**"
@@ -22,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: mac-dmg-${{ github.ref }}
@@ -51,6 +55,7 @@ jobs:
         id: signing
         env:
           PUBLISH: ${{ inputs.publish }}
+          ARCHIVE_RUN: ${{ inputs.archive_run }}
         run: |
           missing=()
           [ "$HAS_CERTIFICATE" = true ] || missing+=(MAC_CERTIFICATE_P12)
@@ -77,6 +82,10 @@ jobs:
           fi
           if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::Releases are made from main."
+            exit 1
+          fi
+          if [ "$PUBLISH" = true ] && [ -n "$ARCHIVE_RUN" ]; then
+            echo "::error::A release is built by the run that publishes it."
             exit 1
           fi
       - uses: actions/checkout@v4
@@ -137,7 +146,26 @@ jobs:
           path: ~/spm
           key: spm-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Build
-        run: SPM_PACKAGES=~/spm scripts/mac_dmg.sh archive "$OUT"
+        if: ${{ !inputs.archive_run }}
+        run: |
+          SPM_PACKAGES=~/spm scripts/mac_dmg.sh archive "$OUT"
+          ditto -c -k --keepParent "$OUT/YueduReader.xcarchive" archive.zip
+      # Building takes most of the hour: a later run can try the packing on this one (`archive_run`).
+      - if: ${{ !inputs.archive_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: archive
+          path: archive.zip
+          compression-level: 0
+          retention-days: 3
+      - if: ${{ inputs.archive_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: archive
+          run-id: ${{ inputs.archive_run }}
+          github-token: ${{ github.token }}
+      - if: ${{ inputs.archive_run }}
+        run: mkdir -p "$OUT" && ditto -x -k archive.zip "$OUT"
       - name: Import the Developer ID certificate
         if: steps.signing.outputs.ready == 'true'
         env:

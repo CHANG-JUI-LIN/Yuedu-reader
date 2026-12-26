@@ -87,7 +87,8 @@ sign_app() {
   local app="$1" sparkle="$1/Contents/Frameworks/Sparkle.framework"
   codesign "${sign[@]}" "$sparkle/Versions/B/XPCServices/Installer.xpc" \
     "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app"
-  codesign "${sign[@]}" "$sparkle"
+  # All of them: the code inside Sparkle is signed by now, and the others hold none (`pack` looks).
+  codesign "${sign[@]}" "$1/Contents/Frameworks/"*.framework
   codesign "${sign[@]}" "${entitlements[@]}" "$app"
   codesign --verify --deep --strict --verbose=2 "$app"
 }
@@ -126,10 +127,11 @@ pack() {
   ditto "$ARCHIVE/Products/Applications/$APP_NAME" "$app"
   # The update framework's downloader is for apps that may not use the network themselves.
   rm -rf "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc"
-  # Sparkle is the one piece of code nested in the app; `sign_app` knows its parts.
+  # `sign_app` signs the app's frameworks, and knows the code inside the one that has any, Sparkle.
   local nested
-  nested="$(find "$app/Contents" -name Sparkle.framework -prune -o \
-    \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' -o -name '*.xpc' \) -print)"
+  nested="$(find "$app/Contents" -path "$app/Contents/Frameworks/Sparkle.framework" -prune -o \
+    -path "$app/Contents/Frameworks/*.framework" ! -path "$app/Contents/Frameworks/*/*" -o \
+    \( -name '*.framework' -o -name '*.dylib' -o -name '*.app' -o -name '*.appex' -o -name '*.xpc' \) -print)"
   if [[ -n "$nested" ]]; then
     echo "!! the app holds nested code, which this script does not sign yet:"
     echo "$nested"
