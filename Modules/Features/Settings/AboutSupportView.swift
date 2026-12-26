@@ -30,7 +30,7 @@ struct AboutSupportView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 VStack(spacing: 12) {
                     Image("YueduLogo")

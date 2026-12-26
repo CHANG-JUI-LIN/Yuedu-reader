@@ -95,7 +95,7 @@ struct HomeConfigurationsPage: View {
         }
         .accessibilityIdentifier("homeConfigurations.row.\(configuration.id.rawValue)")
         .deleteDisabled(!deletable)
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .rowActions(allowsFullSwipe: false) {
             // No destructive role: that takes the row away before the dialog has asked.
             if deletable {
                 Button { prompt = .delete(configuration) } label: {

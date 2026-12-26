@@ -56,6 +56,7 @@ struct AIAssistantPanelView: View {
                         .floatingComposer { composerArea }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .themedAppSurface(for: .settings)
             .navigationTitle(bookTitle)
             .toolbarTitleDisplayMode(.inline)
@@ -371,7 +372,7 @@ struct AIChatHistoryView: View {
                         if session.id == currentID { Image(systemName: "checkmark").accessibilityLabel(localized("已選取")) }
                     }
                 }
-                .swipeActions { Button(localized("刪除"), role: .destructive) { onDelete(session.id) } }
+                .rowActions { Button(localized("刪除"), role: .destructive) { onDelete(session.id) } }
             }
         }
         .softScrollEdges()

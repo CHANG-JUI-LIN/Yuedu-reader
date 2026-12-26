@@ -159,7 +159,7 @@ struct TTSPanelView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            GroupedList {
                 Section {
                     nowPlayingRow
                     progressRow
@@ -522,7 +522,7 @@ private struct TTSHighlightSettingsView: View {
     @Bindable private var gs = GlobalSettings.shared
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 Toggle(localized("朗讀高亮"), isOn: $gs.ttsHighlightEnabled)
 

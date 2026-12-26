@@ -25,6 +25,7 @@ struct AICustomPromptListView: View {
             } else {
                 ForEach(store.prompts) { prompt in
                     Button { editing = prompt } label: { row(prompt) }
+                        .rowDeletion { update { $0.removeAll { $0.id == prompt.id } } }
                 }
                 .onDelete { indices in update { $0.remove(atOffsets: indices) } }
                 .onMove { source, destination in update { $0.move(fromOffsets: source, toOffset: destination) } }

@@ -402,7 +402,7 @@ struct HomeSectionForm: View {
                     LabeledContent(name, value: reference.title)
                         .foregroundStyle(DSColor.textPrimary)
                 }
-                .swipeActions {
+                .rowActions {
                     Button(localized("移除"), role: .destructive) {
                         editor.setLatestCategory(nil, forSourceURL: reference.sourceURL)
                     }

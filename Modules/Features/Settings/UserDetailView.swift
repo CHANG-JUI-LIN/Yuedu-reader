@@ -42,7 +42,7 @@ struct UserDetailView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 VStack(spacing: 16) {
                     AccountAvatarView(size: 100)

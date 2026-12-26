@@ -63,6 +63,7 @@ struct DiscoverDisplaySettingsView: View {
         Section {
             ForEach(rankedKeywords, id: \.self) { keyword in
                 SettingsRowLabel(keyword, systemImage: "number")
+                    .rowDeletion { rankedKeywordsRaw = ExploreSettings.encodeKeywords(rankedKeywords.filter { $0 != keyword }) }
             }
             .onDelete { offsets in
                 var keywords = rankedKeywords

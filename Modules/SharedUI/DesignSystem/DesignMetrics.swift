@@ -37,7 +37,7 @@ enum DSSpacing {
 enum DSLayout {
     /// The Mac: the least a page shown as a sheet takes. SwiftUI asks for next to nothing for
     /// one that holds a list.
-    static let macSheetSize = CGSize(width: 520, height: 600)
+    static let macSheetSize = CGSize(width: 540, height: 560)
     /// The Mac's main window: its least size, its sidebar's widths, and the round picture beside
     /// the account's name at the sidebar's foot.
     static let macMainWindowMinSize = CGSize(width: 820, height: 520)

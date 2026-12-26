@@ -279,7 +279,7 @@ struct RegexHighlightSettingsView: View {
                 .foregroundStyle(DSColor.textTertiary)
                 .accessibilityHidden(true)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: !isBuiltIn) {
+        .rowActions(allowsFullSwipe: !isBuiltIn) {
             if !isBuiltIn {
                 Button(role: .destructive) {
                     model.delete(ruleID: rule.id)

@@ -39,7 +39,7 @@ struct SearchSourceScopeSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 Section(localized("搜索範圍")) {
                     Picker(localized("搜索範圍"), selection: $mode) {
                         Text(localized("全部來源配置")).tag(SearchSourceScope.Mode.all)

@@ -25,7 +25,7 @@ struct AIBookSummaryView: View {
     private var isRunning: Bool { if case .running = run { return true } else { return false } }
 
     var body: some View {
-        List {
+        GroupedList {
             bookSection
             actionSection
             if let plan, !plan.readVolumes.isEmpty { volumeSection(plan) }
@@ -246,7 +246,7 @@ private struct AIVolumeSummaryView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 if let summary = record.volumes[volume.id] {
                     AIAnswerMarkdownView(text: summary.text)

@@ -38,7 +38,7 @@ struct GlobalFontSettingsView: View {
                                 postScriptName: font.postScriptName
                             )
                         )
-                        .swipeActions {
+                        .rowActions {
                             Button(role: .destructive) {
                                 fontToDelete = font
                             } label: {

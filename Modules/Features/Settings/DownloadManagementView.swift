@@ -220,7 +220,7 @@ struct DownloadManagementView: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    .swipeActions(edge: .trailing) {
+                    .rowActions {
                         Button(role: .destructive) {
                             bookPendingRemoval = book
                         } label: {
@@ -273,7 +273,7 @@ struct DownloadManagementView: View {
                         .tint(DSColor.destructive)
                     }
                     .padding(.vertical, 2)
-                    .swipeActions(edge: .trailing) {
+                    .rowActions {
                         Button(role: .destructive) {
                             bookPendingRemoval = book
                         } label: {

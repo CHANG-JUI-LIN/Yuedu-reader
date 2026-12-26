@@ -21,7 +21,7 @@ struct ReaderTranslationSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 Section {
                     Picker(localized("顯示方式"), selection: $presentation.mode) {
                         Text(localized("狀態：關閉")).tag(ReaderTranslationPresentation.Mode.off)

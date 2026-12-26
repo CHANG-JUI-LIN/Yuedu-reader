@@ -41,7 +41,7 @@ struct ReaderBatterySVGImportView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 if let issue {
                     Section {
                         Label(localized(issue.messageKey), systemImage: "exclamationmark.triangle")
@@ -190,7 +190,7 @@ struct ReaderBatterySVGImportView: View {
                     onShare: { pendingShare = $0 },
                     onError: { issue = $0 }
                 )
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                .rowActions(allowsFullSwipe: false) {
                     Button(role: .destructive) {
                         assetPendingDeletion = asset
                     } label: {

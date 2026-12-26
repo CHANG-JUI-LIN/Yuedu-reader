@@ -96,7 +96,7 @@ struct RSSSmartFeedView: View {
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
                             .listRowBackground(columns?.articleID == article.id ? DSColor.accent.opacity(0.15) : .clear)
-                            .swipeActions(edge: .leading) {
+                            .rowActions {
                                 Button {
                                     store.toggleFavorite(articleId: article.id)
                                 } label: {
@@ -106,8 +106,7 @@ struct RSSSmartFeedView: View {
                                     )
                                 }
                                 .tint(.yellow)
-                            }
-                            .swipeActions(edge: .trailing) {
+                            } trailing: {
                                 Button {
                                     store.markRead(articleId: article.id, isRead: !article.isRead)
                                 } label: {
@@ -317,7 +316,7 @@ struct RSSFeedView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(columns?.articleID == article.id ? DSColor.accent.opacity(0.15) : .clear)
-                    .swipeActions(edge: .leading) {
+                    .rowActions {
                         Button {
                             store.toggleFavorite(articleId: article.id)
                         } label: {
@@ -327,8 +326,7 @@ struct RSSFeedView: View {
                             )
                         }
                         .tint(.yellow)
-                    }
-                    .swipeActions(edge: .trailing) {
+                    } trailing: {
                         Button {
                             store.markRead(articleId: article.id, isRead: !article.isRead)
                         } label: {

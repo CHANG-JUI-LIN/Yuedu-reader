@@ -35,7 +35,7 @@ struct ReaderBarLayoutEditorView: View {
     // MARK: - Body
 
     var body: some View {
-        List {
+        GroupedList {
             previewSection
             Section {
                 Picker(localized("頁面類型"), selection: $editsChapterOpening) {
@@ -126,7 +126,7 @@ struct ReaderBarLayoutEditorView: View {
     }
 
     private func slotEditor(_ slot: ReaderBarSlot) -> some View {
-        List {
+        GroupedList {
             Section {
                 ForEach(ReaderOverlayComponentKind.allCases, id: \.self) { kind in
                     Toggle(localized(ReaderBarFieldNaming.titleKey(for: kind)), isOn: Binding(

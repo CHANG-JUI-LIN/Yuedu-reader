@@ -61,6 +61,7 @@ struct ReplaceRuleListView: View {
                             // adds its red delete control beside each one. Swipe-to-delete
                             // outside selection is unaffected.
                             .deleteDisabled(isSelecting)
+                            .rowDeletion { store.delete(id: rule.id) }
                             .interfaceSectionSurface()
                         }
                         .onDelete { offsets in

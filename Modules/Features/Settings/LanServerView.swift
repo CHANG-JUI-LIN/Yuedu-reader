@@ -10,7 +10,7 @@ struct LanServerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 // MARK: Status section
                 Section {
                     HStack(spacing: 12) {

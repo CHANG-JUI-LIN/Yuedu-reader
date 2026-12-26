@@ -219,7 +219,7 @@ struct TTSSettingsView: View {
     // MARK: - Source list
 
     private var sourceList: some View {
-        List {
+        GroupedList {
             Section {
                 Picker(localized("預合成並行數"), selection: $gs.ttsPreSynthesisConcurrency) {
                     ForEach(GlobalSettings.ttsPreSynthesisConcurrencyRange, id: \.self) { count in

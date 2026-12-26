@@ -21,7 +21,7 @@ struct AIBookCharactersView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 NavigationLink { AICharacterMemoryView(adapter: adapter, onOpenCitation: onOpenCitation) } label: {
                     Label(localized("整理已讀人物"), systemImage: "wand.and.stars")
@@ -101,7 +101,7 @@ private struct AICharacterProfileView: View {
     let profile: AICharacterProfile
 
     var body: some View {
-        List {
+        GroupedList {
             if profile.role != nil || profile.firstAppearance != nil || !profile.aliasCandidates.isEmpty {
                 Section {
                     if let role = profile.role { ThemedLabeledContent(localized("身分"), value: role) }

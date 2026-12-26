@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 新手導覽 over the whole app (`OnboardingState`): an overlay rather than a full-screen
 /// cover, so a book opened into 閱讀 at the same launch still presents its reader, and the
-/// tour is waiting when it closes.
+/// tour is waiting when it closes. On the Mac, where it would fill a window, a sheet on it.
 struct OnboardingPresentation: ViewModifier {
     let state: OnboardingState
     @Binding var selectedTab: RootTabItem
@@ -14,17 +14,22 @@ struct OnboardingPresentation: ViewModifier {
     @EnvironmentObject private var subscriptionStore: SubscriptionStore
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content.sheet(isPresented: Binding(get: { state.isPresented }, set: { if !$0 { finish(nil) } })) {
+            tour.frame(width: DSLayout.macSheetSize.width, height: DSLayout.macSheetSize.height)
+        }
+        #else
         content
-            .overlay {
-                if state.isPresented {
-                    OnboardingView(content: tourContent, finish: finish)
-                        // Both, as the root sets them: 繼續 is filled with the tint, and its
-                        // label (`DSColor.textOnAccent`) is chosen against the accent colour.
-                        .tint(tint)
-                        .accentColor(tint)
-                        .transition(.opacity)
-                }
-            }
+            .overlay { if state.isPresented { tour.transition(.opacity) } }
+        #endif
+    }
+
+    private var tour: some View {
+        OnboardingView(content: tourContent, finish: finish)
+            // Both, as the root sets them: 繼續 is filled with the tint, and its
+            // label (`DSColor.textOnAccent`) is chosen against the accent colour.
+            .tint(tint)
+            .accentColor(tint)
     }
 
     private var tourContent: OnboardingContent {
@@ -132,7 +137,8 @@ struct OnboardingView: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $page, anchor: .center)
-        .scrollIndicators(.hidden)
+        // `.hidden` still draws them on a Mac with a mouse.
+        .scrollIndicators(.never)
         // A scroll view draws its content on into a side safe area, and a page is only as
         // wide as the safe area: on a folded iPhone Duo the next page showed down the
         // camera's side, and in iPhone landscape both neighbours showed by the island

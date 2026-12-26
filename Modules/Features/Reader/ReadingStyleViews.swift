@@ -323,7 +323,7 @@ struct ReadingStylesView: View {
         Section {
             ForEach(ReadingStyleActions.mine) { style in
                 styleRow(style)
-                .swipeActions(edge: .trailing) {
+                .rowActions {
                     Button(role: .destructive) {
                         settings.deleteCustomReadingStyle(id: style.id)
                     } label: {

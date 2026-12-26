@@ -38,7 +38,7 @@ struct BookshelfAddToGroupSheet: View {
     }
 
     private var list: some View {
-        List {
+        GroupedList {
             Section {
                 Button {
                     newGroupName = ""

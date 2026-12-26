@@ -137,7 +137,7 @@ struct ChapterTitleStyleSettingsView: View {
             } else {
                 ForEach(settings.chapterTitleCustomPresets) { preset in
                     presetRow(preset)
-                        .swipeActions(edge: .trailing) {
+                        .rowActions {
                             Button(role: .destructive) {
                                 presetPendingDeletion = preset
                             } label: {

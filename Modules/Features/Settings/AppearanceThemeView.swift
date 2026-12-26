@@ -96,7 +96,7 @@ struct AppearanceThemeView: View {
         // theme's colours, the page behind it, its effects — each a page of its own),
         // and the themes themselves. A theme no longer opens a page of its own. Every
         // row wears `SettingsRowLabel`, as 設定 and 閱讀設定 do.
-        List {
+        GroupedList {
             themeSelectionSection
             lightDarkSection
             interfaceSection
@@ -220,6 +220,8 @@ struct AppearanceThemeView: View {
             } label: {
                 SettingsRowLabel(localized("閱讀界面"), systemImage: "menubar.rectangle")
             }
+            // Not on the Mac, which has no tab bar and fits its columns to the window.
+            #if os(iOS)
             // In view without Pro too, locked (2026-09-27).
             rootTabRow
             Picker(selection: $settings.bookshelfGridColumnCount) {
@@ -231,6 +233,7 @@ struct AppearanceThemeView: View {
                 SettingsRowLabel(localized("每列欄數"), systemImage: "square.grid.3x3.fill")
             }
             .pickerStyle(.menu)
+            #endif
             NavigationLink {
                 DefaultCoverSettingsView()
             } label: {
@@ -609,6 +612,7 @@ struct AppearanceThemeView: View {
         }
     }
 
+    #if os(iOS)
     @ViewBuilder
     private var rootTabRow: some View {
         if ReaderPremiumVisibilityPolicy(isProActive: subscriptionStore.isProActive).showsBottomTabCustomization {
@@ -623,6 +627,8 @@ struct AppearanceThemeView: View {
             }
         }
     }
+
+    #endif
 
     // MARK: - Theme actions (save / export / import / reset)
 

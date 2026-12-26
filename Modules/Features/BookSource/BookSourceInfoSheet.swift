@@ -29,7 +29,7 @@ struct BookSourceInfoSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 Section {
                     infoRow(localized("來源配置名稱"), value: displayName)
                     infoRow(

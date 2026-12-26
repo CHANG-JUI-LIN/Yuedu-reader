@@ -326,7 +326,7 @@ struct AISettingsView: View {
     }
 
     private var settingsContent: some View {
-            List {
+            GroupedList {
                 Section {
                     ForEach(profiles) { profile in
                         serviceRow(profile)

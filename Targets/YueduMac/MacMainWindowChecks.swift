@@ -98,6 +98,9 @@ enum MacMainWindowChecks {
                 } catch {
                     AppLogger.error("[MacCheck] import folder could not be read", error: error)
                 }
+            case "tour-done":
+                model.onboarding.finish(startingAt: nil)
+                GlobalSettings.shared.sourceDisclaimerAccepted = true
             case "rss": RSSStore.shared.seedForTesting()
             case "dark": NSApp.appearance = NSAppearance(named: value == "YES" ? .darkAqua : .aqua)
             case "window":

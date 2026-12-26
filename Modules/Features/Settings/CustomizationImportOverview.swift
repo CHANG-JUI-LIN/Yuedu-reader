@@ -536,7 +536,7 @@ struct CustomizationImportOverviewView: View {
     }
 
     private func overviewList(_ overview: CustomizationImportOverview) -> some View {
-        List {
+        GroupedList {
             if !overview.appearanceItems.isEmpty {
                 Section {
                     ForEach(overview.appearanceItems) { itemRow($0) }
