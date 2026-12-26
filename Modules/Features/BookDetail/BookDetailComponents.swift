@@ -654,9 +654,9 @@ struct BookDetailHero<Cover: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Under a navigation bar; a Mac's sheet has none above it.
     #if os(iOS)
-    private static let topPadding = DSSpacing.sm
+    private static var topPadding: CGFloat { DSSpacing.sm }
     #else
-    private static let topPadding = DSSpacing.xl
+    private static var topPadding: CGFloat { DSSpacing.xl }
     #endif
 
     /// The average colour of the cover on screen, as its view reports it; nil until then.
