@@ -101,6 +101,21 @@ enum MacMainWindowChecks {
             case "tour-done":
                 model.onboarding.finish(startingAt: nil)
                 GlobalSettings.shared.sourceDisclaimerAccepted = true
+            case "source":
+                do {
+                    let count = try BookSourceStore.shared.importFromJSON(String(contentsOfFile: value, encoding: .utf8))
+                    AppLogger.info("[MacCheck] sources imported: \(count)")
+                } catch {
+                    AppLogger.error("[MacCheck] sources could not be imported", error: error)
+                }
+            case "online":
+                do {
+                    let book = try await shelveOnlineBook(named: value, in: library)
+                    openWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book))
+                } catch {
+                    AppLogger.error("[MacCheck] online book could not be opened", error: error)
+                }
+                pause = 5
             case "rss": RSSStore.shared.seedForTesting()
             case "dark": NSApp.appearance = NSAppearance(named: value == "YES" ? .darkAqua : .aqua)
             case "window":
@@ -121,6 +136,18 @@ enum MacMainWindowChecks {
                 return
             }
         }
+    }
+
+    /// The book of that name, from the first source that has it.
+    private static func shelveOnlineBook(named name: String, in library: BookStore) async throws -> UUID {
+        for source in BookSourceStore.shared.sources where source.enabled {
+            guard let found = try await BookSourceFetcher.shared.search(query: name, in: source).first(where: { $0.name == name }) else { continue }
+            let info = try await BookSourceFetcher.shared.fetchBookInfo(url: found.bookUrl, source: source, knownBook: found)
+            let chapters = try await BookSourceFetcher.shared.fetchTOC(tocUrl: info.tocUrl, source: source)
+            return library.addOnlineBook(name: info.name, author: info.author, sourceId: source.id, bookInfoURL: found.bookUrl,
+                                         tocURL: info.tocUrl, coverUrl: info.coverUrl, chapters: chapters).id
+        }
+        throw CocoaError(.fileNoSuchFile)
     }
 
     private static func open(_ page: String, in model: MacMainModel) {

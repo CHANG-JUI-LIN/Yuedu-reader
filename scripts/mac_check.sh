@@ -6,7 +6,7 @@
 # Usage: scripts/mac_check.sh <閱讀.app> <book.epub | -> <output folder> <steps> [launch arguments…]
 #   The book is imported as a picked file is. `-` opens the shelf's most recently read book instead.
 #   A folder of books is for the main window's steps, `-mac-check-pages`' own (MacMainWindowChecks.swift):
-#   `import` among them imports what the folder holds.
+#   `@` in them is where the app finds that folder.
 set -euo pipefail
 
 APP="$1" BOOK="$2" OUT="$3" STEPS="$4"
@@ -49,7 +49,7 @@ if [[ -d "$BOOK" ]]; then
   rm -rf "$CONTAINER/tmp/check-books"
   mkdir -p "$CONTAINER/tmp"
   cp -R "$BOOK" "$CONTAINER/tmp/check-books"
-  ARGS+=(-mac-check-pages "${STEPS//import/import:$CONTAINER/tmp/check-books},quit")
+  ARGS+=(-mac-check-pages "${STEPS//@/$CONTAINER/tmp/check-books},quit")
 else
   ARGS+=(-mac-check-steps "$STEPS,quit")
 fi
