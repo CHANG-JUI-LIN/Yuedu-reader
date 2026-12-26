@@ -13,7 +13,7 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
     case general, appearance
     case sources, modules, remoteLibraries, aggregation, network
     case narration, ai, replaceRules, tocRules, dictionaries
-    case backup, downloads, cache, lanServer
+    case statistics, backup, downloads, cache, lanServer
     case feedback, about
 
     var id: Self { self }
@@ -28,7 +28,7 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
         Group(titleKey: "設定分組：一般", pages: [.general, .appearance]),
         Group(titleKey: "設定分組：資源", pages: [.sources, .modules, .remoteLibraries, .aggregation, .network]),
         Group(titleKey: "設定分組：閱讀", pages: [.narration, .ai, .replaceRules, .tocRules, .dictionaries]),
-        Group(titleKey: "設定分組：資料", pages: [.backup, .downloads, .cache, .lanServer]),
+        Group(titleKey: "設定分組：資料", pages: [.statistics, .backup, .downloads, .cache, .lanServer]),
         Group(titleKey: "設定分組：支援", pages: MacFirebase.hasProject ? [.feedback, .about] : [.about]),
     ]
 
@@ -46,6 +46,7 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
         case .replaceRules: localized("替換規則")
         case .tocRules: localized("TXT 分章規則")
         case .dictionaries: localized("字典規則")
+        case .statistics: localized("閱讀統計")
         case .backup: localized("備份與同步")
         case .downloads: localized("下載管理")
         case .cache: localized("快取管理")
@@ -69,6 +70,7 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
         case .replaceRules: "text.magnifyingglass"
         case .tocRules: "list.number"
         case .dictionaries: "character.book.closed"
+        case .statistics: "chart.bar.fill"
         case .backup: "arrow.triangle.2.circlepath.icloud"
         case .downloads: "arrow.down.circle.fill"
         case .cache: "externaldrive.fill"
@@ -156,6 +158,8 @@ struct MacSettingsWindow: View {
             NavigationStack { TXTTocRuleListView() }
         case .dictionaries:
             NavigationStack { DictionaryRuleListView() }
+        case .statistics:
+            ReadingStatsView()
         case .backup:
             BackupSyncView()
         case .downloads:
