@@ -1,5 +1,6 @@
 import SwiftUI
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// 閱讀設定's preview: the first paragraph of the page behind the sheet
 /// (`ReaderSettingsParagraph`), laid out as a page of a TXT book (`ReaderStylePreview`)

@@ -6,6 +6,7 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import YueduCoreTextTypography
 
 struct ReaderSettingsView: View {
     @Binding var fontSize: CGFloat
