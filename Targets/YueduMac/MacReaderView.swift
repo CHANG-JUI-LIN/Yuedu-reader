@@ -13,6 +13,7 @@ import SwiftUI
 struct MacReaderView: View {
     let reader: MacReaderSession
     @Environment(MacReaderAppearance.self) private var appearance
+    @Environment(\.controlActiveState) private var activeState
 
     var body: some View {
         Group {
@@ -48,6 +49,7 @@ struct MacReaderView: View {
         .onChange(of: appearance.style(for: reader.record?.bookID), initial: true) { _, style in
             Task { await reader.wear(style) }
         }
+        .onChange(of: activeState) { _, state in if state == .key { reader.wearBookSetup() } }
         #if DEBUG
         .onAppear { MacReaderChecks.run(reader, appearance) }
         #endif

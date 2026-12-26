@@ -426,6 +426,14 @@ final class MacReaderSession {
         }
     }
 
+    /// The book is about to be laid out, or its window came to the front: the reading settings, and
+    /// the 外觀 panel that changes them, are this book's.
+    func wearBookSetup() {
+        guard let content, let record, let book = record.book else { return }
+        appearance.bringToFront(book, in: record.library, chapterTitles: chapterTitles,
+                                isVertical: content.modes?.direction.principalMode.isVertical == true)
+    }
+
     private func open() async {
         do {
             let content = try await loadContent()
@@ -444,9 +452,8 @@ final class MacReaderSession {
             #if DEBUG
             start = Self.checkStart ?? start
             #endif
+            wearBookSetup()
             if let record, let book = record.book {
-                appearance.bringToFront(book, in: record.library, chapterTitles: chapterTitles,
-                                        isVertical: content.modes?.direction.principalMode.isVertical == true)
                 style = appearance.style(for: record.bookID)
                 commentDecorator.reset(work: WorkReviewQuery(title: book.title, authors: [book.author], contentKind: .text),
                                        chapterTitles: { [chapterTitles] in chapterTitles })

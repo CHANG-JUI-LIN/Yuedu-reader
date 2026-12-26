@@ -85,6 +85,7 @@ struct MacMainWindow: View {
         .searchable(text: $search.text, isPresented: $model.showsSearch, placement: .sidebar,
                     prompt: localized("輸入書名或作者"))
         .onSubmit(of: .search) { model.search.submit() }
+        .focusedSceneValue(\.macLibrarySearch, { model.showsSearch = true })
         .frame(minWidth: DSLayout.macMainWindowMinSize.width, minHeight: DSLayout.macMainWindowMinSize.height)
         .modifier(MacBookImportPresentation(importer: model.importer) { books in
             // A new book is in no group: a shelf of a group, or of another kind, would not show it.

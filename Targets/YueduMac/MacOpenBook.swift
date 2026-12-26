@@ -57,6 +57,8 @@ extension FocusedValues {
     @Entry var macReader: (any MacOpenBook)?
     /// What the menu bar offers for it. Nil too for a book that did not open.
     @Entry var macReaderMenu: MacReaderMenuState?
+    /// 尋找 with the main window in front: its search field.
+    @Entry var macLibrarySearch: (() -> Void)?
 }
 
 /// Which of the menu bar's reader items can be used now: a value the book's window publishes each

@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// The menu bar's reader items, under Apple Books' menu names (Technotes/MacLayout-2026-12-16.md
-/// §4.5): 編輯 searches the book; 控制項目 turns to the next and the previous page in reading order
+/// §4.5): 編輯 searches the book, or with the main window in front the library and the sources; 控制項目 turns to the next and the previous page in reading order
 /// (the shortcuts Preview gives them), opens the next and the previous chapter, goes back after a
 /// jump and bookmarks the page; 顯示方式 opens the book's contents, bookmarks and notes and sets the
 /// text's or the pages' size.
 struct MacReaderCommands: Commands {
     @FocusedValue(\.macReader) private var book
     @FocusedValue(\.macReaderMenu) private var state
+    @FocusedValue(\.macLibrarySearch) private var searchLibrary
 
     var body: some Commands {
         CommandMenu(localized("Mac.ControlsMenu")) { controlItems }
@@ -86,9 +87,11 @@ struct MacReaderCommands: Commands {
     /// 編輯's 尋找 items.
     @ViewBuilder
     private var findItems: some View {
-        Button(localized("Mac.Find")) { book?.toggle(.search) }
-            .keyboardShortcut("f")
-            .disabled(state?.canSearch != true)
+        Button(localized("Mac.Find")) {
+            if let searchLibrary { searchLibrary() } else { book?.toggle(.search) }
+        }
+        .keyboardShortcut("f")
+        .disabled(searchLibrary == nil && state?.canSearch != true)
         Button(localized("Mac.FindNext")) { book?.stepSearch(by: 1) }
             .keyboardShortcut("g")
             .disabled(state?.hasSearchResults != true)
