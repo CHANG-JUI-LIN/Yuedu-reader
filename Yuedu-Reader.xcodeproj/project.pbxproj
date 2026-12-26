@@ -109,7 +109,7 @@
 		460D36662F51C5B9006E774C /* yuedu appTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "yuedu appTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		460D36702F51C5B9006E774C /* yuedu appUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "yuedu appUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4639A10E2FFD2ACF008040BE /* YueduPro.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; name = YueduPro.storekit; path = Configuration/YueduPro.storekit; sourceTree = "<group>"; };
-		4D0C00000000000000000002 /* YueduReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YueduReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D0C00000000000000000002 /* 閱讀.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "閱讀.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D0C0000000000000000000B /* YueduMac.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = YueduMac.xcconfig; sourceTree = "<group>"; };
 		4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -305,7 +305,7 @@
 				460D36702F51C5B9006E774C /* yuedu appUITests.xctest */,
 				4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */,
 				81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */,
-				4D0C00000000000000000002 /* YueduReader.app */,
+				4D0C00000000000000000002 /* 閱讀.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -472,7 +472,7 @@
 				4D0C00000000000000000011 /* YueduCoreText */,
 			);
 			productName = "Yuedu Mac";
-			productReference = 4D0C00000000000000000002 /* YueduReader.app */;
+			productReference = 4D0C00000000000000000002 /* 閱讀.app */;
 			productType = "com.apple.product-type.application";
 		};
 		C7BCB242F4C3B08FEE1E0216 /* Yuedu-Reader ShareExtension */ = {
