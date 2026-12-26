@@ -234,6 +234,7 @@ struct ExplorePushAction {
     }
 
     @MainActor func callAsFunction(_ push: ExplorePush) {
+        AppLogger.info("[MacCheck] PROBE push \(String(describing: push).prefix(60))")
         switch destination {
         case .path(let path, let store, let bookWindow):
             push.open(in: &path.wrappedValue, store: store, bookWindow: bookWindow)

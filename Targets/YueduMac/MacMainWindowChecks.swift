@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import SwiftUI
+import WebKit
 
 /// Launch arguments that open pages and books without a hand on the mouse, and write down what is
 /// on screen (`scripts/mac_check.sh`). Paths are inside the app's container:
@@ -24,7 +25,7 @@ import SwiftUI
 ///   it; `shelve:<title>` leaves it closed), `window:<width>x<height>`, `front:<window>` (`main`, `settings`, `book`), `wait:<seconds>`, `shot:<name>`
 ///   (`scripts/mac_check.sh` takes a picture of the screen), `press:<name>` (it clicks what has that
 ///   name; `double:<name>` twice), `text:<letters>` (it types them), `labels:<name>` (it writes down what VoiceOver reads in
-///   the front window) and `quit`.
+///   the front window), `web:<name>` (a picture of the front window's web page) and `quit`.
 /// Add `-ApplePersistenceIgnoreState YES` so the windows of an earlier run are not restored.
 @MainActor
 enum MacMainWindowChecks {
@@ -133,6 +134,10 @@ enum MacMainWindowChecks {
             case "shot", "text": pause = 2.5
             // The script finds the element, then the page it opens has to load.
             case "press", "double", "labels": pause = 4
+            // What a web page draws: a virtual Mac's screen shows none, Safari's neither.
+            case "web":
+                await snapshotWebPage(to: URL.temporaryDirectory.appending(path: "\(value).png"))
+                pause = 3
             case "wait": pause = Double(value) ?? 1
             case "quit": NSApp.terminate(nil)
             default: open(step, in: model)
@@ -143,6 +148,21 @@ enum MacMainWindowChecks {
             } catch {
                 return
             }
+        }
+    }
+
+    private static func snapshotWebPage(to url: URL) async {
+        guard let view = NSApp.mainWindow?.contentView, let page = firstSubview(of: WKWebView.self, in: view) else {
+            AppLogger.error("[MacCheck] no web page in the window in front")
+            return
+        }
+        do {
+            let image = try await page.takeSnapshot(configuration: nil)
+            guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+            try png.write(to: url)
+            AppLogger.info("[MacCheck] web page \(url.path)")
+        } catch {
+            AppLogger.error("[MacCheck] the web page could not be drawn", error: error)
         }
     }
 
