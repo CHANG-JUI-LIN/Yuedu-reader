@@ -1,6 +1,10 @@
+import StoreKitTest
 import XCTest
 
 final class EdgeTTSSettingsUITests: XCTestCase {
+    /// Without it iOS 17.5 covers the app with the system's Apple ID sign-in.
+    private var storeKitSession: SKTestSession?
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -23,18 +27,21 @@ final class EdgeTTSSettingsUITests: XCTestCase {
         XCTAssertEqual(system.value as? String, "Not Selected")
         XCTAssertEqual(source.value as? String, "In Use")
         XCTAssertTrue(app.staticTexts["tts_builtin_section"].exists)
-        XCTAssertTrue(app.staticTexts["tts_imported_section"].exists)
+        let builtInHeight = app.cells.containing(.button, identifier: "tts_edge_source").firstMatch.frame.height
+        // The cloud voices sit between, so the imported ones start below the fold.
         let imported = app.descendants(matching: .any)["tts_imported_fixture-account"].firstMatch
+        for _ in 0..<3 where !imported.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["tts_imported_section"].exists)
         XCTAssertTrue(imported.exists)
         XCTAssertFalse(app.staticTexts["@js:fixture-account"].exists)
         XCTAssertFalse(app.staticTexts["Account Required"].exists)
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "sent to Microsoft")).firstMatch.exists)
-        let builtInCell = app.cells.containing(.button, identifier: "tts_edge_source").firstMatch
         let importedCell = app.cells.containing(.any, identifier: "tts_imported_fixture-account").firstMatch
-        XCTAssertEqual(builtInCell.frame.height, importedCell.frame.height, accuracy: 1)
+        XCTAssertEqual(builtInHeight, importedCell.frame.height, accuracy: 1)
         attach("edge-tts-settings")
 
         let picker = app.descendants(matching: .any)["tts_edge_voice"].firstMatch
+        for _ in 0..<3 where !picker.isHittable { app.swipeDown() }
         XCTAssertTrue(picker.exists)
         picker.tap()
         let voice = app.buttons["Yunxi · Mandarin · Male"].firstMatch
@@ -73,6 +80,60 @@ final class EdgeTTSSettingsUITests: XCTestCase {
         for _ in 0..<4 where !firstVoice.isHittable { app.swipeDown() }
         XCTAssertTrue(firstVoice.waitForExistence(timeout: 5))
         attach("edge-tts-voice-picker-large-text")
+    }
+
+    /// 選取 mode: the bottom bar acts on the imported voices picked, after asking.
+    @MainActor
+    func testSelectionModeDeletesImportedVoices() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-no-official-modules", "-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        seedImportedVoices(app)
+        app.launch()
+        openSettings(app)
+
+        XCTAssertTrue(app.buttons["tts_edge_source"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["tts.selectAll"].exists)
+        app.navigationBars.buttons["More"].firstMatch.tap()
+        app.buttons["Select"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tts.selectAll"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.toolbars.buttons["Delete"].isEnabled)
+        let first = app.descendants(matching: .any)["tts_imported_fixture-account"].firstMatch
+        let second = app.descendants(matching: .any)["tts_imported_fixture-simple"].firstMatch
+        first.tap()
+        XCTAssertTrue(app.navigationBars["1 selected"].waitForExistence(timeout: 5))
+        attach("tts-one-selected")
+        app.toolbars.buttons["Delete"].tap()
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(second.exists)
+
+        // Deleting the last one leaves 選取 by itself.
+        app.buttons["tts.selectAll"].tap()
+        app.toolbars.buttons["Delete"].tap()
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["tts_edge_source"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tts.selectAll"].exists)
+    }
+
+    /// 清除已匯入語音源 asks before it clears, from a menu and, before iOS 18, from a chooser.
+    @MainActor
+    func testClearingImportedVoicesAsks() throws {
+        storeKitSession = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())
+        let app = XCUIApplication()
+        app.launchArguments += ["-no-official-modules", "-onboarding.completed", "YES", "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW"]
+        seedImportedVoices(app)
+        app.launch()
+        openSettings(app)
+
+        let more = app.navigationBars.buttons["更多"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        more.tap()
+        app.buttons["清除已匯入語音源"].firstMatch.tap()
+        let confirm = app.alerts.buttons["刪除"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        attach("tts-clear-asks")
+        confirm.tap()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5))
     }
 
     @MainActor

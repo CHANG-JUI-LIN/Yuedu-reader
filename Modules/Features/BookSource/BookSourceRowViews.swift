@@ -125,24 +125,24 @@ struct BookSourceRowActions {
 
 /// One VoiceOver element per source.
 ///
-/// The row packs five separate controls (核取方塊 / 啟用開關 / 編輯 / 更多) around three
-/// lines of text, so unmerged it cost eight swipes per source and announced bare SF
-/// Symbol names ("square", "square.and.pencil", "ellipsis") for four of them. Merging
+/// A tap on the row edits the source; its switch and 更多 menu sit at the end. In 選取 mode
+/// the row leaves the tap to the list (`HostedCollectionListSelection`) and shows a circle in
+/// place of the menu.
+///
+/// Unmerged, the controls and the lines of text cost several swipes per source. Merging
 /// means every control has to come back as a rotor action — see `rotorActions` — and the
 /// 網址 moves to rotor custom content so it isn't re-read on every swipe.
 /// Rules in `docs/design.md` §7.
 struct BookSourceRow: View {
     let source: BookSource
+    /// Whether the list is in 選取 mode.
+    let isSelecting: Bool
     let isSelected: Bool
     let pin: SourcePinPosition?
     let health: SourceValidationSummary?
     /// The group this row's 移動到分組 / 移出分組 act on — the one it is listed under.
     let groupScope: BookSourceRowGroupScope
     let actions: BookSourceRowActions
-
-    /// Leading slot for the 置頂／置底 pin icon, matching the old warning bar + checkbox
-    /// padding so source names keep their horizontal position.
-    private let pinSlotWidth = DSSpacing.lg + DSSpacing.xs
 
     @ViewBuilder
     var body: some View {
@@ -151,8 +151,14 @@ struct BookSourceRow: View {
             .accessibilityLabel(accessibilityLabel)
             .accessibilityValue(accessibilityValue)
             .accessibilityAddTraits(accessibilityTraits)
-            .accessibilityHint(localized("點兩下切換啟用狀態"))
-            .accessibilityAction { actions.toggleEnabled(source.id) }
+            .accessibilityHint(isSelecting ? "" : localized("點兩下切換啟用狀態"))
+            .accessibilityAction {
+                if isSelecting {
+                    actions.toggleSelection(source.id)
+                } else {
+                    actions.toggleEnabled(source.id)
+                }
+            }
             .accessibilityActions { rotorActions }
 
         if source.bookSourceUrl.isEmpty {
@@ -168,44 +174,22 @@ struct BookSourceRow: View {
     // MARK: Visible content
 
     private var content: some View {
-        HStack(spacing: 0) {
-            pinIndicator
-
+        HStack(spacing: DSSpacing.sm) {
+            if isSelecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(DSFont.title3)
+                    .foregroundStyle(isSelected ? DSColor.accent : DSColor.textTertiary)
+                    .padding(.trailing, DSSpacing.xs)
+            }
+            // 選取 mode's tap is the list's. The button stays, out of reach: in a hosted cell on
+            // iOS 17 one taken out of the row still took the tap and opened the editor.
             Button {
-                actions.toggleSelection(source.id)
+                actions.edit(source)
             } label: {
-                Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                    .font(DSFont.fixed(size: 20))
-                    .foregroundColor(isSelected ? DSColor.accent : Color(UIColor.systemGray3))
+                summary.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.trailing, 12)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(source.bookSourceName.isEmpty
-                        ? localized("未命名來源配置") : source.bookSourceName)
-                        .font(DSFont.toolbarIcon)
-                        .foregroundColor(source.enabled ? .primary : .secondary)
-                        .lineLimit(1)
-
-                    if !source.bookSourceGroup.isEmpty {
-                        Text("(\(source.bookSourceGroup))")
-                            .font(DSFont.fixed(size: 13))
-                            .foregroundColor(DSColor.textSecondary)
-                            .lineLimit(1)
-                    }
-                }
-
-                if !source.bookSourceUrl.isEmpty {
-                    Text(source.bookSourceUrl)
-                        .font(DSFont.fixed(size: 11))
-                        .foregroundColor(DSColor.textSecondary.opacity(0.6))
-                        .lineLimit(1)
-                }
-                SourceValidationBadge(summary: health)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(!isSelecting)
 
             Toggle(
                 "",
@@ -215,42 +199,48 @@ struct BookSourceRow: View {
                 )
             )
             .labelsHidden()
-            .scaleEffect(0.85)
-            .padding(.trailing, 4)
 
-            Button {
-                actions.edit(source)
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(DSFont.toolbarIcon)
-                    .foregroundColor(DSColor.textSecondary)
+            if !isSelecting {
+                menu
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 8)
-
-            menu
-                .padding(.trailing, 12)
         }
-        .padding(.vertical, 14)
+        .padding(.leading, DSSpacing.lg)
+        // The menu's 44pt target already keeps its symbol off the edge.
+        .padding(.trailing, isSelecting ? DSSpacing.lg : DSSpacing.xs)
+    }
+
+    /// The source's name over its group and address, then its pin.
+    private var summary: some View {
+        HStack(spacing: DSSpacing.sm) {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text(source.bookSourceName.isEmpty
+                    ? localized("未命名來源配置") : source.bookSourceName)
+                    .font(DSFont.body)
+                    .foregroundStyle(DSColor.textPrimary)
+                    .lineLimit(1)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(DSFont.footnote)
+                        .foregroundStyle(DSColor.textSecondary)
+                        .lineLimit(1)
+                }
+                SourceValidationBadge(summary: health)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let pin {
+                Image(systemName: "pin.fill")
+                    .font(DSFont.caption)
+                    .foregroundStyle(DSColor.accent)
+                    .rotationEffect(.degrees(pin == .bottom ? 180 : 0))
+            }
+        }
+        .padding(.vertical, DSSpacing.md)
         .opacity(source.enabled ? 1 : 0.6)
     }
 
-    /// 置頂／置底 marker: a pin icon instead of the old warning-colored bar, so only sources
-    /// the user explicitly pinned carry an indicator (the first unpinned source does not).
-    @ViewBuilder
-    private var pinIndicator: some View {
-        if let pin {
-            Image(systemName: "pin.fill")
-                .font(DSFont.fixed(size: 12))
-                .foregroundColor(DSColor.accent)
-                .rotationEffect(.degrees(pin == .bottom ? 180 : 0))
-                .frame(width: pinSlotWidth)
-                .accessibilityHidden(true)
-        } else {
-            Color.clear
-                .frame(width: pinSlotWidth)
-                .accessibilityHidden(true)
-        }
+    private var subtitle: String {
+        [source.bookSourceGroup, source.bookSourceUrl].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var menu: some View {
@@ -351,9 +341,9 @@ struct BookSourceRow: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(DSFont.toolbarIcon)
-                .foregroundColor(DSColor.textSecondary)
-                .frame(width: 24, height: 24)
-                .rotationEffect(.degrees(90))
+                .foregroundStyle(DSColor.textSecondary)
+                .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
+                .contentShape(Rectangle())
         }
     }
 
@@ -381,7 +371,7 @@ struct BookSourceRow: View {
         return parts.joined(separator: "，")
     }
 
-    /// `.isSelected` is what carries the leading checkbox — VoiceOver says 「已選取」 for it,
+    /// `.isSelected` is what carries 選取 mode's circle — VoiceOver says 「已選取」 for it,
     /// so the value line stays about 啟用 state only.
     private var accessibilityTraits: AccessibilityTraits {
         var traits: AccessibilityTraits = .isButton
@@ -407,6 +397,12 @@ struct BookSourceRow: View {
     private var rotorActions: some View {
         Button(localized(isSelected ? "取消選取" : "選取")) {
             actions.toggleSelection(source.id)
+        }
+        // Outside 選取 mode the row's double tap is the switch.
+        if isSelecting {
+            Button(localized(source.enabled ? "停用" : "動作：啟用")) {
+                actions.toggleEnabled(source.id)
+            }
         }
         Button(localized("查看詳情")) {
             actions.showInfo(source)
@@ -623,17 +619,17 @@ private func previewSource(
     List {
         BookSourceRow(
             source: previewSource(name: "示例來源配置", group: "常用"),
-            isSelected: false, pin: nil, health: nil, groupScope: .leaving("常用"),
+            isSelecting: false, isSelected: false, pin: nil, health: nil, groupScope: .leaving("常用"),
             actions: previewActions
         )
         BookSourceRow(
             source: previewSource(name: "已選取的源"),
-            isSelected: true, pin: .top, health: nil, groupScope: .leaving(""),
+            isSelecting: true, isSelected: true, pin: .top, health: nil, groupScope: .leaving(""),
             actions: previewActions
         )
         BookSourceRow(
             source: previewSource(name: "已停用的源", group: "備用,搜索失效", enabled: false),
-            isSelected: false, pin: .bottom, health: nil, groupScope: .several(["備用", "搜索失效"]),
+            isSelecting: false, isSelected: false, pin: .bottom, health: nil, groupScope: .several(["備用", "搜索失效"]),
             actions: previewActions
         )
     }

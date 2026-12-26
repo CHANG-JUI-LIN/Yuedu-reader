@@ -96,7 +96,6 @@
 "匯出選中" = "Export Selected";
 "匹配" = "Match";
 "匹配模式" = "Pattern";
-"反選" = "Invert Selection";
 "反饋" = "feedback";
 "跟隨系統語言。可在「設定 → %@ → 語言」單獨設定" = "Follows your system language. To choose a different one, go to Settings > %@ > Language.";
 "取消" = "Cancel";
@@ -1535,7 +1534,6 @@
 "打開來源配置驗證" = "Opens Validate Sources.";
 "驗證完成" = "Validation Complete";
 "驗證結果" = "Validation Result";
-"失敗類型細分" = "Failure Breakdown";
 "失敗類型" = "Failure Type";
 "規則缺失" = "Missing Rule";
 "解析失效" = "Parsing Failed";
@@ -1772,7 +1770,6 @@
 "已選取" = "Selected";
 "未選取" = "Not Selected";
 "搜索範圍已更新，請再次搜索" = "The search scope has changed. Search again.";
-"點擊右上角 + 手動新增\n或匯入 Legado 來源配置 JSON" = "Tap + in the top-right corner to add a source manually,\nor import Legado source JSON.";
 "規則" = "Rules";
 "搜索規則" = "Search Rules";
 "發現規則" = "Discover Rules";
@@ -3344,6 +3341,7 @@
 "沒有找到「%@」" = "No Results for “%@”";
 "確定要刪除 %d 本書嗎？" = "Delete %d books?";
 "確定要刪除 %d 條替換規則嗎？" = "Delete %d replace rules?";
+"確定要刪除 %d 個語音源嗎？" = "Delete %d voice engines?";
 "確定要刪除分組「%1$@」及其中的 %2$d 個來源配置嗎？" = "Delete the group “%1$@” and the %2$d sources in it?";
 "確定要刪除選中的 %d 個來源配置嗎？" = "Delete the %d selected sources?";
 "確定要從書架刪除《%@》嗎？" = "Remove “%@” from your library?";
@@ -3853,7 +3851,6 @@
 "語音源" = "Voice Engine";
 "高亮與螢幕" = "Highlight & Screen";
 "%@ 章" = "%@ chapters";
-"全選(%1$d/%2$d)" = "Select All (%1$d/%2$d)";
 "上次同步 %@" = "Last Synced %@";
 "%@ 解除連結" = "Unlink %@";
 "%@ 連結" = "Link %@";
@@ -4736,10 +4733,10 @@
 "備份到檔案" = "Back Up to File";
 "從備份檔還原" = "Restore from Backup File";
 "處理中…" = "Working…";
-"LocalBackup.Footer" = "Backs up your shelf, book sources, replace rules, modules, Explore home, reading progress, reading settings and themes (with fonts, background images and tab icons) into one zip file. Book files themselves are not included.";
+"LocalBackup.Footer" = "Backs up your shelf, sources, replace rules, modules, Explore home, reading progress, reading settings and themes (with fonts, background images and tab icons) into one zip file. Book files themselves are not included.";
 "要還原這份備份嗎？" = "Restore This Backup?";
 "還原" = "Restore";
-"LocalBackup.Restore.Message" = "Your shelf, book sources, replace rules, modules, Explore home and reading progress will be replaced with the backup's, and its themes and reading settings will be imported.";
+"LocalBackup.Restore.Message" = "Your shelf, sources, replace rules, modules, Explore home and reading progress will be replaced with the backup's, and its themes and reading settings will be imported.";
 "還原完成" = "Restore Complete";
 "LocalBackup.Restore.Done" = "The backup has been restored to this device.";
 "備份失敗" = "Backup Failed";
@@ -4783,3 +4780,4 @@
 "沒有已下載的章節。" = "No chapters have been downloaded.";
 "BookSource.Error.LibraryUnreadable" = "The sources file can't be read right now. Try again later.";
 "BookSource.Error.ImportListOutdated" = "Some of these sources just changed and are no longer selected. Check the list and import again.";
+"已啟用 %1$d / %2$d · 支援發現 %3$d" = "%1$d / %2$d enabled · %3$d support Discover";

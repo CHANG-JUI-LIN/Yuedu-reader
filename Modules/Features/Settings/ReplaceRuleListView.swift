@@ -37,16 +37,14 @@ struct ReplaceRuleListView: View {
         NavigationStack {
             Group {
                 if store.rules.isEmpty {
-                    VStack(spacing: 16) {
-                        Image(systemName: "text.magnifyingglass")
-                            .font(DSFont.fixed(size: 48))
-                            .foregroundStyle(DSColor.textSecondary)
-                        Text(localized("尚無替換規則"))
-                            .foregroundStyle(DSColor.textSecondary)
-                        Button(localized("新增規則")) { showingAdd = true }
-                            .buttonStyle(.bordered)
+                    ContentUnavailableView {
+                        UnavailableLabel(localized("尚無替換規則"), systemImage: "text.magnifyingglass")
+                    } actions: {
+                        UnavailableActions {
+                            Button(localized("新增規則")) { showingAdd = true }
+                                .buttonStyle(.bordered)
+                        }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     // Native multi-select, as the bookshelf: binding the selection Set drives the
                     // system selection circles (and two-finger drag-select) in edit mode.
@@ -68,13 +66,13 @@ struct ReplaceRuleListView: View {
                         .onMove { store.move(fromOffsets: $0, toOffset: $1) }
                     }
                     .softScrollEdges()
-                    .listStyle(.plain)
-                    // `themedAppSurface` below only hides the *list's* background; a `.plain`
-                    // row still paints its own opaque `systemBackground` unless handed one.
-                    // Same fix as 書源管理 / 語音朗讀設定.
+                    .listStyle(.insetGrouped)
                 }
             }
-            .navigationTitle(localized("替換規則"))
+            .navigationTitle(
+                selectedRuleIDs.isEmpty
+                    ? localized("替換規則")
+                    : String(format: localized("已選 %d 個"), selectedRuleIDs.count))
             .toolbarTitleDisplayMode(.inline)
             .themedAppSurface(for: .settings)
             .toolbar { toolbar }
@@ -169,7 +167,7 @@ struct ReplaceRuleListView: View {
                 }
                 .accessibilityLabel(localized("完成"))
             }
-            ToolbarItem(placement: .bottomBar) {
+            ToolbarItemGroup(placement: .bottomBar) {
                 Button(role: .destructive) {
                     if !selectedRuleIDs.isEmpty { showBulkDeleteAlert = true }
                 } label: {
@@ -178,6 +176,7 @@ struct ReplaceRuleListView: View {
                 .tint(.red)
                 .disabled(selectedRuleIDs.isEmpty)
                 .accessibilityLabel(localized("刪除"))
+                Spacer()
             }
         } else {
             ToolbarItem(placement: .topBarLeading) {
@@ -302,44 +301,27 @@ private struct ReplaceRuleRow: View {
     @Bindable private var gs = GlobalSettings.shared
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        HStack(spacing: DSSpacing.sm) {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                HStack(spacing: DSSpacing.sm) {
                     Text(rule.name.isEmpty ? localized("未命名規則") : rule.name)
-                        .font(DSFont.subheadline)
-                        .bold()
-                        .foregroundColor(rule.enabled ? .primary : .secondary)
-
-                    if rule.scope != "global" {
-                        Text(localized("來源配置"))
-                            .font(DSFont.caption2)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(DSColor.highlight)
-                            .foregroundColor(DSColor.accent)
-                            .cornerRadius(3)
-                    }
-                    if rule.isRegex {
-                        Text("Regex")
-                            .font(DSFont.caption2)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Color.purple.opacity(0.12))
-                            .foregroundColor(.purple)
-                            .cornerRadius(3)
+                        .font(DSFont.body)
+                        .foregroundStyle(DSColor.textPrimary)
+                        .lineLimit(2)
+                    if rule.scope != "global" { badge(localized("來源配置")) }
+                    if rule.isRegex { badge("Regex") }
+                }
+                Group {
+                    Text(rule.pattern)
+                    if !rule.replacement.isEmpty {
+                        Text("→ \(rule.replacement)")
                     }
                 }
-                Text(rule.pattern)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(DSColor.textSecondary)
-                    .lineLimit(1)
-                if !rule.replacement.isEmpty {
-                    Text("→ \(rule.replacement)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(.green)
-                        .lineLimit(1)
-                }
+                .font(DSFont.footnote.monospaced())
+                .foregroundStyle(DSColor.textSecondary)
+                .lineLimit(1)
             }
+            .opacity(rule.enabled ? 1 : 0.6)
             Spacer()
             Toggle("", isOn: Binding(
                 get: { rule.enabled },
@@ -351,6 +333,16 @@ private struct ReplaceRuleRow: View {
         // While selecting, a tap belongs to the List's selection, not the editor; the toggle
         // (a subview) stays live either way.
         .gesture(TapGesture().onEnded { onTap() }, including: isSelecting ? .subviews : .all)
+    }
+
+    private func badge(_ title: String) -> some View {
+        Text(title)
+            .font(DSFont.caption2)
+            .foregroundStyle(DSColor.textSecondary)
+            .padding(.horizontal, DSSpacing.sm)
+            .padding(.vertical, DSSpacing.xxs)
+            .background(DSColor.neutralControlFill, in: Capsule())
+            .fixedSize()
     }
 }
 
