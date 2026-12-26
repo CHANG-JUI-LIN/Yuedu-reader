@@ -26,6 +26,8 @@ crashes() {
   local report found=1
   sleep 3
   while IFS= read -r report; do
+    # Another app's report is not this one's.
+    [[ "$(head -1 "$report")" == *"$(defaults read "$APP/Contents/Info.plist" CFBundleIdentifier)"* ]] || continue
     found=0
     cp "$report" "$OUT/"
     echo "!! crashed: $(basename "$report")"
@@ -79,7 +81,7 @@ answered=0
 for (( waited = 0; waited < TIMEOUT * 2; waited++ )); do
   kill -0 "$OPENED" 2>/dev/null || break
   asks=()
-  while IFS= read -r ask; do asks+=("$ask"); done < <(sed -nE 's/.*\[MacCheck\] step ((shot|type|app|press|double|labels|text):.*)$/\1/p' "$LOG")
+  while IFS= read -r ask; do asks+=("$ask"); done < <(sed -nE 's/.*\[MacCheck\] step ((shot|type|app|safari|press|double|labels|text):.*)$/\1/p' "$LOG")
   while (( answered < ${#asks[@]} )); do
     ask="${asks[$answered]}" value="${asks[$answered]#*:}"
     case "$ask" in
@@ -93,6 +95,7 @@ for (( waited = 0; waited < TIMEOUT * 2; waited++ )); do
       labels:*) "$OUT/press" "$(pgrep -nf "$APP/Contents/MacOS/")" labels > "$OUT/$value.txt" || true ;;
       text:*) osascript -e "tell application \"System Events\" to keystroke \"$value\"" || echo "!! could not type $value" ;;
       app:*) open -a "$value" ;;
+      safari:*) open -a Safari "$value" ;;
     esac
     answered=$((answered + 1))
   done
