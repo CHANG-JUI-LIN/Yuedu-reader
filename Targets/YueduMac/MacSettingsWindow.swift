@@ -24,7 +24,7 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
         var id: String { titleKey }
     }
 
-    static let groups = [
+    @MainActor static let groups = [
         Group(titleKey: "設定分組：一般", pages: [.general, .appearance]),
         Group(titleKey: "設定分組：資源", pages: [.sources, .modules, .remoteLibraries, .aggregation, .network]),
         Group(titleKey: "設定分組：閱讀", pages: [.narration, .ai, .replaceRules, .tocRules, .dictionaries]),

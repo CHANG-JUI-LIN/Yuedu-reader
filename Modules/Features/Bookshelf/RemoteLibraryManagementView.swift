@@ -120,9 +120,10 @@ struct RemoteLibraryManagementView: View {
             defer { isWorking = false }
             do {
                 try await operation()
-                message = localized("遠端書庫已更新")
+                let updated = localized("遠端書庫已更新")
+                message = updated
                 failed = false
-                PlatformAccessibility.announce(message)
+                PlatformAccessibility.announce(updated)
             } catch {
                 message = Task.isCancelled ? localized("操作已取消，請重新整理書庫確認伺服器狀態") : error.localizedDescription
                 failed = true

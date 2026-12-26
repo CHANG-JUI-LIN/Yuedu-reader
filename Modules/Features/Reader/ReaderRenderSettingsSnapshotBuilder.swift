@@ -5,7 +5,7 @@ import UIKit
 import AppKit
 #endif
 
-struct ReaderRenderSettingsSnapshotInput {
+struct ReaderRenderSettingsSnapshotInput: Equatable {
     let theme: String
     let textColor: PlatformColor
     let backgroundColor: PlatformColor
@@ -14,8 +14,8 @@ struct ReaderRenderSettingsSnapshotInput {
     let lineSpacing: CGFloat
     let paragraphSpacing: CGFloat
     let letterSpacing: CGFloat
-    let marginH: CGFloat
-    let writingMode: ReaderWritingMode
+    var marginH: CGFloat
+    var writingMode: ReaderWritingMode
     let fontPostScriptName: String?
     let isBold: Bool
     var bodyFontWeight: Int = ReaderBodyFontWeight.regular
@@ -26,7 +26,7 @@ struct ReaderRenderSettingsSnapshotInput {
     let readerStyleAssetRevision: UInt64
     let dialogueBubbleStyle: ReaderDialogueBubbleStyle
     /// The reader's window's pixel density (`@Environment(\.displayScale)`).
-    let displayScale: CGFloat
+    var displayScale: CGFloat
     var textConversion: TextConversion = .original
     var translation: ReaderTranslationPresentation = .off
     var bookID: UUID? = nil

@@ -19,6 +19,11 @@ extension UIImage {
 
     /// The image's bitmap: `cgImage`.
     var platformCGImage: CGImage? { cgImage }
+
+    /// The SF Symbol `name`; nil without one of that name.
+    static func symbol(_ name: String, configuration: SymbolConfiguration) -> UIImage? {
+        UIImage(systemName: name, withConfiguration: configuration)
+    }
 }
 #elseif canImport(AppKit)
 import AppKit
@@ -42,6 +47,11 @@ extension NSImage {
 
     /// The image's bitmap, from its best representation.
     var platformCGImage: CGImage? { cgImage(forProposedRect: nil, context: nil, hints: nil) }
+
+    /// The SF Symbol `name`; nil without one of that name.
+    static func symbol(_ name: String, configuration: SymbolConfiguration) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+    }
 
     /// An `NSImage` is always upright: the turn a photo's file asks for is made as it is read.
     enum Orientation { case up }

@@ -2350,7 +2350,7 @@ class GlobalSettings {
         }
         let rawPageTurn = UserDefaults.standard.string(forKey: "yd_page_turn_style") ?? ""
         pageTurnStyle = PageTurnStyle(rawValue: rawPageTurn) ?? Self.defaultReaderPageTurnStyle
-        let loadedSpreadMode = ReaderSpreadMode.stored(default: .singlePage)
+        let loadedSpreadMode = ReaderSpreadMode.stored()
         readerSpreadMode = loadedSpreadMode
         if UserDefaults.standard.string(forKey: ReaderSpreadMode.defaultsKey) != loadedSpreadMode.rawValue {
             loadedSpreadMode.persist()

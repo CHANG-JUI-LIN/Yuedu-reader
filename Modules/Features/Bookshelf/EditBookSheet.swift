@@ -436,11 +436,12 @@ struct EditBookSheet: View {
         case .success(.data(let data)):
             storePickedCover(data)
         case .success(.file(let url)):
-            guard let data = try? Data(contentsOf: url) else {
+            do {
+                storePickedCover(try Data(contentsOf: url))
+            } catch {
+                AppLogger.error("[Cover] picked image file unreadable", error: error)
                 coverErrorMessage = localized("無法讀取圖片。")
-                return
             }
-            storePickedCover(data)
         case .failure(let error):
             coverErrorMessage = localized(error.messageKey)
         }
