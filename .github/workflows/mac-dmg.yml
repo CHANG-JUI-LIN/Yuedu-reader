@@ -220,9 +220,15 @@ jobs:
           TAG: ${{ needs.package.outputs.tag }}
         run: |
           (cd dmg && sha256sum --check ./*.sha256)
+          # The app's update window shows the notes too, where nobody needs telling how to install.
+          {
+            echo '需要 macOS 14 Sonoma 或更新版本。下載下面的 `.dmg`，打開後把 App 拖進「應用程式」。'
+            echo
+            cat "Technotes/ReleaseNotes/mac-$VERSION.md"
+          } > notes.md
           gh release create "$TAG" dmg/*.dmg dmg/*.sha256 --target "$GITHUB_SHA" \
             --title "閱讀 Mac 版 $VERSION（build $BUILD）" \
-            --notes-file "Technotes/ReleaseNotes/mac-$VERSION.md"
+            --notes-file notes.md
       # Installed apps find the release here: the feed's address is in every copy of the app, so this
       # tag stays for good. A pre-release, so that GitHub never shows it as the latest one.
       - name: Offer it to installed apps

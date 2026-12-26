@@ -318,6 +318,8 @@ function run([bundle, title, action]) {
 }
 JS
 }
+# The hash a signature covers the whole app with.
+code_hash() { codesign --display --verbose=4 "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 installed_build() { [[ "$(plist "/Applications/$APP_NAME" CFBundleVersion 2>/dev/null)" == "$1" ]]; }
 
 update() {
@@ -352,8 +354,14 @@ update() {
 
   osascript -e "tell application id \"$BUNDLE_ID\" to quit"
   until_true "the app to quit" gone
-  diff -r "$OUT/$APP_NAME" "$app"
-  codesign --verify --deep --strict "$app"
+  # Not --strict: the image hides the app's name extension in Finder information, which the
+  # installed copy keeps and --strict refuses. Gatekeeper does not mind it.
+  codesign --verify --deep "$app"
+  spctl --assess --verbose=4 --type execute "$app"
+  if [[ "$(code_hash "$app")" != "$(code_hash "$OUT/$APP_NAME")" ]]; then
+    echo "!! the installed app is not the one in the image"
+    exit 1
+  fi
   echo "updated itself to build $build, the same app as in the image"
 }
 
