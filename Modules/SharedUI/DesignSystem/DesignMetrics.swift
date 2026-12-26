@@ -57,15 +57,20 @@ enum DSLayout {
     /// The Mac's shelf as a list: a row's cover.
     static let macShelfListCoverWidth: CGFloat = 28
     static let macShelfListCoverRadius: CGFloat = 2
-    /// The Mac: how far a passing message sits above its window's foot, and how wide it grows.
     /// The Mac: the round button at either end of a row that scrolls sideways.
     static let macSidewaysButtonSize: CGFloat = 32
+    /// The Mac: how far a passing message sits above its window's foot, and how wide it grows.
     static let macToastBottomMargin: CGFloat = 48
     static let macToastMaxWidth: CGFloat = 360
     /// Smallest comfortable hit target for any control (HIG default). Reach for
     /// it when a control's own content is shorter than a finger — a bare menu
     /// label, an icon button — rather than relying on the row's padding.
+    /// The Mac's is for a pointer.
+    #if os(macOS)
+    static let minimumTapTarget: CGFloat = 28
+    #else
     static let minimumTapTarget: CGFloat = 44
+    #endif
     /// 回饋中心: a picked attachment's square in the form and the composer.
     static let feedbackThumbnailSide: CGFloat = 72
     /// 回饋中心: an attachment's square inside a message bubble.

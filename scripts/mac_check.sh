@@ -19,6 +19,7 @@ mkdir -p "$OUT"
 LOG="$OUT/app.log"
 : > "$LOG"
 touch "$OUT/started"
+swiftc -o "$OUT/press" "$(dirname "$0")/mac_check_press.swift"
 
 # What a crash since then left: the reason, and the thread that crashed.
 crashes() {
@@ -78,7 +79,7 @@ answered=0
 for (( waited = 0; waited < TIMEOUT * 2; waited++ )); do
   kill -0 "$OPENED" 2>/dev/null || break
   asks=()
-  while IFS= read -r ask; do asks+=("$ask"); done < <(sed -nE 's/.*\[MacCheck\] step ((shot|type|app):[^ ]*).*/\1/p' "$LOG")
+  while IFS= read -r ask; do asks+=("$ask"); done < <(sed -nE 's/.*\[MacCheck\] step ((shot|type|app|press|labels|text):.*)$/\1/p' "$LOG")
   while (( answered < ${#asks[@]} )); do
     ask="${asks[$answered]}" value="${asks[$answered]#*:}"
     case "$ask" in
@@ -88,6 +89,9 @@ for (( waited = 0; waited < TIMEOUT * 2; waited++ )); do
         screencapture -x "$OUT/$value.png" || echo "!! no picture of $value" ;;
       type:shift+*) osascript -e "tell application \"System Events\" to keystroke \"${value#shift+}\" using {command down, shift down}" || echo "!! could not type $value" ;;
       type:*) osascript -e "tell application \"System Events\" to keystroke \"$value\" using command down" || echo "!! could not type $value" ;;
+      press:*) "$OUT/press" "$(pgrep -nf "$APP/Contents/MacOS/")" press "$value" || true ;;
+      labels:*) "$OUT/press" "$(pgrep -nf "$APP/Contents/MacOS/")" labels > "$OUT/$value.txt" || true ;;
+      text:*) osascript -e "tell application \"System Events\" to keystroke \"$value\"" || echo "!! could not type $value" ;;
       app:*) open -a "$value" ;;
     esac
     answered=$((answered + 1))
@@ -102,4 +106,5 @@ if kill -0 "$OPENED" 2>/dev/null; then
   exit 1
 fi
 if crashes; then exit 1; fi
+rm -f "$OUT/press"
 grep -q '\[MacCheck\]' "$LOG" || { echo "!! no step ran"; exit 1; }

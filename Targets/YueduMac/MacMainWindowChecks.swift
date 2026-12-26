@@ -20,8 +20,11 @@ import SwiftUI
 /// - `-mac-check-pages "<step>,<step>…"` runs the steps one after another, each a moment after the one
 ///   before: a page as `-mac-page` names it, `search:<words>`, `settings:<page>`, `import:<folder>`
 ///   (its files, as picked ones), `rss` (a feed of two articles, the first one opened), `dark:YES|NO`,
-///   `window:<width>x<height>`, `front:<window>` (`main`, `settings`, `book`), `wait:<seconds>`, `shot:<name>`
-///   (`scripts/mac_check.sh` takes a picture of the screen) and `quit`.
+///   `source:<file>` (來源配置 to import), `online:<title>` (shelves that book from its source and opens
+///   it; `shelve:<title>` leaves it closed), `window:<width>x<height>`, `front:<window>` (`main`, `settings`, `book`), `wait:<seconds>`, `shot:<name>`
+///   (`scripts/mac_check.sh` takes a picture of the screen), `press:<name>` (it clicks what has that
+///   name), `text:<letters>` (it types them), `labels:<name>` (it writes down what VoiceOver reads in
+///   the front window) and `quit`.
 /// Add `-ApplePersistenceIgnoreState YES` so the windows of an earlier run are not restored.
 @MainActor
 enum MacMainWindowChecks {
@@ -85,6 +88,9 @@ enum MacMainWindowChecks {
             case "search":
                 model.showsSearch = true
                 model.search.text = value
+                // The page is up while a person types; a submission before it is one it never sees.
+                // convention-allow: timing-wait a Debug tour's pace, for a person to see each page
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 model.search.submit()
                 pause = 8
             case "settings":
@@ -108,10 +114,10 @@ enum MacMainWindowChecks {
                 } catch {
                     AppLogger.error("[MacCheck] sources could not be imported", error: error)
                 }
-            case "online":
+            case "online", "shelve":
                 do {
                     let book = try await shelveOnlineBook(named: value, in: library)
-                    openWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book))
+                    if parts[0] == "online" { openWindow(id: MacWindowID.book, value: MacBookWindowTarget.shelfBook(book)) }
                 } catch {
                     AppLogger.error("[MacCheck] online book could not be opened", error: error)
                 }
@@ -124,7 +130,9 @@ enum MacMainWindowChecks {
             case "front":
                 NSApp.activate(ignoringOtherApps: true)
                 NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(value) == true }?.makeKeyAndOrderFront(nil)
-            case "shot": pause = 2.5
+            case "shot", "text": pause = 2.5
+            // The script finds the element, then the page it opens has to load.
+            case "press", "labels": pause = 4
             case "wait": pause = Double(value) ?? 1
             case "quit": NSApp.terminate(nil)
             default: open(step, in: model)

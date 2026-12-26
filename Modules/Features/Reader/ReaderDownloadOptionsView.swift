@@ -166,6 +166,9 @@ struct ReaderDownloadOptionsView: View {
                     in: 1...Double(maxSelectableCount),
                     step: 1
                 )
+                .labelsHidden()
+                .accessibilityLabel(localized("章數"))
+                .accessibilityValue(chapterCountText)
             }
 
             HStack {
@@ -173,6 +176,7 @@ struct ReaderDownloadOptionsView: View {
                     .foregroundStyle(DSColor.textPrimary)
                 Spacer()
                 TextField(localized("章數"), text: $chapterCountText)
+                    .labelsHidden()
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 96)

@@ -2,15 +2,17 @@
 """A web-novel site of made-up books for `mac_check.sh`, so the checks of online books need no real site.
 
 Writes the site and the 來源配置 that read it (`sources.json`) into a folder, then serves it:
-two sources with the same novel, one of them with a chapter that is not there, and a comic.
+two sources with the same novel, one of them with a chapter that is not there, a comic and an audiobook.
 
 Usage: mac_check_source.py <folder> [port]
 """
 import http.server
 import json
+import math
 import pathlib
 import struct
 import sys
+import wave
 import zlib
 
 folder = pathlib.Path(sys.argv[1])
@@ -93,8 +95,22 @@ harbour = [book("harbour", "守燈人夜話", "林港", "novel", (40, 80, 140), 
            book("harbour", "燈塔下的貓", "周汐", "cat", (150, 90, 60), 12, text)]
 island = [book("island", "守燈人夜話", "林港", "novel", (30, 110, 100), 28, lambda n: None if n == 2 else text(n))]
 comic = [book("comic", "霧港漫畫", "沈舟", "comic", (120, 60, 110), 3, pages)]
+
+
+def sound(number):
+    name = f"sounds/{number}.wav"
+    (folder / "sounds").mkdir(parents=True, exist_ok=True)
+    with wave.open(str(folder / name), "wb") as file:
+        file.setparams((1, 2, 8000, 0, "NONE", ""))
+        file.writeframes(b"".join(struct.pack("<h", int(6000 * math.sin(n * (300 + 40 * number) * math.tau / 8000)))
+                                  for n in range(8000 * 90)))
+    return f"{host}/{name}"
+
+
+audio = [book("audio", "霧笛廣播劇", "沈舟", "drama", (70, 120, 120), 4, sound)]
 write("sources.json", [source("港口書屋", "harbour", harbour, 0), source("離島文庫", "island", island, 0),
-                       source("霧港漫畫站", "comic", comic, 2)])
+                       source("霧港漫畫站", "comic", comic, 2),
+                       source("霧笛電台", "audio", audio, 1)])
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
