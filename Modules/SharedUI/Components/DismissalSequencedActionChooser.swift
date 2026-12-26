@@ -60,7 +60,8 @@ struct DismissalSequencedActionChooser<Route: Hashable>: View {
                         Image(systemName: action.systemImage)
                     }
                     .foregroundStyle(
-                        action.isDestructive ? DSColor.destructive : DSColor.textPrimary
+                        !action.isEnabled ? DSColor.textTertiary
+                            : action.isDestructive ? DSColor.destructive : DSColor.textPrimary
                     )
                 }
                 .disabled(!action.isEnabled)

@@ -80,6 +80,71 @@ struct ThemedLabeledContent: View {
     }
 }
 
+/// A row whose title comes from the user's data — a group, a conversation, a rule — with a
+/// value that keeps one place on every row: trailing, while a long title wraps beside it.
+/// The automatic style puts the value underneath on just the rows whose title is long
+/// (FB-361). At accessibility text sizes the value is underneath on every row.
+struct TrailingValueLabeledContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration)
+    }
+
+    private struct Row: View {
+        let configuration: Configuration
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+        var body: some View {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    configuration.label
+                    value
+                }
+            } else {
+                HStack(spacing: DSSpacing.md) {
+                    configuration.label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    value
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        }
+
+        private var value: some View {
+            configuration.content.foregroundStyle(DSColor.textSecondary)
+        }
+    }
+}
+
+extension LabeledContentStyle where Self == TrailingValueLabeledContentStyle {
+    static var trailingValue: TrailingValueLabeledContentStyle { TrailingValueLabeledContentStyle() }
+}
+
+/// A rule in a settings list: its name over its pattern (a regex, a URL), which stays on one
+/// line and truncates, and whether the rule is on.
+struct SettingsRuleRowLabel: View {
+    let name: String
+    let pattern: String
+    let isEnabled: Bool
+
+    var body: some View {
+        LabeledContent {
+            Text(localized(isEnabled ? "已啟用" : "已停用"))
+        } label: {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                Text(name)
+                    .foregroundStyle(DSColor.textPrimary)
+                Text(pattern)
+                    .font(DSFont.caption.monospaced())
+                    .foregroundStyle(DSColor.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityHidden(true)
+            }
+        }
+        .labeledContentStyle(.trailingValue)
+    }
+}
+
 /// The label of a `ContentUnavailableView` in the theme's text colours: the title as 主文字,
 /// the symbol as 次級文字 — what the view gives them itself, in the system's colours,
 /// which 外觀主題 › 文字顏色 cannot reach. The description goes in 次級文字 at the call site.
@@ -248,4 +313,41 @@ struct SettingsLockedRow: View {
 
 #Preview("搜尋無結果") {
     UnavailableSearchView(text: "三體")
+}
+
+#Preview("規則") {
+    List {
+        Button {} label: {
+            SettingsRuleRowLabel(name: "Part N", pattern: #"^\s*Part\s*\d+"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "第X章", pattern: #"^\s*第[零一二三四五六七八九十百千萬万\d]+章[^\n]*"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "字典", pattern: "https://example.com/dictionary/search?type=all&word={{key}}", isEnabled: false)
+        }
+    }
+}
+
+#Preview("規則（輔助使用字級）") {
+    List {
+        Button {} label: {
+            SettingsRuleRowLabel(name: "Part N", pattern: #"^\s*Part\s*\d+"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "第X章", pattern: #"^\s*第[零一二三四五六七八九十百千萬万\d]+章[^\n]*"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "字典", pattern: "https://example.com/dictionary/search?type=all&word={{key}}", isEnabled: false)
+        }
+    }
+    .environment(\.dynamicTypeSize, .accessibility3)
+}
+
+#Preview("長標題") {
+    List {
+        ThemedLabeledContent("短名", value: "3 本")
+        ThemedLabeledContent("很長的分組名稱很長的分組名稱很長的分組名稱", value: "3 本")
+    }
+    .labeledContentStyle(.trailingValue)
 }

@@ -1,3 +1,4 @@
+import StoreKitTest
 import XCTest
 
 /// Drives 設定 → 管理書源 → ⋯ → 書源驗證 on a fresh launch, the path where 開始驗證 did not
@@ -8,6 +9,8 @@ import XCTest
 /// `-book-source-store-dir`, so the simulator's own book sources are never touched.
 final class BookSourceManagementUITests: XCTestCase {
     private var storeDirectory: URL!
+    /// Without it iOS 17.5 covers the app with the system's Apple ID sign-in.
+    private var storeKitSession: SKTestSession?
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -73,8 +76,6 @@ final class BookSourceManagementUITests: XCTestCase {
 
         let opened = Date()
         manageRow.tap()
-        let selectAll = app.buttons["全選"].firstMatch
-        XCTAssertTrue(selectAll.waitForExistence(timeout: 60), "書源管理 should open")
         let allPage = app.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", "全部 ")).firstMatch
         XCTAssertTrue(allPage.waitForExistence(timeout: 30), "the page buttons should render")
@@ -92,6 +93,10 @@ final class BookSourceManagementUITests: XCTestCase {
             list.swipeDown(velocity: .fast)
         }
 
+        app.navigationBars.buttons["更多"].firstMatch.tap()
+        app.buttons["選取"].firstMatch.tap()
+        let selectAll = app.buttons["sources.selectAll"].firstMatch
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "選取 should show 全選")
         selectAll.tap()
         XCTAssertEqual(numbers(in: selectAll.value), [expectedCount, expectedCount])
         let fetchPage = app.buttons.matching(
@@ -125,6 +130,7 @@ final class BookSourceManagementUITests: XCTestCase {
 
     @MainActor
     func testValidationOptionsCountTheSourcesOnFirstOpen() throws {
+        storeKitSession = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())
         let app = XCUIApplication()
         app.launchArguments = ["-no-official-modules", "-onboarding.completed", "YES",
             "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
@@ -172,11 +178,109 @@ final class BookSourceManagementUITests: XCTestCase {
 
         // The run itself: the result sheet opens and lists the three sources.
         start.tap()
-        let results = app.staticTexts["驗證結果"].firstMatch
+        let results = app.navigationBars["來源配置驗證"].firstMatch
         XCTAssertTrue(results.waitForExistence(timeout: 15), "the result sheet should open")
         let finished = app.staticTexts["驗證完成"].firstMatch
         XCTAssertTrue(finished.waitForExistence(timeout: 120), "the three sources should finish")
         XCTAssertTrue(app.staticTexts["介面測試書源2"].firstMatch.exists)
         attachScreenshot(app, "書源驗證 results")
+        app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["關閉", "完成"])).firstMatch.tap()
+
+        // With every source off there is nothing to check: the item is dimmed, not dead.
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        app.buttons["全部停用"].firstMatch.tap()
+        let off = expectation(for: NSPredicate(format: "value BEGINSWITH %@", "已停用"), evaluatedWith: firstSource)
+        wait(for: [off], timeout: 5)
+        more.tap()
+        XCTAssertTrue(validate.waitForExistence(timeout: 5))
+        XCTAssertFalse(validate.isEnabled)
+        attachScreenshot(app, "nothing to validate")
+    }
+
+    /// 選取 mode: entered from 更多, its bottom bar acts on the selection, and done leaves it.
+    /// 更多 is a menu from iOS 18 and a chooser before.
+    @MainActor
+    func testSelectionModeActsOnTheSelection() throws {
+        storeKitSession = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())
+        let app = XCUIApplication()
+        app.launchArguments = ["-no-official-modules", "-onboarding.completed", "YES",
+            "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
+            "-yd_source_disclaimer_accepted", "YES",
+            "-book-source-store-dir", storeDirectory.path,
+        ]
+        app.launch()
+        for label in ["不允許", "Don’t Allow"] where app.buttons[label].waitForExistence(timeout: 3) {
+            app.buttons[label].tap()
+        }
+        let settingsTab = app.tabBars.buttons["設定"].firstMatch
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 20))
+        let manageRow = app.buttons["settings_sources"].firstMatch
+        // On a slow first launch the notification prompt comes up late and takes a tap.
+        for _ in 0..<3 where !manageRow.exists {
+            settingsTab.tap()
+            _ = manageRow.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(manageRow.exists)
+        manageRow.tap()
+
+        let source = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "介面測試書源0")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 15))
+        let selectAll = app.buttons["sources.selectAll"].firstMatch
+        XCTAssertFalse(selectAll.exists, "nothing is selectable outside 選取")
+
+        app.navigationBars.buttons["更多"].firstMatch.tap()
+        app.buttons["選取"].firstMatch.tap()
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.toolbars.buttons["刪除"].isEnabled)
+        source.tap()
+        XCTAssertTrue(app.navigationBars["已選 1 個"].waitForExistence(timeout: 5))
+        attachScreenshot(app, "one selected")
+
+        app.toolbars.buttons["更多"].firstMatch.tap()
+        let disable = app.buttons["停用選取"].firstMatch
+        XCTAssertTrue(disable.waitForExistence(timeout: 5))
+        disable.tap()
+        let disabled = expectation(for: NSPredicate(format: "value BEGINSWITH %@", "已停用"), evaluatedWith: source)
+        wait(for: [disabled], timeout: 5)
+
+        app.navigationBars.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["來源配置管理"].waitForExistence(timeout: 5))
+        XCTAssertFalse(selectAll.exists)
+
+        // 全選 stays in reach of a search, whether 選取 was entered before it or from a row in it.
+        let search = app.searchFields.firstMatch
+        for entersFromSearch in [false, true] {
+            if !entersFromSearch {
+                app.navigationBars.buttons["更多"].firstMatch.tap()
+                app.buttons["選取"].firstMatch.tap()
+                XCTAssertTrue(selectAll.waitForExistence(timeout: 5))
+            }
+            search.tap()
+            search.typeText("ui-test-1")
+            let found = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "介面測試書源1")).firstMatch
+            XCTAssertTrue(source.waitForNonExistence(timeout: 5))
+            if entersFromSearch {
+                // The row is one element; its 更多 is at the trailing edge.
+                found.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+                    .withOffset(CGVector(dx: -26, dy: 0)).tap()
+                app.buttons["選取此來源配置"].firstMatch.tap()
+                XCTAssertTrue(app.navigationBars["已選 1 個"].waitForExistence(timeout: 5))
+            }
+            XCTAssertTrue(selectAll.waitForExistence(timeout: 5))
+            XCTAssertTrue(selectAll.isHittable)
+            attachScreenshot(app, "selecting in a search, entered from it \(entersFromSearch)")
+            selectAll.tap()
+            XCTAssertTrue(app.navigationBars[entersFromSearch ? "來源配置管理" : "已選 1 個"].waitForExistence(timeout: 5))
+            app.navigationBars.buttons["完成"].firstMatch.tap()
+            XCTAssertTrue(selectAll.waitForNonExistence(timeout: 5))
+            let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "關閉", "Cancel", "close"])).firstMatch
+            XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+            cancel.tap()
+            XCTAssertTrue(source.waitForExistence(timeout: 5))
+            attachScreenshot(app, "after the search \(entersFromSearch)")
+        }
     }
 }

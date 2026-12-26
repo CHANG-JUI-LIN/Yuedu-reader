@@ -71,7 +71,7 @@ extension ReaderStylePreviewBox where Empty == EmptyView {
     }
 }
 
-private struct ReaderStylePreviewCanvas: UIViewRepresentable {
+struct ReaderStylePreviewCanvas: UIViewRepresentable {
     let preview: ReaderStylePreview
     let contentInset: CGFloat
 

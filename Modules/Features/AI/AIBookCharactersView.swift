@@ -66,6 +66,7 @@ struct AIBookCharactersView: View {
                         } label: {
                             LabeledContent(card.names.joined(separator: "、"),
                                            value: String(format: localized("%d 筆經歷記錄"), card.facts.count))
+                            .labeledContentStyle(.trailingValue)
                         }
                     }
                 } header: { Text(localized("人物經歷")).foregroundStyle(DSColor.textSecondary) }
@@ -75,7 +76,16 @@ struct AIBookCharactersView: View {
                 Section {
                     ForEach(profiles, id: \.name) { profile in
                         NavigationLink { AICharacterProfileView(profile: profile) } label: {
-                            ThemedLabeledContent(profile.name, value: profile.role ?? "")
+                            // Under the name on every row: the role is the model's own words, up to a sentence.
+                            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                                Text(profile.name)
+                                    .foregroundStyle(DSColor.textPrimary)
+                                if let role = profile.role {
+                                    Text(role)
+                                        .font(DSFont.footnote)
+                                        .foregroundStyle(DSColor.textSecondary)
+                                }
+                            }
                         }
                     }
                 } header: { Text(localized("已保存人物卡")).foregroundStyle(DSColor.textSecondary) }

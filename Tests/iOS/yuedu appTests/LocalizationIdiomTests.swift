@@ -105,7 +105,6 @@ struct LocalizationIdiomTests {
         #expect(try en("%@ 解除連結", "Google") == "Unlink Google")
         #expect(try text("，", "en") == ", ")
         #expect(try text("%d 段落", "ja") == "%d段落", "the overlay's segment count had no key in any table")
-        #expect(try text("全選(%1$d/%2$d)", "zh-Hant") == "全選(%1$d/%2$d)")
     }
 
     /// 「來源配置」 stands in for 書源 on purpose: no language may say it.

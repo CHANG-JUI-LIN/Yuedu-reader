@@ -6,16 +6,19 @@ extension View {
     /// sheet's ✓ could not be reached until the search was ended (FB-329).
     ///
     /// Only for a page whose bar holds an action the search is a step towards, such as a
-    /// multi-select sheet's ✓. iOS 17.0 has no such control and keeps the system's behaviour.
-    func keepsToolbarWhileSearching() -> some View {
-        modifier(KeepsToolbarWhileSearching())
+    /// multi-select sheet's ✓. `keeps` is for a page whose bar holds one only at times, as in
+    /// 選取 mode. iOS 17.0 has no such control and keeps the system's behaviour.
+    func keepsToolbarWhileSearching(_ keeps: Bool = true) -> some View {
+        modifier(KeepsToolbarWhileSearching(keeps: keeps))
     }
 }
 
 private struct KeepsToolbarWhileSearching: ViewModifier {
+    let keeps: Bool
+
     func body(content: Content) -> some View {
         if #available(iOS 17.1, *) {
-            content.searchPresentationToolbarBehavior(.avoidHidingContent)
+            content.searchPresentationToolbarBehavior(keeps ? .avoidHidingContent : .automatic)
         } else {
             content
         }

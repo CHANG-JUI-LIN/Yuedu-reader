@@ -308,9 +308,16 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #"CARD{"style":"FULL","type":"qd"}|CARD{"style":"FULL","type":"qd"}"#,
         #"CARD{"type":"qd","click":"showCmt('1','2','3',123,'dp')"}"#,
         #"末段。|CARD{"style":"FULL","type":"qd"}"#,
+        // In an inline element, in a paragraph the source indents, and beside what cannot be seen.
+        #"<span>|CARD{"style":"FULL","type":"qd"}|</span>"#,
+        #"<span>|CARD{"style":"FULL","click":"showCmt('1','2','3',123,'dp')"}|</span>"#,
+        #"<p style="text-indent:2em">|CARD{"type":"qd"}|</p>"#,
+        #"CARD{"type":"qd"}|<span></span>"#,
+        "CARD{\"type\":\"qd\"}|\u{FEFF}",
+        #"CARD{"type":"qd"}|末段。"#,
     ], ["", "\n"])
     func sourceCardsStayInTheColumn(shape: String, separator: String) async throws {
-        let svg = #"<svg width="1080" height="424" viewBox="0 0 1080 424" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="424" fill="gray"/><text x="60" y="70" font-size="44">作家說</text></svg>"#
+        let svg = #"<svg width="1080" height="424" viewBox="0 0 1080 424" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="424" fill="gray"/><text x="60" y="70" font-size="44">作家說</text><text x="60" y="160" font-size="40">你不投我不催</text></svg>"#
         let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
         let parts = shape.components(separatedBy: "|").map { part in
             part.hasPrefix("CARD") ? "<img src=\"\(source),\(part.dropFirst(4))\">" : part
@@ -324,6 +331,18 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         for html in [html, html.replacingOccurrences(of: #" data-yd-imgstyle="full""#, with: "")] {
             try await expectCardsInColumn(html, count: parts.count { $0.hasPrefix("<img") })
         }
+    }
+
+    @Test("a card in an element its source hides stays hidden", arguments: [
+        #"style="display: none""#, "hidden",
+    ])
+    func hiddenCardStaysHidden(_ hiding: String) async throws {
+        let svg = #"<svg width="1080" height="424" viewBox="0 0 1080 424" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="424" fill="gray"/></svg>"#
+        let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+        try await expectCardsInColumn(
+            Self.cached(#"<p>第一段。<span \#(hiding)><b><img data-yd-imgstyle="full" src="\#(source)"></b></span></p>"#,
+                        title: "第1章"),
+            count: 0)
     }
 
     private func expectCardsInColumn(_ html: String, count: Int) async throws {
