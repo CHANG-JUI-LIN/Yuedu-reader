@@ -130,6 +130,7 @@ final class BookSourceManagementUITests: XCTestCase {
 
     @MainActor
     func testValidationOptionsCountTheSourcesOnFirstOpen() throws {
+        storeKitSession = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())
         let app = XCUIApplication()
         app.launchArguments = ["-no-official-modules", "-onboarding.completed", "YES",
             "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
@@ -183,10 +184,22 @@ final class BookSourceManagementUITests: XCTestCase {
         XCTAssertTrue(finished.waitForExistence(timeout: 120), "the three sources should finish")
         XCTAssertTrue(app.staticTexts["介面測試書源2"].firstMatch.exists)
         attachScreenshot(app, "書源驗證 results")
+        app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["關閉", "完成"])).firstMatch.tap()
+
+        // With every source off there is nothing to check: the item is dimmed, not dead.
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        app.buttons["全部停用"].firstMatch.tap()
+        let off = expectation(for: NSPredicate(format: "value BEGINSWITH %@", "已停用"), evaluatedWith: firstSource)
+        wait(for: [off], timeout: 5)
+        more.tap()
+        XCTAssertTrue(validate.waitForExistence(timeout: 5))
+        XCTAssertFalse(validate.isEnabled)
+        attachScreenshot(app, "nothing to validate")
     }
 
     /// 選取 mode: entered from 更多, its bottom bar acts on the selection, and done leaves it.
-    /// 更多 in that bar is a menu from iOS 18 and a chooser before.
+    /// 更多 is a menu from iOS 18 and a chooser before.
     @MainActor
     func testSelectionModeActsOnTheSelection() throws {
         storeKitSession = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())

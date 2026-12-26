@@ -42,8 +42,8 @@ struct BookSourceListView: View {
     @State private var deletingGroup: PendingGroupAction? = nil
     /// Pending 移動到分組 / 合併到其他分組 pick, shown as a searchable group list.
     @State private var groupPicking: PendingGroupPick? = nil
-    @State private var showsSelectionChooser = false
-    @State private var selectionSequence = DismissalSequencedPresentation<SelectionAction>()
+    @State private var showsMenuChooser = false
+    @State private var menuSequence = DismissalSequencedPresentation<MenuAction>()
     /// Source shown in the read-only 查看詳情 sheet.
     @State private var infoSource: BookSource? = nil
     /// 匯出 payload waiting for this screen's first-level share sheet. Book-source
@@ -164,16 +164,14 @@ struct BookSourceListView: View {
             // 全選 takes what the search found.
             .keepsToolbarWhileSearching(model.isSelecting)
             .toolbar { toolbar }
-            .sheet(isPresented: $showsSelectionChooser, onDismiss: {
-                if let action = selectionSequence.consumeAfterDismissal() { perform(action) }
+            .sheet(isPresented: $showsMenuChooser, onDismiss: {
+                if let action = menuSequence.consumeAfterDismissal() { perform(action) }
             }) {
                 AdaptiveSheetContainer(maxWidth: DSLayout.readableCompactWidth) {
                     DismissalSequencedActionChooser(
                         title: localized("更多"),
-                        actions: SelectionAction.allCases.map {
-                            DismissalSequencedAction(route: $0, title: $0.title, systemImage: $0.systemImage)
-                        },
-                        onSelect: { selectionSequence.select($0) }
+                        actions: chooserActions,
+                        onSelect: { menuSequence.select($0) }
                     )
                 }
             }
@@ -742,92 +740,100 @@ struct BookSourceListView: View {
         }
     }
 
+    /// Several of these open a sheet or an alert — see `menuOrChooser`.
     private var optionsMenu: some View {
-        Menu {
-            Button {
-                model.beginSelecting()
-            } label: {
-                Label(localized("選取"), systemImage: "checkmark.circle")
-            }
-            .disabled(model.counts.total == 0)
+        menuOrChooser {
+            optionButton(.select)
             Divider()
-            Button {
-                enableAll()
-            } label: {
-                Label(localized("全部啟用"), systemImage: "checkmark.circle")
-            }
-            Button {
-                disableAll()
-            } label: {
-                Label(localized("全部停用"), systemImage: "xmark.circle")
-            }
+            optionButton(.enableAll)
+            optionButton(.disableAll)
             Divider()
             Menu {
                 BookSourceExportShareLink(
-                    label: localized("匯出全部"),
+                    label: OptionAction.exportAll.title,
                     filenameLabel: localized("全部來源配置"),
                     sources: { [store] in store.sources },
                     onHandoff: { pendingExport = $0 }
                 )
                 Divider()
-                Button {
-                    copyAllToPasteboard()
-                } label: {
-                    Label(localized("複製全部到剪貼簿"), systemImage: "doc.on.doc.fill")
-                }
+                optionButton(.copyAll)
             } label: {
                 Label(localized("匯出"), systemImage: "square.and.arrow.up")
             }
-            .disabled(model.counts.total == 0)
+            .disabled(!isEnabled(.exportAll))
             Divider()
-            Button {
-                presentCheckOptions()
-            } label: {
-                Label(localized("來源配置驗證"), systemImage: "stethoscope")
-            }
+            optionButton(.check)
             Divider()
-            Button {
-                showGroupByDomainConfirm = true
-            } label: {
-                Label(localized("按域名分組"), systemImage: "globe")
-            }
-            Button {
-                addFlow.pasteFromClipboard()
-            } label: {
-                Label(localized("粘貼源"), systemImage: "doc.on.clipboard")
-            }
-        } label: {
-            Image(systemName: "ellipsis")
+            optionButton(.groupByDomain)
+            optionButton(.paste)
         }
         .accessibilityLabel(localized("更多"))
     }
 
-    /// The selection's other actions. Two of them open a sheet, which iOS 17 can drop while a
-    /// menu is still closing (`MenuModalPresentationPolicy`): there they are a chooser, and the
-    /// action runs once it is gone.
+    private func optionButton(_ action: OptionAction) -> some View {
+        Button { perform(.option(action)) } label: {
+            Label(action.title, systemImage: action.systemImage)
+        }
+        .disabled(!isEnabled(action))
+    }
+
+    private func isEnabled(_ action: OptionAction) -> Bool {
+        switch action {
+        case .select, .exportAll, .copyAll: model.counts.total > 0
+        // It checks the enabled sources: with none it had nothing to open and did nothing.
+        case .check: model.counts.enabled > 0
+        case .enableAll, .disableAll, .groupByDomain, .paste: true
+        }
+    }
+
+    /// 更多 as a menu, or a chooser before iOS 18: iOS 17 can drop a sheet or an alert asked
+    /// for while a menu is still closing (`MenuModalPresentationPolicy`), so there the action
+    /// runs once the chooser is gone.
     @ViewBuilder
-    private var selectionMenu: some View {
+    private func menuOrChooser(@ViewBuilder _ content: () -> some View) -> some View {
         if MenuModalPresentationPolicy.requiresDismissalSequencedChooser {
-            Button { showsSelectionChooser = true } label: { Image(systemName: "ellipsis") }
-        } else {
-            Menu {
-                ForEach(SelectionAction.allCases, id: \.self) { action in
-                    if action == .check || action == .export { Divider() }
-                    if action == .export {
-                        BookSourceExportShareLink(
-                            label: action.title,
-                            filenameLabel: localized("選中來源配置"),
-                            sources: { selectedSources },
-                            onHandoff: { pendingExport = $0 }
-                        )
-                    } else {
-                        Button { perform(action) } label: {
-                            Label(action.title, systemImage: action.systemImage)
-                        }
-                    }
-                }
+            Button {
+                menuSequence.cancel()
+                showsMenuChooser = true
             } label: {
                 Image(systemName: "ellipsis")
+            }
+        } else {
+            Menu(content: content) { Image(systemName: "ellipsis") }
+        }
+    }
+
+    /// What the chooser lists: the menu of the mode the page is in.
+    private var chooserActions: [DismissalSequencedAction<MenuAction>] {
+        if model.isSelecting {
+            SelectionAction.allCases.map {
+                DismissalSequencedAction(route: .selection($0), title: $0.title, systemImage: $0.systemImage)
+            }
+        } else {
+            OptionAction.allCases.map {
+                DismissalSequencedAction(
+                    route: .option($0), title: $0.title, systemImage: $0.systemImage, isEnabled: isEnabled($0))
+            }
+        }
+    }
+
+    /// The selection's other actions.
+    private var selectionMenu: some View {
+        menuOrChooser {
+            ForEach(SelectionAction.allCases, id: \.self) { action in
+                if action == .check || action == .export { Divider() }
+                if action == .export {
+                    BookSourceExportShareLink(
+                        label: action.title,
+                        filenameLabel: localized("選中來源配置"),
+                        sources: { selectedSources },
+                        onHandoff: { pendingExport = $0 }
+                    )
+                } else {
+                    Button { perform(.selection(action)) } label: {
+                        Label(action.title, systemImage: action.systemImage)
+                    }
+                }
             }
         }
     }
@@ -837,10 +843,44 @@ struct BookSourceListView: View {
         return store.sources.filter { selected.contains($0.id) }
     }
 
-    private func exportSelected() {
+    private func export(_ sources: [BookSource], title: String, filenameLabel: String) {
         let file = BookSourceExportFile(
-            filename: BookSourceExportFile.filename(for: localized("選中來源配置")), sources: selectedSources)
-        pendingExport = PendingShareExport(title: localized("匯出選中"), name: file.filename, item: file)
+            filename: BookSourceExportFile.filename(for: filenameLabel), sources: sources)
+        pendingExport = PendingShareExport(title: title, name: file.filename, item: file)
+    }
+
+    private enum MenuAction: Hashable {
+        case option(OptionAction)
+        case selection(SelectionAction)
+    }
+
+    private enum OptionAction: CaseIterable {
+        case select, enableAll, disableAll, exportAll, copyAll, check, groupByDomain, paste
+
+        var title: String {
+            switch self {
+            case .select: localized("選取")
+            case .enableAll: localized("全部啟用")
+            case .disableAll: localized("全部停用")
+            case .exportAll: localized("匯出全部")
+            case .copyAll: localized("複製全部到剪貼簿")
+            case .check: localized("來源配置驗證")
+            case .groupByDomain: localized("按域名分組")
+            case .paste: localized("粘貼源")
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .select, .enableAll: "checkmark.circle"
+            case .disableAll: "xmark.circle"
+            case .exportAll: "square.and.arrow.up"
+            case .copyAll: "doc.on.doc.fill"
+            case .check: "stethoscope"
+            case .groupByDomain: "globe"
+            case .paste: "doc.on.clipboard"
+            }
+        }
     }
 
     private enum SelectionAction: CaseIterable {
@@ -867,13 +907,22 @@ struct BookSourceListView: View {
         }
     }
 
-    private func perform(_ action: SelectionAction) {
+    private func perform(_ action: MenuAction) {
         switch action {
-        case .enable: enableSelected()
-        case .disable: disableSelected()
-        case .check: presentCheckOptions()
-        case .export: exportSelected()
-        case .copy: copySelectedToPasteboard()
+        case .option(.select): model.beginSelecting()
+        case .option(.enableAll): enableAll()
+        case .option(.disableAll): disableAll()
+        case .option(.exportAll):
+            export(store.sources, title: OptionAction.exportAll.title, filenameLabel: localized("全部來源配置"))
+        case .option(.copyAll): copyAllToPasteboard()
+        case .option(.groupByDomain): showGroupByDomainConfirm = true
+        case .option(.paste): addFlow.pasteFromClipboard()
+        case .selection(.enable): enableSelected()
+        case .selection(.disable): disableSelected()
+        case .selection(.export):
+            export(selectedSources, title: SelectionAction.export.title, filenameLabel: localized("選中來源配置"))
+        case .selection(.copy): copySelectedToPasteboard()
+        case .option(.check), .selection(.check): presentCheckOptions()
         }
     }
 
