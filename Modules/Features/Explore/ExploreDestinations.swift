@@ -18,22 +18,23 @@ private struct ExploreRouteDestinations: ViewModifier {
     @Environment(\.detailReaderStack) private var detailReaderStack
     @ObservedObject private var sourceStore = BookSourceStore.shared
     @Environment(\.exploreZoom) private var zoom
+    private var pages = StackPageEnvironment()
 
     func body(content: Content) -> some View {
         content
             .navigationDestination(for: ExploreNavigationRoute.self) { route in
-                destination(route).exploreZoomDestination(route, zoom: zoom)
+                destination(route).exploreZoomDestination(route, zoom: zoom).stackPage(pages)
             }
             // 訂閱的最新文章's articles (5g): the RSS tab's own article page, which marks it read.
             .navigationDestination(for: SubscriptionArticleRoute.self) { route in
-                RSSArticleReaderView(articleID: route.articleID)
+                RSSArticleReaderView(articleID: route.articleID).stackPage(pages)
             }
             .navigationDestination(for: HomeListRoute.self) { route in
-                HomeListPage(route: route).exploreZoomDestination(route, zoom: zoom)
+                HomeListPage(route: route).exploreZoomDestination(route, zoom: zoom).stackPage(pages)
             }
             // A list's series (趨勢's): its page before the work's own.
             .navigationDestination(for: ListedSeriesRoute.self) { route in
-                ListedSeriesPage(route: route).environmentObject(store)
+                ListedSeriesPage(route: route).environmentObject(store).stackPage(pages)
             }
     }
 
@@ -234,7 +235,6 @@ struct ExplorePushAction {
     }
 
     @MainActor func callAsFunction(_ push: ExplorePush) {
-        AppLogger.info("[MacCheck] PROBE push \(String(describing: push).prefix(60))")
         switch destination {
         case .path(let path, let store, let bookWindow):
             push.open(in: &path.wrappedValue, store: store, bookWindow: bookWindow)

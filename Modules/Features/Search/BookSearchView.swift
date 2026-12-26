@@ -24,6 +24,7 @@ private typealias BookSearchResultRoute = SearchResultRoute<SearchBook>
 private struct SearchResultNavigationModifier<Destination: View>: ViewModifier {
     let mode: SearchResultNavigationMode
     let destination: (BookSearchResultRoute) -> Destination
+    private var pages = StackPageEnvironment()
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -34,10 +35,10 @@ private struct SearchResultNavigationModifier<Destination: View>: ViewModifier {
             content
                 .navigationDestination(
                     for: BookSearchResultRoute.self,
-                    destination: destination
+                    destination: { destination($0).stackPage(pages) }
                 )
                 // The tab root's works (unified search 4c-3).
-                .navigationDestination(for: UnifiedSearchResultRoute.self, destination: { UnifiedSearchDestination(route: $0) })
+                .navigationDestination(for: UnifiedSearchResultRoute.self, destination: { UnifiedSearchDestination(route: $0).stackPage(pages) })
         }
     }
 }

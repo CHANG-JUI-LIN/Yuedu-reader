@@ -19,14 +19,25 @@ enum HomeEditRoute: Hashable {
 extension View {
     /// A section's page and 首頁配置's, in the home's stack.
     func homeEditDestinations() -> some View {
-        navigationDestination(for: HomeEditRoute.self) { route in
-            switch route {
-            // Configuration: no tab bar, as in the editor it opens from (maintainer, 2026-10-17).
-            // Each page it pushes asks again (`HomeSectionForm`): a page under another one
-            // withdraws its request.
-            case .section(let id): HomeSectionPage(sectionID: id).hidesRootTabBar()
-            case .configurations: HomeConfigurationsPage().hidesRootTabBar()
+        modifier(HomeEditDestinations())
+    }
+}
+
+private struct HomeEditDestinations: ViewModifier {
+    private var pages = StackPageEnvironment()
+
+    func body(content: Content) -> some View {
+        content.navigationDestination(for: HomeEditRoute.self) { route in
+            Group {
+                switch route {
+                // Configuration: no tab bar, as in the editor it opens from (maintainer, 2026-10-17).
+                // Each page it pushes asks again (`HomeSectionForm`): a page under another one
+                // withdraws its request.
+                case .section(let id): HomeSectionPage(sectionID: id).hidesRootTabBar()
+                case .configurations: HomeConfigurationsPage().hidesRootTabBar()
+                }
             }
+            .stackPage(pages)
         }
     }
 }

@@ -121,7 +121,6 @@ struct HomeSectionCards: View {
                         value: String? = nil, @ViewBuilder label: () -> some View) -> some View {
         let card = shown[index]
         return Button {
-            AppLogger.info("[MacCheck] PROBE card \(card.title) route=\(card.route != nil)")
             coverFrames?.activeScope = rowID
             open(card, cards)
         } label: {

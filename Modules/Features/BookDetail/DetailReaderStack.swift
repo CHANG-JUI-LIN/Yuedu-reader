@@ -119,8 +119,10 @@ private struct DetailReaderStackHost: ViewModifier {
 }
 
 private struct DetailReaderDestinations: ViewModifier {
+    private var pages = StackPageEnvironment()
+
     func body(content: Content) -> some View {
-        content.navigationDestination(for: DetailReaderPathRoute.self) { DetailReaderPathPage(route: $0) }
+        content.navigationDestination(for: DetailReaderPathRoute.self) { DetailReaderPathPage(route: $0).stackPage(pages) }
     }
 }
 

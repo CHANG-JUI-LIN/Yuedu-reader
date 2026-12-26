@@ -11,6 +11,7 @@ extension View {
 private struct RemoteLibraryDestinations: ViewModifier {
     @Environment(\.exploreZoom) private var zoom
     @Environment(\.detailReaderStack) private var detailReaderStack
+    private var pages = StackPageEnvironment()
 
     func body(content: Content) -> some View {
         content
@@ -22,12 +23,13 @@ private struct RemoteLibraryDestinations: ViewModifier {
                     }
                 }
                 .exploreZoomDestination(route, zoom: zoom)
+                .stackPage(pages)
             }
             .navigationDestination(for: WebDAVDirectoryRoute.self) { route in
-                WebDAVDirectoryView(route: route).exploreZoomDestination(route, zoom: zoom)
+                WebDAVDirectoryView(route: route).exploreZoomDestination(route, zoom: zoom).stackPage(pages)
             }
             .navigationDestination(for: WorkDetailRoute.self) { route in
-                WorkDetailView(route: route, readerStack: detailReaderStack)
+                WorkDetailView(route: route, readerStack: detailReaderStack).stackPage(pages)
             }
     }
 }

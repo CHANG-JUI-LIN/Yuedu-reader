@@ -270,6 +270,7 @@ private struct PublicLibraryCarouselHost: ViewModifier {
 private struct PublicLibraryDestinations: ViewModifier {
     @EnvironmentObject private var store: BookStore
     @Environment(\.exploreZoom) private var zoom
+    private var pages = StackPageEnvironment()
 
     func body(content: Content) -> some View {
         content
@@ -287,6 +288,7 @@ private struct PublicLibraryDestinations: ViewModifier {
                     }
                 }
                 .exploreZoomDestination(route, zoom: zoom)
+                .stackPage(pages)
             }
             .navigationDestination(for: PublicLibraryReaderRoute.self) { route in
                 BookReaderView(bookId: route.bookID).environmentObject(store)
@@ -294,9 +296,10 @@ private struct PublicLibraryDestinations: ViewModifier {
                     .environment(\.readerUsesParentNavigationStack, true)
                     .navigationBarBackButtonHidden(true)
                     .reservingNavigationBackSwipe()
+                    .stackPage(pages)
             }
             .navigationDestination(for: PublicLibraryAuthorDestination.self) { destination in
-                PublicLibraryAuthorPage(destination: destination)
+                PublicLibraryAuthorPage(destination: destination).stackPage(pages)
             }
     }
 }
