@@ -9,6 +9,7 @@ struct BackupSyncView: View {
     @State private var pendingRestoreURL: URL?
     @State private var resultAlert: LocalBackupAlert?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showsPageCloseButton) private var showsPageCloseButton
 
     var body: some View {
         NavigationStack {
@@ -46,13 +47,15 @@ struct BackupSyncView: View {
             .toolbarTitleDisplayMode(.inline)
             .themedAppSurface(for: .settings)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+                if showsPageCloseButton {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel(localized("關閉"))
                     }
-                    .accessibilityLabel(localized("關閉"))
                 }
             }
             .task {

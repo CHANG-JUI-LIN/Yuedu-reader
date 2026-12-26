@@ -16,7 +16,8 @@ import WebKit
 /// its canvas widened so its text matches the prose (`ReviewCardSVGMetrics`).
 enum ReviewCardRaster {
     /// The reading text a card sits among, and the page under it.
-    struct Reader: Sendable {
+    /// Unchecked: a font never changes, which AppKit does not declare of its own.
+    struct Reader: @unchecked Sendable {
         let font: PlatformFont
         let textColor: PlatformColor
         /// The reading background. It, not the text colour, says whether the card is drawn
@@ -221,10 +222,10 @@ struct ReviewCardGlassPanel: Equatable, Sendable {
 /// cannot be part of a bitmap; the panels travel with the image instead.
 final class ReviewCardImage: PlatformImage, @unchecked Sendable {
     /// Set once, by the initializer, as is `isNight`.
-    private(set) var glassPanels: [ReviewCardGlassPanel] = []
+    nonisolated(unsafe) private(set) var glassPanels: [ReviewCardGlassPanel] = []
     /// The theme the card was filled for. Its text colour was picked for that theme, so its
     /// glass takes the matching dark or light look.
-    private(set) var isNight = false
+    nonisolated(unsafe) private(set) var isNight = false
 
     convenience init?(image: PlatformImage, glassPanels: [ReviewCardGlassPanel], isNight: Bool) {
         guard let cgImage = image.platformCGImage else { return nil }
@@ -247,8 +248,8 @@ enum ReviewCardFonts {
     static func css(for font: PlatformFont) -> (family: String, fontFace: String) {
         let fallback = "-apple-system, sans-serif"
         // The system font's family is private (".SFUI…"); WebKit names it -apple-system.
-        guard !font.familyName.hasPrefix(".") else { return (fallback, "") }
-        let family = "\"\(font.familyName.replacingOccurrences(of: "\"", with: ""))\", \(fallback)"
+        guard let name = font.familyName as String?, !name.hasPrefix(".") else { return (fallback, "") }
+        let family = "\"\(name.replacingOccurrences(of: "\"", with: ""))\", \(fallback)"
         guard let url = CTFontCopyAttribute(font as CTFont, kCTFontURLAttribute) as? URL,
               !url.path.contains("/System/Library/") else {
             return (family, "")

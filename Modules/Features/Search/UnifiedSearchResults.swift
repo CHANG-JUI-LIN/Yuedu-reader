@@ -362,7 +362,7 @@ struct UnifiedSearchCover: View {
 /// The list's rows on iOS 18 and later, inside the page's `List`: the leading status line,
 /// the works in groups by kind under a header each (search 9c), 青空文庫's full list, then the
 /// trailing lines.
-@available(iOS 18.0, macOS 15.0, *)
+@available(iOS 18.0, *)
 struct UnifiedSearchRows: View {
     let model: UnifiedSearchModel
     let status: UnifiedSearchStatus
@@ -415,7 +415,7 @@ struct UnifiedSearchRows: View {
 }
 
 #if DEBUG
-@available(iOS 18.0, macOS 15.0, *)
+@available(iOS 18.0, *)
 #Preview("搜索：一張作品清單") {
     let store = BookStore()
     let model = UnifiedSearchModel(sourceURL: { _ in nil })

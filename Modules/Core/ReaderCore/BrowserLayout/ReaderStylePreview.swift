@@ -4,6 +4,7 @@ import UIKit
 import AppKit
 #endif
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// A few lines laid out as the reader lays out a chapter of its own, for the settings pages that
 /// preview a style on them: 章節標題樣式, 對話氣泡 and 正規表示式高亮. The lines are written as a

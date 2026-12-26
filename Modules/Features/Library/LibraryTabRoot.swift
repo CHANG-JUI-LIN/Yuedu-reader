@@ -29,6 +29,7 @@ struct LibraryTabRoot: View {
     /// The section shown; nil, as on iOS, for all of them.
     var part: Part?
     @EnvironmentObject private var store: BookStore
+    @Environment(\.openBookWindow) private var openBookWindow
     @ObservedObject private var availability = PublicLibraryAvailability.shared
     @ObservedObject private var connections = RemoteLibraryConnectionStore.shared
     @ObservedObject private var sourceStore = BookSourceStore.shared
@@ -163,7 +164,7 @@ struct LibraryTabRoot: View {
         }
         .environment(\.openPublicLibraryBooks, .onto($path))
         .detailReaders(on: $path)
-        .environment(\.explorePush, .onto($path, store: store))
+        .environment(\.explorePush, .onto($path, store: store, bookWindow: openBookWindow))
         // A source's discover page and a module's page searched from their own corner (2026-11-26).
         .environment(\.offersPageSearch, true)
     }

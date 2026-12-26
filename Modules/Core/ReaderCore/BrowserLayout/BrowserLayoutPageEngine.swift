@@ -525,14 +525,12 @@ final class BrowserLayoutPageEngine {
             await loadBackgroundImages(evaluation.backgroundImageSources, forChapter: spineIndex,
                                        renderWidth: contentWidth, into: store)
             guard isCurrentWork(generation) else { return }
-            #if os(iOS)
             await BrowserExternalEmbedPreparer.prepare(evaluation.externalRenderRequests, renderWidth: contentWidth,
                                                        displayScale: settings.displayScale, into: store)
             guard isCurrentWork(generation) else { return }
             if evaluation.externalRenderRequests.contains(where: \.usesThemeTextColor) {
                 themedEmbedSpines.insert(spineIndex)
             }
-            #endif
             if settings.regexHighlightConfiguration.isEnabled {
                 await ReaderStyleAssetStore.shared.prewarmRegexHighlightAssets(
                     configuration: settings.regexHighlightConfiguration,
@@ -540,13 +538,11 @@ final class BrowserLayoutPageEngine {
                 )
                 guard isCurrentWork(generation) else { return }
             }
-            #if os(iOS)
             // 對話氣泡's skins and avatars: drawing reads them from the cache only.
             if settings.dialogueBubbleStyle.isEnabled {
                 await ReaderStyleAssetStore.shared.prewarmDialogueBubbleAssets(style: settings.dialogueBubbleStyle)
                 guard isCurrentWork(generation) else { return }
             }
-            #endif
             // Retry-storm seal: count session creation per (generation, spine).
             // A chapter ensures at most once normally; more than twice on a
             // NON-terminal chapter is the livelock — fault loudly in debug.
@@ -2066,21 +2062,17 @@ extension BrowserLayoutPageEngine {
         }
         await loadBackgroundImages(evaluation.backgroundImageSources, forChapter: spine,
                                    renderWidth: contentSize.width, into: store)
-        #if os(iOS)
         // A theme change discards scroll preparation, so its pictures are drawn again here
         // in the new colour.
         await BrowserExternalEmbedPreparer.prepare(evaluation.externalRenderRequests, renderWidth: contentSize.width,
                                                    displayScale: settings.displayScale, into: store)
-        #endif
         if settings.regexHighlightConfiguration.isEnabled {
             await ReaderStyleAssetStore.shared.prewarmRegexHighlightAssets(
                 configuration: settings.regexHighlightConfiguration, appearance: settings.readerStyleAppearance)
         }
-        #if os(iOS)
         if settings.dialogueBubbleStyle.isEnabled {
             await ReaderStyleAssetStore.shared.prewarmDialogueBubbleAssets(style: settings.dialogueBubbleStyle)
         }
-        #endif
         try Task.checkCancellation()
         if settings.writingMode == .horizontal {
             // Session creation (CSS cascade, box tree) and every layout transaction

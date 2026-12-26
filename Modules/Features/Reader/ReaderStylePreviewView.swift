@@ -5,6 +5,7 @@ import UIKit
 import AppKit
 #endif
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// What a settings page previews a style on (`ReaderStylePreview.layout`): the lines and the
 /// settings they are laid out under.

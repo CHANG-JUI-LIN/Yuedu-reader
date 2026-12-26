@@ -1665,6 +1665,10 @@
 "Mac.CheckForUpdates" = "Check for Updates…";
 "Mac.ChecksForUpdatesAutomatically" = "Automatically check for updates";
 "Mac.InstallsUpdatesAutomatically" = "Automatically download and install updates";
+"Mac.NoFileToShare" = "These books have no files on this Mac.";
+"Mac.LanguageHint" = "Follows the system language. To choose another for this app, go to System Settings → General → Language & Region → Applications.";
+"Mac.Settings" = "Settings…";
+"Mac.Account" = "My Account…";
 "實際大小" = "Actual Size";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";

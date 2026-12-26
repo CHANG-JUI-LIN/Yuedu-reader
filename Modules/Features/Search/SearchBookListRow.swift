@@ -5,6 +5,7 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import YueduCoreTextTypography
 
 // MARK: - Row content
 

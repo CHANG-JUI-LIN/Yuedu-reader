@@ -4,6 +4,7 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import YueduCoreTextTypography
 
 /// The sticker artwork, drawn as paths rather than rasterised.
 ///

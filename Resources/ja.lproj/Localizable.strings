@@ -1661,6 +1661,10 @@
 "Mac.CheckForUpdates" = "アップデートを確認…";
 "Mac.ChecksForUpdatesAutomatically" = "アップデートを自動的に確認";
 "Mac.InstallsUpdatesAutomatically" = "アップデートを自動的にダウンロードしてインストール";
+"Mac.NoFileToShare" = "これらの本のファイルはこの Mac にありません。";
+"Mac.LanguageHint" = "システムの言語に従います。このアプリだけ変更するには、「システム設定 → 一般 → 言語と地域 → アプリケーション」を開いてください。";
+"Mac.Settings" = "設定…";
+"Mac.Account" = "マイアカウント…";
 "實際大小" = "実際のサイズ";
 "資料不一致，請點擊重試" = "データが一致しません。タップして再試行してください。";
 "部分完成" = "一部完了";

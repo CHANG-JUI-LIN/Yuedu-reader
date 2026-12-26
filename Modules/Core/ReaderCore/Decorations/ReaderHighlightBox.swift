@@ -3,6 +3,7 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import YueduCoreTextTypography
 
 /// Draws 朗讀底色框, the box the spoken sentence is shown in (`ReaderPlaybackWashView`).
 ///

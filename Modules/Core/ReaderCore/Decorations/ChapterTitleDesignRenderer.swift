@@ -327,7 +327,7 @@ enum ChapterTitleDesignRenderer {
         )
         if textStyle.italic == true,
            !font.fontDescriptor.symbolicTraits.contains(.traitItalic) {
-            if let descriptor = font.fontDescriptor.withSymbolicTraits(
+            if let descriptor = font.fontDescriptor.withSymbolicTraitsIfAvailable(
                 font.fontDescriptor.symbolicTraits.union(.traitItalic)
             ) {
                 let candidate = PlatformFont.resolving(descriptor, size: fontSize)

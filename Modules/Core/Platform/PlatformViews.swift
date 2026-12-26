@@ -25,6 +25,9 @@ typealias PlatformView = NSView
 @MainActor
 protocol PlatformViewRepresentable: NSViewRepresentable where NSViewType == UIViewType {
     associatedtype UIViewType: NSView
+    /// Named again with SwiftUI's default: without it the compiler finds neither type of a view that
+    /// has no coordinator.
+    associatedtype Coordinator = Void
     func makeUIView(context: Context) -> UIViewType
     func updateUIView(_ view: UIViewType, context: Context)
     static func dismantleUIView(_ view: UIViewType, coordinator: Coordinator)
@@ -37,6 +40,11 @@ extension PlatformViewRepresentable {
         dismantleUIView(view, coordinator: coordinator)
     }
     static func dismantleUIView(_ view: UIViewType, coordinator: Coordinator) {}
+}
+
+extension NSView {
+    func setNeedsLayout() { needsLayout = true }
+    func layoutIfNeeded() { layoutSubtreeIfNeeded() }
 }
 
 typealias PlatformViewController = NSViewController

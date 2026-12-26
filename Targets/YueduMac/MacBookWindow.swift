@@ -12,10 +12,14 @@ import SwiftUI
 
 /// The scene identifiers of the app's windows.
 enum MacWindowID {
-    /// The one library window (`MacLibraryWindow`).
-    static let library = "library"
+    /// The app's main window (`MacMainWindow`).
+    static let main = "main"
     /// A book's window (`MacBookWindow`), one per book.
     static let book = "book"
+    /// 設定 (`MacSettingsWindow`).
+    static let settings = "settings"
+    /// The audiobook player (`MacPlayerWindow`).
+    static let player = "player"
 }
 
 /// What a book window reads: the value its window group is keyed by.

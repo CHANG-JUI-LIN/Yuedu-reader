@@ -44,6 +44,7 @@ struct VideoDetailView: View {
     // A stable binding while a page is pushed above this one, as on the other detail pages.
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.appDependencies) private var dependencies
+    @Environment(\.openBookWindow) private var openBookWindow
     /// The artwork the poster card drew, for the hero's full-width poster; nil while it loads
     /// and when there is none. A cached poster is there from the first frame.
     @State private var poster: PlatformImage?
@@ -843,7 +844,7 @@ struct VideoDetailView: View {
             let time = saved?.audioChapterIndex == chapterIndex ? saved?.audioTimeSeconds ?? 0 : 0
             bookStore.updateAudioPosition(bookId: existing, chapter: chapterIndex, time: time,
                                           totalChapters: chapters.count, forceSave: true)
-            player = .shelf(existing)
+            if let openBookWindow { openBookWindow(existing, onClose: checkAlreadyInShelf) } else { player = .shelf(existing) }
         } else {
             var book = unshelvedBook(source: source)
             book.audioChapterIndex = chapterIndex

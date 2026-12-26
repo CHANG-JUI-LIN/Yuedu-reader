@@ -47,6 +47,7 @@ struct OnlineBookView: View {
     // above this detail. Its stable binding avoids a navigation layout loop.
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.appDependencies) private var dependencies
+    @Environment(\.openBookWindow) private var openBookWindow
     /// `WorkDetailView.readerStack`.
     private let readerStack: DetailReaderStack?
     /// The path this page is the end of (`DetailReaderStack.push`).
@@ -1163,6 +1164,11 @@ struct OnlineBookView: View {
             // being added keeps its cover: closing it is when 加入書架？ is asked.
             if temporaryReaderBookId == nil,
                NowPlayingHub.shared.openIfAudiobook(readingBook, store: bookStore) {
+                openingReader = false
+                return
+            }
+            if let openBookWindow {
+                openBookWindow(targetBookId, onClose: readerDidClose)
                 openingReader = false
                 return
             }

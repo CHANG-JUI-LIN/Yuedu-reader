@@ -152,7 +152,9 @@ final class VideoPlaybackController {
             AppLogger.info("[Video] Picture in Picture unavailable for this layer", level: .notice)
             return
         }
+        #if os(iOS)
         controller.canStartPictureInPictureAutomaticallyFromInline = true
+        #endif
         controller.delegate = pictureInPictureDelegate
         pictureInPicture = controller
     }
@@ -238,7 +240,9 @@ final class VideoPlaybackController {
 
     private func begin(_ stream: VideoStream) {
         let item = AVPlayerItem(asset: HeaderedMediaAsset.make(url: stream.url, headers: stream.headers))
+        #if os(iOS)
         item.externalMetadata = nowPlayingMetadata()
+        #endif
         let identity = ObjectIdentifier(item)
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
@@ -505,6 +509,7 @@ final class VideoPlaybackController {
         #endif
     }
 
+    #if os(iOS)
     private func nowPlayingMetadata() -> [AVMetadataItem] {
         let title = AVMutableMetadataItem()
         title.identifier = .commonIdentifierTitle
@@ -516,6 +521,7 @@ final class VideoPlaybackController {
         album.extendedLanguageTag = "und"
         return [title, album]
     }
+    #endif
 }
 
 /// The speeds a video plays at (FB-231).

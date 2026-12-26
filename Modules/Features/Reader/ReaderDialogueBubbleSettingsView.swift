@@ -4,6 +4,7 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import YueduCoreTextTypography
 
 /// 對話氣泡 — the block-level dialogue treatment, and the screen that configures
 /// it.

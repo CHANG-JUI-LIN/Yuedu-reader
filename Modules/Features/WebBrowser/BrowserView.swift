@@ -748,6 +748,7 @@ struct BrowserPage: View {
     @ObservedObject var browser: BrowserState
     let entry: BrowserEntry
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openBookWindow) private var openBookWindow
     @Bindable private var gs = GlobalSettings.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var addressFocused: Bool
@@ -963,8 +964,12 @@ struct BrowserPage: View {
         // Sync browser login cookies to HTTPCookieStorage.shared so ChapterFetchManager
         // can carry the auth state when fetching chapters via URLSession / WebViewFetcher.
         browser.syncCookiesToURLSession {
-            readerPresentation = ReaderPresentation(id: book.id)
+            openReader(book.id)
         }
+    }
+
+    private func openReader(_ id: UUID) {
+        if let openBookWindow { openBookWindow(id) } else { readerPresentation = ReaderPresentation(id: id) }
     }
 
     // MARK: 轉碼閱讀
@@ -1008,7 +1013,7 @@ struct BrowserPage: View {
                         format: .plainText
                     )
                     isExtracting = false
-                    readerPresentation = ReaderPresentation(id: book.id)
+                    openReader(book.id)
                 } catch {
                     isExtracting = false
                     errorMsg = localized("儲存失敗：") + error.localizedDescription

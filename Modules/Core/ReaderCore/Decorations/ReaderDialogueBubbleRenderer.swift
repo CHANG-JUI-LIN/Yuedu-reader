@@ -1,4 +1,5 @@
 import YueduCoreText
+import YueduCoreTextTypography
 import CoreText
 #if canImport(UIKit)
 import UIKit

@@ -108,6 +108,7 @@ struct AozoraWorkDetailView: View {
     let index: AozoraCatalogIndex
     @EnvironmentObject private var store: BookStore
     @Environment(\.appDependencies) private var dependencies
+    @Environment(\.openBookWindow) private var openBookWindow
     @Environment(\.publicLibrarySheet) private var sheet
     @State private var action: Task<Void, Never>?
     @State private var message: String?
@@ -189,6 +190,7 @@ struct AozoraWorkDetailView: View {
 
     private func openReader(_ id: UUID) {
         if let sheet { sheet.openReader(id) }
+        else if let openBookWindow { openBookWindow(id) }
         else { readerBookID = id }
     }
 

@@ -1661,6 +1661,10 @@
 "Mac.CheckForUpdates" = "檢查更新…";
 "Mac.ChecksForUpdatesAutomatically" = "自動檢查更新";
 "Mac.InstallsUpdatesAutomatically" = "自動下載並安裝更新";
+"Mac.NoFileToShare" = "這些書的檔案不在這台 Mac 上。";
+"Mac.LanguageHint" = "跟隨系統語言。要單獨設定，請到「系統設定 → 一般 → 語言與地區 → 應用程式」。";
+"Mac.Settings" = "設定…";
+"Mac.Account" = "我的帳號…";
 "實際大小" = "實際大小";
 "資料不一致，請點擊重試" = "資料不一致，請點一下重試";
 "部分完成" = "部分完成";

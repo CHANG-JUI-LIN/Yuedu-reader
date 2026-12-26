@@ -25,6 +25,7 @@ struct ReplaceRuleListView: View {
     @State private var selectedRuleIDs = Set<String>()
     @State private var showBulkDeleteAlert = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showsPageCloseButton) private var showsPageCloseButton
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isSelecting: Bool { editMode == .active }
@@ -193,11 +194,13 @@ struct ReplaceRuleListView: View {
                     }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "checkmark")
+            if showsPageCloseButton {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "checkmark")
+                    }
                 }
             }
         }

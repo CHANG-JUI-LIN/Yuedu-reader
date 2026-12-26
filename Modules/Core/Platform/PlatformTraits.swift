@@ -36,6 +36,12 @@ struct PlatformTraits {
         self.userInterfaceStyle = userInterfaceStyle
     }
 
+    /// The traits being drawn in, with `change` made to them.
+    init(_ change: (inout PlatformTraits) -> Void) {
+        self = .current
+        change(&self)
+    }
+
     init(_ appearance: NSAppearance) {
         let match = appearance.bestMatch(from: [
             .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,

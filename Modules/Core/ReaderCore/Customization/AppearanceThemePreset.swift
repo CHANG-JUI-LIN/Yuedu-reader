@@ -775,7 +775,7 @@ extension PlatformColor {
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        guard getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
+        guard readRGBA(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
         // Clamp before conversion: Display P3 colors can surface out-of-range
         // components (extended range) here, and UInt32(negative) traps.
         let byte: (CGFloat) -> UInt32 = { UInt32((min(max($0, 0), 1) * 255).rounded()) }

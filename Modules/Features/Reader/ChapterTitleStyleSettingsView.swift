@@ -5,6 +5,7 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import YueduCoreTextTypography
 
 /// "章節標題樣式" — the sub-page reached from reader settings. Two modes:
 ///

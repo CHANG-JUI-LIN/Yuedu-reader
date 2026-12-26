@@ -6,6 +6,7 @@ import UIKit
 import AppKit
 #endif
 import os
+import YueduCoreTextTypography
 
 struct CommentBubbleSVG {
     let viewBox: CGRect
@@ -1579,7 +1580,7 @@ extension CommentBubbleSVGRecognizer {
             $0.caseInsensitiveCompare(family) == .orderedSame
         }) else { return nil }
         var descriptor = PlatformFontDescriptor(fontAttributes: [.family: installed])
-        if isBold, let bold = descriptor.withSymbolicTraits(.traitBold) {
+        if isBold, let bold = descriptor.withSymbolicTraitsIfAvailable(.traitBold) {
             descriptor = bold
         }
         return PlatformFont.resolving(descriptor, size: size)

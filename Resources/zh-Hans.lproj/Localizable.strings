@@ -1666,6 +1666,10 @@
 "Mac.CheckForUpdates" = "检查更新…";
 "Mac.ChecksForUpdatesAutomatically" = "自动检查更新";
 "Mac.InstallsUpdatesAutomatically" = "自动下载并安装更新";
+"Mac.NoFileToShare" = "这些书的文件不在这台 Mac 上。";
+"Mac.LanguageHint" = "跟随系统语言。要单独设置，请前往“系统设置 → 通用 → 语言与地区 → 应用程序”。";
+"Mac.Settings" = "设置…";
+"Mac.Account" = "我的账号…";
 "實際大小" = "实际大小";
 "資料不一致，請點擊重試" = "数据不一致，请轻点重试";
 "部分完成" = "部分完成";

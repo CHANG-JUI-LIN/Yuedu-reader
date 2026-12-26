@@ -263,10 +263,8 @@ enum RootTabIconRenderer {
             pointSize: size,
             weight: .regular
         )
-        let image = PlatformImage(systemName: tab.defaultSystemImage, withConfiguration: configuration)
-            ?? PlatformImage(systemName: tab.defaultSystemImage, withConfiguration: configuration)
-            ?? PlatformImage(systemName: "circle", withConfiguration: configuration)
-            ?? PlatformImage()
+        let image = [tab.defaultSystemImage, "circle"].lazy
+            .compactMap { PlatformImage(systemName: $0, withConfiguration: configuration) }.first ?? PlatformImage()
         return RootTabRenderedIcon(image: image.withRenderingMode(.alwaysTemplate), isTemplate: true)
     }
 

@@ -79,7 +79,8 @@ enum ReaderFontDisplayName {
         // (宋體-繁, Georgia), not the PostScript name. One not on the device yet — still
         // being fetched, or from another device — has only that name to show.
         guard let font = PlatformFont(name: postScriptName, size: 17) else { return postScriptName }
-        return CTFontCopyLocalizedName(font as CTFont, kCTFontFamilyNameKey, nil) as String? ?? font.familyName
+        return CTFontCopyLocalizedName(font as CTFont, kCTFontFamilyNameKey, nil) as String?
+            ?? font.familyName as String? ?? postScriptName
     }
 }
 

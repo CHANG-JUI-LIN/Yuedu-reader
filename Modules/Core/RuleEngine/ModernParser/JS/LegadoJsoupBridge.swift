@@ -34,7 +34,9 @@ import SwiftSoup
     func attributeList() -> [[String: String]]
     func tagName() -> String
     func id() -> String
-    func className() -> String
+    /// jsoup's `className()`, which the JS side names it: on the Mac `NSObject` already has a
+    /// property of that name.
+    func classAttribute() -> String
     func title() -> String
     func matches(_ query: String) -> Bool
     func nextElementSibling() -> LegadoJsoupElement?
@@ -228,7 +230,7 @@ import SwiftSoup
     }
     func tagName() -> String { element.tagName() }
     func id() -> String { element.id() }
-    func className() -> String { (try? element.className()) ?? "" }
+    func classAttribute() -> String { (try? element.className()) ?? "" }
     func title() -> String { (try? document.title()) ?? "" }
 
     func nextElementSibling() -> LegadoJsoupElement? { wrap(try? element.nextElementSibling()) }

@@ -18,15 +18,20 @@ private struct VerticalBarGround: ViewModifier {
     let isEnabled: Bool
 
     func body(content: Content) -> some View {
-        if #available(iOS 27.1, macOS 27.1, *) {
+        #if os(iOS)
+        if #available(iOS 27.1, *) {
             content.modifier(VerticalBarEdgeGround(isEnabled: isEnabled))
         } else {
             content
         }
+        #else
+        content
+        #endif
     }
 }
 
-@available(iOS 27.1, macOS 27.1, *)
+#if os(iOS)
+@available(iOS 27.1, *)
 private struct VerticalBarEdgeGround: ViewModifier {
     let isEnabled: Bool
     @Environment(\.toolbarVerticalEdge) private var barEdge
@@ -43,3 +48,4 @@ private struct VerticalBarEdgeGround: ViewModifier {
         }
     }
 }
+#endif

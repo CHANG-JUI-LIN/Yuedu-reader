@@ -93,9 +93,9 @@ enum ChapterTitleArt: Equatable, Sendable {
 /// a bitmap: drawn sharp at any scale, in a page, a scroll tile or a snapshot.
 final class ChapterTitleArtImage: PlatformImage, @unchecked Sendable {
     /// Set once, by the initializer.
-    private(set) var plan: ChapterTitleRenderPlan?
-    private(set) var writingMode: ReaderWritingMode = .horizontal
-    private var canvasSize: CGSize = .zero
+    nonisolated(unsafe) private(set) var plan: ChapterTitleRenderPlan?
+    nonisolated(unsafe) private(set) var writingMode: ReaderWritingMode = .horizontal
+    nonisolated(unsafe) private var canvasSize: CGSize = .zero
 
     #if canImport(UIKit)
     /// The picture of `plan`; nil for a canvas with no size.

@@ -242,7 +242,7 @@ private extension PlatformColor {
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        if getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
+        if readRGBA(&red, green: &green, blue: &blue, alpha: &alpha) {
             return "\(red),\(green),\(blue),\(alpha)"
         }
         return description

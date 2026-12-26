@@ -34,6 +34,7 @@ private struct ExploreHomeRoot: View {
     let store: BookStore
     @ObservedObject var browser: BrowserState
 
+    @Environment(\.openBookWindow) private var openBookWindow
     @StateObject private var model: HomeModel
     @ObservedObject private var pageStore = HomePageStore.shared
     @ObservedObject private var sourceStore = BookSourceStore.shared
@@ -208,7 +209,7 @@ private struct ExploreHomeRoot: View {
         // page's book opens 作品詳情 as the home's cards do. `PublicLibraryBookSheet` stays.
         .environment(\.openPublicLibraryBooks, .onto($path))
         .detailReaders(on: $path)
-        .environment(\.explorePush, .onto($path, store: store))
+        .environment(\.explorePush, .onto($path, store: store, bookWindow: openBookWindow))
         .environment(\.exploreZoom, ExploreZoomContext(transitions: zoomTransitions, namespace: zoomNamespace))
         .environment(\.homeDefaults, defaultsContext)
         .task(id: syncKey) {
@@ -535,7 +536,7 @@ private struct ExploreHomeRoot: View {
     // MARK: Opening
 
     private func push(_ push: ExplorePush) {
-        push.open(in: &path, store: store)
+        push.open(in: &path, store: store, bookWindow: openBookWindow)
     }
 
     private func openBrowser(_ entry: BrowserEntry) {

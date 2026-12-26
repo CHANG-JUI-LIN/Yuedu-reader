@@ -38,6 +38,25 @@ enum DSLayout {
     /// The Mac: the least a page shown as a sheet takes. SwiftUI asks for next to nothing for
     /// one that holds a list.
     static let macSheetSize = CGSize(width: 520, height: 600)
+    /// The Mac's main window: its least size, its sidebar's widths, and the round picture beside
+    /// the account's name at the sidebar's foot.
+    static let macMainWindowMinSize = CGSize(width: 820, height: 520)
+    static let macPlayerWindowSize = CGSize(width: 420, height: 720)
+    static let macSettingsWindowMinSize = CGSize(width: 760, height: 520)
+    static let macSidebarMinWidth: CGFloat = 200
+    static let macSidebarIdealWidth: CGFloat = 230
+    static let macSidebarAvatarSize: CGFloat = 26
+    /// The Mac's shelf of covers: the room around the books, between two columns, and a cover's
+    /// widths; the ring around a selected cover; the line that shows where dragged books go.
+    static let macShelfMargin: CGFloat = 28
+    static let macShelfColumnSpacing: CGFloat = 24
+    static let macShelfCoverMinWidth: CGFloat = 132
+    static let macShelfCoverMaxWidth: CGFloat = 168
+    static let macShelfSelectionWidth: CGFloat = 3
+    static let macShelfDropLineWidth: CGFloat = 3
+    /// The Mac's shelf as a list: a row's cover.
+    static let macShelfListCoverWidth: CGFloat = 28
+    static let macShelfListCoverRadius: CGFloat = 2
     /// The Mac: how far a passing message sits above its window's foot, and how wide it grows.
     static let macToastBottomMargin: CGFloat = 48
     static let macToastMaxWidth: CGFloat = 360

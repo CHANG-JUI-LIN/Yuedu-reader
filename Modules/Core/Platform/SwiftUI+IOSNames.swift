@@ -96,6 +96,13 @@ struct EditButton: View {
     }
 }
 
+// MARK: - Pickers
+
+extension PickerStyle where Self == MenuPickerStyle {
+    /// A Mac picks from a long list in a menu, not on a page of its own.
+    static var navigationLink: MenuPickerStyle { .menu }
+}
+
 // MARK: - Text fields
 
 /// The keyboards an iOS field asks for; a Mac has its own.

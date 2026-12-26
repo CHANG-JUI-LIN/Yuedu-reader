@@ -143,7 +143,7 @@ enum GlobalAppTypography {
         if let known = bolderFaceCache[postScriptName] { return known }
         let answer: Bool
         if let font = PlatformFont(name: postScriptName, size: 17),
-           let descriptor = font.fontDescriptor.withSymbolicTraits(
+           let descriptor = font.fontDescriptor.withSymbolicTraitsIfAvailable(
                font.fontDescriptor.symbolicTraits.union(.traitBold)
            ) {
             answer = PlatformFont.resolving(descriptor, size: 17).fontName != font.fontName
@@ -305,7 +305,7 @@ enum GlobalAppTypography {
         let resolvedWeight = isBoldTextActive ? boldTextWeight(requested) : requested
 
         if resolvedWeight.rawValue >= PlatformFont.Weight.semibold.rawValue,
-           let descriptor = customFont.fontDescriptor.withSymbolicTraits(.traitBold) {
+           let descriptor = customFont.fontDescriptor.withSymbolicTraitsIfAvailable(.traitBold) {
             return PlatformFont.resolving(descriptor, size: style.basePointSize)
         }
         return customFont

@@ -79,6 +79,16 @@ extension NSImage {
         }
     }
 
+    /// What VoiceOver reads for the image.
+    var accessibilityLabel: String? {
+        get { accessibilityDescription }
+        set { accessibilityDescription = newValue }
+    }
+
+    /// The image unchanged: `NSImage` cannot say how much of it is below the text's baseline, and
+    /// YueduCoreText sets a Mac's inline pictures on it whole.
+    func withBaselineOffset(fromBottom offset: CGFloat) -> NSImage { self }
+
     /// Whether the image draws in the colours it has or as a mask in the tint: a template image.
     enum RenderingMode { case automatic, alwaysOriginal, alwaysTemplate }
 

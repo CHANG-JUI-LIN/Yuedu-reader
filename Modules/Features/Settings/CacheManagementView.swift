@@ -87,6 +87,7 @@ struct CacheManagementView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showsPageCloseButton) private var showsPageCloseButton
     @StateObject private var viewModel: CacheManagementViewModel
     @State private var pendingConfirmation: CacheConfirmation?
     @State private var showError = false
@@ -169,13 +170,15 @@ struct CacheManagementView: View {
             .toolbarTitleDisplayMode(.inline)
             .themedAppSurface(for: .settings)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+                if showsPageCloseButton {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel(localized("關閉"))
                     }
-                    .accessibilityLabel(localized("關閉"))
                 }
             }
             .task {

@@ -116,7 +116,6 @@ enum ReaderOverlayPresentationResolver {
         )
     }
 
-    #if canImport(UIKit)
     static func rgbaHex(
         _ color: PlatformColor,
         userInterfaceStyle: PlatformInterfaceStyle
@@ -141,7 +140,6 @@ enum ReaderOverlayPresentationResolver {
     private static func byte(_ value: CGFloat) -> Int {
         Int((min(max(value, 0), 1) * 255).rounded())
     }
-    #endif
 
     private static func accessibilityLabel(for kind: ReaderOverlayComponentKind) -> String {
         switch kind {

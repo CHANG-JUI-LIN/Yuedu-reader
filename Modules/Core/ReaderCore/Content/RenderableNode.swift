@@ -446,14 +446,14 @@ public struct RenderColor: Sendable, Equatable {
     ///
     /// - Note: UIColor.getRed(_:green:blue:alpha:) is safe on any thread for programmatically created colors (RGB/hex).
     ///   Dynamic system colors (.systemBackground etc.) that need trait resolution should be called on the main thread.
-    public init?(uiColor: PlatformColor) {
+    init?(uiColor: PlatformColor) {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard uiColor.readRGBA(&r, green: &g, blue: &b, alpha: &a) else { return nil }
         self.red = r; self.green = g; self.blue = b; self.alpha = a
     }
 
     /// Convert back to UIColor (used at Renderer stage).
-    public var uiColor: PlatformColor {
+    var uiColor: PlatformColor {
         PlatformColor(red: red, green: green, blue: blue, alpha: alpha)
     }
 }

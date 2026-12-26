@@ -320,7 +320,7 @@ enum DSUIColor {
     /// separate from `themed(_:fallback:)` because text colors are optional on the
     /// preset: a theme opts in, where every theme always has surface colors.
     private static func themedText(
-        _ keyPath: KeyPath<AppearanceThemeTextColors, PlatformColor>,
+        _ keyPath: KeyPath<AppearanceThemeTextColors, PlatformColor> & Sendable,
         fallback: PlatformColor
     ) -> PlatformColor {
         PlatformColor { traits in
@@ -340,7 +340,7 @@ enum DSUIColor {
     /// - Parameter fallback: the system color for an appearance with no theme (classic),
     ///   or with 默認 whose 背景 is as shipped (`keepsSystemBackgrounds`).
     private static func themed(
-        _ keyPath: KeyPath<AppearanceThemePreset, PlatformColor>,
+        _ keyPath: KeyPath<AppearanceThemePreset, PlatformColor> & Sendable,
         fallback: PlatformColor
     ) -> PlatformColor {
         PlatformColor { traits in

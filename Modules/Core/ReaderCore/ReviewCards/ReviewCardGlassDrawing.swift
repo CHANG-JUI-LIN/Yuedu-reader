@@ -3,6 +3,7 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
+import YueduCoreTextTypography
 
 extension ReviewCardImage {
     /// The still stand-in for the card's glass, in the current UIKit context: what a picture

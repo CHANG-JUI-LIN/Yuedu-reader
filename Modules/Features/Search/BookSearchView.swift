@@ -265,6 +265,7 @@ struct BookSearchView: View {
     // No `@Environment(\.dismiss)` here: iOS 17 replaces DismissAction over and over
     // while a result's detail is pushed above this page, and every replacement re-runs
     // this body (Technotes/iOS17ReaderNavigationWatchdog.md).
+    @Environment(\.openBookWindow) private var openBookWindow
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The tab's stack, which 作品詳情 is pushed onto. A reference that never
@@ -752,6 +753,7 @@ struct BookSearchView: View {
     private func openRecentBook(_ book: ReadingBook) {
         // An audiobook's player grows out of the now-playing bar, as Apple Books opens one.
         if NowPlayingHub.shared.openIfAudiobook(book, store: bookStore) { return }
+        if let openBookWindow { return openBookWindow(book.id) }
         recentReaderRoute = DetailReaderRoute(id: book.id)
     }
 }

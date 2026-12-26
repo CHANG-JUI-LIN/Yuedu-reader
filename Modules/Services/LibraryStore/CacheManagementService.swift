@@ -225,11 +225,10 @@ final class CacheManagementService: @unchecked Sendable {
     /// drawing a deleted cover and no load already reading one can put it back.
     private let coverPipeline: CoverImagePipeline
     /// The comic pages read online, kept by the image pipeline outside `roots.mangaImages`:
-    /// counted and cleared with 漫畫圖片快取 (feedback #331). Nil on the Mac, which does not
-    /// read comics online and does not link the image pipeline.
-    private let comicPageImages: (any ComicPageImageCaching)?
+    /// counted and cleared with 漫畫圖片快取 (feedback #331).
+    private let comicPageImages: any ComicPageImageCaching
 
-    /// - Parameter comicPageImages: nil takes the shared image pipeline's (iOS).
+    /// - Parameter comicPageImages: nil takes the shared image pipeline's.
     init(
         coverOwner: any SavedCoverOwner,
         retentionOwner: any CacheRetentionOwner,
@@ -240,11 +239,7 @@ final class CacheManagementService: @unchecked Sendable {
         coverPipeline: CoverImagePipeline = .shared,
         comicPageImages: (any ComicPageImageCaching)? = nil
     ) {
-        #if os(iOS)
         self.comicPageImages = comicPageImages ?? NukeComicPageImageCache()
-        #else
-        self.comicPageImages = comicPageImages
-        #endif
         self.coverOwner = coverOwner
         self.retentionOwner = retentionOwner
         self.fileManager = fileManager
@@ -261,7 +256,7 @@ final class CacheManagementService: @unchecked Sendable {
             chapters: byteCount(in: roots.chapters) + byteCount(in: roots.tableOfContents)
                 + byteCount(in: roots.bookInfo),
             ttsAudio: byteCount(in: roots.ttsAudio),
-            mangaImages: byteCount(in: roots.mangaImages) + (comicPageImages?.diskUsage() ?? 0),
+            mangaImages: byteCount(in: roots.mangaImages) + comicPageImages.diskUsage(),
             covers: clearableCoverBytes(keeping: keptCovers) + byteCount(in: roots.networkCovers),
             diagnostics: byteCount(in: roots.diagnostics),
             remoteBooks: byteCount(in: roots.remoteBooks),
@@ -295,7 +290,7 @@ final class CacheManagementService: @unchecked Sendable {
                 // The downloaded chapters, then what reading online left in the image
                 // pipeline: both are 漫畫圖片快取 to the user.
                 try clearDirectory(roots.mangaImages)
-                comicPageImages?.removeAll()
+                comicPageImages.removeAll()
                 return
             }
             if category == .chapters {

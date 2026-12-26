@@ -150,7 +150,6 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
         }
         if replacesApart { identities.positionWasReplaced(bookId: bookId) }
         removeLocalReading(for: bookId)
-        #if os(iOS)
         // Debounce the cloud push: positions save on every page turn, so writing
         // each one directly would flood Firestore.
         Task { @MainActor in
@@ -158,10 +157,6 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
                                                                     txtIndex: txtIndex, countsPictures: stored.countsPictures,
                                                                     offsetSpace: offsetSpace)
         }
-        #else
-        // Sync is not on the Mac yet: the place is saved on this Mac only
-        // (Technotes/MacAppPlan-2026-12-14.md).
-        #endif
         AppLogger.cache("[ProgressTrace][PositionStore] save bookId=\(bookId) spine=\(position.spineIndex) charOffset=\(position.charOffset)")
         return true
     }
