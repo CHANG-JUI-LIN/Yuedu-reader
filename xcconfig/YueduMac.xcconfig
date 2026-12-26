@@ -29,10 +29,13 @@ YUEDU_MAC_WITHOUT_PRO = "$(SRCROOT)/Modules/Services/Subscription/SubscriptionSt
 // result table.
 YUEDU_MAC_WITHOUT_SCREENS = "$(SRCROOT)/Modules/Features/Search/IOS17SearchResultTable.swift" "$(SRCROOT)/Modules/Features/Explore/ExploreZoomTransition.swift" "$(SRCROOT)/Modules/Features/Bookshelf/ImportedBookPresentation.swift" "$(SRCROOT)/Modules/Features/Bookshelf/ShelfPagerRowSwipeArbiter.swift" "$(SRCROOT)/Modules/Features/Feedback/FeedbackScreenshotPrompt.swift" "$(SRCROOT)/Modules/Features/Feedback/FeedbackNotificationPresenter.swift" "$(SRCROOT)/Modules/Services/Offline/DownloadActivity*.swift" "$(SRCROOT)/Modules/Features/Settings/SharedCustomizationImportFlow.swift" "$(SRCROOT)/Modules/Features/Settings/TestFlightMembershipGate.swift" "$(SRCROOT)/Modules/Features/Bookshelf/HomeView.swift" "$(SRCROOT)/Modules/Services/Offline/DownloadLiveActivityController.swift"
 
-// The iOS app's own icon, entitlements and Info.plist strings.
-YUEDU_MAC_WITHOUT_RESOURCES = "$(SRCROOT)/Resources/*.entitlements" "$(SRCROOT)/Resources/*.lproj/InfoPlist.strings" "$(SRCROOT)/Resources/Assets.xcassets/AppIcon.appiconset"
+// The iOS app's own entitlements.
+YUEDU_MAC_WITHOUT_RESOURCES = "$(SRCROOT)/Resources/*.entitlements"
 
 EXCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_WITHOUT_PAGE_VIEWS) $(YUEDU_MAC_WITHOUT_READER) $(YUEDU_MAC_WITHOUT_FIXED_PAGES) $(YUEDU_MAC_WITHOUT_SHELL) $(YUEDU_MAC_WITHOUT_PRO) $(YUEDU_MAC_WITHOUT_SCREENS) $(YUEDU_MAC_WITHOUT_RESOURCES)
+
+// The 閱讀 account's server, as the iOS app's (Info.plist reads it).
+GATEWAY_BASE_URL = https:/$()/gateway.yuedureader.com
 
 // App Sandbox from the start: StorageLocations resolves Documents, Application Support and
 // Caches through FileManager, which outside a sandbox are the user's own ~/Documents and the

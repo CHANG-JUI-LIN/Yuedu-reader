@@ -2,7 +2,7 @@
 
 This document records the Swift Package dependencies configured in the Xcode project and their resolved versions.
 
-## Direct Dependencies (11 items)
+## Direct Dependencies (12 items)
 
 | Package Name | Repository URL | Dependency Rule | Current Resolved Version |
 |--------------|----------------|-----------------|--------------------------|
@@ -16,6 +16,7 @@ This document records the Swift Package dependencies configured in the Xcode pro
 | **SwiftSoup** | `Packages/SwiftSoup` (vendored from `https://github.com/scinfu/SwiftSoup`) | Local package; also stands in for the copy Readium and YueduCoreText depend on | `2.13.7` + one backported fix, see its `VENDOR-MANIFEST.json` |
 | **CLexbor** | `Packages/CLexbor` (vendored from `https://github.com/lexbor/lexbor`) | Local package; linked into the app target but imported only by the experimental CSS-frontend tests (`Tests/iOS/yuedu appTests/Lexbor*`, `ExperimentalFrontend/`), see its `VENDOR-MANIFEST.json` and `scripts/verify_vendored_lexbor.sh` | `3.0.0` |
 | **LNPopupUI** | `Packages/LNPopupUI` (vendored from `https://github.com/LeoNatan/LNPopupUI`, MIT), product `LNPopupUI-Static` | Local package; brings `Packages/LNPopupController` (`4.6.2`), `Packages/LNSwiftUIUtils` (`1.1.5`) and `Packages/LNSystemMarqueeLabel` (`0.1.2`), each vendored beside it | `4.0.4`, sources only — the upstream histories hold ~2 GB of demo media; see each `VENDOR-MANIFEST.json` |
+| **Sparkle** | `https://github.com/sparkle-project/Sparkle` (a prebuilt framework) | Up to Next Major Version (`2.11.1` < `3.0.0`) | `2.11.1`; linked into `Yuedu Mac` only, see `Technotes/MacRelease.md` |
 | **ReadiumZIPFoundation** | `https://github.com/readium/ZIPFoundation.git` | Up to Next Major Version (`3.0.1` < `4.0.0`) | `3.0.1` |
 
 ## Transitive Dependencies
