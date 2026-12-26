@@ -62,6 +62,14 @@ struct ReaderSettingsPreviewPanelTests {
         #expect(try await item(settings).font.fontDescriptor.symbolicTraits.contains(.traitBold))
     }
 
+    /// 左右邊距 goes past 200 on a landscape iPad, whose settings panel is no wider than this one.
+    @Test("a margin wider than the panel still leaves the preview its text")
+    func keepsAColumnUnderAWideMargin() async throws {
+        let steps = try await Self.panelSteps(
+            Self.settings(Spacing(fontSize: 18, lineHeight: 1.65, paragraph: 0.8)), marginH: 260)
+        #expect(steps.count >= 2)
+    }
+
     /// More text than the panel holds: what is cut off must not reach over the rows below it, or
     /// past the screen's edge in vertical writing.
     @Test("VoiceOver finds the page's paragraph where the panel is", arguments: [
@@ -147,12 +155,12 @@ struct ReaderSettingsPreviewPanelTests {
     // MARK: - The panel
 
     /// The distances between the first three lines the panel paints.
-    private static func panelSteps(_ settings: ReaderRenderSettings) async throws -> [CGFloat] {
+    private static func panelSteps(_ settings: ReaderRenderSettings, marginH: CGFloat = margin) async throws -> [CGFloat] {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: panelWidth, height: ReaderSettingsPreviewPanel.height)
-        let host = UIHostingController(rootView: ReaderSettingsPreviewPanel(settings: settings, marginH: margin, paragraph: text)
+        let host = UIHostingController(rootView: ReaderSettingsPreviewPanel(settings: settings, marginH: marginH, paragraph: text)
             .ignoresSafeArea())
         window.rootViewController = host
         window.makeKeyAndVisible()

@@ -333,6 +333,18 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         }
     }
 
+    @Test("a card in an element its source hides stays hidden", arguments: [
+        #"style="display: none""#, "hidden",
+    ])
+    func hiddenCardStaysHidden(_ hiding: String) async throws {
+        let svg = #"<svg width="1080" height="424" viewBox="0 0 1080 424" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="424" fill="gray"/></svg>"#
+        let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+        try await expectCardsInColumn(
+            Self.cached(#"<p>第一段。<span \#(hiding)><b><img data-yd-imgstyle="full" src="\#(source)"></b></span></p>"#,
+                        title: "第1章"),
+            count: 0)
+    }
+
     private func expectCardsInColumn(_ html: String, count: Int) async throws {
         let adapter = OnlineBrowserLayoutResourceAdapter(
             provider: StubOnlineChapters(["第1章": html]), rules: { _ in [] })

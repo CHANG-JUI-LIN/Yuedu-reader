@@ -208,15 +208,26 @@ enum OnlineChapterHTML {
 
     /// Makes each inline element around a card, up to its paragraph, a block: the package sets a
     /// block inside an inline element in the text's line, where the first-line indent pushes a
-    /// card as wide as the column off the page.
+    /// card as wide as the column off the page. A card in an element its source hides stays hidden.
     private static func makeInlineWrappersBlocks(around card: Element) throws {
+        var wrappers: [Element] = []
         var parent = card.parent()
         while let wrapper = parent, !blockTags.contains(wrapper.tagName().lowercased()) {
+            if try hides(wrapper) { return }
+            wrappers.append(wrapper)
+            parent = wrapper.parent()
+        }
+        for wrapper in wrappers {
             let style = try wrapper.attr("style").trimmingCharacters(in: .whitespacesAndNewlines)
             let separator = style.isEmpty || style.hasSuffix(";") ? "" : ";"
             try wrapper.attr("style", style + separator + "display:block")
-            parent = wrapper.parent()
         }
+    }
+
+    /// True for an element with `hidden`, or `display: none` in its own style.
+    private static func hides(_ element: Element) throws -> Bool {
+        if element.hasAttr("hidden") { return true }
+        return try element.attr("style").lowercased().filter { !$0.isWhitespace }.contains("display:none")
     }
 
     /// True for an SVG that reads as a review card, whichever way its source wrote it: the same

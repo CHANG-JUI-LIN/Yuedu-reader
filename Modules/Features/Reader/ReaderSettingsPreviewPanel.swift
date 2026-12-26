@@ -39,6 +39,13 @@ struct ReaderSettingsPreviewPanel: View {
         paragraph ?? lastParagraph ?? localized("ReaderSettings.Preview.Sample")
     }
 
+    /// 左右邊距 as this panel has room for: one set on a wide page can be more than half of it.
+    private var sideMargin: CGFloat {
+        ReaderReadableWidthPolicy.effectiveMargin(marginH, pageWidth: panelWidth)
+    }
+
+    private var textWidth: CGFloat { panelWidth - sideMargin * 2 }
+
     private var isVertical: Bool { settings.writingMode.isVertical }
 
     var body: some View {
@@ -54,7 +61,7 @@ struct ReaderSettingsPreviewPanel: View {
                 if let preview {
                     ReaderStylePreviewCanvas(preview: preview, contentInset: 0)
                         .frame(width: preview.width, height: preview.drawnHeight)
-                        .padding(.horizontal, marginH)
+                        .padding(.horizontal, sideMargin)
                         .padding(.top, Self.topPadding - preview.inkAbove)
                         .frame(width: panelWidth, height: Self.height, alignment: isVertical ? .topTrailing : .topLeading)
                         .mask { fade(hidesRest: overflows(preview)) }
@@ -66,13 +73,13 @@ struct ReaderSettingsPreviewPanel: View {
             .onChange(of: paragraph, initial: true) { _, words in
                 if let words { lastParagraph = words }
             }
-            .task(id: Key(settings: settings, text: text, width: panelWidth - marginH * 2)) {
-                await layOut(width: panelWidth - marginH * 2)
+            .task(id: Key(settings: settings, text: text, width: textWidth)) {
+                await layOut(width: textWidth)
             }
     }
 
     private func overflows(_ preview: ReaderStylePreview) -> Bool {
-        isVertical ? preview.width > panelWidth - marginH * 2
+        isVertical ? preview.width > textWidth
             : preview.height > Self.height - Self.topPadding - Self.bottomPadding
     }
 
@@ -80,7 +87,7 @@ struct ReaderSettingsPreviewPanel: View {
     /// and fades the last of that where there is more text than fits.
     private func fade(hidesRest: Bool) -> some View {
         let length = isVertical ? panelWidth : Self.height
-        let end = hidesRest && length > 0 ? 1 - (isVertical ? marginH : Self.bottomPadding) / length : 1
+        let end = hidesRest && length > 0 ? 1 - (isVertical ? sideMargin : Self.bottomPadding) / length : 1
         let start = hidesRest && length > 0 ? max(0, end - Self.fadeLength / length) : 1
         return LinearGradient(stops: [.init(color: .black, location: start), .init(color: .clear, location: end)],
                               startPoint: isVertical ? .trailing : .top, endPoint: isVertical ? .leading : .bottom)

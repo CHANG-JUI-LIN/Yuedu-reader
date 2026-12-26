@@ -14,10 +14,10 @@ enum ChapterPlainText {
         )
         // A ruby's reading, and the brackets around it, are drawn over its base: left in, they
         // stand between the words of the sentence. `</rt>` may be omitted, so a reading ends at
-        // the next tag of the ruby.
+        // the next tag of the ruby. XHTML's empty `<rt/>` has no reading to take out.
         if stripped.range(of: "<rt", options: .caseInsensitive) != nil {
             stripped = stripped.replacingOccurrences(
-                of: #"(?is)<(?:rt|rp)\b[^>]*>.*?(?=</?(?:rt|rp|rb|rtc|ruby)\b)"#,
+                of: #"(?is)<(?:rt|rp)\b(?:[^>]*[^/>])?>.*?(?=</?(?:rt|rp|rb|rtc|ruby)\b)"#,
                 with: "",
                 options: .regularExpression
             )
