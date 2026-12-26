@@ -46,8 +46,6 @@ jobs:
           xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
             -clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation build 2>&1 \
             | tee build.log | grep -E '(error|warning: unre|\*\* BUILD)' || { tail -60 build.log; exit 1; }
-      - name: Package.resolved as Xcode writes it
-        run: git diff -- Yuedu-Reader.xcodeproj; cat Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | head -3
       # Two real books, one of them vertical: marks text, writes a note, searches and goes back, with
       # the mouse, the menus and the keyboard; then its notes without Pro. The pictures and logs are
       # kept for a person to read.
