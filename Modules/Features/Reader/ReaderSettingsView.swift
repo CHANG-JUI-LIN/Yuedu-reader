@@ -9,6 +9,8 @@ struct ReaderSettingsView: View {
     /// What the page behind this sheet is laid out under; the preview at the top is laid out
     /// under the same.
     let pageSettings: ReaderRenderSettings
+    /// The open book's paragraphs for that preview (`ReaderSettingsPassage`).
+    var loadPreviewPassage: () async -> String? = { nil }
     var readerSafeTop: CGFloat = 0
     var readerSafeBottom: CGFloat = 0
     /// 左右邊距's maximum for the page the reader is showing — wider on iPad, where it
@@ -72,7 +74,8 @@ struct ReaderSettingsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ReaderSettingsPreviewPanel(settings: pageSettings, marginH: readerConfig.pageMarginH)
+                ReaderSettingsPreviewPanel(settings: pageSettings, marginH: readerConfig.pageMarginH,
+                                           loadPassage: loadPreviewPassage)
                 Divider()
 
                 // What the text looks like, how it sits on the page, what surrounds it,

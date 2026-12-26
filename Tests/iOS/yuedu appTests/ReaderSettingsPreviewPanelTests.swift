@@ -66,7 +66,10 @@ struct ReaderSettingsPreviewPanelTests {
     /// preview to follow it. The numbers are printed; the bound only catches a runaway.
     @Test("a slider's steps are laid out as they come")
     func followsASlider() async throws {
-        let text = localized("ReaderSettings.Preview.Sample")
+        // As much text as a book ever gives the panel.
+        let text = try #require(ReaderSettingsPassage.passage(
+            in: Array(repeating: String(repeating: "清晨的霧還沒散去。", count: 9), count: 40).joined(separator: "\n")))
+        #expect(text.count >= ReaderSettingsPassage.maximumLength)
         var wall: [Double] = [], main: [Double] = []
         for step in 0..<29 {
             let settings = Self.settings(Spacing(fontSize: 18, lineHeight: 1 + CGFloat(step) * 0.05, paragraph: 0.8))
@@ -127,7 +130,7 @@ struct ReaderSettingsPreviewPanelTests {
         let previous = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: panelWidth, height: ReaderSettingsPreviewPanel.height)
-        let host = UIHostingController(rootView: ReaderSettingsPreviewPanel(settings: settings, marginH: margin, text: text)
+        let host = UIHostingController(rootView: ReaderSettingsPreviewPanel(settings: settings, marginH: margin, loadPassage: { text })
             .ignoresSafeArea())
         window.rootViewController = host
         window.makeKeyAndVisible()

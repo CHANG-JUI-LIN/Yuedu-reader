@@ -7,11 +7,21 @@ enum ChapterPlainText {
     static func fromHTML(_ html: String) -> String {
         // Tag stripping alone leaves the *contents* of script and style elements behind as
         // prose, and EPUB chapters routinely carry an inline stylesheet.
-        let stripped = html.replacingOccurrences(
+        var stripped = html.replacingOccurrences(
             of: #"(?is)<(script|style)\b[^>]*>.*?</\1>"#,
             with: "",
             options: .regularExpression
         )
+        // A ruby's reading, and the brackets around it, are drawn over its base: left in, they
+        // stand between the words of the sentence. `</rt>` may be omitted, so a reading ends at
+        // the next tag of the ruby.
+        if stripped.range(of: "<rt", options: .caseInsensitive) != nil {
+            stripped = stripped.replacingOccurrences(
+                of: #"(?is)<(?:rt|rp)\b[^>]*>.*?(?=</?(?:rt|rp|rb|rtc|ruby)\b)"#,
+                with: "",
+                options: .regularExpression
+            )
+        }
         return ReaderHTMLUtilities.displayText(
             fromHTMLFragment: stripped,
             preservingLineBreaks: true

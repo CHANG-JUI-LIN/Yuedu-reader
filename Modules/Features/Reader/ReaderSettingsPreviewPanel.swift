@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import YueduCoreText
 
-/// 閱讀設定's preview: a few short paragraphs laid out as a page of a TXT book (`ReaderStylePreview`)
+/// 閱讀設定's preview: a few paragraphs from the middle of the open book
+/// (`ReaderSettingsPassage`), laid out as a page of a TXT book (`ReaderStylePreview`)
 /// under the settings of the page behind the sheet, at their real size and in the page's writing
 /// mode. What the panel has no room for is cut off at its edge.
 ///
@@ -13,7 +14,9 @@ struct ReaderSettingsPreviewPanel: View {
     let settings: ReaderRenderSettings
     /// 左右邊距 as set.
     let marginH: CGFloat
-    var text = localized("ReaderSettings.Preview.Sample")
+    /// The paragraphs, before 繁簡; nil from a book that has no text to show, which gets the
+    /// app's own lines.
+    var loadPassage: () async -> String? = { nil }
 
     static let height: CGFloat = 220
     private static let topPadding: CGFloat = 26
@@ -21,6 +24,8 @@ struct ReaderSettingsPreviewPanel: View {
 
     @State private var panelWidth: CGFloat = 0
     @State private var preview: ReaderStylePreview?
+    /// Empty until the book's paragraphs are read, so that no other text shows first.
+    @State private var text = ""
 
     /// What the lines are laid out from: a change of anything in it lays them out again.
     private struct Key: Equatable {
@@ -48,6 +53,12 @@ struct ReaderSettingsPreviewPanel: View {
             .accessibilityLabel(text)
             .accessibilityAddTraits(.isStaticText)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
+            .task(id: settings.textConversion) {
+                let passage = await loadPassage()
+                guard !Task.isCancelled else { return }
+                text = passage?.converted(to: settings.textConversion)
+                    ?? localized("ReaderSettings.Preview.Sample")
+            }
             .task(id: Key(settings: settings, text: text, width: panelWidth - marginH * 2)) {
                 await layOut(width: panelWidth - marginH * 2)
             }
@@ -55,7 +66,7 @@ struct ReaderSettingsPreviewPanel: View {
 
     /// The last layout stays on screen until the next one lands.
     private func layOut(width: CGFloat) async {
-        guard width > 0 else { return }
+        guard width > 0, !text.isEmpty else { return }
         do {
             let laidOut = try await ReaderStylePreview.layout(
                 title: nil, text: text, settings: settings, width: width,
@@ -65,7 +76,7 @@ struct ReaderSettingsPreviewPanel: View {
         } catch is CancellationError {
             return
         } catch {
-            // The lines are the app's own, so a failure is a defect.
+            // The lines are written as the app's own chapter, so a failure is a defect.
             AppLogger.render("reading settings preview layout failed", context: ["error": String(describing: error)])
         }
     }

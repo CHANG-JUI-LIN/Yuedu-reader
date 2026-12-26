@@ -2831,6 +2831,11 @@ struct ReaderView: View {
                         set: { readerTheme = $0 }
                     ),
                     pageSettings: readerRenderSettings(for: activeReaderDisplayMode),
+                    loadPreviewPassage: { [renderer = epubRenderer, chapterCount = spineChapters.count] in
+                        await ReaderSettingsPassage.find(chapterCount: chapterCount) {
+                            await renderer.localChapterText(at: $0).text
+                        }
+                    },
                     readerSafeTop: effectiveReaderSafeTop,
                     readerSafeBottom: effectiveReaderSafeBottom,
                     pageMarginHUpperBound: pageMarginHUpperBound,
