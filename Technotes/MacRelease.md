@@ -13,6 +13,8 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 
 同一個 build 只能發行一次；要重發先升 build 號。
 
+整個流程約 50 分鐘，大部分是建置。只改打包、不改 App 時，在「不重新建置」填一次先前執行的 run id，就用那次建好的 App 重跑後面的步驟（建好的 App 留 3 天）；這樣做的不能發行。
+
 ## 需要的密鑰
 
 放在 repo 的 [Settings → Secrets and variables → Actions](https://github.com/CHANG-JUI-LIN/Yuedu-reader/settings/secrets/actions)。別人從 fork 開的 pull request 讀不到這些值。
@@ -63,5 +65,7 @@ key="$(openssl rand -base64 32)" && security add-generic-password -a yuedu-mac -
 2026-12-25 在雲端 Mac（macOS 27，Apple 晶片）用 ad-hoc 簽章試跑（3.0.4 build 22）：DMG 掛載後顯示 App 和「應用程式」，複製進去能打開，匯入 EPUB、雙擊開書、翻頁、結束都正常。App 是 Intel 和 Apple 晶片通用。
 
 2026-12-26 用 Developer ID 簽章並公證的 DMG（3.0.4 build 23）實測自動更新：裝好的 build 22 從「檢查更新…」找到 build 23，下載、安裝、重新打開，書架和閱讀進度都還在。更新資訊放在雲端 Mac 自己的網址上；從 GitHub Releases 下載要等第一次發行後才測得到。
+
+2026-12-26 功能做完整之後的第一份簽章並公證的 DMG（3.0.4 build 26，約 78 MB）：安裝、新手導覽、匯入 EPUB、開書、翻頁、結束，和從 build 25 更新過來，都正常。沒有 `GOOGLE_SERVICE_INFO_PLIST`，所以沒測到帳號和回饋中心。
 
 還沒測：背景自動下載並在結束時安裝；macOS 14–26；Intel Mac；從瀏覽器下載後第一次打開的提示。
