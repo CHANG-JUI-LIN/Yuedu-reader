@@ -25,7 +25,11 @@ struct OnlineChapterImageAccess {
         }
         headers = BookCoverLoader.headers(sourceBaseURL: source.bookSourceUrl, sourceHeaders: source.parsedHeaders)
         let rule = source.ruleContent.imageDecode
-        decode = rule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : { data, src in
+        guard !rule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            decode = nil
+            return
+        }
+        decode = { data, src in
             await SourceImageDecoder.decode(data, src: src, ruleJs: rule, source: source)
         }
     }

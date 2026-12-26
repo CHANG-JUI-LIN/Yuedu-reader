@@ -49,7 +49,7 @@ extension MacReaderSession {
     func toggleBookmark() {
         guard let marks, let shownRange, let chapter = spread?.chapter else { return }
         let isAdded = marks.toggleBookmark(
-            in: shownRange, chapterTitle: chapterTitles[shownRange.spineIndex],
+            in: shownRange, chapterTitle: chapterTitle(at: position),
             excerpt: String(chapter.text(in: shownRange).prefix(Bookmark.pageExcerptLength))
         )
         AccessibilityNotification.Announcement(localized(isAdded ? "已加入書籤" : "已移除書籤")).post()
@@ -104,7 +104,7 @@ extension MacReaderSession {
     /// Highlights or underlines the selection, or changes how the highlight it stands for looks.
     func annotateSelection(style: AnnotationStyle, color: AnnotationColor) {
         guard let marks, let selection, let chapter = spread?.chapter, chapter.spineIndex == selection.spineIndex else { return }
-        marks.annotate(selection, style: style, color: color, chapterTitle: chapterTitles[selection.spineIndex],
+        marks.annotate(selection, style: style, color: color, chapterTitle: chapterTitle(at: selection.start),
                        excerpt: chapter.text.substring(with: selection.range))
         self.selection = nil
     }
@@ -116,7 +116,7 @@ extension MacReaderSession {
     /// a new one asks for Pro instead (iOS: `ReaderView.openNoteEditor`).
     private func opensNote(on mark: Bookmark?) -> Bool {
         if allowsNoteEditing || mark?.hasNote == true { return true }
-        asksForPro = true
+        sheet = .pro(.paragraphNote)
         return false
     }
 
@@ -167,7 +167,7 @@ extension MacReaderSession {
     /// 訂閱 Pro 繼續編輯筆記, under a note open to read.
     func askForProToEditNote() {
         openNote = nil
-        asksForPro = true
+        sheet = .pro(.paragraphNote)
     }
 
     /// Deletes the open note, once the reader says whether its highlight goes too.
@@ -229,7 +229,7 @@ extension MacReaderSession {
 
     /// Searches the whole book for `text`, reading each chapter from the book's file.
     func runSearch(_ text: String) {
-        guard let chapterTexts else { return }
+        guard let content else { return }
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         let defaults = UserDefaults.standard
@@ -237,20 +237,31 @@ extension MacReaderSession {
         defaults.set(recent.recording(words).rawValue, forKey: searchHistoryKey)
         // The result on the page belongs to the search before.
         endSearchStepping()
-        // An EPUB opened on the Mac is neither converted nor changed by 替換規則: its results
-        // always match its pages.
-        let signature = ReaderBookSearchSession.ContentSignature(
-            source: ReaderAISourceIdentity(bookID: marks?.bookID ?? UUID(), sourceID: nil, source: bookID, chapters: []),
-            conversion: .original, rulesRevision: 0
-        )
-        search.search(words, chapterTitles: chapterTitles, signature: signature) { index, appliesRules in
-            await chapterTexts.localChapterText(at: index, applyingReplaceRules: appliesRules)
+        search.search(words, chapterTitles: chapterTitles.map { $0.converted(to: style.input.textConversion) },
+                      signature: searchSignature) { index, appliesRules in
+            await content.text.localChapterText(at: index, applyingReplaceRules: appliesRules)
         }
     }
 
+    /// What the results were found in: they are searched again when any of it changes (換源, 繁簡轉換,
+    /// 替換規則).
+    private var searchSignature: ReaderBookSearchSession.ContentSignature {
+        .init(source: sourceIdentity, conversion: style.input.textConversion, rulesRevision: ReplaceRuleStore.shared.revision)
+    }
+
+    /// The book, its source and its chapters.
+    var sourceIdentity: ReaderAISourceIdentity {
+        let book = book
+        return ReaderAISourceIdentity(bookID: record?.bookID ?? Self.fileID, sourceID: book?.bookSourceId,
+                                      source: book?.source ?? bookID, chapters: contents)
+    }
+
+    /// Stands for a file outside the library, which has no record.
+    private static let fileID = UUID()
+
     /// Goes to result `index` and washes it on the page. The first result gone to leaves a 返回.
     func openSearchHit(at index: Int) {
-        guard let engine, let chapterTexts, search.hits.indices.contains(index) else { return }
+        guard let engine, let content, search.hits.indices.contains(index) else { return }
         let hit = search.hits[index]
         let isFirst = !search.isNavigating
         search.select(index, from: position)
@@ -259,7 +270,7 @@ extension MacReaderSession {
         searchJump = Task {
             let located = await search.locate(
                 hit,
-                loadSource: { await chapterTexts.localChapterText(at: $0, applyingReplaceRules: $1) },
+                loadSource: { await content.text.localChapterText(at: $0, applyingReplaceRules: $1) },
                 loadLaidOut: { spine in
                     guard await engine.preloadChapter(at: spine).isReady else { return nil }
                     return engine.chapterText(forSpine: spine)

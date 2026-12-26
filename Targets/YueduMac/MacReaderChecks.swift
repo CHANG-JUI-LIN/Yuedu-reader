@@ -61,7 +61,7 @@ enum MacReaderChecks {
         guard !steps.isEmpty, timer == nil else { return }
         let checks = Timer(timeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated {
-                guard Date.now >= resumes, let surface = surface(), reader.isSettled(in: surface.bounds.size, style: appearance.style),
+                guard Date.now >= resumes, let surface = surface(), reader.isSettled(in: surface.bounds.size),
                       reader.search.phase != .searching else { return }
                 guard !steps.isEmpty else {
                     timer?.invalidate()
@@ -146,7 +146,7 @@ enum MacReaderChecks {
             Task { await reader.open(.chapterStart(Int(value) ?? 0)) }
             // Runs once the one above waits for the chapter.
             Task { reader.turn(by: 1) }
-        case "theme": ReaderTheme(rawValue: value).map(appearance.pick)
+        case "theme": if let theme = ReaderTheme(rawValue: value) { appearance.pick(theme) }
         case "two": appearance.allowsTwoPages = value == "YES"
         case "size": appearance.stepFontSize(by: CGFloat(Double(value) ?? 18) - appearance.fontSize)
         case "key": press(value, in: window)
@@ -256,7 +256,7 @@ enum MacReaderChecks {
         let taken = event.map {
             window.performKeyEquivalent(with: $0) || NSApp.mainMenu?.performKeyEquivalent(with: $0) == true
         } ?? false
-        AppLogger.info("[MacCheck] ⌘\(key) taken=\(taken) active=\(NSApp.isActive) size=\(ReaderFontSizeSetting.stored)")
+        AppLogger.info("[MacCheck] ⌘\(key) taken=\(taken) active=\(NSApp.isActive) size=\(ReaderConfig.shared.fontSize)")
     }
 
     /// Clicks what the window in front shows at `point` of the screen's picture. A button reads the
@@ -292,7 +292,7 @@ enum MacReaderChecks {
         let marks = reader.marks
         let notes = (marks?.highlights ?? []).map { "\($0.kind.rawValue)/\($0.annotationColor?.rawValue ?? "")/\($0.excerpt.prefix(12))/\($0.note)" }
         AppLogger.info("[MacCheck] place=\(reader.position.spineIndex)-\(reader.position.charOffset) bookmarked=\(reader.isBookmarked) bookmarks=\((marks?.bookmarks ?? []).map { "\($0.position.spineIndex)-\($0.position.charOffset)/\($0.excerpt.prefix(12))" }) highlights=\(notes)")
-        AppLogger.info("[MacCheck] selected=\(reader.selectedText ?? "none") panel=\(reader.openPanel.map { "\($0)" } ?? "none") note=\(reader.openNote.map { "\($0.text)/editable=\($0.isEditable)" } ?? "none") asks=\(reader.annotationToDelete != nil) asksForPro=\(reader.asksForPro) pro=\(reader.pro.isProActive) copied=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
+        AppLogger.info("[MacCheck] selected=\(reader.selectedText ?? "none") panel=\(reader.openPanel.map { "\($0)" } ?? "none") note=\(reader.openNote.map { "\($0.text)/editable=\($0.isEditable)" } ?? "none") asks=\(reader.annotationToDelete != nil) sheet=\(reader.sheet.map { "\($0)" } ?? "none") pro=\(reader.pro.isProActive) copied=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
         AppLogger.info("[MacCheck] hits=\(reader.search.hits.count) at=\(reader.search.currentHitIndex.map(String.init) ?? "none") washed=\(reader.searchHit.map { "\($0.spineIndex)-\($0.range)" } ?? "none") returns=\(reader.returnPlaces.count) chip=\(reader.turnsShowingReturn)")
     }
 

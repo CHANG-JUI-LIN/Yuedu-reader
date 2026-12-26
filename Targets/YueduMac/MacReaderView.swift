@@ -16,10 +16,20 @@ struct MacReaderView: View {
     var body: some View {
         Group {
             if let failure = reader.failure {
-                ContentUnavailableView(localized("無法開啟書籍"), systemImage: "book.closed",
-                                       description: Text(failure))
+                ContentUnavailableView {
+                    Label(localized("無法開啟書籍"), systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure)
+                } actions: {
+                    Button(localized("重試")) { Task { await reader.openAgain() } }
+                }
             } else {
                 MacReaderPages(reader: reader)
+                    .overlay {
+                        if let failure = reader.chapterFailure {
+                            MacReaderChapterFailureView(reader: reader, message: failure, colors: colors)
+                        }
+                    }
                     .overlay(alignment: .bottomLeading) { returnButton }
                     .overlay(alignment: .bottomTrailing) {
                         if reader.search.isNavigating { MacReaderSearchStepper(reader: reader) }
@@ -27,7 +37,7 @@ struct MacReaderView: View {
                     .ignoresSafeArea()
             }
         }
-        .onChange(of: appearance.style, initial: true) { _, style in
+        .onChange(of: appearance.style(for: reader.record?.bookID), initial: true) { _, style in
             Task { await reader.wear(style) }
         }
         #if DEBUG
@@ -48,16 +58,14 @@ struct MacReaderView: View {
         } message: { _ in
             Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
         }
-        .sheet(isPresented: Binding(get: { reader.asksForPro }, set: { reader.asksForPro = $0 })) {
-            MacProSheet(pro: reader.pro, highlightedFeature: .paragraphNote)
-        }
+        .sheet(item: Binding(get: { reader.sheet }, set: { reader.sheet = $0 })) { MacReaderSheetView(sheet: $0, reader: reader) }
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.
         .preferredColorScheme(colors.isDark ? .dark : .light)
     }
 
     private var colors: MacReaderSpread.Colors {
-        reader.spread?.colors ?? MacReaderSpread.Colors(appearance.style.theme)
+        reader.spread?.colors ?? MacReaderSpread.Colors(appearance.style)
     }
 
     /// 返回, in the corner of the page's bottom margin after a jump, until the reader has read on.
@@ -97,8 +105,10 @@ struct MacReaderView: View {
         }
         ToolbarItem(placement: .primaryAction) {
             panelButton(.appearance, title: localized("外觀"), symbol: "textformat.size") {
-                MacReaderAppearancePanel(appearance: appearance,
-                                         holdsTwoPages: MacPageArrangement.holdsTwoPages(reader.viewport))
+                MacReaderAppearancePanel(appearance: appearance, options: appearanceOptions) { sheet in
+                    reader.openPanel = nil
+                    reader.sheet = sheet
+                }
             }
         }
         ToolbarItem(placement: .primaryAction) {
@@ -116,6 +126,13 @@ struct MacReaderView: View {
             .help(bookmarkTitle)
             .disabled(!reader.canBookmark)
         }
+    }
+
+    private var appearanceOptions: MacReaderAppearancePanel.Options {
+        let book = reader.book
+        return .init(holdsTwoPages: MacPageArrangement.holdsTwoPages(reader.viewport),
+                     allowsFont: book?.allowsUserSelectedReaderFont ?? true,
+                     hasBookFont: book?.resolvedPipelineKind ?? .epub == .epub)
     }
 
     private var bookmarkTitle: String { localized(reader.isBookmarked ? "移除書籤" : "加入書籤") }
@@ -145,6 +162,42 @@ struct MacReaderView: View {
     }
 }
 
+/// A chapter of an online book that did not load, in its page's place: why, and what the reader can
+/// do about it. Nothing is tried again by itself (`MacReaderOnlineChapters`).
+private struct MacReaderChapterFailureView: View {
+    let reader: MacReaderSession
+    let message: String
+    let colors: MacReaderSpread.Colors
+    @State private var sourceToSignIn: BookSource?
+
+    private var chapter: Int { reader.position.spineIndex }
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(localized("章節載入失敗"), systemImage: "wifi.exclamationmark")
+        } description: {
+            Text(localized(message)).lineLimit(4)
+            if source != nil { Text(localized("此來源配置要求裝置識別碼，目前沒有提供給它")) }
+        } actions: {
+            if let source {
+                Button(localized("提供裝置識別碼並重試")) { reader.online?.giveDeviceID(to: source, andRetry: chapter) }
+                    .buttonStyle(.borderedProminent)
+            } else if let signIn = reader.online?.sourceToSignIn {
+                Button(localized("來源配置登入")) { sourceToSignIn = signIn }
+            }
+            Button(localized("重試")) { reader.online?.retry(chapter) }
+        }
+        .foregroundStyle(Color(nsColor: colors.text))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: colors.background))
+        .sheet(item: $sourceToSignIn) { source in
+            BookSourceLoginSheet(source: source) { sourceToSignIn = nil }
+        }
+    }
+
+    private var source: BookSource? { reader.online?.sourceMissingDeviceID(for: chapter) }
+}
+
 /// The pages with what is marked on them, and the open note beside its text. A view of its own, so
 /// a selection being dragged updates the pages and not the toolbar.
 private struct MacReaderPages: View {
@@ -156,7 +209,8 @@ private struct MacReaderPages: View {
             reader: reader,
             spread: reader.spread,
             marks: reader.pageMarks,
-            emptyBackground: appearance.style.theme.builtInBackgroundColor,
+            bars: reader.pageBars,
+            emptyBackground: MacReaderSpread.Colors(appearance.style),
             toolbar: reader.toolbar,
             onSizeSettled: { size in Task { await reader.layOut(at: size) } },
             onTurn: turn,
@@ -178,7 +232,7 @@ private struct MacReaderPages: View {
     }
 }
 
-private extension View {
+extension View {
     /// The window's own title gives way to the one in the toolbar's middle, and in full screen the
     /// toolbar hides too, coming back with the pointer at the top edge. macOS 14 has neither
     /// option: there the window's title stays beside the buttons, and the toolbar stays in full
@@ -194,8 +248,8 @@ private extension View {
 }
 
 #Preview {
-    MacReaderView(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), bookID: "preview",
-                                           style: MacReaderAppearance().style, pro: MacProStatus()))
-        .environment(MacReaderAppearance())
+    let appearance = MacReaderAppearance()
+    MacReaderView(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), appearance: appearance, pro: MacProStatus()))
+        .environment(appearance)
         .frame(width: 1100, height: 760)
 }

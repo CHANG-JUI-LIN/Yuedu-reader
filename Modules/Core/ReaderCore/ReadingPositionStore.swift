@@ -94,8 +94,9 @@ final class JSONFileReadingPositionStore: ReadingPositionStore {
     /// store opened (a full disk), or was removed since, and the place lands once space is back.
     /// The iOS saves do not: there a missing folder may be one `StorageMigration` has still to
     /// move in from Documents, and a place written into a new one would replace the moved one's.
-    func saveNow(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival) -> Bool {
-        write(position, for: bookId, arrival: arrival, makesFolder: true)
+    func saveNow(_ position: CoreTextReadingPosition, for bookId: String, arrival: ReadingPositionArrival,
+                 offsetSpace: Int? = nil) -> Bool {
+        write(position, for: bookId, arrival: arrival, offsetSpace: offsetSpace, makesFolder: true)
     }
 
     @discardableResult

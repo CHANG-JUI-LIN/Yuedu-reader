@@ -30,7 +30,7 @@ struct YueduMacApp: App {
         .commands {
             MacUpdateCommands(updater: appDelegate.updater)
             MacMainCommands(model: appDelegate.model)
-            MacReaderCommands(appearance: appDelegate.readerAppearance)
+            MacReaderCommands()
         }
 
         // Keyed by the book: opening a book that has a window brings that window forward.
@@ -71,8 +71,8 @@ struct YueduMacApp: App {
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let library: BookStore
-    let model = MacMainModel()
-    let readerAppearance = MacReaderAppearance()
+    let model: MacMainModel
+    let readerAppearance: MacReaderAppearance
     let updater = MacUpdater()
     private let launch: MacAppLaunch
 
@@ -81,6 +81,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         MacAppLaunch.prepare()
         library = BookStore(legacyReaderSettingsDefaults: .standard, offShelfReadRecordsDefaults: .standard,
                             readingGenres: ReadingGenreRecorder.shared)
+        model = MacMainModel()
+        readerAppearance = MacReaderAppearance()
         launch = MacAppLaunch(library: library)
         super.init()
     }

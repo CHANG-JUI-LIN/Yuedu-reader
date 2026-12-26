@@ -224,6 +224,7 @@ enum PublicLibraryCarouselPush {
 private struct PublicLibraryCarouselHost: ViewModifier {
     @Binding var path: NavigationPath
     @Binding var request: PublicLibraryBookSelection?
+    @Environment(\.openBookWindow) private var openBookWindow
     /// Owned by the view applying the host, which taps covers of its own.
     let frames: PublicLibraryCoverFrames
     /// Open carousels, each tied to the stack depth it was opened at; only the one at
@@ -243,7 +244,9 @@ private struct PublicLibraryCarouselHost: ViewModifier {
                             selection: entry.selection, coverFrames: frames,
                             push: { route in
                                 switch route {
-                                case .reader(let id): path.append(PublicLibraryReaderRoute(bookID: id))
+                                case .reader(let id):
+                                    if let openBookWindow { openBookWindow(id) }
+                                    else { path.append(PublicLibraryReaderRoute(bookID: id)) }
                                 case .author(let author): path.append(author)
                                 }
                             },

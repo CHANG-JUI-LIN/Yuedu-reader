@@ -1,42 +1,12 @@
 import SwiftUI
 
-extension FocusedValues {
-    /// The book open in the window in front, for the menu bar.
-    @Entry var macReader: MacReaderSession?
-    /// What the menu bar offers for it. Nil too for a book that did not open.
-    @Entry var macReaderMenu: MacReaderMenuState?
-}
-
-/// Which of the menu bar's reader items can be used now: a value the book's window publishes each
-/// time it changes.
-struct MacReaderMenuState: Equatable {
-    let hasMarks: Bool
-    let canBookmark: Bool
-    let isBookmarked: Bool
-    let canGoBack: Bool
-    let hasSearchResults: Bool
-    let canEnlargeText: Bool
-    let canShrinkText: Bool
-
-    @MainActor
-    init(_ reader: MacReaderSession, _ appearance: MacReaderAppearance) {
-        hasMarks = reader.marks != nil
-        canBookmark = reader.canBookmark
-        isBookmarked = reader.isBookmarked
-        canGoBack = !reader.returnPlaces.isEmpty
-        hasSearchResults = !reader.search.hits.isEmpty
-        canEnlargeText = appearance.canEnlargeFont
-        canShrinkText = appearance.canShrinkFont
-    }
-}
-
 /// The menu bar's reader items, under Apple Books' menu names (Technotes/MacLayout-2026-12-16.md
 /// §4.5): 編輯 searches the book; 控制項目 turns to the next and the previous page in reading order
-/// (the shortcuts Preview gives them), goes back after a jump and bookmarks the page; 顯示方式 opens
-/// the book's contents, bookmarks and notes and sets the text's size.
+/// (the shortcuts Preview gives them), opens the next and the previous chapter, goes back after a
+/// jump and bookmarks the page; 顯示方式 opens the book's contents, bookmarks and notes and sets the
+/// text's or the pages' size.
 struct MacReaderCommands: Commands {
-    let appearance: MacReaderAppearance
-    @FocusedValue(\.macReader) private var reader
+    @FocusedValue(\.macReader) private var book
     @FocusedValue(\.macReaderMenu) private var state
 
     var body: some Commands {
@@ -49,18 +19,28 @@ struct MacReaderCommands: Commands {
     /// 控制項目.
     @ViewBuilder
     private var controlItems: some View {
-        Button(localized("下一頁")) { reader?.turn(by: 1) }
+        Button(localized("下一頁")) { book?.turn(by: 1) }
             .keyboardShortcut(.downArrow, modifiers: [.option, .command])
             .disabled(state == nil)
-        Button(localized("上一頁")) { reader?.turn(by: -1) }
+        Button(localized("上一頁")) { book?.turn(by: -1) }
             .keyboardShortcut(.upArrow, modifiers: [.option, .command])
             .disabled(state == nil)
         Divider()
-        Button(localized("返回")) { reader?.goBack() }
+        Button(localized("下一章")) { book?.openChapter(by: 1) }
+            .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
+            .disabled(state?.hasNextChapter != true)
+        Button(localized("上一章")) { book?.openChapter(by: -1) }
+            .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
+            .disabled(state?.hasPreviousChapter != true)
+        Button(localized("返回")) { book?.goBack() }
             .keyboardShortcut("[")
             .disabled(state?.canGoBack != true)
+        if let isAutoScrolling = state?.isAutoScrolling {
+            Divider()
+            Button(localized(isAutoScrolling ? "暫停自動捲動" : "開始自動捲動")) { book?.toggleAutoScroll() }
+        }
         Divider()
-        Button(localized(state?.isBookmarked == true ? "移除書籤" : "加入書籤")) { reader?.toggleBookmark() }
+        Button(localized(state?.isBookmarked == true ? "移除書籤" : "加入書籤")) { book?.toggleBookmark() }
             .keyboardShortcut("d")
             .disabled(state?.canBookmark != true)
     }
@@ -68,13 +48,13 @@ struct MacReaderCommands: Commands {
     /// 編輯's 尋找 items.
     @ViewBuilder
     private var findItems: some View {
-        Button(localized("Mac.Find")) { reader?.toggle(.search) }
+        Button(localized("Mac.Find")) { book?.toggle(.search) }
             .keyboardShortcut("f")
-            .disabled(state == nil)
-        Button(localized("Mac.FindNext")) { reader?.stepSearch(by: 1) }
+            .disabled(state?.canSearch != true)
+        Button(localized("Mac.FindNext")) { book?.stepSearch(by: 1) }
             .keyboardShortcut("g")
             .disabled(state?.hasSearchResults != true)
-        Button(localized("Mac.FindPrevious")) { reader?.stepSearch(by: -1) }
+        Button(localized("Mac.FindPrevious")) { book?.stepSearch(by: -1) }
             .keyboardShortcut("g", modifiers: [.command, .shift])
             .disabled(state?.hasSearchResults != true)
     }
@@ -82,23 +62,23 @@ struct MacReaderCommands: Commands {
     /// 顯示方式's reader items.
     @ViewBuilder
     private var viewItems: some View {
-        Button(localized("目錄")) { reader?.toggle(.contents) }
+        Button(localized("目錄")) { book?.toggle(.contents) }
             .keyboardShortcut("t")
-            .disabled(state == nil)
-        Button(localized("書籤")) { reader?.toggle(.bookmarks) }
+            .disabled(state?.hasContents != true)
+        Button(localized("書籤")) { book?.toggle(.bookmarks) }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(state?.hasMarks != true)
-        Button(localized("筆記")) { reader?.toggle(.notes) }
+        Button(localized("筆記")) { book?.toggle(.notes) }
             .keyboardShortcut("n", modifiers: [.command, .shift])
-            .disabled(state?.hasMarks != true)
+            .disabled(state?.hasNotes != true)
         Divider()
-        Button(localized("放大")) { appearance.stepFontSize(by: 1) }
+        Button(localized("放大")) { book?.enlarge(by: 1) }
             .keyboardShortcut("+")
-            .disabled(state?.canEnlargeText != true)
-        Button(localized("縮小")) { appearance.stepFontSize(by: -1) }
+            .disabled(state?.canEnlarge != true)
+        Button(localized("縮小")) { book?.enlarge(by: -1) }
             .keyboardShortcut("-")
-            .disabled(state?.canShrinkText != true)
-        Button(localized("實際大小")) { appearance.resetFontSize() }
+            .disabled(state?.canShrink != true)
+        Button(localized("實際大小")) { book?.resetSize() }
             .keyboardShortcut("0")
             .disabled(state == nil)
         Divider()

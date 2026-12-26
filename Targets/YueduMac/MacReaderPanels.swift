@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The frame of a toolbar popover that lists places in the book: a small grey title over a line,
 /// then the list (Technotes/MacLayout-2026-12-16.md §4.4).
-private struct MacReaderPanelFrame<Content: View>: View {
+struct MacReaderPanelFrame<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
@@ -40,32 +40,99 @@ extension View {
 
 // MARK: - 目錄
 
-/// The spine's chapters; picking one opens it at its first page.
+/// A text book's 目錄; picking an entry opens where it starts.
 struct MacReaderContentsPanel: View {
     let reader: MacReaderSession
+    /// The chapters that need the network, read once as the list opens.
+    @State private var uncached: Set<Int> = []
 
     var body: some View {
+        MacContentsPanel(
+            entries: reader.contents, currentID: reader.contentsEntry(at: reader.position)?.id,
+            bookID: reader.record?.bookID, uncached: uncached,
+            title: { $0.title.converted(to: reader.style.input.textConversion) }
+        ) { entry in
+            reader.openPanel = nil
+            reader.open(entry)
+        }
+        .task {
+            guard let book = reader.book, book.isOnline else { return }
+            uncached = await AppDependencies.live.chapterFetcher.uncachedChapterIndexes(book: book)
+        }
+    }
+}
+
+/// A book's contents as it lists them. A long list is searched by title and turned over (正序, 倒序),
+/// as on iOS.
+struct MacContentsPanel: View {
+    let entries: [BookChapter]
+    let currentID: UUID?
+    /// Whose 正序 or 倒序 to read and keep.
+    let bookID: UUID?
+    /// The chapters that need the network.
+    var uncached: Set<Int> = []
+    var title: (BookChapter) -> String = \.title
+    let onPick: (BookChapter) -> Void
+
+    @State private var query = ""
+    @State private var chosenOrder: ChapterListOrder?
+
+    /// Fewer entries than this are all in sight, and need no search.
+    private static let searchedFrom = 20
+
+    private var order: Binding<ChapterListOrder> { ChapterListOrder.binding(chosen: $chosenOrder, for: bookID) }
+
+    var body: some View {
+        let order = order.wrappedValue
         MacReaderPanelFrame(title: localized("目錄")) {
-            ScrollViewReader { proxy in
-                List(Array(reader.chapterTitles.enumerated()), id: \.offset) { index, title in
-                    Button {
-                        reader.openPanel = nil
-                        reader.jump(to: .chapterStart(index))
-                    } label: {
-                        Text(title)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
+            VStack(spacing: 0) {
+                if entries.count >= Self.searchedFrom { searchRow }
+                ScrollViewReader { proxy in
+                    List(ReaderTOCFilter.shown(entries, order: order, query: query)) { entry in
+                        Button { onPick(entry) } label: { row(entry) }
+                            .buttonStyle(.plain)
+                            .macPanelRow(isCurrent: entry.id == currentID)
                     }
-                    .buttonStyle(.plain)
-                    .macPanelRow(isCurrent: index == reader.position.spineIndex)
+                    // The popover's own material shows its edge: the list's white has none over a
+                    // white page.
+                    .scrollContentBackground(.hidden)
+                    .onAppear { proxy.scrollTo(currentID, anchor: .center) }
+                    .onChange(of: order) { proxy.scrollTo(currentID, anchor: .center) }
                 }
-                // The popover's own material shows its edge: the list's white has none over a white
-                // page.
-                .scrollContentBackground(.hidden)
-                .onAppear { proxy.scrollTo(reader.position.spineIndex, anchor: .center) }
             }
         }
     }
+
+    private var searchRow: some View {
+        HStack(spacing: DSSpacing.sm) {
+            TextField(localized("搜索章節"), text: $query)
+                .textFieldStyle(.roundedBorder)
+            ChapterListOrderMenu(order: order)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+        }
+        .padding(.horizontal, DSSpacing.md)
+        .padding(.vertical, DSSpacing.sm)
+    }
+
+    private func row(_ entry: BookChapter) -> some View {
+        HStack(spacing: DSSpacing.sm) {
+            Text(title(entry))
+                .fontWeight(entry.level == 0 && hasLevels ? .medium : .regular)
+                .padding(.leading, CGFloat(entry.level) * DSSpacing.lg)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if uncached.contains(entry.index) {
+                Image(systemName: "icloud")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .accessibilityLabel(localized("未下載"))
+            }
+        }
+        .contentShape(.rect)
+    }
+
+    private var hasLevels: Bool { entries.contains { $0.level > 0 } }
 }
 
 // MARK: - 書籤 and 筆記
@@ -283,6 +350,6 @@ struct MacReaderNoteEditor: View {
 }
 
 #Preview("Contents") {
-    MacReaderContentsPanel(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), bookID: "preview",
-                                                    style: MacReaderAppearance().style, pro: MacProStatus()))
+    MacReaderContentsPanel(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"),
+                                                    appearance: MacReaderAppearance(), pro: MacProStatus()))
 }

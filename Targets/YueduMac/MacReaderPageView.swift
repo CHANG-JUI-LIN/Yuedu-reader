@@ -8,9 +8,9 @@ enum MacPageTurn {
     case left, right, forward, backward
 }
 
-/// The area a book window gives its pages: one page, or two facing ones, and the page number under
-/// each (`MacReaderSpread`). It keeps the pages in the middle while the window is being resized,
-/// and lays them out again once the resize ends.
+/// The area a book window gives its pages: one page, or two facing ones, with 頁首 and 頁尾 on each
+/// (`MacReaderSpread`). It keeps the pages in the middle while the window is being resized, and lays
+/// them out again once the resize ends.
 ///
 /// It is the window's first responder, so the arrow keys, Page Up and Down and the space bar turn
 /// the page whatever was clicked last in the toolbar; the page views draw and are read by
@@ -23,11 +23,17 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
     private var marks = MacReaderPageMarks()
     private let pages = [MacReaderPageView(), MacReaderPageView()]
     private let markViews = [MacReaderMarksView(), MacReaderMarksView()]
-    private let footers = [MacReaderFooterView(), MacReaderFooterView()]
-    /// The colour around and under the pages before the first of them shows.
-    var emptyBackground: NSColor = .textBackgroundColor {
-        didSet { needsDisplay = true }
+    private let headers = [MacReaderBarView(localized("頁眉")), MacReaderBarView(localized("頁眉"))]
+    private let footers = [MacReaderBarView(localized("閱讀進度")), MacReaderBarView(localized("閱讀進度"))]
+    private var bars: [ReaderPageBars?] = []
+    /// What is around and under the pages before the first of them shows.
+    var emptyBackground: MacReaderSpread.Colors? {
+        didSet {
+            if emptyBackground != oldValue { needsDisplay = true }
+        }
     }
+    /// The saved background's picture, as it was last read.
+    private var picture: (url: URL, image: NSImage?)?
     /// The size the pages settle at: every size outside a live resize, and the last one when a
     /// live resize ends.
     var onSizeSettled: ((CGSize) -> Void)?
@@ -45,7 +51,7 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        for view in pages + markViews + footers {
+        for view in pages + markViews + headers + footers {
             view.isHidden = true
             addSubview(view)
         }
@@ -75,8 +81,6 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
         for index in pages.indices {
             let page = newSpread.flatMap { $0.pages.indices.contains(index) ? $0.pages[index] : nil }
             pages[index].isHidden = page == nil
-            footers[index].isHidden = page?.footer == nil
-            footers[index].model = page?.footer
             guard let newSpread, let page else { continue }
             pages[index].show(page, in: newSpread)
         }
@@ -86,6 +90,17 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
         // The pages in the window, not the ones a snapshot draws.
         if case .page = newSpread?.pages.first?.content, window != nil { MacReaderChecks.pageShown(in: self) }
         #endif
+    }
+
+    /// Draws 頁首 and 頁尾 on the pages shown.
+    func show(_ newBars: [ReaderPageBars?]) {
+        guard newBars != bars else { return }
+        bars = newBars
+        for index in headers.indices {
+            let bar = newBars.indices.contains(index) ? newBars[index] : nil
+            headers[index].model = bar?.header
+            footers[index].model = bar?.footer
+        }
     }
 
     /// How far right of the area they were laid out for the pages sit: not 0 during a live resize,
@@ -101,7 +116,8 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
                 .offsetBy(dx: pagesOffset, dy: 0)
             pages[index].frame = frame
             markViews[index].frame = frame
-            footers[index].frame = MacPageArrangement.footerFrame(inPage: frame)
+            headers[index].frame = spread.arrangement.bars.headerFrame(inPage: frame)
+            footers[index].frame = spread.arrangement.bars.footerFrame(inPage: frame)
         }
     }
 
@@ -110,8 +126,14 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
         guard let window else { return }
         window.makeFirstResponder(self)
         toolbar?.attach(to: window)
-        toolbar?.onCoversPages = { [weak self] covers in self?.markViews.forEach { $0.toolbarCoversPage(covers) } }
-        markViews.forEach { $0.toolbarCoversPage(toolbar?.coversPages == true) }
+        toolbar?.onCoversPages = { [weak self] covers in self?.toolbarCoversPages(covers) }
+        toolbarCoversPages(toolbar?.coversPages == true)
+    }
+
+    /// 頁首 and a bookmark's ribbon are where the toolbar lies: they show once it has gone.
+    private func toolbarCoversPages(_ covers: Bool) {
+        markViews.forEach { $0.toolbarCoversPage(covers) }
+        headers.forEach { $0.animator().alphaValue = covers ? 0 : 1 }
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -126,8 +148,12 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        (spread?.colors.background ?? emptyBackground).setFill()
+        guard let colors = spread?.colors ?? emptyBackground else { return }
+        colors.background.setFill()
         bounds.fill()
+        guard let url = colors.picture else { return }
+        if picture?.url != url { picture = (url, NSImage(contentsOf: url)) }
+        if let image = picture?.image { ReaderPageBackground.draw(image, in: bounds) }
     }
 
     // MARK: - Turning
@@ -380,7 +406,7 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
     /// The pages in reading order, each followed by its page number: in a book that reads right to
     /// left the first page is the one on the right.
     override func accessibilityChildren() -> [Any]? {
-        zip(pages, footers).flatMap { [$0, $1] as [NSView] }.filter { !$0.isHidden }
+        zip(pages, footers).flatMap { [$0, $1] as [NSView] }.filter { !$0.isHidden && $0.alphaValue > 0 }
     }
 
     #if DEBUG
@@ -406,6 +432,9 @@ final class MacReaderSurfaceView: NSView, NSMenuItemValidation {
 final class MacReaderPageView: NSView {
     private var content: BrowserPageContent?
     private var textColor: NSColor = .textColor
+    /// The reader's own picture is behind the page: the book's page colour does not cover it.
+    private var hasPicture = false
+    private var margin: CGFloat = 0
     var onTurn: ((MacPageTurn) -> Void)?
 
     override var isFlipped: Bool { true }
@@ -434,6 +463,8 @@ final class MacReaderPageView: NSView {
     func show(_ page: MacReaderSpread.Page, in spread: MacReaderSpread) {
         content = page.content
         textColor = spread.colors.text
+        hasPicture = spread.colors.picture != nil
+        margin = spread.arrangement.contentInsets.left
         needsDisplay = true
         let text = switch page.content {
         case .page: page.text
@@ -450,7 +481,7 @@ final class MacReaderPageView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         switch content {
         case .page(let list, _):
-            ReaderDisplayListDrawer.draw(list, in: context)
+            ReaderDisplayListDrawer.draw(list, in: context, skipAuthoredBackgroundPaint: hasPicture)
         case .message(let title, let text, _):
             drawCentered(title: title, text: text)
         case .loading(let title, _):
@@ -476,7 +507,6 @@ final class MacReaderPageView: NSView {
                 .paragraphStyle: paragraph,
             ]))
         }
-        let margin = MacPageArrangement.pageMargins.left
         let width = max(0, bounds.width - 2 * margin)
         let height = lines.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                         options: [.usesLineFragmentOrigin, .usesFontLeading]).height
@@ -485,12 +515,13 @@ final class MacReaderPageView: NSView {
     }
 }
 
-/// The page number under a page, drawn as the iOS reader draws its footer (`ReaderBarRenderer`).
-/// VoiceOver reads what it says with the names of its parts.
-final class MacReaderFooterView: NSView {
+/// 頁首 or 頁尾 of a page, drawn as the iOS reader draws them (`ReaderBarRenderer`). VoiceOver reads
+/// what 頁尾 says with the names of its parts; 頁首 names the chapter the page's text is from.
+final class MacReaderBarView: NSView {
     var model: ReaderBarRenderModel? {
         didSet {
             guard model != oldValue else { return }
+            isHidden = model == nil
             setAccessibilityValue(model?.accessibilityValue)
             needsDisplay = true
         }
@@ -498,11 +529,11 @@ final class MacReaderFooterView: NSView {
 
     override var isFlipped: Bool { true }
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(_ name: String) {
+        super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
-        setAccessibilityLabel(localized("閱讀進度"))
+        setAccessibilityLabel(name)
     }
 
     @available(*, unavailable)
@@ -545,7 +576,8 @@ struct MacReaderSurface: NSViewRepresentable {
     let reader: MacReaderSession
     let spread: MacReaderSpread?
     let marks: MacReaderPageMarks
-    let emptyBackground: NSColor
+    let bars: [ReaderPageBars?]
+    let emptyBackground: MacReaderSpread.Colors
     var toolbar: MacReaderToolbar?
     var onSizeSettled: (CGSize) -> Void = { _ in }
     var onTurn: (MacPageTurn) -> Void = { _ in }
@@ -558,12 +590,13 @@ struct MacReaderSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: MacReaderSurfaceView, context: Context) {
-        if view.emptyBackground != emptyBackground { view.emptyBackground = emptyBackground }
+        view.emptyBackground = emptyBackground
         view.toolbar = toolbar
         view.reader = reader
         view.onSizeSettled = onSizeSettled
         view.onTurn = onTurn
         view.onEnlargeText = onEnlargeText
         view.show(spread, marks: marks)
+        view.show(bars)
     }
 }

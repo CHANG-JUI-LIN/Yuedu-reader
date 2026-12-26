@@ -1,4 +1,5 @@
 import Foundation
+import YueduCoreTextTypography
 
 extension BookStore {
     /// `book`'s 排版基準: the one its first open worked out, kept with the book so every later

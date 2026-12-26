@@ -29,7 +29,8 @@ final class ReadingPlaceWriter {
             var written: [String: Written] = [:]
             for (book, place) in kept {
                 guard ReadingPlaceWriter.fileMayBeReplaced(for: book, in: place.store),
-                      place.store.saveNow(place.written.place, for: book, arrival: place.arrival) else {
+                      place.store.saveNow(place.written.place, for: book, arrival: place.arrival,
+                                          offsetSpace: place.offsetSpace) else {
                     AppLogger.error("Reading place could not be saved", context: ["book": book])
                     continue
                 }
@@ -55,16 +56,21 @@ final class ReadingPlaceWriter {
     fileprivate struct Kept {
         let written: Written
         let arrival: ReadingPositionArrival
+        /// The text the place counts in (`OffsetSpace`).
+        let offsetSpace: Int?
         let store: JSONFileReadingPositionStore
     }
 
     private let store: JSONFileReadingPositionStore
     private let bookID: String
+    /// The text the reading's places count in (`ReadingBook.currentOffsetSpace`).
+    private let offsetSpace: Int?
     private let ledger: Ledger
 
-    init(store: JSONFileReadingPositionStore, bookID: String, ledger: Ledger = .shared) {
+    init(store: JSONFileReadingPositionStore, bookID: String, offsetSpace: Int? = nil, ledger: Ledger = .shared) {
         self.store = store
         self.bookID = bookID
+        self.offsetSpace = offsetSpace
         self.ledger = ledger
     }
 
@@ -75,8 +81,9 @@ final class ReadingPlaceWriter {
     /// Writes `place`, at `progress` through the book, now. False when the file refused it: it
     /// is kept until a later place of the book is written.
     func write(_ place: CoreTextReadingPosition, arrival: ReadingPositionArrival, progress: Double) -> Bool {
-        guard store.saveNow(place, for: bookID, arrival: arrival) else {
-            ledger.kept[bookID] = Kept(written: Written(place: place, progress: progress), arrival: arrival, store: store)
+        guard store.saveNow(place, for: bookID, arrival: arrival, offsetSpace: offsetSpace) else {
+            ledger.kept[bookID] = Kept(written: Written(place: place, progress: progress), arrival: arrival,
+                                       offsetSpace: offsetSpace, store: store)
             return false
         }
         ledger.kept[bookID] = nil
@@ -88,7 +95,7 @@ final class ReadingPlaceWriter {
     func finish() -> Written? {
         guard let kept = ledger.kept[bookID] else { return nil }
         guard Self.fileMayBeReplaced(for: bookID, in: kept.store),
-              kept.store.saveNow(kept.written.place, for: bookID, arrival: kept.arrival) else {
+              kept.store.saveNow(kept.written.place, for: bookID, arrival: kept.arrival, offsetSpace: kept.offsetSpace) else {
             AppLogger.error("Last reading place could not be saved; kept until the app quits", context: ["book": bookID])
             return nil
         }
