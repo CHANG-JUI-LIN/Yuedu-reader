@@ -8,7 +8,7 @@ import SwiftUI
 struct MacReaderCommands: Commands {
     @FocusedValue(\.macReader) private var book
     @FocusedValue(\.macReaderMenu) private var state
-    @FocusedValue(\.macLibrarySearch) private var searchLibrary
+    @FocusedValue(\.macMain) private var main
 
     var body: some Commands {
         CommandMenu(localized("Mac.ControlsMenu")) { controlItems }
@@ -88,10 +88,10 @@ struct MacReaderCommands: Commands {
     @ViewBuilder
     private var findItems: some View {
         Button(localized("Mac.Find")) {
-            if let searchLibrary { searchLibrary() } else { book?.toggle(.search) }
+            if let main { main.showsSearch = true } else { book?.toggle(.search) }
         }
         .keyboardShortcut("f")
-        .disabled(searchLibrary == nil && state?.canSearch != true)
+        .disabled(main == nil && state?.canSearch != true)
         Button(localized("Mac.FindNext")) { book?.stepSearch(by: 1) }
             .keyboardShortcut("g")
             .disabled(state?.hasSearchResults != true)

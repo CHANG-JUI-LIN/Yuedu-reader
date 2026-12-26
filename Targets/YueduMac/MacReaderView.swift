@@ -59,28 +59,8 @@ struct MacReaderView: View {
         .toolbar { toolbarItems }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .readingToolbar()
-        .alert(localized("刪除筆記"),
-               isPresented: Binding(get: { reader.annotationToDelete != nil }, set: { if !$0 { reader.annotationToDelete = nil } }),
-               presenting: reader.annotationToDelete) { mark in
-            Button(localized("刪除筆記和標註"), role: .destructive) { reader.marks?.remove(mark) }
-            Button(localized("只刪除筆記"), role: .destructive) { reader.marks?.setNote("", on: mark) }
-            Button(localized("取消"), role: .cancel) {}
-        } message: { _ in
-            Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
-        }
-        .onChange(of: reader.allowsAI) { reader.aiAccessChanged() }
-        .onChange(of: reader.style.input.textConversion) { reader.assistant.textChanged() }
-        .onReceive(ReplaceRuleStore.shared.$rules.dropFirst()) { _ in reader.assistant.textChanged() }
-        .readerSelectionTranslation(
-            isPresented: Binding(get: { reader.translationText != nil }, set: { if !$0 { reader.translationText = nil } }),
-            text: reader.translationText ?? "")
-        .sheet(item: Binding(get: { reader.sheet }, set: { reader.sheet = $0 })) { MacReaderSheetView(sheet: $0, reader: reader) }
-        .sheet(item: Binding(get: { reader.bookSheet }, set: { reader.bookSheet = $0 })) { MacReaderBookSheetView(sheet: $0, reader: reader) }
-        .alert(localized("段評"), isPresented: Binding(get: { reader.commentsError != nil }, set: { if !$0 { reader.commentsError = nil } })) {
-            Button(localized("好")) { reader.commentsError = nil }
-        } message: {
-            Text(reader.commentsError ?? "")
-        }
+        .modifier(MacReaderPresentations(reader: reader))
+        .modifier(MacReaderAssistantUpdates(reader: reader))
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.
         .preferredColorScheme(colors.isDark ? .dark : .light)
@@ -189,6 +169,47 @@ struct MacReaderView: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(1)
+    }
+}
+
+/// What the open book asks and shows over its pages: the question before a note goes, the reader's
+/// sheets, and a failure to show 段評.
+private struct MacReaderPresentations: ViewModifier {
+    @Bindable var reader: MacReaderSession
+
+    func body(content: Content) -> some View {
+        content
+            .alert(localized("刪除筆記"),
+                   isPresented: Binding(get: { reader.annotationToDelete != nil }, set: { if !$0 { reader.annotationToDelete = nil } }),
+                   presenting: reader.annotationToDelete) { mark in
+                Button(localized("刪除筆記和標註"), role: .destructive) { reader.marks?.remove(mark) }
+                Button(localized("只刪除筆記"), role: .destructive) { reader.marks?.setNote("", on: mark) }
+                Button(localized("取消"), role: .cancel) {}
+            } message: { _ in
+                Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
+            }
+            .readerSelectionTranslation(
+                isPresented: Binding(get: { reader.translationText != nil }, set: { if !$0 { reader.translationText = nil } }),
+                text: reader.translationText ?? "")
+            .sheet(item: $reader.sheet) { MacReaderSheetView(sheet: $0, reader: reader) }
+            .sheet(item: $reader.bookSheet) { MacReaderBookSheetView(sheet: $0, reader: reader) }
+            .alert(localized("段評"), isPresented: Binding(get: { reader.commentsError != nil }, set: { if !$0 { reader.commentsError = nil } })) {
+                Button(localized("好")) { reader.commentsError = nil }
+            } message: {
+                Text(reader.commentsError ?? "")
+            }
+    }
+}
+
+/// The assistant's answers are about the text as it reads now.
+private struct MacReaderAssistantUpdates: ViewModifier {
+    let reader: MacReaderSession
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: reader.allowsAI) { reader.aiAccessChanged() }
+            .onChange(of: reader.style.input.textConversion) { reader.assistant.textChanged() }
+            .onReceive(ReplaceRuleStore.shared.$rules.dropFirst()) { _ in reader.assistant.textChanged() }
     }
 }
 
