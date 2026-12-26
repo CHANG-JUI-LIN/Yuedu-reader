@@ -21,6 +21,8 @@ import AppKit
 /// - `pointer:top`, `pointer:page`: tells the pages the pointer is there, without moving it.
 /// - `contents`, `bookmarks`, `notes`, `appearance`, `search`, `close`: opens a popover, or closes the
 ///   one open, a note included.
+/// - `sheet:<name>`: opens settings, translation, assistant, detail or an item of 書籍
+///   (`ReaderSecondaryAction.ID`'s raw value). `narration`: opens 語音朗讀.
 /// - `drag:<text>`: selects the text's first appearance on the pages with the mouse's own events.
 ///   `click:<text>`: clicks its middle. `point:<x>x<y>`: clicks the button there in a picture of the
 ///   screen, in points from its top left. None of them moves the pointer.
@@ -177,7 +179,16 @@ enum MacReaderChecks {
         case "notes": reader.openPanel = .notes
         case "appearance": reader.openPanel = .appearance
         case "search": reader.openPanel = .search
-        case "close": (reader.openPanel, reader.openNote) = (nil, nil)
+        case "close": (reader.openPanel, reader.openNote, reader.sheet, reader.bookSheet, reader.picture) = (nil, nil, nil, nil, nil)
+        case "sheet":
+            switch value {
+            case "settings": reader.sheet = .settings
+            case "translation": reader.openTranslation()
+            case "assistant": reader.openAssistant()
+            case "detail": reader.openWorkDetail()
+            default: ReaderSecondaryAction.ID(rawValue: value).map(reader.perform)
+            }
+        case "narration": reader.openPanel = .narration
         case "drag":
             guard let line = line(of: value, reader) else { return }
             // From just inside its first character to just inside its last one's far side.

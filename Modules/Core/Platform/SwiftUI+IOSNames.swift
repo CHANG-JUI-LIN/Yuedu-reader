@@ -14,9 +14,11 @@ import SwiftUI
 // MARK: - Toolbars
 
 extension ToolbarItemPlacement {
-    static var topBarLeading: ToolbarItemPlacement { .navigation }
+    /// 關閉 or 取消 of a sheet, nearly always: a Mac sheet shows it at its bottom, and drops an item for
+    /// `.navigation`.
+    static var topBarLeading: ToolbarItemPlacement { .cancellationAction }
     static var topBarTrailing: ToolbarItemPlacement { .primaryAction }
-    static var navigationBarLeading: ToolbarItemPlacement { .navigation }
+    static var navigationBarLeading: ToolbarItemPlacement { .cancellationAction }
     static var navigationBarTrailing: ToolbarItemPlacement { .primaryAction }
     /// A Mac window has no bar along its bottom: the items go with the rest of its toolbar.
     static var bottomBar: ToolbarItemPlacement { .primaryAction }
