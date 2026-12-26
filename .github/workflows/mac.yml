@@ -4,6 +4,10 @@ name: Mac
 
 on:
   workflow_dispatch:
+    inputs:
+      app_run:
+        description: "Skip the build: check the app this earlier run built (its run id)"
+        default: ""
   push:
     branches:
       - "claude/**"
@@ -19,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: mac-${{ github.ref }}
@@ -38,6 +43,7 @@ jobs:
           sw_vers
       # The packages and what they were built into: a run compiles only the app.
       - id: packages
+        if: ${{ !inputs.app_run }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -45,13 +51,14 @@ jobs:
             ~/Library/Developer/Xcode/DerivedData
           key: mac-packages-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Build
+        if: ${{ !inputs.app_run }}
         run: |
           set -o pipefail
           xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
             -clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation \
             -IDEBuildingContinueBuildingAfterErrors=YES build 2>&1 \
             | tee build.log | grep -E '(error|warning: unre|\*\* BUILD)' || { tail -60 build.log; exit 1; }
-      - if: always() && steps.packages.outputs.cache-hit != 'true'
+      - if: always() && !inputs.app_run && steps.packages.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -59,15 +66,39 @@ jobs:
             ~/Library/Developer/Xcode/DerivedData
           key: ${{ steps.packages.outputs.cache-primary-key }}
       - name: Package.resolved as Xcode writes it
+        if: ${{ !inputs.app_run }}
         run: git diff -- Yuedu-Reader.xcodeproj; cat Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | head -3
+      # Kept for a later run that only checks (`app_run`): a run of the steps takes minutes less.
+      - name: Pack the app
+        if: ${{ !inputs.app_run }}
+        run: |
+          built="$(xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
+            -clonedSourcePackagesDirPath ~/spm -showBuildSettings -json 2>/dev/null \
+            | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["BUILT_PRODUCTS_DIR"]+"/"+s["FULL_PRODUCT_NAME"])')"
+          mkdir app
+          ditto "$built" "app/閱讀.app"
+          ditto -c -k --keepParent "app/閱讀.app" app.zip
+      - if: ${{ !inputs.app_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app.zip
+          compression-level: 0
+          retention-days: 7
+      - if: ${{ inputs.app_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: app
+          run-id: ${{ inputs.app_run }}
+          github-token: ${{ github.token }}
+      - if: ${{ inputs.app_run }}
+        run: ditto -x -k app.zip app
       # Two real books, one of them vertical: marks text, writes a note, searches and goes back, with
       # the mouse, the menus and the keyboard; then its notes without Pro. The pictures and logs are
       # kept for a person to read.
       - name: Open books and use them
         run: |
-          app="$(xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
-            -clonedSourcePackagesDirPath ~/spm -showBuildSettings -json 2>/dev/null \
-            | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["BUILT_PRODUCTS_DIR"]+"/"+s["FULL_PRODUCT_NAME"])')"
+          app="$PWD/app/閱讀.app"
           books="Tests/iOS/yuedu appTests/Fixtures/MOBI"
           zh=(-AppleLanguages '(zh-Hant)' -AppleLocale zh_TW)
           pro=(-mac-check-pro YES)

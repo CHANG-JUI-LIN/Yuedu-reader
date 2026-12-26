@@ -18,6 +18,28 @@ CONTAINER="$HOME/Library/Containers/$BUNDLE_ID/Data"
 mkdir -p "$OUT"
 LOG="$OUT/app.log"
 : > "$LOG"
+touch "$OUT/started"
+
+# What a crash since then left: the reason, and the thread that crashed.
+crashes() {
+  local report found=1
+  sleep 3
+  while IFS= read -r report; do
+    found=0
+    cp "$report" "$OUT/"
+    echo "!! crashed: $(basename "$report")"
+    python3 - "$report" <<'PY'
+import json, sys
+report = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+print(report.get("exception"), report.get("termination"), report.get("asi"))
+images = report["usedImages"]
+frames = report.get("lastExceptionBacktrace", []) + report["threads"][report["faultingThread"]]["frames"]
+for frame in frames[:60]:
+    print("  ", images[frame["imageIndex"]].get("name"), frame.get("symbol", ""), frame.get("sourceFile", ""), frame.get("sourceLine", ""))
+PY
+  done < <(find ~/Library/Logs/DiagnosticReports -name '*.ips' -newer "$OUT/started" 2>/dev/null)
+  return $found
+}
 
 # The app reads only its own container, which its first launch makes.
 [[ "$BOOK" == "-" || -d "$CONTAINER" ]] || open -n -W "$APP" --args -mac-quit-after 3
@@ -70,3 +92,5 @@ if kill -0 "$OPENED" 2>/dev/null; then
   pkill -f "$APP/Contents/MacOS/" || true
   exit 1
 fi
+if crashes; then exit 1; fi
+grep -q '\[MacCheck\]' "$LOG" || { echo "!! no step ran"; exit 1; }
