@@ -60,6 +60,7 @@ struct YueduMacApp: App {
             MacPlayerWindow()
                 .macAppRoot(library: appDelegate.library)
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(DSLayout.macPlayerWindowSize)
         .commandsRemoved()
         .handlesExternalEvents(matching: [])

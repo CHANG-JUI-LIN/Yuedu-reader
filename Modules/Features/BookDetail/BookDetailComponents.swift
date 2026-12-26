@@ -284,13 +284,17 @@ struct BookDetailScaffold<Hero: View, Content: View, Actions: View>: View {
                 .pageBackgroundToolbar(for: .global)
                 // The bar's title and buttons over a tinted page are white too, and over the
                 // hero's block of colour until it has scrolled away.
-                .toolbarColorScheme(pageTint != nil || !heroScrolledAway ? .dark : nil, for: .navigationBar)
                 #if os(iOS)
+                .toolbarColorScheme(pageTint != nil || !heroScrolledAway ? .dark : nil, for: .navigationBar)
                 .background { BarItemsOnBlock(isOnBlock: pageTint == nil && !heroScrolledAway) }
+                #else
+                // A Mac window's title bar is above the hero, not over it.
+                .navigationTitle(title)
                 #endif
                 .toolbarTitleDisplayMode(.inline)
                 .hidesRootTabBar()
                 .toolbar {
+                    #if os(iOS)
                     ToolbarItem(placement: .principal) {
                         Text(title)
                             .font(DSFont.headline)
@@ -299,6 +303,7 @@ struct BookDetailScaffold<Hero: View, Content: View, Actions: View>: View {
                             .opacity(heroScrolledAway ? 1 : 0)
                             .accessibilityHidden(!heroScrolledAway)
                     }
+                    #endif
                     ToolbarItem(placement: .topBarTrailing) {
                         if heroScrolledAway {
                             compactButton

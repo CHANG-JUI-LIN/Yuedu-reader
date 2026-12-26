@@ -132,6 +132,8 @@ struct RSSSmartFeedView: View {
         }
         .rssFeedSearchBarIfAvailable(searchText: $searchText)
         .toolbar {
+            // On the Mac the feed's row beside this page is lit, with its count.
+            #if os(iOS)
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(kind.title)
@@ -144,6 +146,7 @@ struct RSSSmartFeedView: View {
                         .foregroundColor(DSColor.textSecondary)
                 }
             }
+            #endif
 
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
@@ -359,6 +362,7 @@ struct RSSFeedView: View {
         }
         .rssFeedSearchBarIfAvailable(searchText: $searchText)
         .toolbar {
+            #if os(iOS)
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(currentSource.name)
@@ -371,6 +375,7 @@ struct RSSFeedView: View {
                         .foregroundColor(DSColor.textSecondary)
                 }
             }
+            #endif
 
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {

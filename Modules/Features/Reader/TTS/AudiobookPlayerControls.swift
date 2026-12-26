@@ -540,6 +540,7 @@ struct AudiobookRoutePicker: PlatformViewRepresentable {
         picker.activeTintColor = PlatformColor(DSColor.audiobookPlayerPrimary)
         picker.prioritizesVideoDevices = false
         #else
+        picker.isRoutePickerButtonBordered = false
         picker.setRoutePickerButtonColor(PlatformColor(DSColor.audiobookPlayerControl), for: .normal)
         picker.setRoutePickerButtonColor(PlatformColor(DSColor.audiobookPlayerPrimary), for: .active)
         #endif

@@ -10,6 +10,7 @@ import http.server
 import json
 import math
 import pathlib
+import re
 import struct
 import sys
 import wave
@@ -119,6 +120,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, *arguments):
         pass
+
+    def do_GET(self):
+        """Part of a file where one is asked for: a player reads sound no other way."""
+        file = pathlib.Path(self.translate_path(self.path))
+        asked = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        if not asked or not file.is_file():
+            return super().do_GET()
+        data = file.read_bytes()
+        first, last = int(asked[1]), min(int(asked[2] or len(data) - 1), len(data) - 1)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(str(file)))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+        self.send_header("Content-Length", str(last - first + 1))
+        self.end_headers()
+        self.wfile.write(data[first:last + 1])
 
 
 http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

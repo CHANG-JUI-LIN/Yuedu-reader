@@ -302,7 +302,9 @@ struct RSSArticleWebReaderView: PlatformViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
+        #if os(iOS)
         webView.drawsClearBackground()
+        #endif
         webView.allowsBackForwardNavigationGestures = false
         #if os(iOS)
         // Native Safari-style find-in-page (find bar, match count, prev/next,

@@ -675,6 +675,7 @@ private struct AirPlayButton: PlatformViewRepresentable {
         view.tintColor = PlatformColor(DSColor.textOnFixedFill)
         view.prioritizesVideoDevices = true
         #else
+        view.isRoutePickerButtonBordered = false
         view.setRoutePickerButtonColor(PlatformColor(DSColor.textOnFixedFill), for: .normal)
         #endif
         return view

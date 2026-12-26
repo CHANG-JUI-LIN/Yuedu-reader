@@ -220,7 +220,7 @@ struct OPDSFeedView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             if let loadError {
                 Section {
                     Label(loadError, systemImage: "exclamationmark.triangle").foregroundStyle(DSColor.textSecondary)
@@ -310,6 +310,7 @@ struct OPDSFeedView: View {
                         BookCoverImage(coverURL: thumbnail.absoluteString, title: entry.title, author: entry.author,
                                        session: connection.map { catalogStore.httpClient(for: $0).session })
                             .frame(width: DSLayout.searchResultCoverWidth, height: DSLayout.searchResultCoverHeight)
+                            .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm))
                             .accessibilityHidden(true)
                         Text(entry.title).foregroundStyle(DSColor.textPrimary)
                     }

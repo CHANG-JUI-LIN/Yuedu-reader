@@ -239,7 +239,12 @@ struct AudiobookReaderView: View {
 
     // MARK: Grabber and dismissal
 
+    @ViewBuilder
     private var grabber: some View {
+        // The Mac's player is a window, which its red button closes.
+        #if os(macOS)
+        Color.clear.frame(height: DSSpacing.xl)
+        #else
         Button { close() } label: {
             Capsule()
                 .fill(DSColor.audiobookPlayerGrabber)
@@ -255,6 +260,7 @@ struct AudiobookReaderView: View {
         .buttonStyle(.plain)
         .simultaneousGesture(dismissDrag, including: dismissDragMask)
         .accessibilityLabel(localized("收合播放頁"))
+        #endif
     }
 
     /// Folds the player back into the root's bar, or takes the cover away.
