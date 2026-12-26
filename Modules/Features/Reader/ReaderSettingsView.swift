@@ -6,6 +6,9 @@ import UIKit
 struct ReaderSettingsView: View {
     @Binding var fontSize: CGFloat
     @Binding var theme: ReaderTheme
+    /// What the page behind this sheet is laid out under; the preview at the top is laid out
+    /// under the same.
+    let pageSettings: ReaderRenderSettings
     var readerSafeTop: CGFloat = 0
     var readerSafeBottom: CGFloat = 0
     /// 左右邊距's maximum for the page the reader is showing — wider on iPad, where it
@@ -59,7 +62,6 @@ struct ReaderSettingsView: View {
         theme.accentColor
     }
 
-    private let previewTextHeight: CGFloat = 220
     private let defaultLineHeightMultiple: CGFloat = 1.65
     private let defaultLetterSpacing: CGFloat = 0
     private let defaultParagraphSpacingMultiplier: CGFloat = 0.8
@@ -70,7 +72,7 @@ struct ReaderSettingsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                previewPanel
+                ReaderSettingsPreviewPanel(settings: pageSettings, marginH: readerConfig.pageMarginH)
                 Divider()
 
                 // What the text looks like, how it sits on the page, what surrounds it,
@@ -1023,46 +1025,6 @@ struct ReaderSettingsView: View {
         onOpenStyleImporter(route)
     }
 
-    // MARK: - Preview
-
-    /// Preview font that reflects the user-selected reader font in real time;
-    /// falls back to the system font when none is selected (or it can't be loaded).
-    private func previewFont(size: CGFloat) -> Font {
-        let weight = bodyFontWeight
-        if let postScript = settings.selectedReaderFontPostScript,
-           !postScript.isEmpty,
-           let uiFont = UIFont(name: postScript, size: size) {
-            guard weight != ReaderBodyFontWeight.regular else { return Font(uiFont as CTFont) }
-            return Font(UserReaderFontResolver.weightedBodyFont(uiFont, size: size, weight: weight) as CTFont)
-        }
-        return Font(UIFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight)) as CTFont)
-    }
-
-    private var previewPanel: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(localized("大"))
-                    .font(previewFont(size: 34))
-
-                Text(localized("小"))
-                    .font(previewFont(size: 18))
-                    .baselineOffset(-6)
-            }
-            Text(localized("  這是一段測試文字，用來測試字體大小和行距、字距、段落間距，以及不同主題下的閱讀舒適度。調整設定時，可以觀察文字密度、換行節奏與背景對比是否符合你的閱讀習慣。"))
-                .font(previewFont(size: min(max(fontSize, 17), 24)))
-                .lineSpacing(readerConfig.lineSpacing)
-                .tracking(readerConfig.letterSpacing)
-                .foregroundStyle(theme.textColor)
-        }
-        .padding(.horizontal, readerConfig.pageMarginH)
-        .padding(.top, 26)
-        .padding(.bottom, 22)
-        .frame(maxWidth: .infinity, minHeight: previewTextHeight, maxHeight: previewTextHeight, alignment: .topLeading)
-        .clipped()
-        .foregroundStyle(theme.textColor)
-        .background(theme.backgroundColor)
-    }
-
     // MARK: - Fonts
 
     private var fontSizeBinding: Binding<CGFloat> {
@@ -1108,10 +1070,20 @@ private struct LayoutImportAlert: Identifiable {
     let message: String
 }
 
+/// A page's settings for the previews below, which have no reader behind them.
+@MainActor
+private func previewPageSettings(theme: ReaderTheme) -> ReaderRenderSettings {
+    ReaderRenderSettings(
+        theme: "preview", textColor: theme.uiTextColor, backgroundColor: theme.uiBackgroundColor,
+        fontSize: 18, lineHeightMultiple: 1.65, lineSpacing: 11.7, paragraphSpacing: 14.4,
+        letterSpacing: 0, marginH: 24, marginV: 16, footerHeight: 0, contentInsets: .zero)
+}
+
 #Preview {
     ReaderSettingsView(
         fontSize: .constant(18),
         theme: .constant(.sepia),
+        pageSettings: previewPageSettings(theme: .sepia),
         capabilities: .reflowableText,
         allowsUserSelectedReaderFont: true,
         allowsVerticalWritingMode: true
@@ -1122,6 +1094,7 @@ private struct LayoutImportAlert: Identifiable {
     ReaderSettingsView(
         fontSize: .constant(18),
         theme: .constant(.sepia),
+        pageSettings: previewPageSettings(theme: .sepia),
         capabilities: EPUBBookDocument.supportedCapabilities,
         usesPublicationFontDefault: true
     )
@@ -1131,6 +1104,7 @@ private struct LayoutImportAlert: Identifiable {
     ReaderSettingsView(
         fontSize: .constant(18),
         theme: .constant(.night),
+        pageSettings: previewPageSettings(theme: .night),
         pageMarginHUpperBound: ReaderReadableWidthPolicy.sliderUpperBound(
             pageWidth: 1133,
             usesReadableWidth: true,
