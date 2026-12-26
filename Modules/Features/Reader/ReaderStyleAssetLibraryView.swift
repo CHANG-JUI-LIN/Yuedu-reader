@@ -111,6 +111,7 @@ struct ReaderStyleAssetLibraryView: View {
         Button { onSelect(asset) } label: {
             Label {
                 ThemedLabeledContent(asset.name, value: "\(asset.pixelWidth) × \(asset.pixelHeight)")
+                    .labeledContentStyle(.trailingValue)
             } icon: {
                 ReaderStyleAssetThumbnail(assetID: asset.id)
                     .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)

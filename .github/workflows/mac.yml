@@ -100,6 +100,7 @@ jobs:
       # the mouse, the menus and the keyboard; then its notes without Pro. The pictures and logs are
       # kept for a person to read.
       - name: Open books and use them
+        timeout-minutes: 30
         env:
           CHECKS: ${{ inputs.checks }}
         run: |
@@ -119,7 +120,7 @@ jobs:
           mkdir books/online
           python3 scripts/mac_check_source.py books/site &
           site=$!
-          until curl -sf http://127.0.0.1:8123/sources.json -o books/online/sources.json; do sleep 0.5; done
+          curl -sf --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8123/sources.json -o books/online/sources.json
           wants online && { scripts/mac_check.sh "$app" books/online check/online "front:main,window:1240x800,tour-done,source:@/sources.json,sources,shot:01-sources,settings:sources,shot:02-manage,front:main,search:守燈人夜話,shot:03-search,online:霧港漫畫,shot:04-comic,online:燈塔下的貓,front:main,shelf:all,shot:05-shelf,online:守燈人夜話,shot:06-novel" "${zh[@]}" "${pro[@]}" || failed=1; }
           wants onlinereader && { scripts/mac_check.sh "$app" - check/onlinereader "front,log,contents,shot:01-contents,close,sheet:detail,shot:02-detail,close,sheet:changeSource,shot:03-source,close,sheet:download,shot:04-download,close,turn,turn,turn,log,scroll:YES,shot:05-scroll,scroll:NO,menus" "${zh[@]}" "${pro[@]}" || failed=1; }
           kill $site

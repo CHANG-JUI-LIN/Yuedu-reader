@@ -338,15 +338,19 @@ final class MacReaderSession {
     var isVertical: Bool { laidOutFor?.settings.writingMode.isVertical ?? wantsVerticalText }
 
     private var wantedLayout: PageLayout {
-        let modes = content?.modes
-        let writingMode = modes?.direction.principalMode ?? (wantsVerticalText ? .verticalRTL : .horizontal)
+        let (arrangement, settings) = pages(under: style)
+        return PageLayout(arrangement: arrangement, settings: settings, documentStyle: style.documentStyle, scrolls: style.scrolls)
+    }
+
+    /// The settings a page of the book has under `style`, for 閱讀設定's preview.
+    func pageSettings(under style: MacReaderStyle) -> ReaderRenderSettings { pages(under: style).settings }
+
+    private func pages(under style: MacReaderStyle) -> (arrangement: MacPageArrangement, settings: ReaderRenderSettings) {
+        let wantsColumns = book?.allowsVerticalWritingMode == true && style.input.writingMode.isVertical
+        let writingMode = content?.modes?.direction.principalMode ?? (wantsColumns ? .verticalRTL : .horizontal)
         let arrangement = MacPageArrangement(viewport: viewport, style: style, isVertical: writingMode.isVertical)
-        return PageLayout(
-            arrangement: arrangement,
-            settings: style.renderSettings(in: arrangement, writingMode: writingMode, translation: shownTranslation,
-                                           bookID: record?.bookID, displayScale: NSScreen.main?.backingScaleFactor ?? 2),
-            documentStyle: style.documentStyle, scrolls: style.scrolls
-        )
+        return (arrangement, style.renderSettings(in: arrangement, writingMode: writingMode, translation: shownTranslation,
+                                                  bookID: record?.bookID, displayScale: NSScreen.main?.backingScaleFactor ?? 2))
     }
 
     /// Starts on a strip: the last one asked for is the one that is shown.

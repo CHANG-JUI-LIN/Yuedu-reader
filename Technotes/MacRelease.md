@@ -5,7 +5,7 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 ## 發行一版
 
 1. 版本號在 `xcconfig/Yuedu-reader_version.xcconfig`，和 iOS 共用。build 號一定要比上一個發行的 Mac 版大，換版本號時也不能歸零：已安裝的 App 只比 build 號。沒有變大時，發行會停下。
-2. 寫 `Technotes/ReleaseNotes/mac-<版本>.md`，它是發行頁的說明，也會顯示在 App 的更新視窗裡。沒有這個檔，發行會停下。
+2. 寫 `Technotes/ReleaseNotes/mac-<版本>.md`，它是發行頁的說明，也會顯示在 App 的更新視窗裡，所以只寫這一版有什麼；下載和安裝方式由流程加在發行頁上。沒有這個檔，發行會停下。
 3. 先不勾選發行跑一次，把做好的 DMG 裝到一台登入 iCloud、帳號有 Pro 的 Mac 上：打開書選一段字按右鍵，「筆記」沒有鎖頭而且能寫。雲端 Mac 沒有登入 iCloud，測不到這一項。
 4. 合併到 main 之後，在 [Actions 的「Mac DMG」](https://github.com/CHANG-JUI-LIN/Yuedu-reader/actions/workflows/mac-dmg.yml) 按 Run workflow，選 main，勾選「發行到 GitHub Releases」。
 
@@ -37,7 +37,7 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 App 用 [Sparkle](https://sparkle-project.org) 更新自己（`Targets/YueduMac/MacUpdater.swift`）：每天檢查一次，有新版時顯示更新內容，使用者按「安裝更新項目」後下載、換掉 App 並重新打開。選單列的「閱讀 → 檢查更新…」可以隨時檢查。Debug 版不檢查，免得正在開發的 App 被發行版換掉。
 
 - **更新資訊**是標籤 [`mac-updates`](https://github.com/CHANG-JUI-LIN/Yuedu-reader/releases/tag/mac-updates) 下的 `appcast.xml`，只列最新一版，發行時自動換新。這個網址寫在每一份已安裝的 App 裡，標籤不能刪也不能改名。
-- **金鑰**：更新資訊和 DMG 都用 `MAC_UPDATE_PRIVATE_KEY` 簽名，App 用 `Targets/YueduMac/Info.plist` 的 `SUPublicEDKey` 核對，不符就不安裝。兩者不是一對時，打包會停下並印出正確的公鑰。沒有這個密鑰時，打包會臨時做一把，只夠測試，不能發行。
+- **金鑰**：更新資訊和 DMG 都用 `MAC_UPDATE_PRIVATE_KEY` 簽名，App 用 `Targets/YueduMac/Info.plist` 的 `SUPublicEDKey` 核對，不符就不安裝。兩者不是一對時，流程一開始就會停下並印出正確的公鑰。沒有這個密鑰時，打包會臨時做一把，只夠測試，不能發行。
 - **金鑰遺失或外洩**：[Sparkle 允許換金鑰](https://sparkle-project.org/documentation/#rotating-signing-keys)，條件是那一版的 DMG 仍用同一個 Developer ID 簽章並經過公證。不要同時換憑證和金鑰，否則已安裝的 App 再也更新不了。舊 App 要等更新資訊核對失敗滿 20 天才會接受新金鑰。
 
 產生金鑰（在自己的 Mac 上執行，會存進「鑰匙圈」並複製到剪貼簿，再貼進 GitHub）：
@@ -56,4 +56,6 @@ key="$(openssl rand -base64 32)" && security add-generic-password -a yuedu-mac -
 
 2026-12-25 在雲端 Mac（macOS 27，Apple 晶片）用 ad-hoc 簽章試跑（3.0.4 build 22）：DMG 掛載後顯示 App 和「應用程式」，複製進去能打開，匯入 EPUB、雙擊開書、翻頁、結束都正常。App 是 Intel 和 Apple 晶片通用。
 
-還沒測：Developer ID 簽章、公證、描述檔（等密鑰）；macOS 14–26；Intel Mac；從瀏覽器下載後第一次打開的提示。
+2026-12-26 用 Developer ID 簽章並公證的 DMG（3.0.4 build 23）實測自動更新：裝好的 build 22 從「檢查更新…」找到 build 23，下載、安裝、重新打開，書架和閱讀進度都還在。更新資訊放在雲端 Mac 自己的網址上；從 GitHub Releases 下載要等第一次發行後才測得到。
+
+還沒測：背景自動下載並在結束時安裝；macOS 14–26；Intel Mac；從瀏覽器下載後第一次打開的提示。

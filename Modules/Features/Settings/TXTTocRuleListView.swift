@@ -128,21 +128,7 @@ struct TXTTocRuleListView: View {
         Button {
             editing = .existing(rule)
         } label: {
-            LabeledContent {
-                Text(localized(rule.enable ? "已啟用" : "已停用"))
-                    .foregroundStyle(DSColor.textSecondary)
-            } label: {
-                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                    Text(TXTTocRuleDefaults.displayName(of: rule))
-                        .foregroundStyle(DSColor.textPrimary)
-                    Text(rule.chapterRule)
-                        .font(DSFont.caption.monospaced())
-                        .foregroundStyle(DSColor.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityHidden(true)
-                }
-            }
+            SettingsRuleRowLabel(name: TXTTocRuleDefaults.displayName(of: rule), pattern: rule.chapterRule, isEnabled: rule.enable)
         }
         .accessibilityHint(localized("編輯規則"))
         .swipeActions(edge: .leading) {

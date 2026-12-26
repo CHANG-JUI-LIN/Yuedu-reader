@@ -61,12 +61,18 @@ struct MacReaderSheetView: View {
 private struct MacReaderSettingsSheet: View {
     let reader: MacReaderSession
     @Bindable var appearance: MacReaderAppearance
+    /// What the preview shows, picked as the sheet opens.
+    @State private var paragraph: ReaderSettingsParagraph?
 
     var body: some View {
         let book = reader.book
         ReaderSettingsView(
             fontSize: $appearance.fontSize,
             theme: Binding(get: { appearance.style.theme }, set: { appearance.pick($0) }),
+            pageSettings: reader.pageSettings(under: appearance.style),
+            previewParagraph: paragraph.flatMap { paragraph in
+                reader.engine?.chapterText(forSpine: paragraph.spineIndex).flatMap(paragraph.words)
+            },
             pageMarginHUpperBound: ReaderReadableWidthPolicy.compactUpperBound,
             readerWindowCanHoldSpread: MacPageArrangement.holdsTwoPages(reader.viewport),
             allowsUserSelectedReaderFont: book?.allowsUserSelectedReaderFont ?? true,
@@ -74,6 +80,7 @@ private struct MacReaderSettingsSheet: View {
             isVerticalWritingMode: reader.isVertical,
             allowsVerticalWritingMode: book?.allowsVerticalWritingMode == true
         )
+        .onAppear { paragraph = reader.firstShownParagraph }
         .frame(minWidth: DSLayout.macSheetSize.width, minHeight: DSLayout.macSheetSize.height)
     }
 }

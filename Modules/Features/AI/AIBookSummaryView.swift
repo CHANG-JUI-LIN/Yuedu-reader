@@ -142,6 +142,7 @@ struct AIBookSummaryView: View {
                             }
                         }
                     }
+                    .labeledContentStyle(.trailingValue)
                 }
             }
         } header: {

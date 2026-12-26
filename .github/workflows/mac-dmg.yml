@@ -79,6 +79,18 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@v4
+      # Before the long build: apps already installed refuse every update signed with another key.
+      - name: Check the update key
+        if: env.HAS_UPDATE_KEY == 'true'
+        env:
+          UPDATE_PRIVATE_KEY: ${{ secrets.MAC_UPDATE_PRIVATE_KEY }}
+        run: |
+          public="$(swift scripts/mac_dmg/update_key.swift public <<< "$UPDATE_PRIVATE_KEY")"
+          trusted="$(plutil -extract SUPublicEDKey raw Targets/YueduMac/Info.plist || true)"
+          if [ "$trusted" != "$public" ]; then
+            echo "::error::SUPublicEDKey in Targets/YueduMac/Info.plist is not MAC_UPDATE_PRIVATE_KEY's public half, $public"
+            exit 1
+          fi
       - name: Look for the release notes
         if: inputs.publish
         run: |
@@ -220,9 +232,15 @@ jobs:
           TAG: ${{ needs.package.outputs.tag }}
         run: |
           (cd dmg && sha256sum --check ./*.sha256)
+          # The app's update window shows the notes too, where nobody needs telling how to install.
+          {
+            echo '需要 macOS 14 Sonoma 或更新版本。下載下面的 `.dmg`，打開後把 App 拖進「應用程式」。'
+            echo
+            cat "Technotes/ReleaseNotes/mac-$VERSION.md"
+          } > notes.md
           gh release create "$TAG" dmg/*.dmg dmg/*.sha256 --target "$GITHUB_SHA" \
             --title "閱讀 Mac 版 $VERSION（build $BUILD）" \
-            --notes-file "Technotes/ReleaseNotes/mac-$VERSION.md"
+            --notes-file notes.md
       # Installed apps find the release here: the feed's address is in every copy of the app, so this
       # tag stays for good. A pre-release, so that GitHub never shows it as the latest one.
       - name: Offer it to installed apps

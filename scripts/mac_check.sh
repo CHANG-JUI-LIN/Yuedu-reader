@@ -42,7 +42,16 @@ PY
 }
 
 # The app reads only its own container, which its first launch makes.
-[[ "$BOOK" == "-" || -d "$CONTAINER" ]] || open -n -W "$APP" --args -mac-quit-after 3
+if [[ "$BOOK" != "-" && ! -d "$CONTAINER" ]]; then
+  open -n -W "$APP" --args -mac-quit-after 3 &
+  FIRST=$!
+  for (( waited = 0; waited < 60; waited++ )); do kill -0 "$FIRST" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$FIRST" 2>/dev/null; then
+    echo "!! the first launch did not quit"
+    screencapture -x "$OUT/first-launch.png" || true
+    pkill -f "$APP/Contents/MacOS/" || true
+  fi
+fi
 
 ARGS=(-ApplePersistenceIgnoreState YES)
 if [[ -d "$BOOK" ]]; then

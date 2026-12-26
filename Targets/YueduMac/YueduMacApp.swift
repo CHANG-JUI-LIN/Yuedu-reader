@@ -94,6 +94,13 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { _ in
             Task { await SubscriptionStore.shared.refreshAllEntitlements() }
         }
+        // An open sheet (新手導覽) otherwise keeps the app from quitting, and the Mac from shutting down.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { notification in
+            let window = notification.object as? NSWindow
+            MainActor.assumeIsolated {
+                if window?.isSheet == true { window?.preventsApplicationTerminationWhenModal = false }
+            }
+        }
     }
 
     /// Pro may have been bought, renewed or ended on the reader's iPhone since, among the rest that

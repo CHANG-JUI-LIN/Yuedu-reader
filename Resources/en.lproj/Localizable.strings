@@ -98,7 +98,6 @@
 "匯出選中" = "Export Selected";
 "匹配" = "Match";
 "匹配模式" = "Pattern";
-"反選" = "Invert Selection";
 "反饋" = "feedback";
 "跟隨系統語言。可在「設定 → %@ → 語言」單獨設定" = "Follows your system language. To choose a different one, go to Settings > %@ > Language.";
 "取消" = "Cancel";
@@ -367,7 +366,7 @@
 "請填入登入資訊" = "Enter your sign-in information.";
 "請填寫伺服器網址" = "Enter the server URL.";
 "讀取中..." = "Loading…";
-"貼上 Legado 格式的來源配置 JSON（支援單個 {} 或陣列 []），或選取 .json 文件。" = "Paste Legado-format source JSON (a single {} object or an [] array), or choose a .json file.";
+"Legado 來源配置 JSON" = "Legado Source JSON";
 "資料已成功備份至雲端" = "Your data was backed up to the cloud.";
 "超時" = "Timeout";
 "跟隨系統亮度" = "Use System Brightness";
@@ -376,10 +375,9 @@
 "載入目錄…" = "Loading Contents…";
 "載入目錄頁後先執行再解析（可留空）" = "Runs after the contents page loads, before parsing (optional)";
 "載入章節中…" = "Loading chapter…";
-"輸入小說網頁網址，系統抓取頁面文字。建議選用有純文字章節頁面的網站。" = "Enter the URL of a novel page to fetch its text. Works best with sites that have plain-text chapter pages.";
 "輸入書名或作者" = "Title or Author";
 "輸入書名或作者搜索" = "Search by title or author.";
-"輸入來源配置 JSON 的網路地址，支援直接返回 JSON 的 URL。" = "Enter the URL of the source JSON. URLs that return JSON directly are supported.";
+"來源配置 JSON URL" = "Source JSON URL";
 "輸入網址或搜尋" = "Search or enter URL";
 "輸入資料後按「執行」開始調試" = "Enter the data, then tap Run to start debugging.";
 "轉換模式" = "Conversion Mode";
@@ -526,9 +524,7 @@
 "文字顏色只套用到目前的閱讀背景（%@）。" = "Text color applies only to the current reading background (%@).";
 "上滑退出閱讀" = "Swipe Up to Close Book";
 "可是越獄成功以後呢？以前我們裹足不前，可以怪父母怨社會，而阿德勒卻完全把人生責任和選擇的權力交給了我們自己。當我們從這些束縛中解脫出來後，卻會發現，我們其實一直都很自由，真正讓我們裹足不前的，原來正是我們自己。" = "What happens after breaking free? We used to blame our parents or society, but Adler places responsibility and choice back in our own hands. Once we escape those constraints, we may discover that we were free all along, and what held us back was ourselves.";
-"小" = "Small";
 "中" = "Medium";
-"大" = "Large";
 "語音源設定" = "Voice Engines";
 "尚未配置語音源，暫時無法開始聽書" = "No voice engine is set up, so listening can't start yet.";
 "語音源 JSON" = "Voice Engine JSON";
@@ -537,7 +533,6 @@
 "尚無語音源" = "No Voice Engines";
 "匯入語音源 JSON" = "Import Voice Engine JSON";
 "點擊右上角 ↓ 匯入 Legado 語音源 JSON" = "Tap ↓ in the top-right corner to import Legado voice engine JSON.";
-"輸入語音源 JSON 的網路地址，支援直接返回 JSON 的 URL。" = "Enter the URL of a voice source JSON file. URLs that return JSON directly are supported.";
 "設為使用" = "Use This Voice";
 "使用中" = "In Use";
 "已複製語音源 JSON" = "Voice source JSON copied.";
@@ -742,7 +737,7 @@
 "更多" = "More";
 "訂閱" = "Subscriptions";
 "Fixed-layout EPUB detected" = "Fixed-layout EPUB detected (in development)";
-"  這是一段測試文字，用來測試字體大小和行距、字距、段落間距，以及不同主題下的閱讀舒適度。調整設定時，可以觀察文字密度、換行節奏與背景對比是否符合你的閱讀習慣。" = "  This is sample text for checking font size, line spacing, character spacing, paragraph spacing, and how comfortable reading is with each theme. As you adjust settings, see whether the text density, line rhythm, and background contrast suit the way you read.";
+"ReaderSettings.Preview.Sample" = "This is sample text.\nUse it to check font size, line spacing, character spacing, paragraph spacing, and how comfortable reading is with each theme.\nAs you adjust settings, see whether the text density, line rhythm, and background contrast suit the way you read.";
 "已取消 Apple 登錄" = "Sign in with Apple was canceled.";
 "Apple 登錄失敗，請稍後再試" = "Couldn't sign in with Apple. Try again later.";
 "Apple 登錄回應無效" = "Sign in with Apple returned an invalid response.";
@@ -1541,7 +1536,6 @@
 "打開來源配置驗證" = "Opens Validate Sources.";
 "驗證完成" = "Validation Complete";
 "驗證結果" = "Validation Result";
-"失敗類型細分" = "Failure Breakdown";
 "失敗類型" = "Failure Type";
 "規則缺失" = "Missing Rule";
 "解析失效" = "Parsing Failed";
@@ -1799,7 +1793,6 @@
 "已選取" = "Selected";
 "未選取" = "Not Selected";
 "搜索範圍已更新，請再次搜索" = "The search scope has changed. Search again.";
-"點擊右上角 + 手動新增\n或匯入 Legado 來源配置 JSON" = "Tap + in the top-right corner to add a source manually,\nor import Legado source JSON.";
 "規則" = "Rules";
 "搜索規則" = "Search Rules";
 "發現規則" = "Discover Rules";
@@ -3371,6 +3364,7 @@
 "沒有找到「%@」" = "No Results for “%@”";
 "確定要刪除 %d 本書嗎？" = "Delete %d books?";
 "確定要刪除 %d 條替換規則嗎？" = "Delete %d replace rules?";
+"確定要刪除 %d 個語音源嗎？" = "Delete %d voice engines?";
 "確定要刪除分組「%1$@」及其中的 %2$d 個來源配置嗎？" = "Delete the group “%1$@” and the %2$d sources in it?";
 "確定要刪除選中的 %d 個來源配置嗎？" = "Delete the %d selected sources?";
 "確定要從書架刪除《%@》嗎？" = "Remove “%@” from your library?";
@@ -3880,7 +3874,6 @@
 "語音源" = "Voice Engine";
 "高亮與螢幕" = "Highlight & Screen";
 "%@ 章" = "%@ chapters";
-"全選(%1$d/%2$d)" = "Select All (%1$d/%2$d)";
 "上次同步 %@" = "Last Synced %@";
 "%@ 解除連結" = "Unlink %@";
 "%@ 連結" = "Link %@";
@@ -4446,8 +4439,6 @@
 "找不到分享過來的檔案" = "Couldn't find the shared file.";
 "書架還沒準備好，請再分享一次" = "The shelf isn't ready yet. Share the file again.";
 "分享過來的網址無效" = "The shared URL isn't valid.";
-"支援格式：TXT / Markdown / JSON / EPUB / AZW3 / MOBI / PDF / CBZ / ZIP / 音訊" = "Supported formats: TXT, Markdown, JSON, EPUB, AZW3, MOBI, PDF, CBZ, ZIP, audio";
-"支援純文字（.txt / .md / .markdown / .json）、電子書（.epub）、沒有 DRM 的 Kindle 電子書（.azw3 / .azw / .mobi / .prc）、PDF（.pdf）、本地漫畫（.cbz / .zip）與音訊（.mp3 / .m4a / .m4b / .aac / .flac / .wav）格式。選取後系統自動識別內容。" = "Supports plain text (.txt, .md, .markdown, .json), ebooks (.epub), DRM-free Kindle books (.azw3, .azw, .mobi, .prc), PDF (.pdf), local comics (.cbz, .zip), and audio (.mp3, .m4a, .m4b, .aac, .flac, .wav). The content type is detected automatically after you choose a file.";
 "點擊選取 TXT / EPUB / AZW3 / MOBI / PDF / 漫畫 / 音訊文件" = "Tap to Choose a TXT, EPUB, AZW3, MOBI, PDF, Comic, or Audio File";
 "傳送期間請保持此頁開啟，離開或切背景會中斷。支援 EPUB、AZW3、MOBI、PDF、TXT、Markdown。" = "Keep this page open while transferring; leaving it or moving the app to the background ends the connection. Supports EPUB, AZW3, MOBI, PDF, TXT, and Markdown.";
 "建立在這本書另一版的轉換文字上，無法跳轉" = "Saved in another version of this book's converted text, so you can't go to it.";
@@ -4765,10 +4756,10 @@
 "備份到檔案" = "Back Up to File";
 "從備份檔還原" = "Restore from Backup File";
 "處理中…" = "Working…";
-"LocalBackup.Footer" = "Backs up your shelf, book sources, replace rules, modules, Explore home, reading progress, reading settings and themes (with fonts, background images and tab icons) into one zip file. Book files themselves are not included.";
+"LocalBackup.Footer" = "Backs up your shelf, sources, replace rules, modules, Explore home, reading progress, reading settings and themes (with fonts, background images and tab icons) into one zip file. Book files themselves are not included.";
 "要還原這份備份嗎？" = "Restore This Backup?";
 "還原" = "Restore";
-"LocalBackup.Restore.Message" = "Your shelf, book sources, replace rules, modules, Explore home and reading progress will be replaced with the backup's, and its themes and reading settings will be imported.";
+"LocalBackup.Restore.Message" = "Your shelf, sources, replace rules, modules, Explore home and reading progress will be replaced with the backup's, and its themes and reading settings will be imported.";
 "還原完成" = "Restore Complete";
 "LocalBackup.Restore.Done" = "The backup has been restored to this device.";
 "備份失敗" = "Backup Failed";
@@ -4812,3 +4803,4 @@
 "沒有已下載的章節。" = "No chapters have been downloaded.";
 "BookSource.Error.LibraryUnreadable" = "The sources file can't be read right now. Try again later.";
 "BookSource.Error.ImportListOutdated" = "Some of these sources just changed and are no longer selected. Check the list and import again.";
+"已啟用 %1$d / %2$d · 支援發現 %3$d" = "%1$d / %2$d enabled · %3$d support Discover";

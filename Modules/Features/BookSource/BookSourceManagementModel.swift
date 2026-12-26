@@ -13,7 +13,7 @@ import Foundation
 @MainActor
 final class BookSourceManagementModel: ObservableObject {
     enum Item: Hashable {
-        /// The stats card and page buttons at the top of the list.
+        /// The page buttons and the counts at the top of the list.
         case header
         case group(String)
         /// `group` tells apart the rows of a source listed under several groups — one under
@@ -50,6 +50,9 @@ final class BookSourceManagementModel: ObservableObject {
     /// A row to bring into view once the rebuild that moved it has landed.
     @Published private(set) var scrollRequest: HostedCollectionListScrollRequest<Item>?
 
+    /// 選取 mode. There is no selection outside it: selecting anything enters it, and leaving
+    /// it clears the selection.
+    @Published private(set) var isSelecting = false
     /// Always a subset of the current page's filter: switching pages clears it, and a
     /// validation result that moves a source off the page drops it. Searching does not.
     @Published private(set) var selectedIDs: Set<UUID> = []
@@ -150,6 +153,11 @@ final class BookSourceManagementModel: ObservableObject {
 
     // MARK: Reads for rows and actions
 
+    /// The row right under the header.
+    var firstListedItem: Item? {
+        items.dropFirst().first
+    }
+
     func source(for id: UUID) -> BookSource? {
         indexByID[id].map { sources[$0] }
     }
@@ -188,32 +196,50 @@ final class BookSourceManagementModel: ObservableObject {
 
     // MARK: Selection
 
+    func beginSelecting() {
+        guard !isSelecting, counts.total > 0 else { return }
+        isSelecting = true
+        contentVersion += 1
+    }
+
+    func endSelecting() {
+        guard isSelecting else { return }
+        isSelecting = false
+        selectedIDs = []
+        selectionDidChange()
+    }
+
     func toggleSelection(_ id: UUID) {
-        if selectedIDs.contains(id) {
-            selectedIDs.remove(id)
-        } else {
+        setSelected(id, !selectedIDs.contains(id))
+    }
+
+    func setSelected(_ id: UUID, _ selected: Bool) {
+        guard selectedIDs.contains(id) != selected else { return }
+        if selected {
+            beginSelecting()
             selectedIDs.insert(id)
+        } else {
+            selectedIDs.remove(id)
         }
         selectionDidChange()
     }
 
-    /// 全選 for the current page: selects exactly what the page shows, or clears it when
-    /// that is already the whole selection.
+    /// 全選／全不選 for the current page (`isPageFullySelected`). What a search has hidden
+    /// stays as it was.
     func toggleSelectAll() {
-        let pageIDs = Set(page.map { ids[$0] })
-        selectedIDs = selectedIDs == pageIDs ? [] : pageIDs
-        selectionDidChange()
-    }
-
-    /// 反選 within the current page.
-    func invertSelection() {
-        let pageIDs = Set(page.map { ids[$0] })
-        selectedIDs = pageIDs.subtracting(selectedIDs)
+        beginSelecting()
+        let pageIDs = page.map { ids[$0] }
+        if isPageFullySelected {
+            selectedIDs.subtract(pageIDs)
+        } else {
+            selectedIDs.formUnion(pageIDs)
+        }
         selectionDidChange()
     }
 
     /// 選擇該分組 — the group's members come from the current page.
     func select(_ ids: Set<UUID>) {
+        beginSelecting()
         selectedIDs.formUnion(ids)
         selectionDidChange()
     }
@@ -314,6 +340,8 @@ final class BookSourceManagementModel: ObservableObject {
             if counts != self.counts { self.counts = counts }
             if libraryIsUnread != store.isUnread { libraryIsUnread = store.isUnread }
             rebuildFilterPage(animated: animated)
+            // The empty and unread pages have no 選取 to leave.
+            if sources.isEmpty { endSelecting() }
         }
         if let id = pendingRevealID {
             pendingRevealID = nil

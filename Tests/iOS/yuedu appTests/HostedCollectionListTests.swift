@@ -91,6 +91,52 @@ struct HostedCollectionListTests {
         #expect(!collection.indexPathsForVisibleItems.isEmpty)
     }
 
+    /// The collection view builds rows ahead of the scroll. One built before a refresh (選取 mode
+    /// entered, 全選) came on screen as it was.
+    @Test("a row built ahead of the scroll comes on screen with the content of the last refresh")
+    func rowsBuiltAheadAreRefreshed() async throws {
+        let scene = try #require(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        var built: [Int: Int] = [:]
+        func row(_ version: Int) -> (Int) -> Text {
+            { built[$0] = version; return Text("Row \($0) \(version)") }
+        }
+        let controller = HostedCollectionListController<Int, Text>(
+            row: row(0), showsSeparator: { _ in true })
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        var builtAhead = 0
+        for version in 0..<40 {
+            controller.update(
+                items: Array(0..<3_000), contentVersion: version, animated: false, row: row(version),
+                showsSeparator: { _ in true }, usesSystemMargins: { _ in false },
+                drawsCellSurface: { _ in false })
+            let collection = try #require(controller.collectionView)
+            collection.layoutIfNeeded()
+            // A turn of the run loop, in which the rows ahead are built.
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+            let before = Set(collection.indexPathsForVisibleItems.map(\.item))
+            builtAhead += built.keys.count { $0 > (before.max() ?? 0) }
+            // The refresh, then the scroll that brings them on.
+            controller.update(
+                items: Array(0..<3_000), contentVersion: version + 1_000, animated: false, row: row(version + 1_000),
+                showsSeparator: { _ in true }, usesSystemMargins: { _ in false },
+                drawsCellSurface: { _ in false })
+            collection.contentOffset.y += 150
+            collection.layoutIfNeeded()
+            for item in collection.indexPathsForVisibleItems.map(\.item) {
+                #expect(built[item] == version + 1_000, "row \(item)")
+            }
+        }
+        #expect(builtAhead > 0, "nothing was built ahead, so nothing was tested")
+    }
+
     /// The page resizes the list's view on every frame while the keyboard moves, and the
     /// keyboard moves during the search bar's transition, when the navigation bar holds the
     /// drawn bounds of the scroll view it tracks (FB-303). The collection view keeps its

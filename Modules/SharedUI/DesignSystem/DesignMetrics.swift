@@ -563,6 +563,9 @@ enum DSLayout {
     /// Width of 加入分組's icon and title in the shelf's 選取 bottom bar
     /// (`ToolbarTitleAndIconLabel`): 「加入分組」 fits, a longer title ends in "…".
     static let bookshelfAddToGroupLabelWidth: CGFloat = 104
+    /// Width of 移動到分組's icon and title in 來源配置管理's 選取 bottom bar. 124 cut
+    /// 「移動到分組」 on iOS 17, whose bar draws the folder larger.
+    static let sourceMoveToGroupLabelWidth: CGFloat = 132
     /// Width of 繼續問 AI's icon and title in AI 查詞's bottom bar
     /// (`ToolbarTitleAndIconLabel`): the Chinese, Korean and English titles fit, the
     /// longer Japanese one ends in "…". 132 still cut "Ask AI More" on iOS 27.

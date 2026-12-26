@@ -395,7 +395,7 @@ struct CommentBubbleSVGRecognizer {
         svgContent: String?,
         mode: RecognitionMode
     ) -> CommentBubbleSVG? {
-        guard let rawSVG = getSVGString(src: src, svgContent: svgContent) else {
+        guard let rawSVG = svgString(src: src, svgContent: svgContent) else {
             diag("reject:no-svg", context: ["srcPrefix": String(src.prefix(48))])
             return nil
         }
@@ -749,7 +749,7 @@ struct CommentBubbleSVGRecognizer {
         background.yd_isDark
     }
 
-    private static func getSVGString(src: String, svgContent: String?) -> String? {
+    static func svgString(src: String, svgContent: String?) -> String? {
         if let svgContent, !svgContent.isEmpty {
             // Guard: dde5251b's bridged SVG came from a source never pinned down (the SVG editor,
             // the one producer found, now saves native text; see `native`). Delete once every

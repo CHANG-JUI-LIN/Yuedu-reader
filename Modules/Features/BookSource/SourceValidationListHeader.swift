@@ -56,7 +56,7 @@ struct SourceValidationBadge: View {
     }
 }
 
-/// Stats card + page buttons shown at the top of the book-source list.
+/// Page buttons and one line of counts shown at the top of the book-source list.
 /// Counts are computed by `BookSourceManagementModel` once per library or validation
 /// change — this used to scan every source four times per render, trimming each
 /// `exploreUrl` on the way. Before any run the failure pages read 0.
@@ -67,74 +67,28 @@ struct SourceValidationListHeader: View {
     @Binding var grouped: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.md) {
-            statsCard
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
             pageButtons
-        }
-        .padding(.vertical, DSSpacing.sm)
-    }
-
-    private var statsCard: some View {
-        VStack(spacing: 0) {
-            statRow(
-                icon: "checkmark.circle.fill",
-                title: localized("已啟用"),
-                value: "\(counts.enabled) / \(counts.total)"
-            )
-            Divider()
-            statRow(icon: "safari.fill", title: localized("支持發現"), value: "\(counts.discover)")
-        }
-        .padding(.horizontal, DSSpacing.md)
-        .padding(.vertical, DSSpacing.xs)
-        // The card carries its own surface so it follows 毛玻璃／分組卡片／透明度 like the
-        // rows below it. A hardcoded `secondarySystemBackground` here was opaque at every
-        // setting, which is what made the header read as a solid slab above a see-through
-        // list. `clipShape` stays for the `Divider`, which is content rather than surface.
-        .interfaceCardSurface(in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
-    }
-
-    private func statRow(icon: String, title: String, value: String) -> some View {
-        HStack(spacing: DSSpacing.sm) {
-            Image(systemName: icon)
-                .foregroundColor(DSColor.accent)
-            Text(title)
-                .font(DSFont.subheadline)
-                .foregroundStyle(DSColor.textPrimary)
-            Spacer()
-            Text(value)
-                .font(DSFont.subheadline)
-                .foregroundColor(DSColor.textSecondary)
+            Text(String(
+                format: localized("已啟用 %1$d / %2$d · 支援發現 %3$d"),
+                counts.enabled, counts.total, counts.discover))
+                .font(DSFont.footnote)
+                .foregroundStyle(DSColor.textSecondary)
                 .monospacedDigit()
         }
         .padding(.vertical, DSSpacing.sm)
     }
 
-    /// 全部／抓取異常／正文異常 as system glass buttons. Each one is a page: switching
-    /// clears the selection, and the bottom bar's 全選 counts only the page on screen.
-    /// The buttons keep their natural width and scroll sideways once a large count
-    /// (「全部 50,000」), a longer language or an accessibility text size makes them wider
-    /// than the row — instead of wrapping into circles or truncating their counts.
+    /// 全部／抓取異常／正文異常. Each one is a page: switching clears the selection, and 全選
+    /// takes only the page on screen.
     private var pageButtons: some View {
         HStack(spacing: DSSpacing.sm) {
-            ScrollView(.horizontal) {
-                SourceFilterButtonGroup {
-                    pageButtonRow
-                }
-                // Room for the glass edge inside the scroll view's clip.
-                .padding(.vertical, DSSpacing.xs)
+            SourceFilterBar {
+                pageButton(.all, label: localized("全部"), count: counts.total)
+                pageButton(.fetchError, label: localized("抓取異常"), count: counts.fetchError)
+                pageButton(.contentError, label: localized("正文異常"), count: counts.contentError)
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             groupingToggle
-        }
-    }
-
-    private var pageButtonRow: some View {
-        HStack(spacing: DSSpacing.sm) {
-            pageButton(.all, label: localized("全部"), count: counts.total)
-            pageButton(.fetchError, label: localized("抓取異常"), count: counts.fetchError)
-            pageButton(.contentError, label: localized("正文異常"), count: counts.contentError)
         }
     }
 
@@ -158,77 +112,100 @@ struct SourceValidationListHeader: View {
         .accessibilityHint(localized("點兩下切換分組與不分組"))
     }
 
-    /// A system button with a text label. The label keeps one weight in both states, so
-    /// choosing a page never changes the buttons' widths.
     private func pageButton(_ value: ValidationListFilter, label: String, count: Int) -> some View {
-        let selected = filter == value
-        return Button {
-            filter = value
-        } label: {
+        SourceFilterButton(label: label, count: count, selected: filter == value) { filter = value }
+    }
+}
+
+// MARK: - Filter buttons
+//
+// One look for the book-source filter choices: 來源配置管理's 全部／抓取異常／正文異常 pages
+// and 來源配置驗證's failure types.
+
+/// A row of `SourceFilterButton`s. They keep their natural width and scroll sideways once a
+/// large count (「全部 50,000」), a longer language or an accessibility text size makes them
+/// wider than the row — instead of wrapping into circles or truncating their counts.
+struct SourceFilterBar<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            glassGroup
+                // Room for the glass edge inside the scroll view's clip.
+                .padding(.vertical, DSSpacing.xs)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    /// iOS 26 blends neighbouring glass shapes only inside one container; earlier systems
+    /// just lay the buttons out.
+    @ViewBuilder
+    private var glassGroup: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            GlassEffectContainer(spacing: DSSpacing.sm) { row }
+        } else {
+            row
+        }
+        #else
+        row
+        #endif
+    }
+
+    private var row: some View {
+        HStack(spacing: DSSpacing.sm) { content }
+    }
+}
+
+/// A system button with a text label. The label keeps one weight in both states, so choosing
+/// it never changes the buttons' widths.
+struct SourceFilterButton: View {
+    let label: String
+    let count: Int
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             Text("\(label) \(count)")
                 .font(DSFont.subheadline)
                 .monospacedDigit()
                 .lineLimit(1)
         }
         .sourceFilterButtonStyle(selected: selected)
-        // VoiceOver could not tell which page was showing: the selected state was color only.
+        // The selected state is color only otherwise.
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-// MARK: - Filter buttons
-//
-// One look for the book-source filter choices: 書源管理's 全部／抓取異常／正文異常 pages
-// and 書源驗證's four 失敗類型細分 tiles.
-
-/// Holds a row of filter buttons. iOS 26 blends neighbouring glass shapes only inside
-/// one container; earlier systems just lay the buttons out.
-struct SourceFilterButtonGroup<Content: View>: View {
-    var spacing: CGFloat = DSSpacing.sm
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, macOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) {
-                content
-            }
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-}
-
-extension View {
+private extension View {
     /// The selected choice: prominent (tinted) glass; the others: plain glass. Before
     /// iOS 26 the system bordered styles are the same pair of controls without the
     /// material.
     @ViewBuilder
-    func sourceFilterButtonStyle(selected: Bool, shape: ButtonBorderShape = .capsule) -> some View {
+    func sourceFilterButtonStyle(selected: Bool) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, macOS 26.0, *) {
             if selected {
-                buttonStyle(.onAccentGlassProminent).buttonBorderShape(shape).tint(DSColor.accent)
+                buttonStyle(.onAccentGlassProminent).buttonBorderShape(.capsule).tint(DSColor.accent)
             } else {
-                buttonStyle(.glass).buttonBorderShape(shape)
+                buttonStyle(.glass).buttonBorderShape(.capsule)
             }
         } else {
-            legacySourceFilterButtonStyle(selected: selected, shape: shape)
+            legacySourceFilterButtonStyle(selected: selected)
         }
         #else
-        legacySourceFilterButtonStyle(selected: selected, shape: shape)
+        legacySourceFilterButtonStyle(selected: selected)
         #endif
     }
 
     @ViewBuilder
-    private func legacySourceFilterButtonStyle(selected: Bool, shape: ButtonBorderShape) -> some View {
+    func legacySourceFilterButtonStyle(selected: Bool) -> some View {
         if selected {
-            buttonStyle(.onAccentProminent).buttonBorderShape(shape).tint(DSColor.accent)
+            buttonStyle(.onAccentProminent).buttonBorderShape(.capsule).tint(DSColor.accent)
         } else {
-            buttonStyle(.bordered).buttonBorderShape(shape)
+            buttonStyle(.bordered).buttonBorderShape(.capsule)
         }
     }
 }

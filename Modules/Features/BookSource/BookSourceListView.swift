@@ -42,8 +42,8 @@ struct BookSourceListView: View {
     @State private var deletingGroup: PendingGroupAction? = nil
     /// Pending 移動到分組 / 合併到其他分組 pick, shown as a searchable group list.
     @State private var groupPicking: PendingGroupPick? = nil
-    @State private var showsSelectionChooser = false
-    @State private var selectionSequence = DismissalSequencedPresentation<SelectionAction>()
+    @State private var showsMenuChooser = false
+    @State private var menuSequence = DismissalSequencedPresentation<MenuAction>()
     /// Source shown in the read-only 查看詳情 sheet.
     @State private var infoSource: BookSource? = nil
     /// 匯出 payload waiting for this screen's first-level share sheet. Book-source
@@ -67,12 +67,7 @@ struct BookSourceListView: View {
 
     /// What 書源驗證 runs on: the selection, or every enabled source when nothing is selected.
     private var checkSources: [BookSource] {
-        let selected = model.selectedIDs
-        if !selected.isEmpty {
-            return store.sources.filter { selected.contains($0.id) }
-        } else {
-            return store.sources.filter { $0.enabled }
-        }
+        model.selectedIDs.isEmpty ? store.sources.filter { $0.enabled } : selectedSources
     }
 
     private struct PendingSourceCheck: Identifiable {
@@ -137,107 +132,47 @@ struct BookSourceListView: View {
 
     var body: some View {
         AdaptiveSheetContainer(maxWidth: DSLayout.readableWideWidth) {
-                VStack(spacing: 0) {
-                    if model.libraryIsUnread {
-                        BookSourceLibraryUnreadView { store.whenRead { _ in } }
-                    } else if model.counts.total == 0 {
-                        emptyView
-                    } else {
-                        sourceList
-                    }
-
-                    Divider()
-
-                    bottomToolbar
+                if model.libraryIsUnread {
+                    BookSourceLibraryUnreadView { store.whenRead { _ in } }
+                } else if model.counts.total == 0 {
+                    emptyView
+                } else {
+                    sourceList
                 }
             }
-            // While searching, the toolbar stays at the bottom under the keyboard, as in 郵件
+            // While searching, 選取's toolbar stays at the bottom under the keyboard, as in 郵件
             // and 檔案 (maintainer, 2026-12-12). Carried up by SwiftUI's keyboard avoidance it
             // came down about 0.25 s after the keyboard on iOS 27.2 (FB-303 follow-up). The
             // list keeps its rows above the keyboard itself (`HostedCollectionList`).
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .background(PageBackgroundView(scope: .settings).ignoresSafeArea())
-            .navigationTitle(localized("來源配置管理"))
+            // How many are selected, once any is: 刪除 also takes those a search has hidden.
+            .navigationTitle(
+                model.selectedIDs.isEmpty
+                    ? localized("來源配置管理")
+                    : String(format: localized("已選 %d 個"), model.selectedIDs.count))
             .toolbarTitleDisplayMode(.inline)
             .pageBackgroundToolbar(for: .settings)
             // Configuration, pushed from 設定 and 資源庫: the tab bar steps aside
             // (maintainer, 2026-10-16). Everything it opens is a sheet.
-            .hidesRootTabBar()
+            .hidesRootTabBar(hasBottomBar: true)
             .searchable(
                 text: $model.searchText,
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: localized("搜索來源配置")
             )
-            .toolbar {
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    BookSourceAddToolbarControl(flow: addFlow)
-                    Menu {
-                        Button {
-                            enableAll()
-                        } label: {
-                            Label(localized("全部啟用"), systemImage: "checkmark.circle")
-                        }
-                        Button {
-                            disableAll()
-                        } label: {
-                            Label(localized("全部停用"), systemImage: "xmark.circle")
-                        }
-                        Divider()
-                        Menu {
-                            if !model.selectedIDs.isEmpty {
-                                BookSourceExportShareLink(
-                                    label: localized("匯出選中"),
-                                    filenameLabel: localized("選中來源配置"),
-                                    sources: { [model, store] in
-                                        let selected = model.selectedIDs
-                                        return store.sources.filter { selected.contains($0.id) }
-                                    },
-                                    onHandoff: { pendingExport = $0 }
-                                )
-                            }
-                            BookSourceExportShareLink(
-                                label: localized("匯出全部"),
-                                filenameLabel: localized("全部來源配置"),
-                                sources: { [store] in store.sources },
-                                onHandoff: { pendingExport = $0 }
-                            )
-                            Divider()
-                            Button {
-                                copySelectedToPasteboard()
-                            } label: {
-                                Label(localized("複製選中到剪貼簿"), systemImage: "doc.on.doc")
-                            }
-                            .disabled(model.selectedIDs.isEmpty)
-                            Button {
-                                copyAllToPasteboard()
-                            } label: {
-                                Label(localized("複製全部到剪貼簿"), systemImage: "doc.on.doc.fill")
-                            }
-                        } label: {
-                            Label(localized("匯出"), systemImage: "square.and.arrow.up")
-                        }
-                        .disabled(model.counts.total == 0)
-                        Divider()
-                        Button {
-                            presentCheckOptions()
-                        } label: {
-                            Label(localized("來源配置驗證"), systemImage: "stethoscope")
-                        }
-                        Divider()
-                        Button {
-                            showGroupByDomainConfirm = true
-                        } label: {
-                            Label(localized("按域名分組"), systemImage: "globe")
-                        }
-                        Button {
-                            addFlow.pasteFromClipboard()
-                        } label: {
-                            Label(localized("粘貼源"), systemImage: "doc.on.clipboard")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .accessibilityLabel(localized("更多"))
+            // 全選 takes what the search found.
+            .keepsToolbarWhileSearching(model.isSelecting)
+            .toolbar { toolbar }
+            .sheet(isPresented: $showsMenuChooser, onDismiss: {
+                if let action = menuSequence.consumeAfterDismissal() { perform(action) }
+            }) {
+                AdaptiveSheetContainer(maxWidth: DSLayout.readableCompactWidth) {
+                    DismissalSequencedActionChooser(
+                        title: localized("更多"),
+                        actions: chooserActions,
+                        onSelect: { menuSequence.select($0) }
+                    )
                 }
             }
             .bookSourceAddFlow(addFlow)
@@ -454,11 +389,18 @@ struct BookSourceListView: View {
                 if case .source = item { return true }
                 return false
             },
-            usesSystemMargins: { $0 == .header },
             // Every row wears the 毛玻璃／分組卡片／透明度 surface across the whole cell, like
-            // a `List` row's `interfaceSectionSurface()`. The header stays clear: its stats
-            // card and page buttons paint their own.
-            drawsCellSurface: { $0 != .header }
+            // a `List` row's `interfaceSectionSurface()`. The header stays clear:
+            // the page buttons paint their own.
+            drawsCellSurface: { $0 != .header },
+            selection: model.isSelecting ? rowSelection : nil,
+            startsCard: { [model] item in
+                switch item {
+                case .header, .group: return true
+                // The flat list and a search have no group rows: their sources are one card.
+                case .source: return item == model.firstListedItem
+                }
+            }
         ) { item in
             switch item {
             case .header:
@@ -474,12 +416,14 @@ struct BookSourceListView: View {
                         expanded: model.isExpanded(id),
                         actions: groupActions
                     )
-                    .padding(.horizontal, DSSpacing.md)
+                    .padding(.leading, DSSpacing.lg)
+                    .padding(.trailing, DSSpacing.xs)
                 }
             case .source(let id, let groupID):
                 if let source = model.source(for: id) {
                     BookSourceRow(
                         source: source,
+                        isSelecting: model.isSelecting,
                         isSelected: model.isSelected(id),
                         pin: model.pin(for: id),
                         health: healthChecker.healthById[id],
@@ -489,9 +433,25 @@ struct BookSourceListView: View {
                 }
             }
         }
-        // Scroll under the navigation and search bars like a `List` does; the collection
-        // view insets its content by the safe area it now overlaps.
-        .ignoresSafeArea(.container, edges: .top)
+        // Scroll under the navigation and search bars, and 選取's toolbar, like a `List` does;
+        // the collection view insets its content by the safe area it now overlaps.
+        .ignoresSafeArea(.container, edges: .vertical)
+    }
+
+    private var rowSelection: HostedCollectionListSelection<BookSourceManagementModel.Item> {
+        HostedCollectionListSelection(
+            canSelect: { item in
+                if case .source = item { return true }
+                return false
+            },
+            isSelected: { item in
+                if case .source(let id, _) = item { return model.isSelected(id) }
+                return false
+            },
+            setSelected: { item, selected in
+                if case .source(let id, _) = item { model.setSelected(id, selected) }
+            }
+        )
     }
 
     // MARK: - Row & Group Actions
@@ -707,134 +667,232 @@ struct BookSourceListView: View {
         _ = store.delete(ids: pending.sourceIds)
     }
 
-    // MARK: - Bottom Toolbar
+    // MARK: - Toolbar
 
-    /// 全選 (本頁已選/本頁總數): every count and action here is scoped to the current page —
-    /// 全部／抓取異常／正文異常 plus the search text. 全選 on 抓取異常 used to select the whole
-    /// library, one tap away from deleting all of it.
-    private var bottomToolbar: some View {
-        HStack(spacing: 0) {
-            Button {
-                model.toggleSelectAll()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(
-                        systemName: model.isPageFullySelected
-                            ? "checkmark.square.fill" : "square"
-                    )
-                    .font(DSFont.fixed(size: 18))
-                    .foregroundColor(
-                        model.isPageFullySelected
-                            ? DSColor.accent : Color(platformColor: PlatformColor.systemGray3))
-                    .accessibilityHidden(true)
-                    Text(String(format: localized("全選(%1$d/%2$d)"), model.pageSelectedCount, model.pageCount))
-                        .font(DSFont.fixed(size: 13))
-                        .foregroundColor(DSColor.textPrimary)
+    /// 新增 and ••• ; while selecting, 全選 and done, with the selection's actions in a bottom
+    /// bar — 書架's 選取 layout.
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if model.isSelecting {
+            // 全選 is scoped to the current page — 全部／抓取異常／正文異常 plus the search text:
+            // on 抓取異常 it used to select the whole library, one tap away from deleting it.
+            // Its own pill via the prominent + clear-tint trick so it doesn't merge with done.
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    model.toggleSelectAll()
+                } label: {
+                    Text(localized(model.isPageFullySelected ? "全不選" : "全選"))
+                        .font(DSFont.subheadline.weight(.medium))
+                        .foregroundStyle(DSColor.textPrimary)
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(.clear)
+                .accessibilityValue("\(model.pageSelectedCount)/\(model.pageCount)")
+                .accessibilityIdentifier("sources.selectAll")
             }
-            .buttonStyle(.plain)
-            .padding(.leading, 16)
-            .accessibilityLabel(localized("全選"))
-            .accessibilityValue("\(model.pageSelectedCount)/\(model.pageCount)")
-
-            Spacer()
-
-            Button {
-                model.invertSelection()
-            } label: {
-                Text(localized("反選"))
-                    .font(DSFont.fixed(size: 13))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .background(Color(platformColor: PlatformColor.systemGray5))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .foregroundStyle(DSColor.textPrimary)
-            }
-            .buttonStyle(.plain)
-
-            Spacer().frame(width: 10)
-
-            Button {
-                if !model.selectedIDs.isEmpty {
-                    showDeleteConfirm = true
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    model.endSelecting()
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(DSFont.toolbarIcon)
                 }
-            } label: {
-                Text(localized("刪除"))
-                    .font(DSFont.fixed(size: 13))
-                    .foregroundColor(model.selectedIDs.isEmpty ? .secondary : .red)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .background(Color(platformColor: PlatformColor.systemGray5))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                .accessibilityLabel(localized("完成"))
             }
-            .buttonStyle(.plain)
-            .disabled(model.selectedIDs.isEmpty)
-
-            Spacer().frame(width: 10)
-
-            selectionMenu
-            .accessibilityLabel(localized("更多"))
-            .padding(.trailing, 12)
+            selectionToolbar
+        } else {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                BookSourceAddToolbarControl(flow: addFlow)
+                optionsMenu
+            }
         }
-        .padding(.vertical, 8)
-        // `.bar` — the same system toolbar material RSS 訂閱, 線上書詳情 and 聽書 use for
-        // their bottom bars, and it honours Reduce Transparency on its own. A hardcoded
-        // `systemBackground` made this bar the one piece of chrome that stayed flat white
-        // no matter what the list above was wearing.
-        .background(.bar)
     }
 
-    /// The selection's other actions. Two of them open a sheet, which iOS 17 can drop while a
-    /// menu is still closing (`MenuModalPresentationPolicy`): there they are a chooser, and the
-    /// action runs once it is gone.
-    @ViewBuilder
-    private var selectionMenu: some View {
-        let label = Image(systemName: "ellipsis")
-            .font(DSFont.toolbarIcon)
-            .foregroundColor(DSColor.textSecondary)
-            .frame(width: 32, height: 32)
-            .rotationEffect(.degrees(90))
-        if MenuModalPresentationPolicy.requiresDismissalSequencedChooser {
-            Button { showsSelectionChooser = true } label: { label }
-                .sheet(isPresented: $showsSelectionChooser, onDismiss: {
-                    if let action = selectionSequence.consumeAfterDismissal() { perform(action) }
-                }) {
-                    AdaptiveSheetContainer(maxWidth: DSLayout.readableCompactWidth) {
-                        DismissalSequencedActionChooser(
-                            title: localized("更多"),
-                            actions: SelectionAction.allCases
-                                .filter { !$0.needsSelection || !model.selectedIDs.isEmpty }
-                                .map { DismissalSequencedAction(route: $0, title: $0.title, systemImage: $0.systemImage) },
-                            onSelect: { selectionSequence.select($0) }
-                        )
-                    }
-                }
-        } else {
+    @ToolbarContentBuilder
+    private var selectionToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .bottomBar) {
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Image(systemName: "trash")
+            }
+            .tint(.red)
+            .disabled(model.selectedIDs.isEmpty)
+            .accessibilityLabel(localized("刪除"))
+            Spacer()
+            Button { beginPickingGroupForSelection() } label: {
+                ToolbarTitleAndIconLabel(
+                    title: localized("移動到分組"), systemImage: "folder",
+                    width: DSLayout.sourceMoveToGroupLabelWidth)
+            }
+            .disabled(model.selectedIDs.isEmpty)
+            .accessibilityLabel(localized("移動到分組"))
+        }
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+        }
+        #endif
+        ToolbarItem(placement: .bottomBar) {
+            selectionMenu
+                .disabled(model.selectedIDs.isEmpty)
+                .accessibilityLabel(localized("更多"))
+        }
+    }
+
+    /// Several of these open a sheet or an alert — see `menuOrChooser`.
+    private var optionsMenu: some View {
+        menuOrChooser {
+            optionButton(.select)
+            Divider()
+            optionButton(.enableAll)
+            optionButton(.disableAll)
+            Divider()
             Menu {
-                ForEach(SelectionAction.allCases, id: \.self) { action in
-                    if action == .check { Divider() }
-                    Button { perform(action) } label: {
+                BookSourceExportShareLink(
+                    label: OptionAction.exportAll.title,
+                    filenameLabel: localized("全部來源配置"),
+                    sources: { [store] in store.sources },
+                    onHandoff: { pendingExport = $0 }
+                )
+                Divider()
+                optionButton(.copyAll)
+            } label: {
+                Label(localized("匯出"), systemImage: "square.and.arrow.up")
+            }
+            .disabled(!isEnabled(.exportAll))
+            Divider()
+            optionButton(.check)
+            Divider()
+            optionButton(.groupByDomain)
+            optionButton(.paste)
+        }
+        .accessibilityLabel(localized("更多"))
+    }
+
+    private func optionButton(_ action: OptionAction) -> some View {
+        Button { perform(.option(action)) } label: {
+            Label(action.title, systemImage: action.systemImage)
+        }
+        .disabled(!isEnabled(action))
+    }
+
+    private func isEnabled(_ action: OptionAction) -> Bool {
+        switch action {
+        case .select, .exportAll, .copyAll: model.counts.total > 0
+        // It checks the enabled sources: with none it had nothing to open and did nothing.
+        case .check: model.counts.enabled > 0
+        case .enableAll, .disableAll, .groupByDomain, .paste: true
+        }
+    }
+
+    /// 更多 as a menu, or a chooser before iOS 18: iOS 17 can drop a sheet or an alert asked
+    /// for while a menu is still closing (`MenuModalPresentationPolicy`), so there the action
+    /// runs once the chooser is gone.
+    @ViewBuilder
+    private func menuOrChooser(@ViewBuilder _ content: () -> some View) -> some View {
+        if MenuModalPresentationPolicy.requiresDismissalSequencedChooser {
+            Button {
+                menuSequence.cancel()
+                showsMenuChooser = true
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+        } else {
+            Menu(content: content) { Image(systemName: "ellipsis") }
+        }
+    }
+
+    /// What the chooser lists: the menu of the mode the page is in.
+    private var chooserActions: [DismissalSequencedAction<MenuAction>] {
+        if model.isSelecting {
+            SelectionAction.allCases.map {
+                DismissalSequencedAction(route: .selection($0), title: $0.title, systemImage: $0.systemImage)
+            }
+        } else {
+            OptionAction.allCases.map {
+                DismissalSequencedAction(
+                    route: .option($0), title: $0.title, systemImage: $0.systemImage, isEnabled: isEnabled($0))
+            }
+        }
+    }
+
+    /// The selection's other actions.
+    private var selectionMenu: some View {
+        menuOrChooser {
+            ForEach(SelectionAction.allCases, id: \.self) { action in
+                if action == .check || action == .export { Divider() }
+                if action == .export {
+                    BookSourceExportShareLink(
+                        label: action.title,
+                        filenameLabel: localized("選中來源配置"),
+                        sources: { selectedSources },
+                        onHandoff: { pendingExport = $0 }
+                    )
+                } else {
+                    Button { perform(.selection(action)) } label: {
                         Label(action.title, systemImage: action.systemImage)
                     }
-                    .disabled(action.needsSelection && model.selectedIDs.isEmpty)
                 }
-            } label: {
-                label
+            }
+        }
+    }
+
+    private var selectedSources: [BookSource] {
+        let selected = model.selectedIDs
+        return store.sources.filter { selected.contains($0.id) }
+    }
+
+    private func export(_ sources: [BookSource], title: String, filenameLabel: String) {
+        let file = BookSourceExportFile(
+            filename: BookSourceExportFile.filename(for: filenameLabel), sources: sources)
+        pendingExport = PendingShareExport(title: title, name: file.filename, item: file)
+    }
+
+    private enum MenuAction: Hashable {
+        case option(OptionAction)
+        case selection(SelectionAction)
+    }
+
+    private enum OptionAction: CaseIterable {
+        case select, enableAll, disableAll, exportAll, copyAll, check, groupByDomain, paste
+
+        var title: String {
+            switch self {
+            case .select: localized("選取")
+            case .enableAll: localized("全部啟用")
+            case .disableAll: localized("全部停用")
+            case .exportAll: localized("匯出全部")
+            case .copyAll: localized("複製全部到剪貼簿")
+            case .check: localized("來源配置驗證")
+            case .groupByDomain: localized("按域名分組")
+            case .paste: localized("粘貼源")
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .select, .enableAll: "checkmark.circle"
+            case .disableAll: "xmark.circle"
+            case .exportAll: "square.and.arrow.up"
+            case .copyAll: "doc.on.doc.fill"
+            case .check: "stethoscope"
+            case .groupByDomain: "globe"
+            case .paste: "doc.on.clipboard"
             }
         }
     }
 
     private enum SelectionAction: CaseIterable {
-        case enable, disable, move, check
-
-        var needsSelection: Bool { self != .check }
+        case enable, disable, check, export, copy
 
         var title: String {
             switch self {
             case .enable: localized("啟用選中")
             case .disable: localized("停用選中")
-            case .move: localized("移動到分組")
             case .check: localized("來源配置驗證")
+            case .export: localized("匯出選中")
+            case .copy: localized("複製選中到剪貼簿")
             }
         }
 
@@ -842,18 +900,29 @@ struct BookSourceListView: View {
             switch self {
             case .enable: "checkmark.circle"
             case .disable: "xmark.circle"
-            case .move: "folder"
             case .check: "stethoscope"
+            case .export: "square.and.arrow.up"
+            case .copy: "doc.on.doc"
             }
         }
     }
 
-    private func perform(_ action: SelectionAction) {
+    private func perform(_ action: MenuAction) {
         switch action {
-        case .enable: enableSelected()
-        case .disable: disableSelected()
-        case .move: beginPickingGroupForSelection()
-        case .check: presentCheckOptions()
+        case .option(.select): model.beginSelecting()
+        case .option(.enableAll): enableAll()
+        case .option(.disableAll): disableAll()
+        case .option(.exportAll):
+            export(store.sources, title: OptionAction.exportAll.title, filenameLabel: localized("全部來源配置"))
+        case .option(.copyAll): copyAllToPasteboard()
+        case .option(.groupByDomain): showGroupByDomainConfirm = true
+        case .option(.paste): addFlow.pasteFromClipboard()
+        case .selection(.enable): enableSelected()
+        case .selection(.disable): disableSelected()
+        case .selection(.export):
+            export(selectedSources, title: SelectionAction.export.title, filenameLabel: localized("選中來源配置"))
+        case .selection(.copy): copySelectedToPasteboard()
+        case .option(.check), .selection(.check): presentCheckOptions()
         }
     }
 
@@ -977,28 +1046,14 @@ struct BookSourceListView: View {
 
     // MARK: - Empty State
     private var emptyView: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            Image(systemName: "books.vertical.circle")
-                .font(DSFont.fixed(size: 64))
-                .foregroundStyle(DSColor.textSecondary.opacity(0.35))
-            Text(localized("尚無來源配置"))
-                .font(DSFont.title2.weight(.semibold))
-                .foregroundStyle(DSColor.textPrimary)
-            Text(localized("點擊右上角 + 手動新增\n或匯入 Legado 來源配置 JSON"))
-                .font(DSFont.subheadline).foregroundColor(DSColor.textSecondary)
-                .multilineTextAlignment(.center)
-            Button {
-                addFlow.begin(.local)
-            } label: {
-                Label(localized("匯入來源配置 JSON"), systemImage: "square.and.arrow.down")
-                    .font(DSFont.headline).foregroundStyle(DSColor.textOnAccent)
-                    .padding(.horizontal, 28).padding(.vertical, 13)
-                    .background(DSColor.accent).clipShape(Capsule())
+        ContentUnavailableView {
+            UnavailableLabel(localized("尚無來源配置"), systemImage: "books.vertical")
+        } actions: {
+            UnavailableActions {
+                Button(localized("匯入來源配置 JSON")) { addFlow.begin(.local) }
+                    .buttonStyle(.bordered)
             }
-            Spacer()
         }
-        .padding()
     }
 
     // MARK: - Utilities

@@ -103,6 +103,7 @@ struct AICharacterMemoryView: View {
                 ForEach(visible.page(query: query, offset: page * 40)) { card in
                     Button { selected = Selection(id: card.id) } label: {
                         ThemedLabeledContent(card.names.joined(separator: "、"), value: String(format: localized("%d 筆經歷記錄"), card.facts.count))
+                            .labeledContentStyle(.trailingValue)
                     }
                 }
                 if page > 0 { Button(localized("上一頁")) { page -= 1 } }

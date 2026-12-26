@@ -45,6 +45,13 @@ extension MacReaderSession {
         return MacReaderChapterText(spineIndex: spine, text: text as NSString, paragraphs: engine.chapterParagraphRanges(forSpine: spine))
     }
 
+    /// The first paragraph the window shows, for 閱讀設定's preview.
+    var firstShownParagraph: ReaderSettingsParagraph? {
+        guard let page = shownRange, let engine, let text = engine.chapterText(forSpine: page.spineIndex) else { return nil }
+        return .first(on: page, of: text, paragraphs: engine.chapterParagraphRanges(forSpine: page.spineIndex),
+                      title: chapterTitle(at: .chapterStart(page.spineIndex)))
+    }
+
     var canBookmark: Bool { marks != nil && shownRange != nil }
 
     var isBookmarked: Bool {

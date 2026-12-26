@@ -63,10 +63,6 @@ struct FileImportTab: View {
     var body: some View {
         ScrollView {
             VStack(spacing: DSSpacing.xl) {
-                HintCard(
-                    icon: "doc.text", title: localized("支援格式：TXT / Markdown / JSON / EPUB / AZW3 / MOBI / PDF / CBZ / ZIP / 音訊"),
-                    detail: localized("支援純文字（.txt / .md / .markdown / .json）、電子書（.epub）、沒有 DRM 的 Kindle 電子書（.azw3 / .azw / .mobi / .prc）、PDF（.pdf）、本地漫畫（.cbz / .zip）與音訊（.mp3 / .m4a / .m4b / .aac / .flac / .wav）格式。選取後系統自動識別內容。"))
-
                 Button {
                     showFilePicker = true
                 } label: {
@@ -188,11 +184,6 @@ struct URLImportTab: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                HintCard(
-                    icon: "globe",
-                    title: localized("網址匯入"),
-                    detail: localized("輸入小說網頁網址，系統抓取頁面文字。建議選用有純文字章節頁面的網站。"))
-
                 VStack(alignment: .leading, spacing: 8) {
                     Label(localized("網址"), systemImage: "link")
                         .font(DSFont.caption).foregroundColor(DSColor.textSecondary)
@@ -332,28 +323,6 @@ struct URLImportTab: View {
     }
 }
 
-// MARK: - Hint Card
-struct HintCard: View {
-    let icon: String
-    let title: String
-    let detail: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(DSFont.title2).foregroundColor(DSColor.accent).frame(width: 32)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(DSFont.subheadline.weight(.semibold))
-                    .foregroundStyle(DSColor.textPrimary)
-                Text(detail).font(DSFont.caption).foregroundColor(DSColor.textSecondary)
-            }
-            Spacer()
-        }
-        .padding()
-        .background(DSColor.accent.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-}
 #Preview{
         AddBookView()
             .environmentObject(BookStore())

@@ -92,4 +92,15 @@ struct ChapterPlainTextTests {
         #expect(adapter.chunkSections.filter { !$0.text.isEmpty }.count == 1)
         #expect(adapter.progress(forSpine: 3, charOffset: 0) == 0)
     }
+
+    /// A page draws a ruby's reading over its base, never between two words of the sentence.
+    @Test func rubyReadingsAreNotWordsOfTheText() {
+        let text = ChapterPlainText.fromHTML(
+            "<p>門前に<ruby>万屋<rp>（</rp><rt>よろずや</rt><rp>）</rp></ruby>と<ruby>云<rt>い</ruby>う<ruby><rb>酒屋</rb><rt class=\"r\">さかや</rt></ruby>。</p>")
+        #expect(text == "門前に万屋と云う酒屋。")
+        // XHTML's empty readings take nothing with them.
+        let empty = ChapterPlainText.fromHTML(
+            "<p><ruby>食<rt>た</rt>べ<rt/>物<rp />と<rt>もの</rt></ruby>。</p>")
+        #expect(empty == "食べ物と。")
+    }
 }
