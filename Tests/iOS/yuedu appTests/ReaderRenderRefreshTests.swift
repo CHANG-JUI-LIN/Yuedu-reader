@@ -795,6 +795,121 @@ struct ReaderRenderRefreshTests {
         #expect(engine?.totalPages == portraitPages)
     }
 
+    // MARK: - A chapter arriving while the page's insets change (FB-370)
+    //
+    // Opening a book on a folded iPhone Duo reports the status bar's 174pt housing first and the
+    // reading one right after, while the chapter is still being supplied. The chapter's refresh
+    // was built with the first insets, landed last, and left 174pt of blank above the text.
+
+    private static let statusBarInsets = UIEdgeInsets(top: 174, left: 24, bottom: 48, right: 101)
+    private static let readingInsets = UIEdgeInsets(top: 91, left: 24, bottom: 48, right: 17)
+
+    @Test("insets that change while a chapter is supplied are the ones laid out")
+    func insetsChangedDuringSupplyAreLaidOut() async throws {
+        let renderer = EPUBPageRenderer()
+        let book = Self.load(renderer, body: Self.longBody, settings: Self.makeSettings(contentInsets: Self.statusBarInsets))
+        await waitUntilPagedReady(renderer)
+        let engine = try #require(renderer.engine)
+        let place = CoreTextReadingPosition(spineIndex: 0, charOffset: 40)
+
+        // The chapter arrives: its refresh is built, then its supply waits for the read.
+        let arrival = Self.insetRequest(.chapterContent(0), Self.statusBarInsets, position: place)
+        book.holdNextRead()
+        let supply = Task {
+            _ = await ReaderChapterContentUpdate.replaced.supply(to: engine, chapterIndex: 0)
+            return await renderer.refresh(arrival)
+        }
+        await book.waitUntilHeldReadStarts()
+
+        // The status bar hides meanwhile.
+        let layout = Task { await renderer.refresh(Self.insetRequest(.layout, Self.readingInsets)) }
+        let layoutCommit = await waitForVisibleCommit(renderer)
+        renderer.finishVisibleRefresh(transactionID: layoutCommit.transactionID, outcome: .applied)
+        #expect(await layout.value.isCompleted)
+
+        book.releaseHeldRead()
+        let commit = await waitForVisibleCommit(renderer, after: layoutCommit.transactionID)
+        renderer.finishVisibleRefresh(transactionID: commit.transactionID, outcome: .applied)
+        #expect(await supply.value.isCompleted)
+
+        #expect(commit.position == place, "the chapter is placed where the reader was as it arrived")
+        #expect((engine as? BrowserLayoutPageEngine)?.renderSettings.contentInsets == Self.readingInsets)
+        await Self.expectLaidOutForReading(renderer)
+    }
+
+    @Test("a chapter arriving mid-layout leaves the new insets laid out")
+    func chapterArrivingMidLayoutKeepsNewInsets() async throws {
+        let renderer = EPUBPageRenderer()
+        let book = Self.load(renderer, body: Self.longBody, settings: Self.makeSettings(contentInsets: Self.statusBarInsets))
+        await waitUntilPagedReady(renderer)
+
+        book.holdNextRead()
+        let layout = Task { await renderer.refresh(Self.insetRequest(.layout, Self.readingInsets)) }
+        await book.waitUntilHeldReadStarts()
+        let content = Task { await renderer.refresh(Self.insetRequest(.chapterContent(0), Self.statusBarInsets)) }
+        #expect(await layout.value == .superseded(transactionID: 1))
+        book.releaseHeldRead()
+        let commit = await waitForVisibleCommit(renderer, after: 1)
+        renderer.finishVisibleRefresh(transactionID: commit.transactionID, outcome: .applied)
+        #expect(await content.value == .completed(transactionID: 2))
+
+        await Self.expectLaidOutForReading(renderer)
+    }
+
+    /// The layout refresh is superseded before its preparation ran at all: the page must not be
+    /// left with the lines of the old insets.
+    @Test("a refresh that lays nothing out does the layout it supersedes",
+          arguments: [ReaderRenderRefreshIntent.chapterContent(0), .appearance])
+    func refreshSupersedingUnstartedLayoutDoesIt(intent: ReaderRenderRefreshIntent) async throws {
+        let renderer = EPUBPageRenderer()
+        Self.load(renderer, body: Self.longBody, settings: Self.makeSettings(contentInsets: Self.statusBarInsets))
+        await waitUntilPagedReady(renderer)
+
+        let layout = Task { await renderer.refresh(Self.insetRequest(.layout, Self.readingInsets)) }
+        let follower = Task { await renderer.refresh(Self.insetRequest(intent, Self.readingInsets)) }
+        let commit = await waitForVisibleCommit(renderer, after: 1)
+        renderer.finishVisibleRefresh(transactionID: commit.transactionID, outcome: .applied)
+        #expect(await layout.value == .superseded(transactionID: 1))
+        #expect(await follower.value == .completed(transactionID: 2))
+
+        await Self.expectLaidOutForReading(renderer)
+    }
+
+    private static let longBody = String(repeating: "閱讀的一段正文，用來排出好幾頁。\n", count: 120)
+
+    private static func insetRequest(
+        _ intent: ReaderRenderRefreshIntent,
+        _ insets: UIEdgeInsets,
+        position: CoreTextReadingPosition = .chapterStart(0)
+    ) -> ReaderRenderRefreshRequest {
+        ReaderRenderRefreshRequest(
+            intent: intent, mode: .paged, settings: makeSettings(contentInsets: insets),
+            position: position, viewportSize: CGSize(width: 320, height: 480)
+        )
+    }
+
+    /// The chapter's pages are those of a book opened with the reading insets from the start.
+    private static func expectLaidOutForReading(_ renderer: EPUBPageRenderer, sourceLocation: SourceLocation = #_sourceLocation) async {
+        let reference = EPUBPageRenderer()
+        load(reference, body: longBody, settings: makeSettings(contentInsets: readingInsets))
+        await waitUntilPagedReady(reference)
+        // Its chapter in full: the first page is ready before the rest are counted.
+        _ = await reference.engine?.preloadChapter(at: 0)
+        #expect(firstTextRect(renderer) != nil, sourceLocation: sourceLocation)
+        #expect(firstTextRect(renderer) == firstTextRect(reference), sourceLocation: sourceLocation)
+        #expect(pagedText(renderer) == pagedText(reference), sourceLocation: sourceLocation)
+    }
+
+    /// Where the first line of the paged chapter's first page is drawn.
+    private static func firstTextRect(_ renderer: EPUBPageRenderer) -> CGRect? {
+        guard let page = renderer.engine?.pageViewController(at: 0) as? BrowserLayoutPageViewController else { return nil }
+        page.loadViewIfNeeded()
+        return page.pageView.displayList.items.lazy.compactMap { item -> CGRect? in
+            if case .text(let text) = item { return text.rect.rawValue }
+            return nil
+        }.first
+    }
+
     private static func request(
         intent: ReaderRenderRefreshIntent = .layout,
         viewportSize: CGSize
@@ -809,10 +924,11 @@ struct ReaderRenderRefreshTests {
     }
 
     private static func makeSettings(
-        fontSize: CGFloat,
+        fontSize: CGFloat = 18,
         theme: String = "sepia",
         textColor: UIColor = .black,
-        backgroundColor: UIColor = .white
+        backgroundColor: UIColor = .white,
+        contentInsets: UIEdgeInsets = .zero
     ) -> ReaderRenderSettings {
         ReaderRenderSettings(
             theme: theme,
@@ -826,7 +942,7 @@ struct ReaderRenderRefreshTests {
             marginH: 24,
             marginV: 16,
             footerHeight: 24,
-            contentInsets: .zero
+            contentInsets: contentInsets
         )
     }
 
@@ -863,11 +979,12 @@ struct ReaderRenderRefreshTests {
     /// An online book of one chapter, `body`, opened in `renderer` as the reader opens one.
     @discardableResult
     private static func load(_ renderer: EPUBPageRenderer, body: String,
-                             renderSize: CGSize = CGSize(width: 320, height: 480)) -> MutableOnlineBook {
+                             renderSize: CGSize = CGSize(width: 320, height: 480),
+                             settings: ReaderRenderSettings? = nil) -> MutableOnlineBook {
         let book = MutableOnlineBook(chapterCount: 1, bodies: [0: body])
         renderer.loadWithProvider(
             contentProvider: book, chapterSourceHrefs: [nil], bookIdentifier: UUID().uuidString,
-            renderSize: renderSize, settings: makeSettings(fontSize: 18), movesLegacyText: { _, _ in }
+            renderSize: renderSize, settings: settings ?? makeSettings(fontSize: 18), movesLegacyText: { _, _ in }
         )
         return book
     }

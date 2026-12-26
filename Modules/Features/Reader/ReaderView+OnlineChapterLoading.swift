@@ -182,13 +182,13 @@ extension ReaderView {
             // (opening a book loads N, N-1 and N+1 together). Fall back to a refresh only
             // when the engine had nothing pending and this is the chapter on screen.
             let renderer = epubRenderer
-            let fallbackRequest = chapterIndex == currentChapterIndex
-                ? chapterContentRefreshRequest(chapterIndex: chapterIndex)
-                : nil
+            let fallbackPosition = chapterIndex == currentChapterIndex ? currentReaderRefreshPosition : nil
             Task { @MainActor in
                 let didRetry = await scrollEngine.retryChapterIfNeeded(chapterIndex)
-                if !didRetry, let fallbackRequest {
-                    _ = await renderer.refresh(fallbackRequest)
+                if !didRetry, let fallbackPosition {
+                    _ = await renderer.refresh(
+                        chapterContentRefreshRequest(chapterIndex: chapterIndex, position: fallbackPosition)
+                    )
                 }
                 if manuallyRefreshingChapterIndex == chapterIndex {
                     manuallyRefreshingChapterIndex = nil
@@ -199,12 +199,18 @@ extension ReaderView {
         submitChapterContentRefresh(chapterIndex: chapterIndex, update: .available)
     }
 
-    func chapterContentRefreshRequest(chapterIndex: Int) -> ReaderRenderRefreshRequest {
+    /// Built where it is handed to the renderer, never before an `await`: only `position` is the
+    /// caller's to take earlier. The mode is the one on screen when the refresh begins, and the
+    /// engines keep the settings they hold (`EPUBPageRenderer.beginRefreshTransaction`).
+    func chapterContentRefreshRequest(
+        chapterIndex: Int,
+        position: CoreTextReadingPosition
+    ) -> ReaderRenderRefreshRequest {
         ReaderRenderRefreshRequest(
             intent: .chapterContent(chapterIndex),
             mode: activeReaderDisplayMode,
             settings: activeReaderRenderSettings,
-            position: currentReaderRefreshPosition,
+            position: position,
             viewportSize: currentReaderRenderSize
         )
     }
@@ -230,9 +236,9 @@ extension ReaderView {
         guard epubRenderer.engine != nil || epubRenderer.scrollEngine != nil else { return }
         let renderer = epubRenderer
         let pagedEngine = epubRenderer.engine
-        // Snapshot before any await: the request carries position, settings and viewport
-        // as they are at the moment the chapter arrived.
-        let request = chapterContentRefreshRequest(chapterIndex: chapterIndex)
+        // Taken before any await: where the reader was as the chapter arrived. Supplying it
+        // lays pages out again, and a place read back from a page number then names other text.
+        let position = currentReaderRefreshPosition
         let isVisibleChapter = chapterIndex == currentChapterIndex
         // Cache probes and initial fetch completion can publish ready after the same
         // bytes have already reached a preload. Only a recorded replacement may
@@ -255,7 +261,9 @@ extension ReaderView {
                 }
                 return
             }
-            let result = await renderer.refresh(request)
+            let result = await renderer.refresh(
+                chapterContentRefreshRequest(chapterIndex: chapterIndex, position: position)
+            )
             guard manuallyRefreshingChapterIndex == chapterIndex else { return }
             switch result {
             case .completed, .failed:

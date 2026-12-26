@@ -18,6 +18,8 @@ enum ReaderRenderRefreshIntent: Equatable {
 struct ReaderRenderRefreshRequest: Equatable {
     let intent: ReaderRenderRefreshIntent
     let mode: ReaderDisplayMode
+    /// Not applied for `.chapterContent`: a chapter arriving changes no setting, and its request
+    /// may have been built before one that did (`EPUBPageRenderer.beginRefreshTransaction`).
     let settings: ReaderRenderSettings
     let position: CoreTextReadingPosition
     let viewportSize: CGSize

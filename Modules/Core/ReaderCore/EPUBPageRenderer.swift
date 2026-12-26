@@ -161,6 +161,9 @@ final class EPUBPageRenderer: ObservableObject {
         /// caller immediately but stays registered while its visible commit is still
         /// outstanding, so the host's acknowledgement can still record the coverage.
         var continuation: CheckedContinuation<ReaderRenderRefreshResult, Never>?
+        /// The page size this transaction lays the book out again at; nil when it lays out
+        /// nothing. Its own, or that of a layout it cut short (`layoutCutShort`).
+        let layoutViewportSize: CGSize?
         var coverage: RefreshRevisionCoverage = .none
     }
 
@@ -175,6 +178,8 @@ final class EPUBPageRenderer: ObservableObject {
         let request: ReaderRenderRefreshRequest
         let revisions: RefreshRevisionSnapshot
         let applied: RefreshAppliedRevisionSnapshot
+        /// The page size of a layout this refresh cut short and has to do in its place.
+        let inheritedLayoutSize: CGSize?
         let engine: (any PageRenderingProvider)?
         let scrollEngine: ReaderScrollEngine?
 
@@ -215,6 +220,7 @@ final class EPUBPageRenderer: ObservableObject {
                 case .layout, .documentStyle:
                     break
                 case .appearance, .chapterContent, .modeActivation:
+                    guard inheritedLayoutSize == nil else { break }
                     await browser.preloadChapter(at: request.position.spineIndex)
                 }
             }
@@ -236,11 +242,17 @@ final class EPUBPageRenderer: ObservableObject {
                     textColor: request.settings.textColor,
                     backgroundColor: request.settings.backgroundColor
                 )
-                if let browser = engine as? BrowserLayoutPageEngine {
+                if let inheritedLayoutSize {
+                    await invalidatePagedLayout(
+                        engine,
+                        newSize: inheritedLayoutSize,
+                        ensuringSpine: request.position.spineIndex
+                    )
+                } else if let browser = engine as? BrowserLayoutPageEngine {
                     await browser.refreshAppearanceRelayoutIfNeeded()
                 }
                 coverage = RefreshRevisionCoverage(
-                    layout: nil,
+                    layout: inheritedLayoutRevision,
                     appearance: revisions.appearance,
                     content: nil
                 )
@@ -252,17 +264,25 @@ final class EPUBPageRenderer: ObservableObject {
                 // `notifyChapterDataChanged` clears the layout before rebuilding it, the
                 // victim was left with nothing and no announcement, stranding the visible
                 // chapter on its placeholder forever. `submitChapterContentRefresh` feeds
-                // the engine directly and this intent only re-places the visible page.
+                // the engine directly and this intent only re-places the visible page —
+                // unless it cut a layout short, which it then does itself.
+                if let inheritedLayoutSize {
+                    await invalidatePagedLayout(
+                        engine,
+                        newSize: inheritedLayoutSize,
+                        ensuringSpine: request.position.spineIndex
+                    )
+                }
                 coverage = RefreshRevisionCoverage(
-                    layout: nil,
+                    layout: inheritedLayoutRevision,
                     appearance: nil,
                     content: revisions.content
                 )
-                if chapterIndex != request.position.spineIndex {
+                if inheritedLayoutSize == nil, chapterIndex != request.position.spineIndex {
                     return .completed(coverage)
                 }
             case .modeActivation:
-                let needsLayout = applied.pagedLayout < revisions.layout
+                let needsLayout = inheritedLayoutSize != nil || applied.pagedLayout < revisions.layout
                 let needsAppearance =
                     applied.pagedAppearance < revisions.appearance
                 let needsContent = applied.pagedContent < revisions.content
@@ -311,7 +331,7 @@ final class EPUBPageRenderer: ObservableObject {
             case .appearance:
                 return .requiresVisibleCommit(
                     RefreshRevisionCoverage(
-                        layout: nil,
+                        layout: inheritedLayoutRevision,
                         appearance: revisions.appearance,
                         content: nil
                     )
@@ -328,9 +348,18 @@ final class EPUBPageRenderer: ObservableObject {
                     scrollEngine.invalidateChapterDocument(at: chapterIndex)
                     return .requiresVisibleCommit(
                         RefreshRevisionCoverage(
-                            layout: nil,
+                            layout: inheritedLayoutRevision,
                             appearance: nil,
                             content: revisions.content
+                        )
+                    )
+                }
+                if let inheritedLayoutRevision {
+                    return .requiresVisibleCommit(
+                        RefreshRevisionCoverage(
+                            layout: inheritedLayoutRevision,
+                            appearance: nil,
+                            content: nil
                         )
                     )
                 }
@@ -342,7 +371,7 @@ final class EPUBPageRenderer: ObservableObject {
                     )
                 )
             case .modeActivation:
-                let needsLayout = applied.scrollLayout < revisions.layout
+                let needsLayout = inheritedLayoutSize != nil || applied.scrollLayout < revisions.layout
                 let needsAppearance =
                     applied.scrollAppearance < revisions.appearance
                 let needsContent = applied.scrollContent < revisions.content
@@ -359,6 +388,10 @@ final class EPUBPageRenderer: ObservableObject {
                     )
                 )
             }
+        }
+
+        private var inheritedLayoutRevision: UInt64? {
+            inheritedLayoutSize == nil ? nil : revisions.layout
         }
 
         private func invalidatePagedLayout(
@@ -956,11 +989,21 @@ final class EPUBPageRenderer: ObservableObject {
         nextRefreshTransactionID &+= 1
         currentRefreshTransactionID = nextRefreshTransactionID
         let transactionID = currentRefreshTransactionID
+        // A chapter arriving keeps the settings the engines hold: its request can be older than
+        // they are, built before its supply was waited for, and the page's insets can change
+        // meanwhile. Applied last, the older ones left the text below a status bar already
+        // hidden (FB-370). A fixed-layout engine holds none, and lays nothing out by them.
+        let settings: ReaderRenderSettings
+        if case .chapterContent = request.intent {
+            settings = (engine as? BrowserLayoutPageEngine)?.renderSettings ?? scrollEngine?.renderSettings ?? request.settings
+        } else {
+            settings = request.settings
+        }
         // Into the Crashlytics log too: crashlytics db641b67 showed spine 0 laid out again
         // every ~4 s and nothing said which refresh asked for it.
         let refreshLine = "refresh transaction=\(transactionID) intent=\(request.intent) mode=\(request.mode) "
             + "spine=\(request.position.spineIndex) viewport=\(request.viewportSize) "
-            + "insets=\(request.settings.contentInsets)"
+            + "insets=\(settings.contentInsets)"
         AppLogger.render(refreshLine)
         CrashContext.breadcrumb(refreshLine)
 
@@ -974,6 +1017,7 @@ final class EPUBPageRenderer: ObservableObject {
         // a newer commit replaces it in `completeRefreshPreparation`, and only the
         // host's acknowledgement clears it.
         let outstandingCommitID = pendingVisibleRefreshCommit?.transactionID
+        let inheritedLayoutSize = layoutCutShort(by: request)
         let supersededTransactions = refreshTransactions
         refreshTransactions.removeAll(keepingCapacity: true)
         let supersededPreparationTasks = refreshPreparationTasks
@@ -1013,7 +1057,7 @@ final class EPUBPageRenderer: ObservableObject {
         case .modeActivation:
             break
         }
-        updateRenderSettings(request.settings)
+        updateRenderSettings(settings)
 
         let revisions = RefreshRevisionSnapshot(
             layout: layoutRevision,
@@ -1023,7 +1067,8 @@ final class EPUBPageRenderer: ObservableObject {
         refreshTransactions[transactionID] = RefreshTransactionContext(
             request: request,
             revisions: revisions,
-            continuation: continuation
+            continuation: continuation,
+            layoutViewportSize: layoutViewportSize(of: request) ?? inheritedLayoutSize
         )
         let preparation = RefreshPreparation(
             request: request,
@@ -1036,6 +1081,7 @@ final class EPUBPageRenderer: ObservableObject {
                 scrollAppearance: scrollAppliedAppearanceRevision,
                 scrollContent: scrollAppliedContentRevision
             ),
+            inheritedLayoutSize: inheritedLayoutSize,
             engine: engine,
             scrollEngine: scrollEngine
         )
@@ -1047,6 +1093,32 @@ final class EPUBPageRenderer: ObservableObject {
                 result: result
             )
         }
+    }
+
+    /// The page size of a layout still being prepared when `request` arrives, which cancels it.
+    /// A request that lays out does its own. Any other has to finish that layout: cancelled
+    /// before its preparation ran, it changed nothing in the engine, whose pages then keep the
+    /// lines of the old insets under the new ones (FB-370). Only within one mode: a mode shown
+    /// later catches up by its applied revisions.
+    private func layoutCutShort(by request: ReaderRenderRefreshRequest) -> CGSize? {
+        guard layoutViewportSize(of: request) == nil else { return nil }
+        return refreshTransactions.first { id, context in
+            refreshPreparationTasks[id] != nil
+                && context.request.mode == request.mode
+                && context.layoutViewportSize != nil
+        }?.value.layoutViewportSize
+    }
+
+    private func layoutViewportSize(of request: ReaderRenderRefreshRequest) -> CGSize? {
+        let laysOut = switch request.intent {
+        case .layout, .documentStyle: true
+        case .modeActivation:
+            (request.mode == .paged ? pagedAppliedLayoutRevision : scrollAppliedLayoutRevision) < layoutRevision
+        case .appearance, .chapterContent: false
+        }
+        // With no size reported yet there is nothing to lay out (`preparePaged`).
+        guard laysOut, request.viewportSize.width > 0, request.viewportSize.height > 0 else { return nil }
+        return request.viewportSize
     }
 
     private func completeRefreshPreparation(
