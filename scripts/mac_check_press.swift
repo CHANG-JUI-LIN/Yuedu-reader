@@ -1,15 +1,17 @@
 // Presses what a person would see under a name in the Yuedu Mac app, with the mouse, for
-// `mac_check.sh`'s `press:` step; or writes down everything the app tells VoiceOver (`labels:`).
+// `mac_check.sh`'s `press:` step and `mac_dmg.sh`; or writes down everything the app tells
+// VoiceOver (`labels:`).
 //
 // Usage: mac_check_press <pid> press <name>     the frontmost window's element of that name (all of
 //                                               it, else the first that contains it)
 //        mac_check_press <pid> double <name>    the same, with two clicks
+//        mac_check_press <pid> find <name>      only whether it is there
 //        mac_check_press <pid> labels           every element, a button without a name marked `??`
 import AppKit
 import ApplicationServices
 
 let arguments = CommandLine.arguments
-guard arguments.count > 2, let pid = pid_t(arguments[1]) else { fatalError("usage: mac_check_press <pid> press <name> | labels") }
+guard arguments.count > 2, let pid = pid_t(arguments[1]) else { fatalError("usage: mac_check_press <pid> press|double|find <name> | labels") }
 let app = AXUIElementCreateApplication(pid)
 AXUIElementSetMessagingTimeout(app, 5)
 
@@ -85,6 +87,7 @@ guard let target = elements.last(where: { $0.names.contains(name) && isOnScreen(
     print("!! nothing on screen is called \(name)")
     exit(1)
 }
+if arguments[2] == "find" { exit(0) }
 let point = CGPoint(x: place.midX, y: place.midY)
 print("press \(name): \(target.role) at \(Int(point.x))x\(Int(point.y))")
 for click in 0...(arguments[2] == "double" ? 2 : 1) {

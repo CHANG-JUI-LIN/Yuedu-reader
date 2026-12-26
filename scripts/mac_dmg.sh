@@ -216,31 +216,19 @@ until_true() {
 has_windows() { (( $(windows) >= $1 )); }
 gone() { ! pgrep -xq YueduReader; }
 key() { osascript -e "tell application \"System Events\" to $1"; }
-# Double-clicks a point of the front window, given from its top left corner.
-double_click() {
-  osascript -l JavaScript - "$BUNDLE_ID" "$1" "$2" <<'JS'
-ObjC.import("CoreGraphics")
-function run([bundle, x, y]) {
-  const app = Application("System Events").processes.whose({ bundleIdentifier: bundle })[0]
-  const [left, top] = app.windows[0].position()
-  const point = { x: left + Number(x), y: top + Number(y) }
-  for (const click of [1, 2]) {
-    for (const type of [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
-      const event = $.CGEventCreateMouseEvent($(), type, point, $.kCGMouseButtonLeft)
-      $.CGEventSetIntegerValueField(event, $.kCGMouseEventClickState, click)
-      $.CGEventPost($.kCGHIDEventTap, event)
-      delay(0.05)
-    }
-  }
-}
-JS
-}
+# Presses or double-clicks (`press`, `double`) what the front window shows under a name, and
+# whether it shows it: scripts/mac_check_press.swift.
+front() { "$OUT/press" "$(pgrep -xn YueduReader)" "$1" "$2"; }
+shows() { front find "$1" > /dev/null; }
 
 check() {
   local dmg volume book="Tests/iOS/yuedu appTests/Fixtures/MOBI/gutenberg-11.epub"
+  # Its whole name on the shelf: 探索 may show the same work.
+  local shelved="Alice's Adventures in Wonderland，Lewis Carroll，新增"
   dmg="$(ls "$OUT"/*.dmg)"
   rm -rf "$OUT/check"
   mkdir -p "$OUT/check"
+  swiftc -o "$OUT/press" scripts/mac_check_press.swift
 
   open "$dmg"
   volume="/Volumes/$(plist "$OUT/$APP_NAME" CFBundleDisplayName)"
@@ -256,8 +244,11 @@ check() {
 
   open "/Applications/$APP_NAME" --args -AppleLanguages '(zh-Hant)' -AppleLocale zh_TW
   until_true "the library window" has_windows 1
+  # The tour a new reader is met with.
+  until_true "the tour" shows 略過
+  shot 2-welcome
+  front press 略過
   sleep 2
-  shot 2-library
 
   # 匯入書籍… (⌘O), then the open panel's own 前往檔案夾 (/).
   cp "$book" "$HOME/Downloads/alice.epub"
@@ -271,10 +262,10 @@ check() {
   key 'key code 36'
   sleep 2
   key 'key code 36'
-  sleep 4
+  until_true "the book on the shelf" shows "$shelved"
+  sleep 2
   shot 4-shelf
-  # The shelf's one book: its cover is at the top left, beside the sidebar.
-  double_click 300 190
+  front double "$shelved"
   until_true "the book's window" has_windows 2
   sleep 4
   shot 5-book
@@ -287,29 +278,6 @@ check() {
   echo "installed, opened a book, turned pages and quit"
 }
 
-# Whether the app shows a button with this title, in any of its windows; `press` as the second
-# argument presses it.
-button() {
-  osascript -l JavaScript - "$BUNDLE_ID" "$1" "${2:-}" 2> "$OUT/check/button.log" <<'JS'
-function run([bundle, title, action]) {
-  const find = (element) => {
-    for (const child of element.uiElements()) {
-      if (child.role() === "AXButton" && child.title() === title) return child
-      const found = find(child)
-      if (found) return found
-    }
-    return null
-  }
-  for (const window of Application("System Events").processes.whose({ bundleIdentifier: bundle })[0].windows()) {
-    const found = find(window)
-    if (!found) continue
-    if (action === "press") found.actions["AXPress"].perform()
-    return
-  }
-  throw new Error("no button " + title)
-}
-JS
-}
 # The hash a signature covers the whole app with.
 code_hash() { codesign --display --verbose=4 "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 installed_build() { [[ "$(plist "/Applications/$APP_NAME" CFBundleVersion 2>/dev/null)" == "$1" ]]; }
@@ -319,6 +287,7 @@ update() {
   build="$(plist "$OUT/$APP_NAME" CFBundleVersion)"
   BUNDLE_ID="$(plist "$OUT/$APP_NAME" CFBundleIdentifier)"
   mkdir -p "$OUT/check"
+  swiftc -o "$OUT/press" scripts/mac_check_press.swift
   rm -rf "$app"
   ditto "$OUT/older/$APP_NAME" "$app"
   python3 -m http.server "$TEST_PORT" --bind localhost --directory "$OUT/update-site" > "$OUT/check/update-server.log" 2>&1 &
@@ -333,12 +302,12 @@ update() {
     set frontmost to true
     click menu item \"檢查更新…\" of menu 1 of menu bar item 2 of menu bar 1
   end tell"
-  until_true "the update's window" button "安裝更新項目"
+  until_true "the update's window" shows "安裝更新項目"
   shot 7-update-offered
-  button "安裝更新項目" press
-  until_true "the update to be ready" button "安裝並重新啟動"
+  front press "安裝更新項目"
+  until_true "the update to be ready" shows "安裝並重新啟動"
   shot 8-update-ready
-  button "安裝並重新啟動" press
+  front press "安裝並重新啟動"
   until_true "build $build in place of the older one" installed_build "$build"
   until_true "the updated app's window" has_windows 1
   sleep 4
