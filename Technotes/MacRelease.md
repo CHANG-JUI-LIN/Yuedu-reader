@@ -25,6 +25,7 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 | `APP_STORE_CONNECT_KEY_ID` | 這把金鑰的 Key ID |
 | `APP_STORE_CONNECT_ISSUER_ID` | 同一頁上方的 Issuer ID |
 | `MAC_UPDATE_PRIVATE_KEY` | 簽署更新用的金鑰，見「自動更新」 |
+| `GOOGLE_SERVICE_INFO_PLIST` | iOS 版用的 `GoogleService-Info.plist` 全文（或 base64）。可以不設，但那樣做出來的 App 沒有帳號和回饋中心 |
 
 - 憑證只有帳號持有人（Account Holder）能建立，而且要在 [Apple 網站](https://developer.apple.com/account/resources/certificates/add)建立：Xcode 27 把帳號持有人當成 Admin，會說「This operation can only be performed by the Account Holder」（[Apple 已重現](https://developer.apple.com/forums/thread/857637)）。步驟：
   1. 產生私鑰和申請檔：`openssl req -new -newkey rsa:2048 -nodes -keyout key.pem -out yuedu.certSigningRequest -subj "/CN=Yuedu Mac DMG"`

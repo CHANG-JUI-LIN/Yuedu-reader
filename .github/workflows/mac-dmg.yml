@@ -41,6 +41,7 @@ jobs:
       HAS_NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' }}
       HAS_NOTARY_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID != '' }}
       HAS_UPDATE_KEY: ${{ secrets.MAC_UPDATE_PRIVATE_KEY != '' }}
+      HAS_FIREBASE_SETTINGS: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST != '' }}
     outputs:
       version: ${{ steps.app.outputs.version }}
       build: ${{ steps.app.outputs.build }}
@@ -112,6 +113,25 @@ jobs:
               [ "$build" -gt "$released" ] || { echo "::error::Build $build is not above $released, the released one."; exit 1; } ;;
             *) echo "::error::The update feed answered $status."; exit 1 ;;
           esac
+      # 帳號, account sync and 回饋中心 run on the Firebase project, whose settings are not in the
+      # repository. The app keeps the three off the screen without them (`MacFirebase`).
+      - name: Add the Firebase settings
+        env:
+          FIREBASE_SETTINGS: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          if [ "$HAS_FIREBASE_SETTINGS" != true ]; then
+            echo "::warning::This build has no 帳號 and no 回饋中心: GOOGLE_SERVICE_INFO_PLIST is missing."
+            exit 0
+          fi
+          # Saved as the file's text or as its base64.
+          file=Resources/GoogleService-Info.plist
+          case "$FIREBASE_SETTINGS" in
+            *"<plist"*) printf '%s\n' "$FIREBASE_SETTINGS" > "$file" ;;
+            *) printf '%s' "$FIREBASE_SETTINGS" | base64 --decode > "$file" ;;
+          esac
+          for key in GOOGLE_APP_ID GCM_SENDER_ID API_KEY PROJECT_ID STORAGE_BUCKET; do
+            plutil -extract "$key" raw "$file" > /dev/null || { echo "::error::GOOGLE_SERVICE_INFO_PLIST has no $key."; exit 1; }
+          done
       - uses: actions/cache@v4
         with:
           path: ~/spm
