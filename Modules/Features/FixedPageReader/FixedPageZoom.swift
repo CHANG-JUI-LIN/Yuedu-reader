@@ -1,5 +1,5 @@
-import UIKit
-import VisionKit
+import CoreGraphics
+import QuartzCore
 
 // MARK: - Zoom pieces shared by both layouts
 //
@@ -27,38 +27,14 @@ enum FixedPageZoom {
     }
 }
 
-/// The double tap that zooms. A type of its own so the reader's single tap can wait
-/// for exactly this recognizer (`FixedPageReaderControlTapDelegate`) and nothing else.
-final class FixedPageDoubleTapZoomGestureRecognizer: UITapGestureRecognizer {
-    private let gate = FixedPageDoubleTapZoomGate()
-
-    override init(target: Any?, action: Selector?) {
-        super.init(target: target, action: action)
-        numberOfTapsRequired = 2
-        delegate = gate
-    }
-}
-
-/// Keeps the double tap out of the touches it must not see: taps on a control such as
-/// the retry button, and every touch while double-tap zoom is off in settings. A
-/// recognizer that never receives a touch is never waited for, so switching the
-/// setting off makes the single tap act at once — in a reader that is already open too.
-@MainActor
-final class FixedPageDoubleTapZoomGate: NSObject, UIGestureRecognizerDelegate {
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        Self.acceptsDoubleTap(isEnabled: GlobalSettings.shared.fixedPageDoubleTapToZoom, on: touch.view)
-    }
-
-    static func acceptsDoubleTap(isEnabled: Bool, on view: UIView?) -> Bool {
-        isEnabled && FixedPageReaderControlTapDelegate.acceptsReaderTap(on: view)
-    }
-}
-
-extension ImageAnalysisInteraction {
-    /// Shows or hides the Live Text button — except while its text is picked out: the
-    /// button is then the reader's way back out of that, so it stays.
-    func setLiveTextButtonHidden(_ hidden: Bool) {
-        guard !selectableItemsHighlighted else { return }
-        setSupplementaryInterfaceHidden(hidden, animated: true)
+enum FixedPageAutoScroll {
+    /// Points to scroll in one display-link frame.
+    ///
+    /// `autoScrollSpeed` was tuned as a step per 60Hz frame, the only rate an
+    /// iPhone gave this link before Info.plist unlocked ProMotion. Scaling by the
+    /// frame's real interval keeps that distance per second at 120Hz instead of
+    /// doubling it.
+    static func step(speedSetting: Int, frameInterval: CFTimeInterval) -> CGFloat {
+        CGFloat(max(1, speedSetting)) * 0.8 * CGFloat(frameInterval * 60)
     }
 }

@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 氣泡設定 › 段評氣泡: the count bubble drawn beside a paragraph that has 段評.
 struct ReaderParagraphBubbleSettingsView: View {
@@ -146,7 +150,7 @@ struct ReaderParagraphBubbleSettingsView: View {
         }
     }
 
-    static func previewImage(svg: String, textColor: UIColor = .label) -> UIImage? {
+    static func previewImage(svg: String, textColor: PlatformColor = .label) -> PlatformImage? {
         guard let bubble = CommentBubbleSVGRecognizer.recognizeUserTemplate(svg) else { return nil }
         return CommentBubbleSVGRecognizer.draw(
             svg: bubble.replacingDisplayText(with: "99"),
@@ -234,7 +238,7 @@ struct ReaderParagraphBubbleSettingsView: View {
 
 private struct BubbleStyleTile: View {
     let title: String
-    let preview: UIImage?
+    let preview: PlatformImage?
     let isSelected: Bool
     let action: () -> Void
 
@@ -242,7 +246,7 @@ private struct BubbleStyleTile: View {
         Button(action: action) {
             VStack(spacing: DSSpacing.sm) {
                 if let preview {
-                    Image(uiImage: preview)
+                    Image(platformImage: preview)
                         .resizable()
                         .scaledToFit()
                         .frame(height: DSSpacing.xl)
@@ -339,7 +343,7 @@ struct CommentBubbleStyleEditorView: View {
                     .frame(minHeight: DSLayout.readerSVGEditorHeight)
                     .accessibilityLabel(localized("SVG / TXT"))
                 Button {
-                    if let pasted = UIPasteboard.general.string { svg = pasted }
+                    if let pasted = PlatformPasteboard.string { svg = pasted }
                 } label: {
                     SettingsRowLabel(localized("從剪貼簿貼上 SVG"), systemImage: "doc.on.clipboard", role: .action)
                 }
@@ -459,19 +463,19 @@ struct CommentBubbleStyleEditorView: View {
         }
         return ZStack {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .frame(height: DSLayout.readerBubblePreviewHeight)
             } else {
                 Image(systemName: "text.bubble")
                     .font(DSFont.title2)
-                    .foregroundStyle(Color(uiColor: theme.uiTextColor))
+                    .foregroundStyle(Color(platformColor: theme.uiTextColor))
             }
         }
         .frame(maxWidth: .infinity, minHeight: DSLayout.readerBubblePreviewHeight)
         .padding(.vertical, DSSpacing.sm)
-        .background(Color(uiColor: theme.uiBackgroundColor))
+        .background(Color(platformColor: theme.uiBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)

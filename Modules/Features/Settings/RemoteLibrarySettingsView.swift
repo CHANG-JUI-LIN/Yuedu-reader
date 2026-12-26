@@ -16,7 +16,7 @@ struct RemoteLibrarySettingsView: View {
     static let kinds: [RemoteLibraryKind] = [.webDAV, .opds, .calibre]
 
     var body: some View {
-        List {
+        GroupedList {
             ForEach(Self.kinds) { kind in
                 Section {
                     ForEach(catalogStore.connections.filter { $0.kind == kind }) { connection in
@@ -25,7 +25,7 @@ struct RemoteLibrarySettingsView: View {
                         } label: {
                             RemoteLibraryConnectionRow(connection: connection, status: indexing.statuses[connection.id])
                         }
-                        .swipeActions(edge: .trailing) {
+                        .rowActions {
                             Button(role: .destructive) { catalogStore.remove(connection) } label: {
                                 Label(localized("刪除"), systemImage: "trash")
                             }

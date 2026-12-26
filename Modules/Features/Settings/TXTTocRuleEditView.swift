@@ -119,7 +119,7 @@ struct TXTTocRuleEditView: View {
             .themedAppSurface(for: .settings)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("取消"), systemImage: "xmark") }
                         .accessibilityLabel(localized("取消"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -127,7 +127,7 @@ struct TXTTocRuleEditView: View {
                         onSave(draft)
                         dismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("儲存"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("儲存"))
                     .disabled(compileError != nil)

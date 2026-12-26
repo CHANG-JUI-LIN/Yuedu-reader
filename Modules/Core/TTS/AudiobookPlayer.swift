@@ -3,7 +3,11 @@ import Combine
 import Foundation
 import MediaPlayer
 import os.log
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Audiobook sleep timer option
 
@@ -134,7 +138,7 @@ final class AudiobookPlayer: NSObject, ObservableObject {
     @Published private(set) var bookTitle: String = ""
     /// The player page's second line under the title, as Apple Books has the author there.
     @Published private(set) var bookAuthor: String = ""
-    @Published private(set) var coverImage: UIImage?
+    @Published private(set) var coverImage: PlatformImage?
     @Published private(set) var chapters: [OnlineChapterRef] = []
     /// The URL the current chapter is playing from — legado's 複製播放 URL, and what a source's
     /// `clickCopyPlayUrl` receives as `result`.
@@ -148,6 +152,15 @@ final class AudiobookPlayer: NSObject, ObservableObject {
     @Published var duration: TimeInterval = 0
     @Published var error: String? = nil
     @Published var playbackRate: Float = 1.0
+    #if os(macOS)
+    /// How loud the player plays, beside the Mac's own volume; kept for the next time.
+    @Published var volume = (UserDefaults.standard.object(forKey: "audiobookPlayerVolume") as? Double) ?? 1 {
+        didSet {
+            player?.volume = Float(volume)
+            UserDefaults.standard.set(volume, forKey: "audiobookPlayerVolume")
+        }
+    }
+    #endif
     @Published var sleepOption: AudiobookSleepOption = .off
     /// When a minutes sleep timer pauses playback; nil with no such timer running. The player
     /// page counts down to it in place of the time left (Apple Books' `zzz 45:00`).
@@ -193,7 +206,7 @@ final class AudiobookPlayer: NSObject, ObservableObject {
     /// legado `hasRefreshedOnPlayError`: one silent re-resolve per failure, re-armed
     /// whenever an item becomes ready.
     private var hasRefreshedOnPlayError = false
-    private var transitionBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var transitionBackgroundTask: PlatformBackgroundTask.ID = .invalid
 
     // MARK: - Sleep timer
 
@@ -972,6 +985,9 @@ final class AudiobookPlayer: NSObject, ObservableObject {
         if let player { return player }
         let queuePlayer = AVQueuePlayer()
         queuePlayer.actionAtItemEnd = .pause
+        #if os(macOS)
+        queuePlayer.volume = Float(volume)
+        #endif
         player = queuePlayer
 
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
@@ -1425,7 +1441,7 @@ final class AudiobookPlayer: NSObject, ObservableObject {
     /// running across that gap — the resolve and the preroll — and no longer.
     private func beginTransitionBackgroundTask(reason: String) {
         guard transitionBackgroundTask == .invalid else { return }
-        transitionBackgroundTask = UIApplication.shared.beginBackgroundTask(
+        transitionBackgroundTask = PlatformBackgroundTask.begin(
             withName: "Audiobook chapter switch"
         ) { [weak self] in
             self?.transitionBackgroundTimeExpired()
@@ -1435,7 +1451,7 @@ final class AudiobookPlayer: NSObject, ObservableObject {
 
     private func endTransitionBackgroundTask(reason: String) {
         guard transitionBackgroundTask != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(transitionBackgroundTask)
+        PlatformBackgroundTask.end(transitionBackgroundTask)
         audiobookLog("background task end (\(reason)) id=\(transitionBackgroundTask.rawValue)")
         transitionBackgroundTask = .invalid
     }
@@ -1528,13 +1544,13 @@ final class AudiobookPlayer: NSObject, ObservableObject {
     // MARK: - Audio session
 
     private func activateAudioSession() {
-        UIApplication.shared.beginReceivingRemoteControlEvents()
+        AudioSessionActivator.setReceivesRemoteControlEvents(true)
         // Blocking AVAudioSession calls run off-main (see AudioSessionActivator).
         AudioSessionActivator.activate(category: .playback, mode: .default)
     }
 
     private func deactivateAudioSession() {
-        UIApplication.shared.endReceivingRemoteControlEvents()
+        AudioSessionActivator.setReceivesRemoteControlEvents(false)
         AudioSessionActivator.setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
@@ -1543,7 +1559,9 @@ final class AudiobookPlayer: NSObject, ObservableObject {
     /// legado pauses when it loses the audio focus, resumes when a transient loss is over,
     /// and pauses on `ACTION_AUDIO_BECOMING_NOISY`. iOS reports the same events as an
     /// interruption and a route change; TTS handles them the same way (`TTSCoordinator`).
+    /// Nothing interrupts a Mac app's sound.
     private func observeAudioSession() {
+        #if os(iOS)
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
         center.publisher(for: AVAudioSession.interruptionNotification, object: session)
@@ -1554,8 +1572,10 @@ final class AudiobookPlayer: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] notification in self?.handleRouteChange(notification) }
             .store(in: &audioSessionObservers)
+        #endif
     }
 
+    #if os(iOS)
     private func handleAudioInterruption(_ notification: Notification) {
         guard player != nil,
               let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -1603,6 +1623,7 @@ final class AudiobookPlayer: NSObject, ObservableObject {
         AppLogger.info("[Audiobook] headphones disconnected; playback paused", level: .notice)
         pause()
     }
+    #endif
 
     // MARK: - Now Playing + Remote commands
 
@@ -1693,7 +1714,7 @@ final class AudiobookPlayer: NSObject, ObservableObject {
 
     // MARK: - Cover
 
-    private static func loadCover(_ filename: String?) -> UIImage? {
+    private static func loadCover(_ filename: String?) -> PlatformImage? {
         BookCoverLoader.localImage(filename: filename)
     }
 

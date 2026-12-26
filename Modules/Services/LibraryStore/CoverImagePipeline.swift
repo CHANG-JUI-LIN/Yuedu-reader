@@ -994,7 +994,7 @@ final class CoverImagePipeline: @unchecked Sendable {
     /// Not the file size: a 90 KB JPEG decodes to a megabyte.
     static func bitmapCost(of image: PlatformImage) -> Int {
         #if canImport(UIKit)
-        guard let cgImage = image.cgImage else { return 1 }
+        guard let cgImage = image.platformCGImage else { return 1 }
         #else
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 1 }
         #endif

@@ -238,7 +238,7 @@ final class BookSourceAddFlow: ObservableObject {
     /// 粘貼源: imports the clipboard's book-source JSON (or fetches it when the clipboard holds
     /// a URL), through the same import path as 本地導入.
     func pasteFromClipboard() {
-        guard let text = UIPasteboard.general.string,
+        guard let text = PlatformPasteboard.string,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             fail(localized("剪貼簿為空"))
             return
@@ -561,7 +561,7 @@ private struct BookSourceImportSheet: View {
                     Button {
                         flow.cancelImport()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -569,7 +569,7 @@ private struct BookSourceImportSheet: View {
                     Button {
                         flow.importText(flow.importJSON)
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(flow.importJSON.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -612,7 +612,7 @@ private struct BookSourceNetworkImportSheet: View {
                     Button {
                         flow.cancelNetworkImport()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -620,7 +620,7 @@ private struct BookSourceNetworkImportSheet: View {
                     Button {
                         flow.importFromNetwork()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(

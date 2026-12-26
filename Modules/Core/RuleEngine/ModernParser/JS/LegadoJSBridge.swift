@@ -4,7 +4,11 @@ import os
 import CryptoKit
 import CommonCrypto
 import Network
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import zlib
 
 /// A source-authored browser page passed through Legado's four-argument
@@ -2668,9 +2672,9 @@ struct LegadoHTTPResult {
         let overrides = GlobalSettings.persistedReaderTextColorOverrides()
         let day = ReaderTheme.lastLightTheme
         let night = ReaderTheme.night
-        func hex(_ color: UIColor) -> String {
+        func hex(_ color: PlatformColor) -> String {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            color.getRed(&r, green: &g, blue: &b, alpha: &a)
+            color.readRGBA(&r, green: &g, blue: &b, alpha: &a)
             func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
             return String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
         }
@@ -2680,6 +2684,20 @@ struct LegadoHTTPResult {
             "textColor": hex(day.uiTextColor(textColorOverrides: overrides)),
             "textColorNight": hex(night.uiTextColor(textColorOverrides: overrides)),
         ]
+    }
+
+    /// Whether the traits in effect say dark; nil where they say neither, as away from a view on
+    /// iOS, and always on the Mac, whose current appearance is the main thread's.
+    private static var currentStyleIsDark: Bool? {
+        #if canImport(UIKit)
+        switch UITraitCollection.current.userInterfaceStyle {
+        case .dark: true
+        case .light: false
+        default: nil
+        }
+        #else
+        nil
+        #endif
     }
 
     private func resolvedThemeConfigValues() -> [String: String] {
@@ -2692,8 +2710,8 @@ struct LegadoHTTPResult {
         let isDark: Bool
         if !followsSystem {
             isDark = defaults.string(forKey: "yd_appearance_pinned_color_scheme") == "dark"
-        } else if UITraitCollection.current.userInterfaceStyle != .unspecified {
-            isDark = UITraitCollection.current.userInterfaceStyle == .dark
+        } else if let shown = Self.currentStyleIsDark {
+            isDark = shown
         } else {
             // This process preference is readable from the source JS queue. Avoid
             // a synchronous main-thread hop here: callers can already be blocking
@@ -2926,7 +2944,7 @@ struct LegadoHTTPResult {
     /// write to the main actor even when source JS is running on its serial queue.
     func copyText(_ text: String) {
         Task { @MainActor in
-            UIPasteboard.general.string = text
+            PlatformPasteboard.string = text
         }
     }
 

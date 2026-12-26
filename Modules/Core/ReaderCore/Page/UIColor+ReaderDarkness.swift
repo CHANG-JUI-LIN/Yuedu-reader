@@ -1,6 +1,10 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
-extension UIColor {
+extension PlatformColor {
     /// Luminance-based dark test of a reading background: the chapter title's light or dark
     /// template, and whether review cards and bubbles are drawn for night
     /// (`CommentBubbleSVGRecognizer.isNightPage`).

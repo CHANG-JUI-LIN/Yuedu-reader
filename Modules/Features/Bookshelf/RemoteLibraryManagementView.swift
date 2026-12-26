@@ -120,9 +120,10 @@ struct RemoteLibraryManagementView: View {
             defer { isWorking = false }
             do {
                 try await operation()
-                message = localized("遠端書庫已更新")
+                let updated = localized("遠端書庫已更新")
+                message = updated
                 failed = false
-                UIAccessibility.post(notification: .announcement, argument: message)
+                PlatformAccessibility.announce(updated)
             } catch {
                 message = Task.isCancelled ? localized("操作已取消，請重新整理書庫確認伺服器狀態") : error.localizedDescription
                 failed = true
@@ -217,7 +218,7 @@ struct RemoteLibraryBookEditor: View {
                         coverURL: item.coverURL, formats: [RemoteLibraryFormat(url: url, fileExtension: original.fileExtension,
                             mimeType: original.mimeType, size: original.size)])
                 }
-                UIAccessibility.post(notification: .announcement, argument: localized("遠端書庫已更新"))
+                PlatformAccessibility.announce(localized("遠端書庫已更新"))
                 onSaved(updated)
             } catch {
                 errorMessage = Task.isCancelled ? localized("操作已取消，請重新整理書庫確認伺服器狀態") : error.localizedDescription

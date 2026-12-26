@@ -12,8 +12,24 @@ import SwiftUI
 ///
 /// One stack, with 探索's destinations: every page here is one 探索 already pushes.
 struct LibraryTabRoot: View {
+    /// One section by itself, a row of the Mac's sidebar.
+    enum Part: String, CaseIterable, Hashable {
+        case sources, modules, remoteLibraries
+
+        var title: String {
+            switch self {
+            case .sources: localized("來源配置")
+            case .modules: localized("模組")
+            case .remoteLibraries: localized("遠端書庫")
+            }
+        }
+    }
+
     @ObservedObject var browser: BrowserState
+    /// The section shown; nil, as on iOS, for all of them.
+    var part: Part?
     @EnvironmentObject private var store: BookStore
+    @Environment(\.openBookWindow) private var openBookWindow
     @ObservedObject private var availability = PublicLibraryAvailability.shared
     @ObservedObject private var connections = RemoteLibraryConnectionStore.shared
     @ObservedObject private var sourceStore = BookSourceStore.shared
@@ -45,6 +61,8 @@ struct LibraryTabRoot: View {
         LibraryListing.available(connections: connections.connections, librariesAvailable: availability.isAvailable)
     }
 
+    private func shows(_ section: Part) -> Bool { part == nil || part == section }
+
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -59,13 +77,15 @@ struct LibraryTabRoot: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.xl) {
                     if trimmedQuery.isEmpty {
-                        LibraryTabNotice()
-                        RuleModuleSection(library: modules) { key, layout in
-                            publicLibraryTile(key, layout: layout)
+                        if part == nil { LibraryTabNotice() }
+                        if shows(.modules) {
+                            RuleModuleSection(library: modules) { key, layout in
+                                publicLibraryTile(key, layout: layout)
+                            }
                         }
-                        remoteLibrariesSection
-                        sourcesSection
-                        subscriptionsSection
+                        if shows(.remoteLibraries) { remoteLibrariesSection }
+                        if shows(.sources) { sourcesSection }
+                        if part == nil { subscriptionsSection }
                     } else if !matchingSources.isEmpty {
                         LibrarySection(localized("來源配置")) { layout in
                             ForEach(matchingSources) { source in
@@ -93,7 +113,7 @@ struct LibraryTabRoot: View {
             .scrollDismissesKeyboard(.immediately)
             .background(PageBackgroundView(scope: .library).ignoresSafeArea())
             .pageBackgroundToolbar(for: .library)
-            .rootTabTitle(localized("資源庫"), onScroll: .minimizesBar)
+            .rootTabTitle(part?.title ?? localized("資源庫"), onScroll: .minimizesBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { moreControl }
             }
@@ -144,7 +164,7 @@ struct LibraryTabRoot: View {
         }
         .environment(\.openPublicLibraryBooks, .onto($path))
         .detailReaders(on: $path)
-        .environment(\.explorePush, .onto($path, store: store))
+        .environment(\.explorePush, .onto($path, store: store, bookWindow: openBookWindow))
         // A source's discover page and a module's page searched from their own corner (2026-11-26).
         .environment(\.offersPageSearch, true)
     }
@@ -201,6 +221,7 @@ struct LibraryTabRoot: View {
                 } label: {
                     LibrarySectionAccessoryLabel()
                 }
+                .buttonStyle(.borderless)
                 .accessibilityLabel(localized("管理遠端書庫"))
                 .accessibilityIdentifier("library.manageRemote")
             } content: { layout in
@@ -241,7 +262,7 @@ struct LibraryTabRoot: View {
     /// stack of eager rows missed the same row. Lay out lazily everywhere once
     /// `testEveryGroupIsReachedAsThePageScrolls` passes lazy on iOS 27 too.
     private static var groupsLaidOutAtOnce: Bool {
-        if #available(iOS 27.0, *) { return true }
+        if #available(iOS 27.0, macOS 27.0, *) { return true }
         return false
     }
 
@@ -258,6 +279,7 @@ struct LibraryTabRoot: View {
                 NavigationLink(value: ExploreNavigationRoute.sourceManager) {
                     LibrarySectionAccessoryLabel()
                 }
+                .buttonStyle(.borderless)
                 .accessibilityLabel(localized("管理來源配置"))
                 .accessibilityIdentifier("library.sources")
             } content: { layout in

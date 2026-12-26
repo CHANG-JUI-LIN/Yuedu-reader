@@ -1,6 +1,10 @@
 import PhotosUI
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 回饋中心 › 回饋與改進: write a bug report or a suggestion, attach up to five images or
 /// videos, and send it with the device facts and this launch's diagnostic log.
@@ -45,7 +49,7 @@ struct FeedbackComposeView: View {
         .toolbar {
             if isSheet {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("取消"), systemImage: "xmark") }
                         .accessibilityLabel(localized("取消"))
                 }
             }
@@ -61,7 +65,7 @@ struct FeedbackComposeView: View {
             presenting: model.alert
         ) { alert in
             if case .logSent(let reportID) = alert {
-                Button(localized("複製編號")) { UIPasteboard.general.string = reportID }
+                Button(localized("複製編號")) { PlatformPasteboard.string = reportID }
             }
             Button(localized("好"), role: .cancel) {
                 if case .submitted = alert { dismiss() }
@@ -236,7 +240,7 @@ struct FeedbackDraftAttachmentStrip: View {
     }
 
     private func thumbnail(_ attachment: FeedbackDraftAttachment) -> some View {
-        Image(uiImage: attachment.thumbnail)
+        Image(platformImage: attachment.thumbnail)
             .resizable()
             .scaledToFill()
             .frame(width: DSLayout.feedbackThumbnailSide, height: DSLayout.feedbackThumbnailSide)

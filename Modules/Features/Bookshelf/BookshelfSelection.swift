@@ -35,6 +35,25 @@ struct BookshelfSelection: Equatable, Sendable {
         }
     }
 
+    /// What the list's own selection became.
+    mutating func replace(_ ids: Set<UUID>) {
+        self.ids = ids
+        if ids.count == 1 { anchor = ids.first } else if let anchor, !ids.contains(anchor) { self.anchor = nil }
+    }
+
+    /// An arrow key in a grid: the book `step` places on from the last one picked, alone. Returns
+    /// the book it picked, to scroll to; nil past either end.
+    mutating func move(by step: Int, in order: [UUID]) -> UUID? {
+        guard let current = anchor.flatMap(order.firstIndex(of:)) else {
+            guard let first = order.first else { return nil }
+            click(first, .only, in: order)
+            return first
+        }
+        guard order.indices.contains(current + step) else { return nil }
+        click(order[current + step], .only, in: order)
+        return order[current + step]
+    }
+
     /// ⌘A: every book the shelf shows.
     mutating func selectAll(_ order: [UUID]) {
         ids = Set(order)

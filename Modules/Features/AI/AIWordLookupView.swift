@@ -36,13 +36,13 @@ struct AIWordLookupView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
                 if case .finished = model.state {
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button {
-                            UIPasteboard.general.string = model.answer
+                            PlatformPasteboard.string = model.answer
                             copyCount += 1
                             AccessibilityNotification.Announcement(localized("已複製")).post()
                         } label: {

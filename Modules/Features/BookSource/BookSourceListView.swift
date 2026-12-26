@@ -435,7 +435,7 @@ struct BookSourceListView: View {
         }
         // Scroll under the navigation and search bars, and 選取's toolbar, like a `List` does;
         // the collection view insets its content by the safe area it now overlaps.
-        .ignoresSafeArea(.container, edges: .vertical)
+        .hostedListRunsUnderBars()
     }
 
     private var rowSelection: HostedCollectionListSelection<BookSourceManagementModel.Item> {
@@ -655,7 +655,7 @@ struct BookSourceListView: View {
 
     private func copyGroupToPasteboard(_ group: BookSourceRowGroup) {
         let json = store.exportToJSON(ids: group.sourceIDs)
-        UIPasteboard.general.string = json
+        PlatformPasteboard.string = json
         importSuccess = String(
             format: localized("已複製 %d 個來源配置到剪貼簿"), group.sourceIDs.count)
     }
@@ -694,7 +694,7 @@ struct BookSourceListView: View {
                 Button {
                     model.endSelecting()
                 } label: {
-                    Image(systemName: "checkmark")
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         .font(DSFont.toolbarIcon)
                 }
                 .accessibilityLabel(localized("完成"))
@@ -729,7 +729,7 @@ struct BookSourceListView: View {
             .accessibilityLabel(localized("移動到分組"))
         }
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             ToolbarSpacer(.fixed, placement: .bottomBar)
         }
         #endif
@@ -932,7 +932,7 @@ struct BookSourceListView: View {
         guard let data = try? JSONEncoder().encode(source),
               let str = String(data: data, encoding: .utf8)
         else { return }
-        UIPasteboard.general.string = str
+        PlatformPasteboard.string = str
         importSuccess = localized("已複製來源配置 JSON")
     }
 
@@ -965,7 +965,7 @@ struct BookSourceListView: View {
         }
         model.animateNextLibraryChange()
         model.revealAfterNextRebuild(source.id)
-        UIAccessibility.post(notification: .announcement, argument: announcement)
+        PlatformAccessibility.announce(announcement)
     }
 
     private func deleteSelected() {
@@ -1032,14 +1032,14 @@ struct BookSourceListView: View {
 
     private func copySelectedToPasteboard() {
         let json = store.exportToJSON(ids: Array(model.selectedIDs))
-        UIPasteboard.general.string = json
+        PlatformPasteboard.string = json
         importSuccess = String(
             format: localized("已複製 %d 個來源配置到剪貼簿"), model.selectedIDs.count)
     }
 
     private func copyAllToPasteboard() {
         let json = store.exportToJSON()
-        UIPasteboard.general.string = json
+        PlatformPasteboard.string = json
         importSuccess = String(
             format: localized("已複製全部 %d 個來源配置到剪貼簿"), store.sources.count)
     }

@@ -42,7 +42,9 @@ struct VideoPlayerView: View {
     @State private var showsRotationControl = false
     /// Set once the person turns the window themselves: the picture's size no longer turns it.
     @State private var turnedByHand = false
+    #if os(iOS)
     @State private var window = ReaderWindowReference()
+    #endif
 
     var body: some View {
         ZStack {
@@ -83,7 +85,9 @@ struct VideoPlayerView: View {
                     .tint(DSColor.textOnFixedFill)
             }
         }
+        #if os(iOS)
         .readerWindowProbe(window)
+        #endif
         .statusBarHidden(!showsControls)
         .persistentSystemOverlays(.hidden)
         .environment(\.colorScheme, .dark)
@@ -123,7 +127,9 @@ struct VideoPlayerView: View {
         }
         .onDisappear {
             controller?.close()
+            #if os(iOS)
             if turnsWindow { ReaderOrientationController.shared.restoreDefault(in: window.windowScene) }
+            #endif
         }
         .sheet(isPresented: $showsEpisodes) {
             if let controller {
@@ -152,6 +158,7 @@ struct VideoPlayerView: View {
         }
     }
 
+    #if os(iOS)
     /// Whether the player turns its window: an iPhone's only. An iPad's window is the size the
     /// person made it, and turning the device is theirs.
     private var turnsWindow: Bool {
@@ -165,6 +172,9 @@ struct VideoPlayerView: View {
             showsRotationControl = true
         }
     }
+    #else
+    private func turn(to orientation: FixedLayoutOrientation) {}
+    #endif
 
     private func touched() {
         interaction += 1
@@ -602,7 +612,8 @@ enum VideoPlayerFormat {
 
 /// The picture: an `AVPlayerLayer`, so the controls over it are ours (彈幕 and the episode
 /// list have no place in `AVPlayerViewController`).
-struct VideoPlayerLayerView: UIViewRepresentable {
+#if os(iOS)
+struct VideoPlayerLayerView: PlatformViewRepresentable {
     let player: AVPlayer
     let fillsScreen: Bool
     /// Hands over the layer once, for Picture in Picture.
@@ -615,7 +626,7 @@ struct VideoPlayerLayerView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> LayerView {
         let view = LayerView()
-        view.backgroundColor = UIColor(DSColor.videoPlayerBackground)
+        view.backgroundColor = PlatformColor(DSColor.videoPlayerBackground)
         view.playerLayer.player = player
         onLayer(view.playerLayer)
         return view
@@ -627,12 +638,46 @@ struct VideoPlayerLayerView: UIViewRepresentable {
     }
 }
 
+#else
+struct VideoPlayerLayerView: PlatformViewRepresentable {
+    let player: AVPlayer
+    let fillsScreen: Bool
+    /// Hands over the layer once, for Picture in Picture.
+    var onLayer: @MainActor (AVPlayerLayer) -> Void = { _ in }
+
+    final class LayerView: NSView {
+        let playerLayer = AVPlayerLayer()
+
+        override func makeBackingLayer() -> CALayer { playerLayer }
+    }
+
+    func makeUIView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.wantsLayer = true
+        view.playerLayer.backgroundColor = PlatformColor(DSColor.videoPlayerBackground).cgColor
+        view.playerLayer.player = player
+        onLayer(view.playerLayer)
+        return view
+    }
+
+    func updateUIView(_ view: LayerView, context: Context) {
+        if view.playerLayer.player !== player { view.playerLayer.player = player }
+        view.playerLayer.videoGravity = fillsScreen ? .resizeAspectFill : .resizeAspect
+    }
+}
+#endif
+
 /// The system's AirPlay route button.
-private struct AirPlayButton: UIViewRepresentable {
+private struct AirPlayButton: PlatformViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
-        view.tintColor = UIColor(DSColor.textOnFixedFill)
+        #if os(iOS)
+        view.tintColor = PlatformColor(DSColor.textOnFixedFill)
         view.prioritizesVideoDevices = true
+        #else
+        view.isRoutePickerButtonBordered = false
+        view.setRoutePickerButtonColor(PlatformColor(DSColor.textOnFixedFill), for: .normal)
+        #endif
         return view
     }
 

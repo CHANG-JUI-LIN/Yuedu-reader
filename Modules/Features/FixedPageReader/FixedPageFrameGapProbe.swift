@@ -1,5 +1,5 @@
+import Foundation
 import QuartzCore
-import UIKit
 
 // MARK: - Frame gaps while the strip moves
 //
@@ -28,6 +28,7 @@ final class FixedPageFrameGapProbe {
     /// A gap counts from this long: two frames at 60 Hz, four at 120 Hz.
     nonisolated static let gapThresholdMs: Double = 34
 
+    #if os(iOS)
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
 
@@ -79,6 +80,7 @@ final class FixedPageFrameGapProbe {
             mainThreadStallBreadcrumb: false
         )
     }
+    #endif
 
     /// "pageMove×1 2ms, imageShown×2 1ms (1179x5000)", or "none" when no stage ran.
     private static func summary() -> String {

@@ -22,13 +22,13 @@ struct RuleModuleImportSheet: View {
             .themedAppSurface(for: .settings)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark").accessibilityHidden(true) }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark").accessibilityHidden(true) }
                         .accessibilityLabel(localized("關閉"))
                         .accessibilityIdentifier("module.import.close")
                 }
                 if let commitTitle {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button { Task { await model.commit() } } label: { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        Button { Task { await model.commit() } } label: { BarButtonLabel(commitTitle, systemImage: "checkmark").accessibilityHidden(true) }
                             .accessibilityLabel(commitTitle)
                             .accessibilityIdentifier("module.import.commit")
                     }

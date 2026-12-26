@@ -1,4 +1,6 @@
+#if os(iOS)
 import BackgroundTasks
+#endif
 import Foundation
 
 /// Foreground and background refresh share the same fetch, merge, and notification path.
@@ -60,6 +62,7 @@ enum RSSFeedRefreshService {
     }
 }
 
+#if os(iOS)
 @MainActor
 final class RSSBackgroundRefresh {
     static let shared = RSSBackgroundRefresh()
@@ -107,3 +110,4 @@ final class RSSBackgroundRefresh {
         task.expirationHandler = { work.cancel() }
     }
 }
+#endif

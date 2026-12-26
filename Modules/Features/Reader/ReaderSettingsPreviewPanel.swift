@@ -1,6 +1,6 @@
 import SwiftUI
-import UIKit
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// 閱讀設定's preview: the text of the page behind the sheet from its first
 /// paragraph on (`ReaderSettingsPassage`), laid out as a page of a TXT book (`ReaderStylePreview`)
@@ -53,7 +53,7 @@ struct ReaderSettingsPreviewPanel: View {
     private var isVertical: Bool { settings.writingMode.isVertical }
 
     var body: some View {
-        Color(uiColor: settings.backgroundColor)
+        Color(platformColor: settings.backgroundColor)
             .frame(height: Self.height)
             // On the panel itself, under the lines: an element around them would be as large as all
             // of them, over the settings below what the panel cuts off.

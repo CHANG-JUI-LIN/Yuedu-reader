@@ -24,6 +24,7 @@ private typealias BookSearchResultRoute = SearchResultRoute<SearchBook>
 private struct SearchResultNavigationModifier<Destination: View>: ViewModifier {
     let mode: SearchResultNavigationMode
     let destination: (BookSearchResultRoute) -> Destination
+    private var pages = StackPageEnvironment()
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -34,10 +35,10 @@ private struct SearchResultNavigationModifier<Destination: View>: ViewModifier {
             content
                 .navigationDestination(
                     for: BookSearchResultRoute.self,
-                    destination: destination
+                    destination: { destination($0).stackPage(pages) }
                 )
                 // The tab root's works (unified search 4c-3).
-                .navigationDestination(for: UnifiedSearchResultRoute.self, destination: { UnifiedSearchDestination(route: $0) })
+                .navigationDestination(for: UnifiedSearchResultRoute.self, destination: { UnifiedSearchDestination(route: $0).stackPage(pages) })
         }
     }
 }
@@ -153,6 +154,7 @@ private struct SearchPageTitle: ViewModifier {
     }
 }
 
+#if os(iOS)
 /// iOS 17's results in the native table: at the tab's root, the one list of works (unified
 /// search 4c-3); elsewhere, the sources' results. A view of its own, so the search page never
 /// reads the parts' changing finds (postmortem guardrail 13).
@@ -206,6 +208,7 @@ private struct IOS17SearchResults: View {
         )
     }
 }
+#endif
 
 /// The tab root's one list on iOS 18 and later: its status computed here, so the search page
 /// never reads the parts' changing finds (guardrail 13).
@@ -263,6 +266,7 @@ struct BookSearchView: View {
     // No `@Environment(\.dismiss)` here: iOS 17 replaces DismissAction over and over
     // while a result's detail is pushed above this page, and every replacement re-runs
     // this body (Technotes/iOS17ReaderNavigationWatchdog.md).
+    @Environment(\.openBookWindow) private var openBookWindow
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The tab's stack, which 作品詳情 is pushed onto. A reference that never
@@ -336,12 +340,21 @@ struct BookSearchView: View {
         return nil
     }
 
+    /// The Mac's list reaches the window's edge, where its scroll bar belongs.
+    private static var maxWidth: CGFloat {
+        #if os(macOS)
+        .infinity
+        #else
+        DSLayout.readableExpandedWidth
+        #endif
+    }
+
     private var shouldShowEmptyResult: Bool {
         !submittedQuery.isEmpty && trimmedQuery == submittedQuery
     }
 
     var body: some View {
-        AdaptiveContentContainer(maxWidth: DSLayout.readableExpandedWidth) {
+        AdaptiveContentContainer(maxWidth: Self.maxWidth) {
             VStack(spacing: 0) {
                 // No rule under the scope row: as in Apple Books' search, the content
                 // starts below the controls, and on iOS 26 the list's soft scroll edge
@@ -407,12 +420,7 @@ struct BookSearchView: View {
                 .environmentObject(bookStore)
                 .environment(\.readerNavigator, nil)
         }
-        // At the tab root on iOS 27 the field rises to the top as the bar slides away.
-        .searchable(
-            text: $query,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: localized("輸入書名或作者")
-        )
+        .modifier(SearchPageField(query: $query, isRoot: isTabRoot, submit: submit))
         .sheet(isPresented: $showsSourceScopeSheet) {
             SearchSourceScopeSheet(
                 enabledSources: enabledSources,
@@ -420,7 +428,6 @@ struct BookSearchView: View {
                 onSave: applySearchSourceScope
             )
         }
-        .onSubmit(of: .search) { submit() }
         .task(id: showsCombinedResults ? trimmedQuery : "") {
             await shelfSearch.search(showsCombinedResults ? trimmedQuery : "", in: bookStore)
         }
@@ -533,11 +540,15 @@ struct BookSearchView: View {
     // MARK: Result List
     @ViewBuilder
     private var resultList: some View {
+        #if os(iOS)
         if #available(iOS 18.0, *) {
             modernResultList
         } else {
             iOS17ResultList
         }
+        #else
+        modernResultList
+        #endif
     }
 
     @available(iOS 18.0, *)
@@ -595,6 +606,7 @@ struct BookSearchView: View {
         }
     }
 
+    #if os(iOS)
     private var iOS17ResultList: some View {
         IOS17SearchResults(
             works: showsCombinedResults ? unifiedSearch : nil,
@@ -618,6 +630,7 @@ struct BookSearchView: View {
             openWork: { route in pushed = .work(route) }
         )
     }
+    #endif
 
     private func resultLink(for book: SearchBook) -> some View {
         NavigationLink(
@@ -750,6 +763,7 @@ struct BookSearchView: View {
     private func openRecentBook(_ book: ReadingBook) {
         // An audiobook's player grows out of the now-playing bar, as Apple Books opens one.
         if NowPlayingHub.shared.openIfAudiobook(book, store: bookStore) { return }
+        if let openBookWindow { return openBookWindow(book.id) }
         recentReaderRoute = DetailReaderRoute(id: book.id)
     }
 }

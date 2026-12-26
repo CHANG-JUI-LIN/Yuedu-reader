@@ -2,7 +2,11 @@ import AVFoundation
 import AVKit
 import MediaPlayer
 import Observation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// One video book's playback: which episode plays, where it is, and what comes next.
 ///
@@ -62,7 +66,9 @@ final class VideoPlaybackController {
     /// refreshes a failed link once (`retryOnPlayError`), then reports the failure.
     private var refetchedChapter: Int?
     private var lastSavedTime: Double = 0
+    #if os(iOS)
     private var nowPlayingSession: MPNowPlayingSession?
+    #endif
     /// Not state the screen shows; set while the picture's layer is made.
     @ObservationIgnored private var pictureInPicture: AVPictureInPictureController?
     private let pictureInPictureDelegate = VideoPictureInPictureDelegate()
@@ -131,7 +137,9 @@ final class VideoPlaybackController {
         timelineObservations = []
         streamKindTask?.cancel()
         streamKindTask = nil
+        #if os(iOS)
         nowPlayingSession = nil
+        #endif
         pictureInPicture = nil
     }
 
@@ -144,7 +152,9 @@ final class VideoPlaybackController {
             AppLogger.info("[Video] Picture in Picture unavailable for this layer", level: .notice)
             return
         }
+        #if os(iOS)
         controller.canStartPictureInPictureAutomaticallyFromInline = true
+        #endif
         controller.delegate = pictureInPictureDelegate
         pictureInPicture = controller
     }
@@ -230,7 +240,9 @@ final class VideoPlaybackController {
 
     private func begin(_ stream: VideoStream) {
         let item = AVPlayerItem(asset: HeaderedMediaAsset.make(url: stream.url, headers: stream.headers))
+        #if os(iOS)
         item.externalMetadata = nowPlayingMetadata()
+        #endif
         let identity = ObjectIdentifier(item)
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             let status = item.status
@@ -457,6 +469,8 @@ final class VideoPlaybackController {
     /// The lock screen and Control Center through the player's own session, so the audiobook
     /// player's handlers on the shared command center are left as they are.
     private func activateNowPlaying() {
+        // The Mac has no session of a player's own (`MPNowPlayingSession` is iOS's).
+        #if os(iOS)
         if nowPlayingSession == nil {
             let session = MPNowPlayingSession(players: [player])
             session.automaticallyPublishesNowPlayingInfo = true
@@ -492,8 +506,10 @@ final class VideoPlaybackController {
         nowPlayingSession?.remoteCommandCenter.nextTrackCommand.isEnabled = hasNext
         nowPlayingSession?.remoteCommandCenter.previousTrackCommand.isEnabled = hasPrevious
         nowPlayingSession?.becomeActiveIfPossible { _ in }
+        #endif
     }
 
+    #if os(iOS)
     private func nowPlayingMetadata() -> [AVMetadataItem] {
         let title = AVMutableMetadataItem()
         title.identifier = .commonIdentifierTitle
@@ -505,6 +521,7 @@ final class VideoPlaybackController {
         album.extendedLanguageTag = "und"
         return [title, album]
     }
+    #endif
 }
 
 /// The speeds a video plays at (FB-231).

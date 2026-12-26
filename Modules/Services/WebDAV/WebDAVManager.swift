@@ -1,6 +1,10 @@
 import Foundation
 import Combine
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import os
 
 /// Diagnostic log for WebDAV backup/restore. Watch on device via Console.app

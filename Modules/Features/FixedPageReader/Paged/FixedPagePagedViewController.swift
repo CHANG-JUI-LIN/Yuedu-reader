@@ -79,7 +79,7 @@ final class FixedPagePagedViewController: UIViewController, FixedPageModeReader,
 
     func setPages(_ pages: [FixedPage], startPage: Int) {
         self.rawPages = pages
-        self.displayPages = processSplitPages(pages)
+        self.displayPages = FixedPageSpreads.displayPages(pages, for: fixedPageReaderConfiguration)
         buildSpreads()
 
         guard !spreads.isEmpty else { return }
@@ -117,80 +117,14 @@ final class FixedPagePagedViewController: UIViewController, FixedPageModeReader,
 
     // MARK: Split & Spread Building
 
-    private func processSplitPages(_ pages: [FixedPage]) -> [FixedPage] {
-        guard fixedPageReaderConfiguration.splitWideImages else { return pages }
-        var result: [FixedPage] = []
-        let isRTL = usesRightToLeftProgression
-
-        for page in pages {
-            // Split page into right & left halves
-            var firstHalf = page
-            var secondHalf = page
-            if isRTL {
-                firstHalf.subPageSide = .right
-                secondHalf.subPageSide = .left
-            } else {
-                firstHalf.subPageSide = .left
-                secondHalf.subPageSide = .right
-            }
-            result.append(firstHalf)
-            result.append(secondHalf)
-        }
-        return result
-    }
-
-    private var shouldDisplayDoublePages: Bool {
-        switch fixedPageReaderConfiguration.pageSpreadLayout {
-        case .single:
-            return false
-        case .double:
-            return true
-        case .auto:
-            return view.bounds.width > view.bounds.height
-        }
-    }
-
     private func buildSpreads() {
         spreadsGeneration += 1
         spreadZooms = [:]
-        guard !displayPages.isEmpty else {
-            spreads = []
-            return
-        }
-
-        guard shouldDisplayDoublePages else {
-            spreads = displayPages.map { [$0] }
-            return
-        }
-
-        var newSpreads: [[FixedPage]] = []
-        var index = 0
-
-        // Page offset: single cover page first
-        if fixedPageReaderConfiguration.pageOffset && index < displayPages.count {
-            newSpreads.append([displayPages[index]])
-            index += 1
-        }
-
-        while index < displayPages.count {
-            if index + 1 < displayPages.count {
-                newSpreads.append([displayPages[index], displayPages[index + 1]])
-                index += 2
-            } else {
-                newSpreads.append([displayPages[index]])
-                index += 1
-            }
-        }
-        spreads = newSpreads
+        spreads = FixedPageSpreads.spreads(of: displayPages, for: fixedPageReaderConfiguration, in: view.bounds.size)
     }
 
     private func spreadIndex(forPageIndex pageIndex: Int) -> Int {
-        for (idx, spread) in spreads.enumerated() {
-            if spread.contains(where: { $0.id == pageIndex }) {
-                return idx
-            }
-        }
-        return min(max(0, pageIndex), max(0, spreads.count - 1))
+        FixedPageSpreads.index(ofPage: pageIndex, in: spreads)
     }
 
     private func reportPageProgress() {

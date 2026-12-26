@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// One owner for index publication and location migration. A prepared journal is
 /// replayed only after an interrupted multi-file commit; it contains final targets,

@@ -1,6 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 private enum RSSAddPresentationRoute: Hashable {
     case addSource
@@ -108,7 +112,7 @@ struct RSSListView: View {
                 }
 
                 #if compiler(>=6.2)
-                if #available(iOS 26.0, *) {
+                if #available(iOS 26.0, macOS 26.0, *) {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
                 #endif
@@ -245,10 +249,7 @@ struct RSSListView: View {
                     }
                 )
             }
-            .sheet(item: $safariURL) { url in
-                SafariView(url: url)
-                    .ignoresSafeArea()
-            }
+            .safariPage($safariURL)
             .sheet(item: $sourceToEdit) { source in
                 EditRSSSourceSheet(source: source, store: store)
             }
@@ -319,7 +320,7 @@ struct RSSListView: View {
             isExpanded: $smartFeedsExpanded
         ) {
             ForEach(RSSSmartFeedKind.allCases) { smartFeed in
-                NavigationLink(destination: RSSSmartFeedView(kind: smartFeed)) {
+                RSSFeedLink(route: .smart(smartFeed)) {
                     RSSMainFeedRow(
                         title: smartFeed.title,
                         unreadCount: store.unreadCount(for: smartFeed),
@@ -441,7 +442,7 @@ struct RSSListView: View {
     }
 
     private func sourceRow(_ source: RSSSource, indent: CGFloat) -> some View {
-        NavigationLink(destination: RSSFeedView(source: source)) {
+        RSSFeedLink(route: .source(source)) {
             RSSMainFeedRow(
                 title: source.name,
                 unreadCount: store.unreadCount(for: source.id),
@@ -705,7 +706,7 @@ struct RSSListView: View {
         case .inApp(let webURL):
             safariURL = webURL
         case .system(let url):
-            UIApplication.shared.open(url) { accepted in
+            PlatformApp.open(url) { accepted in
                 if !accepted { RSSLinkRoute.logUnhandled(url) }
             }
         case .unopenable:
@@ -714,7 +715,7 @@ struct RSSListView: View {
     }
 
     private func copyURLString(_ urlString: String) {
-        UIPasteboard.general.string = urlString
+        PlatformPasteboard.string = urlString
     }
 
     @ViewBuilder
@@ -936,7 +937,7 @@ private struct RSSHomeSection<Content: View>: View {
 private struct RSSHomeSwipeActionsContainer: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *) {
+        if #available(iOS 27.0, macOS 27.0, *) {
             content.swipeActionsContainer()
         } else {
             content
@@ -955,7 +956,7 @@ private enum RSSHomeRowSwipe {
     /// accessibility actions can go.
     static var opens: Bool {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *) { return true }
+        if #available(iOS 27.0, macOS 27.0, *) { return true }
         #endif
         return false
     }
@@ -1769,14 +1770,14 @@ private struct RSSSourceInfoSheet: View {
 
                 Section {
                     Button {
-                        UIPasteboard.general.string = currentSource.url
+                        PlatformPasteboard.string = currentSource.url
                     } label: {
                         Label(localized("複製訂閱 URL"), systemImage: "doc.on.doc")
                     }
 
                     if let url = currentSource.homepageLinkRoute?.url {
                         Button {
-                            UIApplication.shared.open(url) { accepted in
+                            PlatformApp.open(url) { accepted in
                                 if !accepted { RSSLinkRoute.logUnhandled(url) }
                             }
                         } label: {

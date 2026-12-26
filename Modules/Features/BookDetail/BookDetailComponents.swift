@@ -141,10 +141,10 @@ struct BookDetailCardTone {
     let line: Color
 
     init(_ tone: GeneratedCoverTone) {
-        top = Color(uiColor: tone.top)
-        bottom = Color(uiColor: tone.bottom)
-        ink = Color(uiColor: tone.ink)
-        line = Color(uiColor: tone.line)
+        top = Color(platformColor: tone.top)
+        bottom = Color(platformColor: tone.bottom)
+        ink = Color(platformColor: tone.ink)
+        line = Color(platformColor: tone.line)
     }
 }
 
@@ -284,11 +284,17 @@ struct BookDetailScaffold<Hero: View, Content: View, Actions: View>: View {
                 .pageBackgroundToolbar(for: .global)
                 // The bar's title and buttons over a tinted page are white too, and over the
                 // hero's block of colour until it has scrolled away.
+                #if os(iOS)
                 .toolbarColorScheme(pageTint != nil || !heroScrolledAway ? .dark : nil, for: .navigationBar)
                 .background { BarItemsOnBlock(isOnBlock: pageTint == nil && !heroScrolledAway) }
+                #else
+                // A Mac window's title bar is above the hero, not over it.
+                .navigationTitle(title)
+                #endif
                 .toolbarTitleDisplayMode(.inline)
                 .hidesRootTabBar()
                 .toolbar {
+                    #if os(iOS)
                     ToolbarItem(placement: .principal) {
                         Text(title)
                             .font(DSFont.headline)
@@ -297,6 +303,7 @@ struct BookDetailScaffold<Hero: View, Content: View, Actions: View>: View {
                             .opacity(heroScrolledAway ? 1 : 0)
                             .accessibilityHidden(!heroScrolledAway)
                     }
+                    #endif
                     ToolbarItem(placement: .topBarTrailing) {
                         if heroScrolledAway {
                             compactButton
@@ -319,7 +326,7 @@ struct BookDetailScaffold<Hero: View, Content: View, Actions: View>: View {
         let label = Text(compactAction.title)
             .font(DSFont.subheadline.weight(.semibold))
             .foregroundStyle(DSColor.textPrimary)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             Button(action: compactAction.action) { label }
         } else {
             Button(action: compactAction.action) { label }
@@ -436,7 +443,7 @@ struct CardButtonGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             content.glassEffect(glass, in: Capsule())
         } else {
             legacy(content)
@@ -447,7 +454,7 @@ struct CardButtonGlass: ViewModifier {
     }
 
     #if compiler(>=6.2)
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     private var glass: Glass {
         guard let tint else { return .regular.interactive() }
         return .regular.tint(tint.opacity(DSLayout.cardHeaderGlassTintOpacity)).interactive()
@@ -461,6 +468,7 @@ struct CardButtonGlass: ViewModifier {
     }
 }
 
+#if os(iOS)
 /// The bar's back button and items in white while the bar is over the hero's block of colour.
 /// Before iOS 26 they keep the app's tint, which does not read on a block of any colour (system
 /// blue on a dark olive block is under 3:1; seen on the iOS 18.6 simulator, 2026-11-12), and
@@ -478,7 +486,7 @@ private struct BarItemsOnBlock: UIViewControllerRepresentable {
         controller.isOnBlock = isOnBlock
     }
 
-    final class Controller: UIViewController {
+    final class Controller: PlatformViewController {
         var isOnBlock = false {
             didSet { if isOnBlock != oldValue { apply() } }
         }
@@ -498,7 +506,7 @@ private struct BarItemsOnBlock: UIViewControllerRepresentable {
             apply()
         }
 
-        override func didMove(toParent parent: UIViewController?) {
+        override func didMove(toParent parent: PlatformViewController?) {
             super.didMove(toParent: parent)
             apply()
         }
@@ -510,11 +518,12 @@ private struct BarItemsOnBlock: UIViewControllerRepresentable {
         }
 
         private func apply() {
-            if #available(iOS 26.0, *) { return }
-            navigationController?.navigationBar.tintColor = isShown && isOnBlock ? UIColor(DSColor.textOnFixedFill) : nil
+            if #available(iOS 26.0, macOS 26.0, *) { return }
+            navigationController?.navigationBar.tintColor = isShown && isOnBlock ? PlatformColor(DSColor.textOnFixedFill) : nil
         }
     }
 }
+#endif
 
 struct BookDetailRefreshModifier: ViewModifier {
     let onRefresh: (() async -> Void)?
@@ -648,6 +657,13 @@ struct BookDetailHero<Cover: View>: View {
     @Environment(\.bookDetailOtherForm) private var otherForm
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Under a navigation bar; a Mac's sheet has none above it.
+    #if os(iOS)
+    private static var topPadding: CGFloat { DSSpacing.sm }
+    #else
+    private static var topPadding: CGFloat { DSSpacing.xl }
+    #endif
+
     /// The average colour of the cover on screen, as its view reports it; nil until then.
     @State private var coverColor: CoverTint.RGB?
 
@@ -675,7 +691,7 @@ struct BookDetailHero<Cover: View>: View {
         }
         .padding(.horizontal, DSSpacing.lg)
         // On a card the cover sits where Apple Books puts it, under the card's header.
-        .padding(.top, isCard ? DSLayout.cardCarouselCoverTop - DSSpacing.lg - DSLayout.minimumTapTarget : DSSpacing.sm)
+        .padding(.top, isCard ? DSLayout.cardCarouselCoverTop - DSSpacing.lg - DSLayout.minimumTapTarget : Self.topPadding)
         .padding(.bottom, isCard ? DSLayout.cardCarouselTopBottomPadding : DSSpacing.xl)
         // In a widening card the text keeps its width; only the block grows with it.
         .frame(maxWidth: embedding?.contentWidth ?? .infinity)
@@ -940,6 +956,7 @@ struct BookDetailHero<Cover: View>: View {
                         .frame(minWidth: DSLayout.minimumTapTarget, minHeight: DSLayout.minimumTapTarget)
                         .contentShape(Rectangle())
                 }
+                .inPageMenu()
                 .buttonStyle(.plain)
                 .accessibilityLabel(localized("其他分類"))
                 .accessibilityValue((genreLinks.count - shown).formatted())
@@ -1046,6 +1063,7 @@ struct BookDetailHero<Cover: View>: View {
             } label: {
                 label
             }
+            .inPageMenu()
             .buttonStyle(.plain)
             .accessibilityLabel(localized("來源"))
             .accessibilityValue(spoken)
@@ -1271,6 +1289,7 @@ struct BookDetailInfoSection: View {
                 row(item)
                     .contentShape(Rectangle())
             }
+            .inPageMenu()
             .buttonStyle(.plain)
             .accessibilityLabel(item.label)
             .accessibilityValue(item.spokenValue)
@@ -1725,7 +1744,7 @@ private struct IntroLineHeight: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *), let points {
+        if #available(iOS 26.0, macOS 26.0, *), let points {
             content.lineHeight(.exact(points: points))
         } else {
             content

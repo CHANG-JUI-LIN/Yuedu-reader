@@ -37,7 +37,7 @@ final class RemoteLibraryActionModel: ObservableObject {
             } catch {
                 failed = true
                 message = error.localizedDescription
-                UIAccessibility.post(notification: .announcement, argument: error.localizedDescription)
+                PlatformAccessibility.announce(error.localizedDescription)
             }
         case .addToShelf:
             begin(action) {
@@ -66,7 +66,7 @@ final class RemoteLibraryActionModel: ObservableObject {
                 }
             }
             self.action = nil
-            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+            if let message { PlatformAccessibility.announce(message) }
         }
     }
 

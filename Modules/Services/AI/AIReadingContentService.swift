@@ -1,5 +1,13 @@
 import Foundation
 
+/// The open book's text by chapter, as its reader holds it: read from the book, and as laid out
+/// (`EPUBPageRenderer`; the Mac's `MacReaderSession`).
+@MainActor
+protocol ReaderChapterTextProviding: AnyObject {
+    func localChapterText(at index: Int, applyingReplaceRules: Bool) async -> AILocalChapterText
+    func laidOutChapterText(at index: Int) async -> String?
+}
+
 /// Uses the reader's existing source extraction and online chapter service. No AI cache.
 @MainActor
 enum AIReadingContentService {
@@ -19,13 +27,13 @@ enum AIReadingContentService {
     }
 
     static func prepare(_ context: AIQuestionContext, book: ReadingBook?, chapters: [BookChapter],
-                        renderer: EPUBPageRenderer, store: BookStore, conversion: TextConversion) async throws -> AIQuestionContext {
+                        renderer: any ReaderChapterTextProviding, store: BookStore, conversion: TextConversion) async throws -> AIQuestionContext {
         guard let book, book.isOnline else { return try validateSelection(context) }
         let online = OnlineChapterContentService(book: book, store: store)
         return try await acquire(context, chapters: chapters) { index in
             _ = try await online.payload(at: index, policy: .fetchIfMissing)
             try Task.checkCancellation()
-            let extracted = await renderer.localChapterText(at: index)
+            let extracted = await renderer.localChapterText(at: index, applyingReplaceRules: true)
             guard let body = extracted.text, extracted.status == .available else {
                 throw LLMError.providerError(localized("章節已取得，但無法讀取可驗證的正文。"))
             }
@@ -65,7 +73,7 @@ enum AIReadingContentService {
     }
 
     static func citationOffset(_ citation: LLMCitation, source: AIBookContentAdapter,
-                               boundary: AIReadingBoundary, renderer: EPUBPageRenderer) async throws -> Int {
+                               boundary: AIReadingBoundary, renderer: any ReaderChapterTextProviding) async throws -> Int {
         try await citationOffset(citation, source: source, boundary: boundary) { index in
             let text = await renderer.laidOutChapterText(at: index)
             try Task.checkCancellation()

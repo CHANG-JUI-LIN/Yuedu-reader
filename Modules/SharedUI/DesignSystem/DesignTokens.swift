@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Design System: Color Tokens
 
@@ -14,23 +18,23 @@ enum DSColor {
     /// Destructive / delete
     static let destructive = Color.red
     /// 回饋中心's 需要你補充資訊 badge: a request, set apart from 排隊中's warning orange.
-    static let feedbackNeedsInfo = Color(uiColor: .systemTeal)
+    static let feedbackNeedsInfo = Color(platformColor: .systemTeal)
     /// A swipe action's fill, for an action that is not destructive and has no colour of its
     /// own: the system blue, whatever the theme. The system draws a swipe action's symbol and
     /// title white and gives no way to change them — `.tint` is its only documented lever — so
     /// the fill cannot follow the accent: an imported pack's near-white accent put white on
     /// F5F5F5 at 1.09 (feedback #77; maintainer's call, 2026-10-26).
-    static let swipeAction = Color(uiColor: .systemBlue)
+    static let swipeAction = Color(platformColor: .systemBlue)
 
     // ── Custom explore layouts ──
     /// Each layout's hue on its tile in 新增元件, one per layout.
-    static let layoutFeaturedCards = Color(uiColor: .systemBlue)
-    static let layoutRanking = Color(uiColor: .systemTeal)
-    static let layoutGrid = Color(uiColor: .systemGreen)
-    static let layoutCarousel = Color(uiColor: .systemCyan)
-    static let layoutPagedRanking = Color(uiColor: .systemIndigo)
-    static let layoutMultiCategoryRanking = Color(uiColor: .systemOrange)
-    static let layoutWaterfall = Color(uiColor: .systemPink)
+    static let layoutFeaturedCards = Color(platformColor: .systemBlue)
+    static let layoutRanking = Color(platformColor: .systemTeal)
+    static let layoutGrid = Color(platformColor: .systemGreen)
+    static let layoutCarousel = Color(platformColor: .systemCyan)
+    static let layoutPagedRanking = Color(platformColor: .systemIndigo)
+    static let layoutMultiCategoryRanking = Color(platformColor: .systemOrange)
+    static let layoutWaterfall = Color(platformColor: .systemPink)
 
     // ── Text ──
     // Themed the same way the surfaces below are: an appearance theme (or an
@@ -40,7 +44,7 @@ enum DSColor {
     // a theme without text colors paints identically to the old constants.
     // Each is made once, like the `DSUIColor` it wraps (see there).
     /// Primary text (auto-adapts to light/dark mode)
-    static let textPrimary = Color(uiColor: DSUIColor.textPrimary)
+    static let textPrimary = Color(platformColor: DSUIColor.textPrimary)
     /// Text on an accent fill (`DSColor.accent`): white, or black where the accent is too
     /// light for white — see `OnAccentTextStyle`.
     static let textOnAccent = OnAccentTextStyle()
@@ -76,10 +80,10 @@ enum DSColor {
     static let audiobookPlayerCoverShadow = Color.black.opacity(0.35)
     /// The now-playing bar's 加入書架 pill: Apple Books' price pill, ink on paper — black in
     /// the light, white in the dark.
-    static var nowPlayingPillFill: Color { Color(uiColor: .label) }
-    static var nowPlayingPillText: Color { Color(uiColor: .systemBackground) }
+    static var nowPlayingPillFill: Color { Color(platformColor: .label) }
+    static var nowPlayingPillText: Color { Color(platformColor: .systemBackground) }
     /// `DSUIColor.nowPlayingBarControl`.
-    static var nowPlayingBarControl: Color { Color(uiColor: DSUIColor.nowPlayingBarControl) }
+    static var nowPlayingBarControl: Color { Color(platformColor: DSUIColor.nowPlayingBarControl) }
     /// The glow round 「1.5倍」 while the speed is not 1, and round the moon while a sleep
     /// timer runs: Apple Books lights a control that is changing playback.
     static let audiobookPlayerActiveGlow = Color.white.opacity(0.5)
@@ -106,9 +110,9 @@ enum DSColor {
     /// 精簡閱讀卡片's ground until its cover's colour is known: dark enough for white text.
     static let coverTintPlaceholder = CoverTint.placeholder.color
     /// Secondary text (captions, subtitles)
-    static let textSecondary = Color(uiColor: DSUIColor.textSecondary)
+    static let textSecondary = Color(platformColor: DSUIColor.textSecondary)
     /// Third-level text (footnotes, metadata) — the level iOS calls `tertiaryLabel`.
-    static let textTertiary = Color(uiColor: DSUIColor.textTertiary)
+    static let textTertiary = Color(platformColor: DSUIColor.textTertiary)
     /// Disabled text — 弱文字, the level iOS gives tertiary content. This was
     /// `Color.secondary` at half opacity: the same 30% of the label colour that
     /// `tertiaryLabel` is, so a theme without text colours draws exactly what it did.
@@ -118,13 +122,13 @@ enum DSColor {
     // When an app appearance theme is active these retint the whole app; with
     // no theme (classic) they resolve to the exact system colors as before.
     /// Page background
-    static let background = Color(uiColor: DSUIColor.background)
+    static let background = Color(platformColor: DSUIColor.background)
     /// Group / card background
-    static let surface = Color(uiColor: DSUIColor.surface)
+    static let surface = Color(platformColor: DSUIColor.surface)
     /// Tertiary background (nested groups)
-    static let surfaceTertiary = Color(uiColor: DSUIColor.surfaceTertiary)
+    static let surfaceTertiary = Color(platformColor: DSUIColor.surfaceTertiary)
     /// Grouped content background
-    static let groupedBackground = Color(uiColor: DSUIColor.groupedBackground)
+    static let groupedBackground = Color(platformColor: DSUIColor.groupedBackground)
     /// The dim over the store behind the public-library card carousel.
     static let cardCarouselDim = Color.black
     /// A carousel card's primary action, white with black text in every card colour
@@ -133,17 +137,17 @@ enum DSColor {
     static let cardPrimaryActionLabel = Color.black
     /// A card that sits quietly on the page, as Apple Books' store draws a reader's review: a
     /// translucent system fill, so it differs from whatever page background a theme paints.
-    static let quietCardFill = Color(uiColor: .tertiarySystemFill)
+    static let quietCardFill = Color(platformColor: .tertiarySystemFill)
     /// Neutral gray fill for controls that must not inherit an appearance-theme tint.
-    static let neutralControlFill = Color(uiColor: DSUIColor.neutralControlFill)
+    static let neutralControlFill = Color(platformColor: DSUIColor.neutralControlFill)
     /// Pressed-state fill layered inside `neutralControlFill` controls (pre-iOS 26 fallback).
-    static let neutralControlPressedFill = Color(uiColor: .systemGray3)
+    static let neutralControlPressedFill = Color(platformColor: .systemGray3)
 
     // ── Borders & Separators ──
     /// Thin separator
-    static let separator = Color(uiColor: DSUIColor.separator)
+    static let separator = Color(platformColor: DSUIColor.separator)
     /// Light border
-    static let border = Color(uiColor: DSUIColor.border)
+    static let border = Color(platformColor: DSUIColor.border)
 
     // ── Functional ──
     /// Light label / selected background
@@ -170,23 +174,23 @@ enum DSColor {
     static let highlight = Color.accentColor.opacity(0.15)
     /// The 全書搜尋 hit washed on the reading page — the browser layout's read-aloud yellow,
     /// a little stronger, so it reads on white, sepia and black pages alike.
-    static let readerSearchHit = Color(uiColor: DSUIColor.readerSearchHit)
+    static let readerSearchHit = Color(platformColor: DSUIColor.readerSearchHit)
 
     /// Shadow under an app icon shown in the app.
     static let appIconShadow = Color.black.opacity(0.12)
 
     /// A site with no icon on the browser's start page: its first letter, white on grey,
     /// as Safari draws one. The tile is decorative — the site's name sits under it.
-    static let browserMonogramFill = Color(uiColor: .systemGray2)
+    static let browserMonogramFill = Color(platformColor: .systemGray2)
     static let browserMonogramForeground = Color.white
     /// A 首頁配置 without a photo: the first letter of its name, white on grey, the same tile.
-    static let homeConfigurationMonogramFill = Color(uiColor: .systemGray2)
+    static let homeConfigurationMonogramFill = Color(platformColor: .systemGray2)
     static let homeConfigurationMonogramForeground = Color.white
     /// 編輯首頁's frame round a section, the section drawn on it as on the home: a grey a step
     /// darker than the page, as the maintainer's reference (2026-10-27), so a white card in the
     /// section stands apart from it. A system fill, so a theme's page background shows through;
     /// a darker one in dark mode, where the lighter one is a card's own #1C1C1E.
-    static let homeEditorFrame = Color(uiColor: UIColor { traits in
+    static let homeEditorFrame = Color(platformColor: PlatformColor { traits in
         traits.userInterfaceStyle == .dark ? .systemFill : .tertiarySystemFill
     })
     /// What a section of 探索's home deepens to at its foot, from nothing at its head, so each
@@ -194,8 +198,8 @@ enum DSColor {
     /// sections run #FEFEFE to #EEEEEE, measured from a recording). Laid over the page, so a
     /// theme's page colour or picture shows through. Dark has no reference: a lightening of the
     /// same perceived step (L* about 6).
-    static let homeSectionShade = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(white: 0, alpha: 0.065)
+    static let homeSectionShade = Color(platformColor: PlatformColor { traits in
+        traits.userInterfaceStyle == .dark ? PlatformColor(white: 1, alpha: 0.07) : PlatformColor(white: 0, alpha: 0.065)
     })
 
     /// Ring and check of the selection mark on a shelf cover — white, as Apple Books
@@ -293,7 +297,7 @@ enum DSUIColor {
     /// `DSColor.groupedBackground`.
     static let groupedBackground = themed(\.appPageBackground, fallback: .systemGroupedBackground)
     /// `DSColor.neutralControlFill`.
-    static let neutralControlFill = UIColor.systemGray5
+    static let neutralControlFill = PlatformColor.systemGray5
 
     /// `DSColor.separator`.
     static let separator = themed(\.appSeparator, fallback: .separator)
@@ -305,21 +309,21 @@ enum DSUIColor {
 
     /// A 段評 bubble the site marks hot: the app's own bubbles, and a style's empty emphasis
     /// slot. One fixed colour, as it is baked into the bubble's picture on a day or a night page.
-    static let commentBubbleHot = UIColor(red: 0xF0 / 255.0, green: 0x60 / 255.0, blue: 0x60 / 255.0, alpha: 1)
+    static let commentBubbleHot = PlatformColor(red: 0xF0 / 255.0, green: 0x60 / 255.0, blue: 0x60 / 255.0, alpha: 1)
 
     /// The now-playing bar's ⏸ and ⏭: ink like its title, as Apple Books and Apple Music draw
     /// them, never the accent the bar would otherwise take from the window.
-    static let nowPlayingBarControl = UIColor.label
+    static let nowPlayingBarControl = PlatformColor.label
 
     /// Resolves one authored text level as a **dynamic** color, falling back to the
     /// system label for any appearance whose theme did not author the trio. Kept
     /// separate from `themed(_:fallback:)` because text colors are optional on the
     /// preset: a theme opts in, where every theme always has surface colors.
     private static func themedText(
-        _ keyPath: KeyPath<AppearanceThemeTextColors, UIColor>,
-        fallback: UIColor
-    ) -> UIColor {
-        UIColor { traits in
+        _ keyPath: KeyPath<AppearanceThemeTextColors, PlatformColor> & Sendable,
+        fallback: PlatformColor
+    ) -> PlatformColor {
+        PlatformColor { traits in
             traits[AppThemesTrait.self].theme(for: traits.userInterfaceStyle)?
                 .authoredTextColors?[keyPath: keyPath] ?? fallback.resolvedColor(with: traits)
         }
@@ -336,10 +340,10 @@ enum DSUIColor {
     /// - Parameter fallback: the system color for an appearance with no theme (classic),
     ///   or with 默認 whose 背景 is as shipped (`keepsSystemBackgrounds`).
     private static func themed(
-        _ keyPath: KeyPath<AppearanceThemePreset, UIColor>,
-        fallback: UIColor
-    ) -> UIColor {
-        UIColor { traits in
+        _ keyPath: KeyPath<AppearanceThemePreset, PlatformColor> & Sendable,
+        fallback: PlatformColor
+    ) -> PlatformColor {
+        PlatformColor { traits in
             guard let theme = traits[AppThemesTrait.self].theme(for: traits.userInterfaceStyle),
                   !theme.keepsSystemBackgrounds
             else { return fallback.resolvedColor(with: traits) }
@@ -397,7 +401,7 @@ enum DSFont {
     /// draws over the app's font. Measured 2026-10-28 (`GlobalAppTypographyTests`): Title 2
     /// through iOS 26, Title 3 on iOS 27. The view applies its own weight on top.
     static var unavailableTitle: Font {
-        if #available(iOS 27, *) {
+        if #available(iOS 27, macOS 27, *) {
             return GlobalAppTypography.font(.title3, weight: .bold)
         }
         return GlobalAppTypography.font(.title2, weight: .bold)
@@ -405,7 +409,7 @@ enum DSFont {
     /// A `ContentUnavailableView` description, in the style the view gives it: Subheadline
     /// through iOS 26, Title 3 on iOS 27 (measured as above).
     static var unavailableDescription: Font {
-        if #available(iOS 27, *) {
+        if #available(iOS 27, macOS 27, *) {
             return GlobalAppTypography.font(.title3)
         }
         return GlobalAppTypography.font(.subheadline)
@@ -476,6 +480,9 @@ enum DSFont {
 // MARK: - Design System: Animation Tokens
 
 enum DSAnimation {
+    /// How long a passing message stays over a Mac window: as long as iOS shows one.
+    static let macToastDuration: Duration = .seconds(2)
+
     /// A strong ease-out: most of the distance is covered at the start, so the
     /// response to a tap is visible at once, and the rest is a long settle. The
     /// built-in `.easeOut` starts at under half this speed and reads as slower at

@@ -86,7 +86,7 @@ struct BookDetailCoverShelf: View {
             }
             .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollClipDisabled()

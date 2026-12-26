@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import UniformTypeIdentifiers
 
 /// One screen-level message alert, so the import-failure and import-summary
@@ -18,7 +22,9 @@ struct AppearanceThemeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(RecentReadingSelection.isShownStorageKey) private var searchShowsRecentReading = true
     @AppStorage(ReaderShelvePrompt.asksStorageKey) private var asksToShelveAfterReading = true
+    #if os(iOS)
     @AppStorage(ScreenOrientationLock.storageKey) private var orientationLock = ScreenOrientationLock.system
+    #endif
     /// The paywall, opened on the feature the locked control belongs to.
     @State private var paywallFeature: PremiumFeature?
 
@@ -90,7 +96,7 @@ struct AppearanceThemeView: View {
         // theme's colours, the page behind it, its effects — each a page of its own),
         // and the themes themselves. A theme no longer opens a page of its own. Every
         // row wears `SettingsRowLabel`, as 設定 and 閱讀設定 do.
-        List {
+        GroupedList {
             themeSelectionSection
             lightDarkSection
             interfaceSection
@@ -214,6 +220,8 @@ struct AppearanceThemeView: View {
             } label: {
                 SettingsRowLabel(localized("閱讀界面"), systemImage: "menubar.rectangle")
             }
+            // Not on the Mac, which has no tab bar and fits its columns to the window.
+            #if os(iOS)
             // In view without Pro too, locked (2026-09-27).
             rootTabRow
             Picker(selection: $settings.bookshelfGridColumnCount) {
@@ -225,6 +233,7 @@ struct AppearanceThemeView: View {
                 SettingsRowLabel(localized("每列欄數"), systemImage: "square.grid.3x3.fill")
             }
             .pickerStyle(.menu)
+            #endif
             NavigationLink {
                 DefaultCoverSettingsView()
             } label: {
@@ -238,6 +247,7 @@ struct AppearanceThemeView: View {
                 SettingsRowLabel(localized("閱讀後詢問加入書架"), systemImage: "books.vertical")
             }
             .accessibilityIdentifier("appearance.asksToShelveAfterReading")
+            #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .phone {
                 Picker(selection: $orientationLock) {
                     ForEach(ScreenOrientationLock.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -247,6 +257,7 @@ struct AppearanceThemeView: View {
                 .accessibilityIdentifier("appearance.screenOrientation")
                 .onChange(of: orientationLock) { ReaderOrientationController.shared.applyLock() }
             }
+            #endif
             launchImageRow
         } header: {
             Text(localized("介面"))
@@ -601,6 +612,7 @@ struct AppearanceThemeView: View {
         }
     }
 
+    #if os(iOS)
     @ViewBuilder
     private var rootTabRow: some View {
         if ReaderPremiumVisibilityPolicy(isProActive: subscriptionStore.isProActive).showsBottomTabCustomization {
@@ -615,6 +627,8 @@ struct AppearanceThemeView: View {
             }
         }
     }
+
+    #endif
 
     // MARK: - Theme actions (save / export / import / reset)
 
@@ -858,8 +872,8 @@ private struct ThemePreviewTile: View {
     private var previewBackground: some View {
         if preset.isImagePreset,
            let url = preset.backgroundImageURL(colorScheme: colorScheme),
-           let image = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: image)
+           let image = PlatformImage(contentsOfFile: url.path) {
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFill()
         } else {
@@ -962,7 +976,7 @@ private struct AppearanceReaderInterfaceView: View {
     private func colorBinding(_ slot: ReaderChromeSlot) -> Binding<Color> {
         Binding(
             get: { palette.color(for: slot) },
-            set: { settings.setReaderChromeColor(UIColor($0).rgbHex, slot: slot) }
+            set: { settings.setReaderChromeColor(PlatformColor($0).rgbHex, slot: slot) }
         )
     }
 
@@ -1038,7 +1052,7 @@ private struct AppearanceReaderInterfaceView: View {
     ) -> some View {
         Group {
             if let image = settings.readerChromeIconImage(for: item) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .renderingMode(.original)
                     .resizable()
                     .scaledToFit()

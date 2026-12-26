@@ -1,7 +1,12 @@
 import YueduCoreText
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 struct ReaderSettingsView: View {
     @Binding var fontSize: CGFloat
@@ -104,11 +109,17 @@ struct ReaderSettingsView: View {
                         pagingSection
                     }
 
+                    // A Mac's brightness is the system's, and its windows come back by themselves.
+                    #if os(iOS)
                     brightnessSection
                     autoResumeSection
+                    #endif
 
                     readerSettingsBackupSection
                 }
+                #if os(macOS)
+                .formStyle(.grouped)
+                #endif
                 .softScrollEdges()
             }
             .themedAppSurface(for: .settings)
@@ -119,14 +130,14 @@ struct ReaderSettingsView: View {
                     Button {
                         dismiss() // 點擊叉叉直接離開
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("完成"))
                 }
@@ -180,8 +191,13 @@ struct ReaderSettingsView: View {
     }
 
     /// Paged-only gestures: scroll mode has no page turns and no tap zones.
+    /// A Mac turns pages by its keys, menus and trackpad: none of these is offered there.
     private var showsPagingSection: Bool {
+        #if os(iOS)
         !settings.scrollMode
+        #else
+        false
+        #endif
     }
 
     // MARK: - 排版生效範圍
@@ -355,9 +371,9 @@ struct ReaderSettingsView: View {
     /// stores it for the *current* reading background only.
     private var readerTextColorBinding: Binding<Color> {
         Binding(
-            get: { Color(uiColor: theme.uiTextColor) },
+            get: { Color(platformColor: theme.uiTextColor) },
             set: { newColor in
-                guard let rgbHex = UIColor(newColor).rgbHex else { return }
+                guard let rgbHex = PlatformColor(newColor).rgbHex else { return }
                 setReaderTextColor(rgbHex)
             }
         )

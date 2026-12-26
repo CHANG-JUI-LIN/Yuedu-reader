@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct ReaderStyleAssetLibraryView: View {
     let referenceScope: String
@@ -271,12 +275,12 @@ struct ReaderStyleAssetLibraryView: View {
 
 private struct ReaderStyleAssetThumbnail: View {
     let assetID: UUID
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else {

@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreTextTypography
 
 
@@ -344,7 +348,7 @@ struct ReaderTOCView: View {
                             Button {
                                 isPresented = false
                             } label: {
-                                Image(systemName: "checkmark")
+                                BarButtonLabel(localized("完成"), systemImage: "checkmark")
                             }
                             .accessibilityLabel(localized("完成"))
                         }

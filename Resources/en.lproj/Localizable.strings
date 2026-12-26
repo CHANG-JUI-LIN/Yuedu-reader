@@ -73,6 +73,8 @@
 "全部啟用" = "Enable All";
 "分組" = "Group";
 "分鐘" = "min";
+"小時" = "Hours";
+"音量" = "Volume";
 "刪除" = "Delete";
 "刪除書籍" = "Delete Book";
 "前往小說章節頁，點擊右下角即可轉碼閱讀" = "Go to a chapter page of the novel, then tap the button in the bottom-right corner to read it in the reader.";
@@ -613,7 +615,7 @@
 "RSS 請求失敗：HTTP %@" = "Couldn't load the feed (HTTP %@).";
 "RSS 解析成功，但沒有找到文章。" = "The feed was read, but no articles were found.";
 "RSS XML 解析失敗。" = "Couldn't parse the RSS XML.";
-"此來源使用不安全的 HTTP 連線，已被 iOS 安全政策阻擋。" = "This feed uses an insecure HTTP connection and was blocked by iOS security policy.";
+"此來源使用不安全的 HTTP 連線，已被 iOS 安全政策阻擋。" = "This feed uses an insecure HTTP connection and was blocked by the system's security policy.";
 "此來源需要認證（401），請檢查 URL 是否包含帳號密碼，或是否為私人訂閱源。" = "This feed requires authentication (401). Check whether the URL includes an account name and password, or whether it's a private feed.";
 "伺服器拒絕存取（403），此來源可能封鎖了請求。" = "The server denied access (403). This feed may be blocking requests.";
 "找不到此 RSS 來源（404），連結可能已失效。" = "RSS feed not found (404). The link may no longer work.";
@@ -1657,6 +1659,25 @@
 "Mac.CheckForUpdates" = "Check for Updates…";
 "Mac.ChecksForUpdatesAutomatically" = "Automatically check for updates";
 "Mac.InstallsUpdatesAutomatically" = "Automatically download and install updates";
+"Mac.NoFileToShare" = "These books have no files on this Mac.";
+"Mac.LanguageHint" = "Follows the system language. To choose another for this app, go to System Settings → General → Language & Region → Applications.";
+"Mac.Settings" = "Settings…";
+"Mac.Account" = "My Account…";
+"Mac.ReaderSettings" = "Reading Settings…";
+"Mac.ReadAloud" = "Read Aloud";
+"Mac.PauseReading" = "Pause Reading Aloud";
+"Mac.ResumeReading" = "Resume Reading Aloud";
+"Mac.ReadFromHere" = "Read Aloud from Here";
+"Mac.NarrationControls" = "Read Aloud Settings…";
+"Mac.TranslateChapters" = "Chapter Translation…";
+"Mac.Assistant" = "AI Assistant…";
+"Mac.ChangeSource" = "Switch Source…";
+"Mac.WorkDetail" = "Book Details…";
+"Mac.DownloadChapters" = "Download…";
+"Mac.SourceSignIn" = "Source Sign-In…";
+"Mac.PickFeed" = "Pick a feed to see its articles";
+"Mac.PickArticle" = "Pick an article to read";
+"文章" = "Articles";
 "實際大小" = "Actual Size";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";
@@ -1669,7 +1690,7 @@
 /* Paywall */
 "更多客製化功能" = "More Customization";
 "更多個人化設定正在開發中，敬請期待" = "More personalization options are on the way.";
-"系統語音最快 %@（iOS 限制），需要更快請改用網路語音" = "The system voice maxes out at %@ (an iOS limit). For faster speech, use an online voice.";
+"系統語音最快 %@（iOS 限制），需要更快請改用網路語音" = "The system voice maxes out at %@ (a system limit). For faster speech, use an online voice.";
 
 /* Paragraph review (段評) source-JS actions */
 "找不到這則段評所屬的來源配置，可能已被刪除。" = "The source for this paragraph comment couldn't be found. It may have been deleted.";
@@ -2139,7 +2160,7 @@
 "這台裝置上沒有可用的語音。" = "No voices are available on this device.";
 "趣味音色" = "Novelty";
 "此裝置未安裝" = "Not Installed on This Device";
-"iOS 會把尚未下載的語音一併列出，選了也發不出聲音。試聽沒有聲音的音色會標示為「此裝置未安裝」，到上面的系統設定把它下載下來就能用。" = "iOS also lists voices that haven't been downloaded, and they make no sound if you choose them. Voices with a silent preview are marked “Not Installed on This Device.” Download them in Settings above to use them.";
+"iOS 會把尚未下載的語音一併列出，選了也發不出聲音。試聽沒有聲音的音色會標示為「此裝置未安裝」，到上面的系統設定把它下載下來就能用。" = "The system also lists voices that haven't been downloaded, and they make no sound if you choose them. Voices with a silent preview are marked “Not Installed on This Device.” Download them in Settings above to use them.";
 "想要更多音色，可到「設定 → 輔助使用 → 朗讀內容 → 語音」下載增強或優質語音，下載後會出現在這裡。Siri 音色由系統保留給內建 App，第三方 App 無法使用。" = "To get more voices, download Enhanced or Premium voices in Settings > Accessibility > Spoken Content > Voices. They'll appear here after they're downloaded. Siri voices are reserved for built-in apps and aren't available to third-party apps.";
 "個人語音" = "Personal Voice";
 "已允許使用個人語音" = "Personal Voice Allowed";
@@ -2817,7 +2838,7 @@
 "傳送期間請保持此頁開啟，離開或切背景會中斷。支援 EPUB、PDF、TXT、Markdown。" = "Keep this page open while transferring; leaving it or moving the app to the background ends the connection. Supports EPUB, PDF, TXT, and Markdown.";
 "先在電腦 Calibre 的「連線／分享」啟動無線裝置連線。" = "First, start the wireless device connection from Connect/share in Calibre on your computer.";
 "需要同一區域網路，並允許本 App 存取本機網路。" = "Requires the same local network and permission for this app to access the local network.";
-"iOS 會列出尚未下載的語音，選了不會有聲音。標示「此裝置未安裝」的到系統設定下載。" = "iOS lists voices that haven't been downloaded, and they make no sound when selected. Download voices marked “Not Installed on This Device” in Settings.";
+"iOS 會列出尚未下載的語音，選了不會有聲音。標示「此裝置未安裝」的到系統設定下載。" = "The system lists voices that haven't been downloaded, and they make no sound when selected. Download voices marked “Not Installed on This Device” in Settings.";
 "授權後，你錄製的個人語音會出現在下方。" = "After you allow access, your recorded Personal Voice appears below.";
 "啟動與切背景時自動同步書庫、來源配置、替換規則、書檔、閱讀設定、氣泡樣式與自訂閱讀背景。多台裝置會合併，不會互相覆蓋。" = "Your library, sources, replacement rules, book files, reading settings, bubble styles, and custom reading backgrounds sync automatically when the app opens or moves to the background. Changes from multiple devices are merged instead of overwriting each other.";
 "ReaderSettings.Backup.Footer" = "Includes every reading setting except Layout Scope, along with the fonts, background images and custom bubbles it uses. Import also accepts Legado's readConfig.json.";
@@ -4108,7 +4129,7 @@
 "搜尋分組：漫畫" = "Comics";
 "搜尋分組：有聲書" = "Audiobooks";
 "搜尋分組：影片" = "Videos";
-"這一集是 DASH 串流，iOS 無法播放" = "This episode is a DASH stream, which iOS can't play.";
+"這一集是 DASH 串流，iOS 無法播放" = "This episode is a DASH stream, which the system can't play.";
 "這一集沒有可播放的影片連結" = "This episode has no playable video link.";
 "這一集的播放頁沒有找到影片" = "Couldn't find a video on this episode's player page.";
 "這部影片沒有可播放的集數" = "This video has no playable episodes.";

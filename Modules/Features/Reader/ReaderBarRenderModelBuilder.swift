@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Turns a `ReaderBarLayout` plus a content snapshot into something
 /// `ReaderBarRenderer` can draw.
@@ -28,7 +32,7 @@ final class ReaderBarRenderModelBuilder {
         let pixelHeight: Int
     }
 
-    private var importedBatteries: [ImportedKey: UIImage] = [:]
+    private var importedBatteries: [ImportedKey: PlatformImage] = [:]
     private var inFlightImports: Set<ImportedKey> = []
 
     // MARK: - Building
@@ -37,10 +41,10 @@ final class ReaderBarRenderModelBuilder {
         for bar: ReaderBar,
         layout: ReaderBarLayout,
         content: ReaderOverlayContentSnapshot,
-        readerTextColor: UIColor,
+        readerTextColor: PlatformColor,
         horizontalPadding: CGFloat,
         svgAssetStore: ReaderOverlaySVGAssetStore?,
-        userInterfaceStyle: UIUserInterfaceStyle,
+        userInterfaceStyle: PlatformInterfaceStyle,
         displayScale: CGFloat,
         bodyFontPostScriptName: String?
     ) -> ReaderBarRenderModel {

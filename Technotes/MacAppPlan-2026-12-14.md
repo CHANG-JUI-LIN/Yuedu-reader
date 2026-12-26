@@ -217,6 +217,17 @@
   - 淺色是白底、深色是黑底，和 iPhone 一樣。透明和染色樣式由系統從同一個檔產生。
   - macOS 14、15 不認得分層檔，Xcode 建置時自動產生 `AppIcon.icns`。`ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR = all` 讓它帶到 1024 px，不然最大只有 256 px。
   - 雲端 Mac 上看過 macOS 15、26、27 的系統實際畫出來的圖示。macOS 14 沒看過（GitHub 已經沒有那個系統的機器）。
+- 2026-12-26：第二到第五階段一次做完（維護者試了 3.0.4 的 DMG，說太簡陋，做完全部再發版）。全部在雲端做。
+  - 做法改了：Mac target 不再逐檔加入共用程式，改成編 `Modules/` 和 `Targets/Yuedu/` 的全部，只排除 `xcconfig/YueduMac.xcconfig` 列的 UIKit 專用檔。被排除、但共用程式還要用的型別，在 `Targets/YueduMac/Counterparts/` 放同名的替身。所以新加的共用畫面預設就在 Mac 版裡。
+  - 主視窗：側欄最上面是搜尋，下面是探索、書架（各類型和分組）、資源庫、RSS 訂閱；左下角是帳號，播放時是播放控制。書架有格狀和表格兩種。RSS 是三欄（訂閱、文章清單、文章）。
+  - 設定在自己的視窗（⌘,），和 iOS 用同一份頁面。
+  - 閱讀：EPUB、TXT、MOBI、Markdown、固定版面、漫畫、線上書，翻頁和捲動。朗讀、整章翻譯、AI 助手、作品詳情、換源、下載都在書籍選單和工具列。有聲書是另一個視窗。
+  - 共用的 `List`、`Form` 在 Mac 有同名的函式（`ListsAndForms+Mac.swift`），讓整列按鈕不會畫成灰色方塊、開關不會畫成勾選框。`List(data) { … }` 會和 SwiftUI 的撞名，要寫成 `List { ForEach(data) { … } }`。橫向捲動的列用 `.sidewaysScroll()`：Mac 用滑鼠沒辦法橫捲，所以指標移上去時兩端出現箭頭。
+  - 表單打開時 App 沒辦法結束（`preventsApplicationTerminationWhenModal`），已修。
+  - 分頁根畫面設在 `NavigationStack` 外面的環境值，Mac 上推進去的頁面讀不到（側欄分割畫面自己畫那些頁面），探索清單裡的書因此點了沒反應。登記頁面的 modifier 用 `StackPageEnvironment` 讀出來，再用 `.stackPage(_:)` 交給頁面；新加這種環境值要一起加進去。
+  - GitHub 的雲端 Mac 畫不出網頁（Safari 也是空白），網頁要用 `web:<檔名>` 讓網頁自己出圖來檢查。
+  - 檢查（`mac.yml`）：`checks` 選要跑哪幾組，`app_run` 用某次執行建好的 App，不重新建置。`mac_check_source.py` 在本機開一個假的書源網站（小說、漫畫、有聲書，其中一章故意缺）。`press:<名稱>` 用真的滑鼠點有那個名稱的東西，`labels:<檔名>` 寫下 VoiceOver 會讀到的內容，沒有名稱的按鈕標 `??`。
+  - 沒有實測：真的從 iCloud 讀到 Pro、觸控板的慣性捲動、macOS 14 到 26。發行版沒有 `GoogleService-Info.plist` 時，帳號和回饋中心不顯示。
 
 ## 新引擎頁面層怎麼進 Mac（2026-12-14 定案）
 

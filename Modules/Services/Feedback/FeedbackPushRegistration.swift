@@ -1,6 +1,10 @@
 import CryptoKit
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import UserNotifications
 
 /// 回饋中心 push on this device: hands the APNs token to the Gateway, which files it under
@@ -62,7 +66,7 @@ final class FeedbackPushRegistration {
             default:
                 break
             }
-            UIApplication.shared.registerForRemoteNotifications()
+            PlatformApp.registerForRemoteNotifications()
         }
     }
 

@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 /// Owns the live `<iframe>` pages the reader is showing (`ReaderWebEmbed`).
@@ -21,12 +25,15 @@ final class ReaderWebEmbedManager: NSObject {
 
     private override init() {
         super.init()
+        #if os(iOS)
+        // An app behind others on the Mac is still on screen: its pages go on.
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(appDidEnterBackground),
             name: UIApplication.didEnterBackgroundNotification,
             object: nil
         )
+        #endif
     }
 
     func isActive(_ embed: ReaderWebEmbed) -> Bool {
@@ -42,8 +49,10 @@ final class ReaderWebEmbedManager: NSObject {
         }
 
         let configuration = WKWebViewConfiguration()
+        #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsPictureInPictureMediaPlayback = true
+        #endif
         // The reader tapped the card to get here; that tap is the user action a player wants.
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -54,10 +63,15 @@ final class ReaderWebEmbedManager: NSObject {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        #if os(iOS)
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
         webView.accessibilityLabel = embed.title ?? localized("內嵌網頁")
+        #else
+        webView.underPageBackgroundColor = .black
+        webView.setAccessibilityLabel(embed.title ?? localized("內嵌網頁"))
+        #endif
 
         let decoded = OnlineImageRequestOptions.decode(embed.src)
         if let page = embed.inlinePage {
@@ -84,6 +98,11 @@ final class ReaderWebEmbedManager: NSObject {
         close { _ in true }
     }
 
+    /// Closes the live page of `embed`.
+    func stop(_ embed: ReaderWebEmbed) {
+        close { $0 == embed.key }
+    }
+
     private func close(where shouldClose: (String) -> Bool) {
         let closing = live.filter { shouldClose($0.key) }
         guard !closing.isEmpty else { return }
@@ -103,6 +122,7 @@ final class ReaderWebEmbedManager: NSObject {
         NotificationCenter.default.post(name: .readerWebEmbedDidStop, object: self)
     }
 
+    #if os(iOS)
     /// A web address closes; a page the source built stays where it is, its media paused —
     /// on screen it shows without a tap, so closing it would leave an empty card on return.
     @objc private func appDidEnterBackground() {
@@ -111,6 +131,7 @@ final class ReaderWebEmbedManager: NSObject {
         }
         close { key in !ReaderWebEmbed.isSourceBuiltPage(key) }
     }
+    #endif
 }
 
 extension ReaderWebEmbedManager: WKNavigationDelegate, WKUIDelegate {

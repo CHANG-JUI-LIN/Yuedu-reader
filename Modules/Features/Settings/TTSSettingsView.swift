@@ -230,7 +230,7 @@ struct TTSSettingsView: View {
                 Button {
                     endSelecting()
                 } label: {
-                    Image(systemName: "checkmark")
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         .font(DSFont.toolbarIcon)
                 }
                 .accessibilityLabel(localized("完成"))
@@ -251,7 +251,7 @@ struct TTSSettingsView: View {
             if !isPushed {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismissSettings() } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -349,35 +349,43 @@ struct TTSSettingsView: View {
     /// While selecting, only what can be selected: the imported sources, which otherwise sit
     /// below the other settings, mostly off screen.
     private var sourceList: some View {
-        // Native multi-select, as the bookshelf: the selection Set drives the system selection
-        // circles and the two-finger drag in edit mode.
-        List(selection: $selectedSourceIds) {
-            if !isSelecting { voiceSettingsSections }
-
-            Section {
-                if filteredSources.isEmpty {
-                    Text(localized("尚無語音源"))
-                        .foregroundStyle(DSColor.textSecondary)
-                        .frame(minHeight: DSLayout.minimumTapTarget)
-                } else {
-                    ForEach(filteredSources) { source in
-                        sourceRow(source)
-                            .tag(source.id)
-                    }
+        Group {
+            // A list of its own in 選取: kept, the rows that moved up to the top drew their
+            // separators from the card's margin, not from the name (iOS 27.3).
+            if isSelecting {
+                // Native multi-select, as the bookshelf: the selection Set drives the system selection
+                // circles and the two-finger drag in edit mode.
+                List(selection: $selectedSourceIds) { importedSourcesSection }
+            } else {
+                GroupedList {
+                    voiceSettingsSections
+                    importedSourcesSection
                 }
-            } header: {
-                Text(localized("已匯入語音源"))
-                    .accessibilityIdentifier("tts_imported_section")
-                    .foregroundStyle(DSColor.textSecondary)
             }
-            .interfaceSectionSurface()
         }
-        // A list of its own in 選取: kept, the rows that moved up to the top drew their
-        // separators from the card's margin, not from the name (iOS 27.3).
-        .id(isSelecting)
         .softScrollEdges()
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var importedSourcesSection: some View {
+        Section {
+            if filteredSources.isEmpty {
+                Text(localized("尚無語音源"))
+                    .foregroundStyle(DSColor.textSecondary)
+                    .frame(minHeight: DSLayout.minimumTapTarget)
+            } else {
+                ForEach(filteredSources) { source in
+                    sourceRow(source)
+                        .tag(source.id)
+                }
+            }
+        } header: {
+            Text(localized("已匯入語音源"))
+                .accessibilityIdentifier("tts_imported_section")
+                .foregroundStyle(DSColor.textSecondary)
+        }
+        .interfaceSectionSurface()
     }
 
     @ViewBuilder
@@ -601,7 +609,7 @@ struct TTSSettingsView: View {
                     Button {
                         showNetworkImport = false
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -609,7 +617,7 @@ struct TTSSettingsView: View {
                     Button {
                         Task { await importTTSSources() }
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(sourceListURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isImportingSources)
@@ -849,7 +857,7 @@ struct TTSSettingsView: View {
     private func copySourceJSON(_ source: ImportedTTSSource) {
         if let data = try? JSONEncoder().encode(source),
            let string = String(data: data, encoding: .utf8) {
-            UIPasteboard.general.string = string
+            PlatformPasteboard.string = string
             sourceImportMessage = localized("已複製語音源 JSON")
         }
     }

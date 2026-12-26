@@ -19,14 +19,25 @@ enum HomeEditRoute: Hashable {
 extension View {
     /// A section's page and 首頁配置's, in the home's stack.
     func homeEditDestinations() -> some View {
-        navigationDestination(for: HomeEditRoute.self) { route in
-            switch route {
-            // Configuration: no tab bar, as in the editor it opens from (maintainer, 2026-10-17).
-            // Each page it pushes asks again (`HomeSectionForm`): a page under another one
-            // withdraws its request.
-            case .section(let id): HomeSectionPage(sectionID: id).hidesRootTabBar()
-            case .configurations: HomeConfigurationsPage().hidesRootTabBar()
+        modifier(HomeEditDestinations())
+    }
+}
+
+private struct HomeEditDestinations: ViewModifier {
+    private var pages = StackPageEnvironment()
+
+    func body(content: Content) -> some View {
+        content.navigationDestination(for: HomeEditRoute.self) { route in
+            Group {
+                switch route {
+                // Configuration: no tab bar, as in the editor it opens from (maintainer, 2026-10-17).
+                // Each page it pushes asks again (`HomeSectionForm`): a page under another one
+                // withdraws its request.
+                case .section(let id): HomeSectionPage(sectionID: id).hidesRootTabBar()
+                case .configurations: HomeConfigurationsPage().hidesRootTabBar()
+                }
             }
+            .stackPage(pages)
         }
     }
 }
@@ -375,7 +386,7 @@ extension View {
     /// so around a row it brought back what the row hides — a symbol read out by its name.
     @ViewBuilder
     func accessibilityHidden(onlyWhen hides: Bool) -> some View {
-        if #available(iOS 18, *) {
+        if #available(iOS 18, macOS 15, *) {
             accessibilityHidden(true, isEnabled: hides)
         } else {
             // iOS 17 has only the one that always says. A container between keeps its `false` off
@@ -422,14 +433,19 @@ private struct HomeSectionCut: ViewModifier {
     let rowWidth: CGFloat
 
     func body(content: Content) -> some View {
+        #if os(iOS)
         if #available(iOS 27.1, *) {
             content.modifier(HomeSectionBarCut(home: home, rowWidth: rowWidth))
         } else {
             content.clipShape(HomeSectionFrame(outset: DSSpacing.xxl * home))
         }
+        #else
+        content.clipShape(HomeSectionFrame(outset: DSSpacing.xxl * home))
+        #endif
     }
 }
 
+#if os(iOS)
 @available(iOS 27.1, *)
 private struct HomeSectionBarCut: ViewModifier {
     let home: CGFloat
@@ -441,6 +457,7 @@ private struct HomeSectionBarCut: ViewModifier {
                                            barReach: rowWidth * home))
     }
 }
+#endif
 
 /// A section's ground on the home (maintainer, 2026-11-14, after Apple Books' store, whose
 /// sections run from white at the head to #EEEEEE at the foot): nothing at its head, deepening to

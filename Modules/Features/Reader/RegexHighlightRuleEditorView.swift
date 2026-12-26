@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct RegexHighlightRuleEditorView: View {
     private enum Tab: String, CaseIterable, Identifiable {
@@ -46,7 +50,7 @@ struct RegexHighlightRuleEditorView: View {
     @State private var showingAssets = false
     @State private var confirmLowContrast = false
     /// The chosen frame image, loaded for 九宮格's slice lines.
-    @State private var sliceImage: (id: UUID, image: UIImage)?
+    @State private var sliceImage: (id: UUID, image: PlatformImage)?
     /// Why that image did not load, for the image it was.
     @State private var sliceImageFailure: (id: UUID, message: String)?
 
@@ -537,8 +541,8 @@ struct RegexHighlightRuleEditorView: View {
         ReaderStylePreviewRequest(title: nil, text: text, settings: RegexHighlightRuleEditorModel.previewSettings(
             configuration: configuration,
             appearance: appearance,
-            textColor: UIColor(previewTheme.previewTextColor),
-            backgroundColor: UIColor(previewTheme.previewBackgroundColor),
+            textColor: PlatformColor(previewTheme.previewTextColor),
+            backgroundColor: PlatformColor(previewTheme.previewBackgroundColor),
             displayScale: displayScale
         ))
     }
@@ -867,7 +871,7 @@ struct RegexHighlightRuleEditorView: View {
 
     private func colorBinding(hex: UInt32, update: @escaping (UInt32) -> Void) -> Binding<Color> {
         Binding(
-            get: { Color(uiColor: UIColor(readerStyleHex: hex)) },
+            get: { Color(platformColor: PlatformColor(readerStyleHex: hex)) },
             set: { update($0.rgbHex ?? hex) }
         )
     }

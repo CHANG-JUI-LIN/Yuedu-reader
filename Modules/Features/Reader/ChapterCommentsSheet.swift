@@ -24,7 +24,7 @@ struct ChapterCommentsSheet: View {
             ChapterCommentsList(model: model)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { dismiss() } label: { Image(systemName: "xmark").accessibilityHidden(true) }
+                        Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark").accessibilityHidden(true) }
                             .accessibilityLabel(localized("關閉"))
                             .accessibilityIdentifier("chapterComments.close")
                     }
@@ -62,7 +62,7 @@ struct UnreadableSourceCommentsSheet: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark").accessibilityHidden(true) }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark").accessibilityHidden(true) }
                         .accessibilityLabel(localized("關閉"))
                         .accessibilityIdentifier("chapterComments.close")
                 }

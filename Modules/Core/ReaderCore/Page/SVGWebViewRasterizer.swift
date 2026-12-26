@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 import CryptoKit
 
@@ -90,8 +94,8 @@ final class SVGWebViewRasterizer: NSObject {
     }
 
     private var workers: [Worker] = []
-    private let cache = NSCache<NSString, UIImage>()
-    private let readerBatteryCache = NSCache<NSString, UIImage>()
+    private let cache = NSCache<NSString, PlatformImage>()
+    private let readerBatteryCache = NSCache<NSString, PlatformImage>()
     private var pendingItems: [SVGWorkItem] = []
 
     /// Number of concurrent rasterization lanes. Four parallel WKWebViews drain a 100-bubble
@@ -125,9 +129,10 @@ final class SVGWebViewRasterizer: NSObject {
             config.suppressesIncrementalRendering = true
             config.setURLSchemeHandler(fontSchemeHandler, forURLScheme: ReviewCardFonts.scheme)
             let wv = WKWebView(frame: .zero, configuration: config)
-            wv.isOpaque = false
-            wv.backgroundColor = .clear
+            wv.drawsClearBackground()
+            #if os(iOS)
             wv.scrollView.isScrollEnabled = false
+            #endif
             wv.navigationDelegate = self
             workers.append(Worker(webView: wv))
         }
@@ -139,7 +144,7 @@ final class SVGWebViewRasterizer: NSObject {
 
     private var isDraining: Bool { activeCount > 0 }
 
-    func render(svgString rawSVG: String, size: CGSize, baseURL: URL? = nil) async -> UIImage? {
+    func render(svgString rawSVG: String, size: CGSize, baseURL: URL? = nil) async -> PlatformImage? {
         // WKWebView renders an `<svg>` that declares width/height but NO `viewBox` at 1:1 user
         // units. When we force a smaller CSS size to fit the column, such an SVG is CLIPPED to its
         // top-left corner instead of scaled down. 起点 本章说 cards and 版权页 banners are authored
@@ -164,7 +169,7 @@ final class SVGWebViewRasterizer: NSObject {
     ///
     /// `isNight` is the theme the card was filled for; its `data-yd-glass` panels take the
     /// glass's dark or light look from it (`ReviewCardImage.isNight`).
-    func renderCard(svgString: String, width: CGFloat, isNight: Bool) async -> UIImage? {
+    func renderCard(svgString: String, width: CGFloat, isNight: Bool) async -> PlatformImage? {
         guard width > 0 else { return nil }
         let size = CGSize(width: width, height: Self.maximumCardHeight)
         return await enqueue(
@@ -184,7 +189,7 @@ final class SVGWebViewRasterizer: NSObject {
         key: NSString,
         growsToContent: Bool,
         cardIsNight: Bool
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         if let cached = cache.object(forKey: key) {
             if isDraining { drainCacheHits += 1 }
             return cached
@@ -225,7 +230,7 @@ final class SVGWebViewRasterizer: NSObject {
         colorHex: String,
         pixelSize: CGSize,
         displayScale: CGFloat
-    ) async throws -> UIImage? {
+    ) async throws -> PlatformImage? {
         guard level.isFinite else {
             throw ReaderBatterySVGError.invalidLevel
         }
@@ -489,7 +494,7 @@ final class SVGWebViewRasterizer: NSObject {
     /// to `layer.render` does NOT work — WKWebView content renders out-of-process and comes back
     /// blank — so retrying the real snapshot is the reliable path.)
     @MainActor
-    private func captureSnapshot(_ webView: WKWebView, rect: CGRect, retriesLeft: Int) async -> UIImage? {
+    private func captureSnapshot(_ webView: WKWebView, rect: CGRect, retriesLeft: Int) async -> PlatformImage? {
         guard !Task.isCancelled else { return nil }
         let config = WKSnapshotConfiguration()
         config.rect = rect
@@ -676,12 +681,9 @@ final class SVGWebViewRasterizer: NSObject {
     }
 }
 
-private extension UIImage {
-    func resized(to pointSize: CGSize, displayScale: CGFloat) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = displayScale
-        format.opaque = false
-        return UIGraphicsImageRenderer(size: pointSize, format: format).image { _ in
+private extension PlatformImage {
+    func resized(to pointSize: CGSize, displayScale: CGFloat) -> PlatformImage {
+        PlatformImageRenderer.image(size: pointSize, scale: displayScale) { _ in
             draw(in: CGRect(origin: .zero, size: pointSize))
         }
     }
@@ -739,7 +741,7 @@ private final class SVGWorkItem {
     let growsToContent: Bool
     /// The theme a `renderCard` card was filled for.
     let cardIsNight: Bool
-    let continuation: CheckedContinuation<UIImage?, Never>
+    let continuation: CheckedContinuation<PlatformImage?, Never>
     /// Set once the item's continuation has been resumed (by snapshot, failure, or watchdog).
     var finished = false
 
@@ -751,7 +753,7 @@ private final class SVGWorkItem {
         cacheKey: NSString,
         growsToContent: Bool,
         cardIsNight: Bool,
-        continuation: CheckedContinuation<UIImage?, Never>
+        continuation: CheckedContinuation<PlatformImage?, Never>
     ) {
         self.id = id
         self.svgString = svgString
@@ -778,7 +780,7 @@ private extension SVGWebViewRasterizer {
         finishItem(item, on: worker, image: nil)
     }
 
-    private func finishItem(_ item: SVGWorkItem, on worker: Worker, image: UIImage?) {
+    private func finishItem(_ item: SVGWorkItem, on worker: Worker, image: PlatformImage?) {
         // Guard against double-finish: the watchdog and a late didFinish can both fire.
         guard !item.finished else { return }
         item.finished = true

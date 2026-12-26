@@ -491,15 +491,7 @@ struct ReaderView: View {
     /// was, and a change of appearance moved the symbol without the page).
     func syncActiveThemePreset() {
         let resolution = readerBackgroundResolution
-        var preset: AppearanceThemePreset?
-        if let background = resolution.customBackground {
-            preset = settings.readerBackgroundPreset(for: background)
-        } else if resolution.paintsWithAppearanceTheme {
-            preset = settings.appearanceTheme(
-                for: settings.readerMode,
-                isProActive: subscriptionStore.hasAccess(.readerThemePacks)
-            )
-        }
+        let preset = settings.readerPreset(for: resolution, isProActive: subscriptionStore.hasAccess(.readerThemePacks))
 
         // Order matters: changing the theme recolors the render-settings snapshot, so
         // the preset must already be in place before that happens.

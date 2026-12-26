@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Updated at geometry boundaries, never per glyph. Also read by the opt-in
 /// gesture harness; a geometrically correct offset can still kill momentum.
