@@ -76,6 +76,7 @@ extension MacReaderMenuState {
         canSearch = true
         hasSearchResults = !reader.search.hits.isEmpty
         canEnlarge = appearance.canEnlargeFont
+        isAutoScrolling = reader.strip == nil ? nil : reader.isAutoScrolling
         canShrink = appearance.canShrinkFont
     }
 }

@@ -34,8 +34,15 @@ extension MacReaderSession {
     /// moves by both, so a bookmark on either is a bookmark here. Nil while either is still being
     /// laid out, or is not the book's text.
     private var shownRange: ReaderPageBookmarkRange? {
+        if let strip { return strip.shownRange }
         guard let first = spread?.pages.first?.range, let last = spread?.pages.last?.range else { return nil }
         return ReaderPageBookmarkRange(spineIndex: first.spineIndex, startOffset: first.startOffset, endOffset: last.endOffset)
+    }
+
+    /// The laid-out text of chapter `spine`; nil while there is none.
+    private func chapter(_ spine: Int) -> MacReaderChapterText? {
+        guard let engine, let text = engine.chapterText(forSpine: spine) else { return nil }
+        return MacReaderChapterText(spineIndex: spine, text: text as NSString, paragraphs: engine.chapterParagraphRanges(forSpine: spine))
     }
 
     var canBookmark: Bool { marks != nil && shownRange != nil }
@@ -47,7 +54,7 @@ extension MacReaderSession {
 
     /// 加入書籤 or 移除書籤 for what the window shows.
     func toggleBookmark() {
-        guard let marks, let shownRange, let chapter = spread?.chapter else { return }
+        guard let marks, let shownRange, let chapter = chapter(shownRange.spineIndex) else { return }
         let isAdded = marks.toggleBookmark(
             in: shownRange, chapterTitle: chapterTitle(at: position),
             excerpt: String(chapter.text(in: shownRange).prefix(Bookmark.pageExcerptLength))
@@ -79,7 +86,7 @@ extension MacReaderSession {
 
     /// The selection as text to copy, look up or search for.
     var selectedText: String? {
-        guard let selection, let chapter = spread?.chapter, chapter.spineIndex == selection.spineIndex else { return nil }
+        guard let selection, let chapter = chapter(selection.spineIndex) else { return nil }
         return chapter.copied(selection.range)
     }
 
@@ -103,7 +110,7 @@ extension MacReaderSession {
 
     /// Highlights or underlines the selection, or changes how the highlight it stands for looks.
     func annotateSelection(style: AnnotationStyle, color: AnnotationColor) {
-        guard let marks, let selection, let chapter = spread?.chapter, chapter.spineIndex == selection.spineIndex else { return }
+        guard let marks, let selection, let chapter = chapter(selection.spineIndex) else { return }
         marks.annotate(selection, style: style, color: color, chapterTitle: chapterTitle(at: selection.start),
                        excerpt: chapter.text.substring(with: selection.range))
         self.selection = nil
@@ -134,7 +141,7 @@ extension MacReaderSession {
 
     /// Opens the note on `mark`, beside its text on the pages shown.
     func showNote(on mark: Bookmark) {
-        guard let spread, spread.shows(mark.textRange), let anchor = spread.rects(of: mark.textRange.range).last else { return }
+        guard let anchor = textView?.rects(of: mark.textRange).last else { return }
         openNote = MacReaderNote(mark: mark, anchor: anchor, isEditable: allowsNoteEditing)
     }
 

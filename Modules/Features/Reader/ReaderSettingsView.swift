@@ -103,11 +103,17 @@ struct ReaderSettingsView: View {
                         pagingSection
                     }
 
+                    // A Mac's brightness is the system's, and its windows come back by themselves.
+                    #if os(iOS)
                     brightnessSection
                     autoResumeSection
+                    #endif
 
                     readerSettingsBackupSection
                 }
+                #if os(macOS)
+                .formStyle(.grouped)
+                #endif
                 .softScrollEdges()
             }
             .themedAppSurface(for: .settings)
@@ -179,8 +185,13 @@ struct ReaderSettingsView: View {
     }
 
     /// Paged-only gestures: scroll mode has no page turns and no tap zones.
+    /// A Mac turns pages by its keys, menus and trackpad: none of these is offered there.
     private var showsPagingSection: Bool {
+        #if os(iOS)
         !settings.scrollMode
+        #else
+        false
+        #endif
     }
 
     // MARK: - 排版生效範圍

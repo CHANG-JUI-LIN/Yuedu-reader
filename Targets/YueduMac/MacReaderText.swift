@@ -47,62 +47,99 @@ struct MacReaderChapterText {
     }
 }
 
-// MARK: - Text on the pages shown
+// MARK: - Text on screen
 
-/// Points and rects are in the area the pages were laid out for (`MacPageArrangement.viewport`).
-extension MacReaderSpread {
-    /// The page at reading-order `index`, when it holds text, and where it sits.
-    private func textPage(_ index: Int) -> (list: DisplayList, frame: CGRect)? {
-        guard case .page(let list, _) = pages[index].content else { return nil }
-        return (list, arrangement.frame(ofPage: index, readsRightToLeft: readsRightToLeft))
+/// A part of a chapter on screen: a page, or as much of the chapter as a scrolling window shows.
+struct MacReaderTextArea {
+    let list: DisplayList
+    /// Where `list` sits in the window's pages.
+    let frame: CGRect
+    let chapter: MacReaderChapterText
+    let links: LinkInteractionRegionSet
+
+    fileprivate func local(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - frame.minX, y: point.y - frame.minY) }
+
+    fileprivate func distance(to point: CGPoint) -> CGFloat {
+        max(frame.minX - point.x, 0, point.x - frame.maxX) + max(frame.minY - point.y, 0, point.y - frame.maxY)
     }
 
-    /// The text page nearest to `point`: a drag past a page's edge goes on along that edge.
-    private func textPage(nearest point: CGPoint) -> (list: DisplayList, frame: CGRect)? {
-        pages.indices.compactMap(textPage).min { distance(from: point, to: $0.frame) < distance(from: point, to: $1.frame) }
+    fileprivate func isVertical(at character: NSRange) -> Bool {
+        list.items.contains { item in
+            guard case .text(let text) = item, NSLocationInRange(character.location, text.sourceRange) else { return false }
+            return text.writingMode.isVertical || text.isCombinedUpright
+        }
+    }
+}
+
+/// Points and rects are in the space of the areas' frames.
+extension [MacReaderTextArea] {
+    /// The area nearest to `point`: a drag past a page's edge goes on along that edge.
+    private func nearest(to point: CGPoint, spine: Int? = nil) -> MacReaderTextArea? {
+        filter { spine == nil || $0.chapter.spineIndex == spine }.min { $0.distance(to: point) < $1.distance(to: point) }
     }
 
-    private func distance(from point: CGPoint, to frame: CGRect) -> CGFloat {
-        max(frame.minX - point.x, 0, point.x - frame.maxX)
-    }
+    func chapter(_ spine: Int) -> MacReaderChapterText? { first { $0.chapter.spineIndex == spine }?.chapter }
 
-    /// Whether any of `text` is on the pages shown.
-    func shows(_ text: MacReaderTextRange) -> Bool {
-        chapter?.spineIndex == text.spineIndex && !rects(of: text.range).isEmpty
-    }
-
-    /// Where `range` of the chapter is drawn on the pages shown, line by line.
-    func rects(of range: NSRange) -> [CGRect] {
-        pages.indices.compactMap(textPage).flatMap { page in
-            BrowserTextGeometry.rects(in: page.list, range: range).map { $0.offsetBy(dx: page.frame.minX, dy: page.frame.minY) }
+    /// Where `text` is drawn, line by line; empty with none of it on screen.
+    func rects(of text: MacReaderTextRange) -> [CGRect] {
+        filter { $0.chapter.spineIndex == text.spineIndex }.flatMap { area in
+            BrowserTextGeometry.rects(in: area.list, range: text.range)
+                .map { $0.offsetBy(dx: area.frame.minX, dy: area.frame.minY) }
         }
     }
 
     /// The character drawn at `point`; nil off the text.
-    func character(at point: CGPoint) -> NSRange? {
-        guard let chapter, let page = textPage(nearest: point) else { return nil }
-        let inPage = CGPoint(x: point.x - page.frame.minX, y: point.y - page.frame.minY)
-        guard let range = BrowserTextGeometry.range(at: inPage, in: page.list, source: chapter.text),
-              BrowserTextGeometry.rects(in: page.list, range: range).contains(where: { $0.contains(inPage) }) else { return nil }
-        return range
+    func character(at point: CGPoint) -> MacReaderTextRange? {
+        guard let area = nearest(to: point) else { return nil }
+        let point = area.local(point)
+        guard let range = BrowserTextGeometry.range(at: point, in: area.list, source: area.chapter.text),
+              BrowserTextGeometry.rects(in: area.list, range: range).contains(where: { $0.contains(point) }) else { return nil }
+        return MacReaderTextRange(spineIndex: area.chapter.spineIndex, range: range)
     }
 
-    /// The place between two characters nearest to `point`, where a selection starts or ends.
-    func caret(nearest point: CGPoint) -> Int? {
-        guard let chapter, let page = textPage(nearest: point) else { return nil }
-        let inPage = CGPoint(x: point.x - page.frame.minX, y: point.y - page.frame.minY)
-        guard let character = BrowserTextGeometry.range(at: inPage, in: page.list, source: chapter.text, nearest: true) else { return nil }
-        guard let before = BrowserTextGeometry.caret(at: character.location, isEnd: false, in: page.list),
-              let after = BrowserTextGeometry.caret(at: NSMaxRange(character), isEnd: true, in: page.list) else { return character.location }
-        let isAfter = isVertical(in: page.list, at: character)
-            ? abs(inPage.y - after.y) < abs(inPage.y - before.y) : abs(inPage.x - after.x) < abs(inPage.x - before.x)
-        return isAfter ? NSMaxRange(character) : character.location
+    /// The word at `point`, or nil off the text.
+    func word(at point: CGPoint) -> MacReaderTextRange? {
+        guard let character = character(at: point), let chapter = chapter(character.spineIndex) else { return nil }
+        return MacReaderTextRange(spineIndex: character.spineIndex, range: chapter.word(at: character.range.location))
     }
 
-    private func isVertical(in list: DisplayList, at character: NSRange) -> Bool {
-        list.items.contains { item in
-            guard case .text(let text) = item, NSLocationInRange(character.location, text.sourceRange) else { return false }
-            return text.writingMode.isVertical || text.isCombinedUpright
+    /// The place between two characters nearest to `point`, where a selection starts or ends: in
+    /// chapter `spine` once it has started there.
+    func caret(nearest point: CGPoint, in spine: Int? = nil) -> CoreTextReadingPosition? {
+        guard let area = nearest(to: point, spine: spine) else { return nil }
+        let point = area.local(point)
+        guard let character = BrowserTextGeometry.range(at: point, in: area.list, source: area.chapter.text, nearest: true) else { return nil }
+        func place(_ offset: Int) -> CoreTextReadingPosition { .init(spineIndex: area.chapter.spineIndex, charOffset: offset) }
+        guard let before = BrowserTextGeometry.caret(at: character.location, isEnd: false, in: area.list),
+              let after = BrowserTextGeometry.caret(at: NSMaxRange(character), isEnd: true, in: area.list) else { return place(character.location) }
+        let isAfter = area.isVertical(at: character)
+            ? abs(point.y - after.y) < abs(point.y - before.y) : abs(point.x - after.x) < abs(point.x - before.x)
+        return place(isAfter ? NSMaxRange(character) : character.location)
+    }
+
+    /// The link at `point`.
+    func link(at point: CGPoint) -> LinkInteractionRegion? {
+        first { $0.frame.contains(point) }.flatMap { $0.links.hitTest($0.local(point)) }
+    }
+
+    /// The picture at `point`.
+    func picture(at point: CGPoint) -> DisplayImageItem? {
+        guard let area = first(where: { $0.frame.contains(point) }) else { return nil }
+        for case .image(let image) in area.list.items where !image.isBackgroundPaint && image.rect.rawValue.contains(area.local(point)) {
+            return image
+        }
+        return nil
+    }
+}
+
+extension MacReaderSpread {
+    /// The pages that hold text.
+    var textAreas: [MacReaderTextArea] {
+        guard let chapter else { return [] }
+        return pages.indices.compactMap { index in
+            guard case .page(let list, _) = pages[index].content else { return nil }
+            return MacReaderTextArea(list: list, frame: arrangement.frame(ofPage: index, readsRightToLeft: readsRightToLeft),
+                                     chapter: chapter, links: pages[index].links)
         }
     }
 }

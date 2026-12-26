@@ -65,6 +65,7 @@ struct MacReaderSpread {
         let index: Int
         /// The text the page holds, for the bookmarks and notes on it; nil without the book's text.
         let range: ReaderPageBookmarkRange?
+        var links = LinkInteractionRegionSet.empty
     }
 
     /// Rises with every spread shown, for the view to tell a new one.
@@ -98,8 +99,13 @@ struct MacReaderSpread {
         /// The colour `pages` paint themselves when the book gives its pages one, which it keeps in
         /// every 閱讀背景 but a picture, as on iOS; the reader's 閱讀背景 otherwise.
         init(of pages: [BrowserPageContent], in style: MacReaderStyle) {
+            self.init(bookColor: pages.lazy.compactMap(\.ownPageColor).first, in: style)
+        }
+
+        /// The same for a chapter that scrolls, which the book gives `bookColor`.
+        init(bookColor: NSColor?, in style: MacReaderStyle) {
             let worn = Self(style)
-            guard worn.picture == nil, let own = pages.lazy.compactMap(\.ownPageColor).first else {
+            guard worn.picture == nil, let own = bookColor else {
                 self = worn
                 return
             }

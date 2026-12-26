@@ -94,28 +94,35 @@ extension MacReaderSession {
 
     /// Makes 頁首 and 頁尾 of the pages shown again.
     func refreshBars() {
-        guard let spread, let engine else {
+        guard let engine, let bars = strip?.arrangement.bars ?? spread?.arrangement.bars else {
             pageBars = []
             return
         }
-        let bars = spread.arrangement.bars
+        let colors = shownColors
         barsController.update(
             environment: ReaderPageBarsEnvironment(
                 layout: bars.layout, headerEnabled: bars.showsHeader, footerEnabled: bars.showsFooter,
-                readerTextColor: spread.colors.text,
+                readerTextColor: colors.text,
                 headerHorizontalPadding: bars.headerHorizontalPadding, footerHorizontalPadding: bars.footerHorizontalPadding,
                 headerTopOffset: bars.headerOffset, footerBottomOffset: bars.footerOffset,
                 bookTitle: title, now: barsController.clock.now, batteryLevel: barsController.clock.batteryLevel,
                 isCharging: barsController.clock.isCharging,
                 readingDuration: statistics?.currentMetrics(at: barsController.clock.now).elapsed ?? 0,
-                userInterfaceStyle: spread.colors.isDark ? .dark : .light,
+                userInterfaceStyle: colors.isDark ? .dark : .light,
                 displayScale: engine.renderSettings.displayScale,
                 bodyFontPostScriptName: style.input.fontPostScriptName
             ),
             svgAssetStore: Self.barPictures,
-            pageContent: { [weak self] page in self?.barContent(ofPage: page) }
+            pageContent: { [weak self] page in
+                guard let self else { return nil }
+                return self.strip == nil ? self.barContent(ofPage: page) : self.stripBarContent
+            }
         )
-        pageBars = spread.pages.map { page in
+        if strip != nil {
+            pageBars = [barsController.bars(forGlobalPage: 0)]
+            return
+        }
+        pageBars = (spread?.pages ?? []).map { page in
             // A page of its own while its chapter is laid out has no number yet.
             guard case .page = page.content else { return nil }
             return barsController.bars(forGlobalPage: page.index)

@@ -26,8 +26,8 @@ struct MacReaderView: View {
             } else {
                 MacReaderPages(reader: reader)
                     .overlay {
-                        if let failure = reader.chapterFailure {
-                            MacReaderChapterFailureView(reader: reader, message: failure, colors: colors)
+                        if reader.strip == nil, let failure = reader.chapterFailure {
+                            MacReaderChapterFailureView(reader: reader, chapter: reader.position.spineIndex, message: failure, colors: colors)
                         }
                     }
                     .overlay(alignment: .bottomLeading) { returnButton }
@@ -65,7 +65,7 @@ struct MacReaderView: View {
     }
 
     private var colors: MacReaderSpread.Colors {
-        reader.spread?.colors ?? MacReaderSpread.Colors(appearance.style)
+        reader.strip == nil && reader.spread == nil ? MacReaderSpread.Colors(appearance.style) : reader.shownColors
     }
 
     /// 返回, in the corner of the page's bottom margin after a jump, until the reader has read on.
@@ -164,13 +164,12 @@ struct MacReaderView: View {
 
 /// A chapter of an online book that did not load, in its page's place: why, and what the reader can
 /// do about it. Nothing is tried again by itself (`MacReaderOnlineChapters`).
-private struct MacReaderChapterFailureView: View {
+struct MacReaderChapterFailureView: View {
     let reader: MacReaderSession
+    let chapter: Int
     let message: String
     let colors: MacReaderSpread.Colors
     @State private var sourceToSignIn: BookSource?
-
-    private var chapter: Int { reader.position.spineIndex }
 
     var body: some View {
         ContentUnavailableView {
@@ -205,6 +204,30 @@ private struct MacReaderPages: View {
     @Environment(MacReaderAppearance.self) private var appearance
 
     var body: some View {
+        surface
+        .popover(item: $reader.openNote, attachmentAnchor: .rect(.rect(reader.openNote?.anchor ?? .zero)),
+                 arrowEdge: .bottom) { note in
+            MacReaderNoteEditor(note: note, onDelete: reader.deleteOpenNote, onUpgrade: reader.askForProToEditNote)
+        }
+        .popover(item: $reader.footnote, attachmentAnchor: .rect(.rect(reader.footnote?.anchor ?? .zero)),
+                 arrowEdge: .bottom) { MacReaderFootnoteView(note: $0) }
+    }
+
+    @ViewBuilder
+    private var surface: some View {
+        if let strip = reader.strip {
+            MacReaderStripSurface(
+                reader: reader, strip: strip, marks: reader.stripMarks, bars: reader.pageBars.first ?? nil, colors: reader.shownColors,
+                onSizeSettled: { size in Task { await reader.layOut(at: size) } },
+                onTurn: turn,
+                onEnlargeText: { appearance.stepFontSize(by: 1) }
+            )
+        } else {
+            pages
+        }
+    }
+
+    private var pages: some View {
         MacReaderSurface(
             reader: reader,
             spread: reader.spread,
@@ -216,10 +239,6 @@ private struct MacReaderPages: View {
             onTurn: turn,
             onEnlargeText: { appearance.stepFontSize(by: 1) }
         )
-        .popover(item: $reader.openNote, attachmentAnchor: .rect(.rect(reader.openNote?.anchor ?? .zero)),
-                 arrowEdge: .bottom) { note in
-            MacReaderNoteEditor(note: note, onDelete: reader.deleteOpenNote, onUpgrade: reader.askForProToEditNote)
-        }
     }
 
     /// The page to the right is the next one, unless the book reads right to left.
@@ -229,6 +248,29 @@ private struct MacReaderPages: View {
         case .backward: reader.turn(by: -1)
         case .left, .right: reader.turn(by: (turn == .right) != reader.readsRightToLeft ? 1 : -1)
         }
+    }
+}
+
+/// A note of the book, beside the link to it.
+private struct MacReaderFootnoteView: View {
+    let note: MacReaderFootnote
+
+    private static let size = CGSize(width: 360, height: 320)
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            text
+            ScrollView { text }
+        }
+        .frame(width: Self.size.width)
+        .frame(maxHeight: Self.size.height)
+    }
+
+    private var text: some View {
+        Text(note.text)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(DSSpacing.lg)
     }
 }
 

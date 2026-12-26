@@ -31,6 +31,22 @@ struct MacReaderStyle: Equatable {
     }
 }
 
+extension MacReaderStyle {
+    /// The settings a scrolling book is laid out with.
+    func scrollSettings(in arrangement: MacStripArrangement, writingMode: ReaderWritingMode,
+                        translation: ReaderTranslationPresentation, bookID: UUID?, displayScale: CGFloat) -> ReaderRenderSettings {
+        var input = input
+        input.marginH = arrangement.insets.left
+        input.writingMode = writingMode
+        input.translation = translation
+        input.bookID = bookID
+        input.displayScale = displayScale
+        return ReaderRenderSettingsSnapshotBuilder.make(
+            input: input, surface: .scroll(contentInsets: arrangement.insets, marginV: arrangement.insets.top, footerHeight: 0)
+        )
+    }
+}
+
 /// 頁首頁尾 and 邊距 as the reader set them, and the room they leave the text.
 struct MacReaderBars: Equatable {
     var layout: ReaderBarLayout

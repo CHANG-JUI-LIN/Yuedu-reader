@@ -53,6 +53,9 @@ final class BrowserLayoutPageEngine {
     var onChapterLayoutUnresolved: ((Int, ChapterLayoutOutcome) -> Void)?
     var onNavigateToPage: ((Int) -> Void)?
     var onLinkNavigate: ((Int) -> Void)?
+    /// Where a link in the book leads, for a host that shows places and not page numbers (the Mac's
+    /// reader). Set, it is told in place of `onLinkNavigate`.
+    var onLinkPlace: ((CoreTextReadingPosition) -> Void)?
 
     // MARK: - Dependencies
 
@@ -1690,7 +1693,11 @@ final class BrowserLayoutPageEngine {
                         )
                     }
                 }
-                self.onLinkNavigate?(self.pageIndex(forSpine: target, charOffset: offset))
+                if let onLinkPlace = self.onLinkPlace {
+                    onLinkPlace(CoreTextReadingPosition(spineIndex: target, charOffset: offset))
+                } else {
+                    self.onLinkNavigate?(self.pageIndex(forSpine: target, charOffset: offset))
+                }
             }
         }
     }
