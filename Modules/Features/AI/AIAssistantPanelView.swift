@@ -370,6 +370,7 @@ struct AIChatHistoryView: View {
                     LabeledContent(session.title) {
                         if session.id == currentID { Image(systemName: "checkmark").accessibilityLabel(localized("已選取")) }
                     }
+                    .labeledContentStyle(.trailingValue)
                 }
                 .swipeActions { Button(localized("刪除"), role: .destructive) { onDelete(session.id) } }
             }

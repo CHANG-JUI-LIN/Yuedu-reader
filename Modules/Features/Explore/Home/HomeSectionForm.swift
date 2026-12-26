@@ -400,6 +400,7 @@ struct HomeSectionForm: View {
                 let name = HomeContentOwner.bookSource(url: reference.sourceURL).name(sources: sources, connections: connections)
                 Button { push = .latestCategory(reference.sourceURL) } label: {
                     LabeledContent(name, value: reference.title)
+                        .labeledContentStyle(.trailingValue)
                         .foregroundStyle(DSColor.textPrimary)
                 }
                 .swipeActions {

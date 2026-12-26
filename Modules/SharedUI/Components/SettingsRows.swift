@@ -80,46 +80,68 @@ struct ThemedLabeledContent: View {
     }
 }
 
-/// A rule in a settings list: its name over its pattern (a regex, a URL), and whether it is
-/// on. The state keeps one place on every row, trailing, and the pattern gives way by
-/// truncating; `LabeledContent` would put the state underneath on just the rows whose pattern
-/// is long (FB-361). At accessibility text sizes the state is underneath on every row.
+/// A row whose title comes from the user's data — a group, a conversation, a rule — with a
+/// value that keeps one place on every row: trailing, while a long title wraps beside it.
+/// The automatic style puts the value underneath on just the rows whose title is long
+/// (FB-361). At accessibility text sizes the value is underneath on every row.
+struct TrailingValueLabeledContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration)
+    }
+
+    private struct Row: View {
+        let configuration: Configuration
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+        var body: some View {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    configuration.label
+                    value
+                }
+            } else {
+                HStack(spacing: DSSpacing.md) {
+                    configuration.label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    value
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        }
+
+        private var value: some View {
+            configuration.content.foregroundStyle(DSColor.textSecondary)
+        }
+    }
+}
+
+extension LabeledContentStyle where Self == TrailingValueLabeledContentStyle {
+    static var trailingValue: TrailingValueLabeledContentStyle { TrailingValueLabeledContentStyle() }
+}
+
+/// A rule in a settings list: its name over its pattern (a regex, a URL), which stays on one
+/// line and truncates, and whether the rule is on.
 struct SettingsRuleRowLabel: View {
     let name: String
     let pattern: String
     let isEnabled: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
+        LabeledContent {
+            Text(localized(isEnabled ? "已啟用" : "已停用"))
+        } label: {
             VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                rule
-                state
-            }
-        } else {
-            HStack(spacing: DSSpacing.md) {
-                rule.frame(maxWidth: .infinity, alignment: .leading)
-                state.fixedSize()
+                Text(name)
+                    .foregroundStyle(DSColor.textPrimary)
+                Text(pattern)
+                    .font(DSFont.caption.monospaced())
+                    .foregroundStyle(DSColor.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityHidden(true)
             }
         }
-    }
-
-    private var rule: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-            Text(name)
-                .foregroundStyle(DSColor.textPrimary)
-            Text(pattern)
-                .font(DSFont.caption.monospaced())
-                .foregroundStyle(DSColor.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private var state: some View {
-        Text(localized(isEnabled ? "已啟用" : "已停用"))
-            .foregroundStyle(DSColor.textSecondary)
+        .labeledContentStyle(.trailingValue)
     }
 }
 
@@ -320,4 +342,12 @@ struct SettingsLockedRow: View {
         }
     }
     .environment(\.dynamicTypeSize, .accessibility3)
+}
+
+#Preview("長標題") {
+    List {
+        ThemedLabeledContent("短名", value: "3 本")
+        ThemedLabeledContent("很長的分組名稱很長的分組名稱很長的分組名稱", value: "3 本")
+    }
+    .labeledContentStyle(.trailingValue)
 }

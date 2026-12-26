@@ -182,6 +182,7 @@ struct HomeContentSourcePicker: View {
                     RuleModuleSizedIcon(module: installed.module, base: DSLayout.moduleRowIconSide)
                 }
             }
+            .labeledContentStyle(.trailingValue)
         }
         .accessibilityIdentifier("homePicker.module.\(installed.module.id)")
     }
@@ -197,6 +198,7 @@ struct HomeContentSourcePicker: View {
                     .accessibilityHidden(true)
             }
         }
+        .labeledContentStyle(.trailingValue)
     }
 }
 
