@@ -10,6 +10,6 @@
 
 目前只能讀 EPUB。TXT、書源、朗讀，以及和 iPhone、iPad 的同步還沒有。
 
-這個版本不會自動更新，新版本會放在 GitHub Releases。
+有新版本時 App 會通知你，按一下就能更新。也可以從選單列的「閱讀 → 檢查更新…」自己檢查。
 
 原始碼採用 [MPL-2.0](https://github.com/CHANG-JUI-LIN/Yuedu-reader/blob/main/LICENSE)，使用的第三方元件列在 [NOTICE](https://github.com/CHANG-JUI-LIN/Yuedu-reader/blob/main/NOTICE)。

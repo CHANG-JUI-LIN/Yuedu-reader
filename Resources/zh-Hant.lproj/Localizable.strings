@@ -1656,6 +1656,9 @@
 "Mac.NoProInICloud" = "這個 iCloud 帳號沒有 閱讀Pro 的購買紀錄。";
 "Mac.ProExpired" = "閱讀Pro 已到期。續訂後，請先在 iPhone 或 iPad 打開一次「閱讀」，再重新檢查。";
 "Mac.ProNotInThisBuild" = "這個版本的「閱讀」無法讀取 iCloud，因此不能確認 Pro。";
+"Mac.CheckForUpdates" = "檢查更新…";
+"Mac.ChecksForUpdatesAutomatically" = "自動檢查更新";
+"Mac.InstallsUpdatesAutomatically" = "自動下載並安裝更新";
 "實際大小" = "實際大小";
 "資料不一致，請點擊重試" = "資料不一致，請點一下重試";
 "部分完成" = "部分完成";

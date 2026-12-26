@@ -23,6 +23,7 @@ struct YueduMacApp: App {
                 .environment(appDelegate.bookImport)
         }
         .commands {
+            MacUpdateCommands(updater: appDelegate.updater)
             MacLibraryCommands(bookImport: appDelegate.bookImport)
             MacReaderCommands(appearance: appDelegate.readerAppearance)
         }
@@ -42,16 +43,18 @@ struct YueduMacApp: App {
 }
 
 /// Owns the app's one library, so quitting can wait for it to be written, its 匯入書籍…, how every
-/// open book is drawn and whether the reader has Pro.
+/// open book is drawn, whether the reader has Pro and the app's updates.
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let library = BookStore()
     let bookImport = MacBookImport()
     let readerAppearance = MacReaderAppearance()
     let pro = MacProStatus()
+    let updater = MacUpdater()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         readerAppearance.followDevice()
+        updater.start()
         NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [pro] _ in
             Task { await pro.check() }
         }

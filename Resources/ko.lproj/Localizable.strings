@@ -1656,6 +1656,9 @@
 "Mac.NoProInICloud" = "이 iCloud 계정에는 Yuedu Pro 구입 기록이 없습니다.";
 "Mac.ProExpired" = "Yuedu Pro가 만료되었습니다. 갱신한 후 iPhone 또는 iPad에서 Yuedu Reader를 한 번 연 다음 다시 확인하십시오.";
 "Mac.ProNotInThisBuild" = "이 버전의 Yuedu Reader는 iCloud를 읽을 수 없어 Pro를 확인할 수 없습니다.";
+"Mac.CheckForUpdates" = "업데이트 확인…";
+"Mac.ChecksForUpdatesAutomatically" = "자동으로 업데이트 확인";
+"Mac.InstallsUpdatesAutomatically" = "자동으로 업데이트 다운로드 및 설치";
 "實際大小" = "실제 크기";
 "資料不一致，請點擊重試" = "데이터가 일치하지 않습니다. 탭하여 다시 시도하십시오.";
 "部分完成" = "일부 다운로드됨";
