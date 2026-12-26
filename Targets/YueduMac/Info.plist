@@ -10,6 +10,8 @@
 	<true/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/CHANG-JUI-LIN/Yuedu-reader/releases/download/mac-updates/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>ulSlk9zhOyZBcdE6iFE8Wl9D3IxKK/hvBWAgnbLqlXs=</string>
 	<key>SURequireFeedBundleIdentifier</key>
 	<true/>
 	<key>SURequireSignedFeed</key>
