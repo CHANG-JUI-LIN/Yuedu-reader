@@ -248,7 +248,7 @@ enum MacReaderChecks {
             let button = window.attachedSheet?.contentView.flatMap { find(NSButton.self, in: $0) { $0.title == value } }
             AppLogger.info("[MacCheck] alert button \(value) found=\(button != nil)")
             button?.performClick(nil)
-        case "shot", "type", "app", "press", "labels", "text": resumes = .now + 3
+        case "shot", "type", "app", "press", "double", "labels", "text": resumes = .now + 3
         case "quit": NSApp.terminate(nil)
         case "log":
             log(surface, window)

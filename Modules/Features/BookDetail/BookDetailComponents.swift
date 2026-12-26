@@ -951,6 +951,7 @@ struct BookDetailHero<Cover: View>: View {
                         .frame(minWidth: DSLayout.minimumTapTarget, minHeight: DSLayout.minimumTapTarget)
                         .contentShape(Rectangle())
                 }
+                .inPageMenu()
                 .buttonStyle(.plain)
                 .accessibilityLabel(localized("其他分類"))
                 .accessibilityValue((genreLinks.count - shown).formatted())
@@ -1057,6 +1058,7 @@ struct BookDetailHero<Cover: View>: View {
             } label: {
                 label
             }
+            .inPageMenu()
             .buttonStyle(.plain)
             .accessibilityLabel(localized("來源"))
             .accessibilityValue(spoken)
@@ -1282,6 +1284,7 @@ struct BookDetailInfoSection: View {
                 row(item)
                     .contentShape(Rectangle())
             }
+            .inPageMenu()
             .buttonStyle(.plain)
             .accessibilityLabel(item.label)
             .accessibilityValue(item.spokenValue)

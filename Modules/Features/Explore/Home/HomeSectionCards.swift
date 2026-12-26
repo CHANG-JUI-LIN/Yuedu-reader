@@ -720,6 +720,7 @@ struct HomeCardMenuButton: View {
                 .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
                 .contentShape(Rectangle())
         }
+        .inPageMenu()
         .homeRowControl()
         .accessibilityLabel(localized("更多"))
         .accessibilityIdentifier("home.card.more.\(card.id.instance.type.rawValue).\(card.id.item)")

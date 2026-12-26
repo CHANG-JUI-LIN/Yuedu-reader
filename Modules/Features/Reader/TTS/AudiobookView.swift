@@ -957,6 +957,7 @@ struct AudiobookMoreMenu: View {
         // Apple Books keeps 分享 on top and 移除… at the bottom even when the menu
         // opens upwards, where the system would otherwise flip it.
         Menu { items } label: { AudiobookMoreLabel() }
+            .inPageMenu()
             .menuOrder(.fixed)
     }
 
@@ -1061,6 +1062,7 @@ struct AudiobookSleepMenu: View {
         } label: {
             AudiobookSleepLabel(isActive: isActive)
         }
+        .inPageMenu()
         // 自訂 on top, 關閉 at the bottom, as Apple Books lists them above the moon.
         .menuOrder(.fixed)
     }

@@ -1180,6 +1180,7 @@ struct BrowserPage: View {
                     .foregroundStyle(.tint)
                     .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
             }
+            .inPageMenu()
             .accessibilityLabel(localized("更多"))
         }
     }

@@ -282,6 +282,7 @@ struct BookDetailRelatedSection: View {
             .frame(minHeight: DSLayout.minimumTapTarget)
             .contentShape(Rectangle())
         }
+        .inPageMenu()
         .accessibilityLabel(localized("同題材分類"))
         .accessibilityValue(choices.current)
         .accessibilityIdentifier("detail.related.category")

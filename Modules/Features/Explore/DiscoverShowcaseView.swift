@@ -175,6 +175,7 @@ private struct DiscoverControlsRow: View {
                 isSelected: isActive
             )
         }
+        .inPageMenu()
         .menuStyle(.button)
         .buttonStyle(.plain)
         .accessibilityLabel(title)

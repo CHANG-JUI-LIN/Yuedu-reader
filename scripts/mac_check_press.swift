@@ -3,6 +3,7 @@
 //
 // Usage: mac_check_press <pid> press <name>     the frontmost window's element of that name (all of
 //                                               it, else the first that contains it)
+//        mac_check_press <pid> double <name>    the same, with two clicks
 //        mac_check_press <pid> labels           every element, a button without a name marked `??`
 import AppKit
 import ApplicationServices
@@ -72,6 +73,12 @@ func isOnScreen(_ found: Found) -> Bool {
     frame(found.element).map { $0.width > 0 && $0.height > 0 && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? false
 }
 // The innermost of nested elements that share a name.
+let named = elements.filter { $0.names.contains(name) } + elements.filter { $0.names.contains { $0.contains(name) } }.reversed()
+// One a list has scrolled away is brought back first.
+if !named.contains(where: isOnScreen), let hidden = named.last {
+    AXUIElementPerformAction(hidden.element, "AXScrollToVisible" as CFString)
+    usleep(800_000)
+}
 guard let target = elements.last(where: { $0.names.contains(name) && isOnScreen($0) })
         ?? elements.first(where: { $0.names.contains { $0.contains(name) } && isOnScreen($0) }),
       let place = frame(target.element) else {
@@ -80,7 +87,11 @@ guard let target = elements.last(where: { $0.names.contains(name) && isOnScreen(
 }
 let point = CGPoint(x: place.midX, y: place.midY)
 print("press \(name): \(target.role) at \(Int(point.x))x\(Int(point.y))")
-for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
-    usleep(80_000)
+for click in 0...(arguments[2] == "double" ? 2 : 1) {
+    for type in click == 0 ? [CGEventType.mouseMoved] : [.leftMouseDown, .leftMouseUp] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+        event?.setIntegerValueField(.mouseEventClickState, value: Int64(click))
+        event?.post(tap: .cghidEventTap)
+        usleep(60_000)
+    }
 }

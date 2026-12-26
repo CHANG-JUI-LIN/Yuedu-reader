@@ -455,6 +455,7 @@ struct VideoDetailView: View {
             .frame(minHeight: DSLayout.minimumTapTarget)
             .contentShape(Rectangle())
         }
+        .inPageMenu()
         .buttonStyle(.plain)
         .accessibilityLabel(localized("線路"))
         .accessibilityValue(VideoEpisodeNaming.routeName(current))

@@ -339,12 +339,21 @@ struct BookSearchView: View {
         return nil
     }
 
+    /// The Mac's list reaches the window's edge, where its scroll bar belongs.
+    private static var maxWidth: CGFloat {
+        #if os(macOS)
+        .infinity
+        #else
+        DSLayout.readableExpandedWidth
+        #endif
+    }
+
     private var shouldShowEmptyResult: Bool {
         !submittedQuery.isEmpty && trimmedQuery == submittedQuery
     }
 
     var body: some View {
-        AdaptiveContentContainer(maxWidth: DSLayout.readableExpandedWidth) {
+        AdaptiveContentContainer(maxWidth: Self.maxWidth) {
             VStack(spacing: 0) {
                 // No rule under the scope row: as in Apple Books' search, the content
                 // starts below the controls, and on iOS 26 the list's soft scroll edge

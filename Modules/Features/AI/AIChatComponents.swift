@@ -442,6 +442,7 @@ struct AIChatComposer: View {
         } label: {
             AIChatComposerMenuLabel(systemImage: "cpu", title: modelTitle)
         }
+        .inPageMenu()
         .accessibilityLabel(localized("選擇模型"))
         .accessibilityValue(modelTitle)
     }
@@ -465,6 +466,7 @@ struct AIChatComposer: View {
         } label: {
             AIChatComposerMenuLabel(systemImage: wholeBook ? "books.vertical" : "book", title: title)
         }
+        .inPageMenu()
         .accessibilityLabel(localized("閱讀範圍"))
         .accessibilityValue(title)
     }

@@ -119,7 +119,7 @@ struct MacSettingsWindow: View {
             }
             // The sidebar is the only way between the pages.
             .toolbar(removing: .sidebarToggle)
-            .navigationSplitViewColumnWidth(min: DSLayout.macSidebarMinWidth, ideal: DSLayout.macSidebarMinWidth)
+            .navigationSplitViewColumnWidth(min: DSLayout.macSidebarIdealWidth, ideal: DSLayout.macSidebarIdealWidth)
         } detail: {
             // A page of its own: the last one's scroll place and pushed pages are not this one's.
             page(model.settingsPage)

@@ -1677,6 +1677,7 @@
 "Mac.SourceSignIn" = "Source Sign-In…";
 "Mac.PickFeed" = "Pick a feed to see its articles";
 "Mac.PickArticle" = "Pick an article to read";
+"文章" = "Articles";
 "實際大小" = "Actual Size";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";

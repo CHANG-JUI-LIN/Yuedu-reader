@@ -23,7 +23,7 @@ import SwiftUI
 ///   `source:<file>` (來源配置 to import), `online:<title>` (shelves that book from its source and opens
 ///   it; `shelve:<title>` leaves it closed), `window:<width>x<height>`, `front:<window>` (`main`, `settings`, `book`), `wait:<seconds>`, `shot:<name>`
 ///   (`scripts/mac_check.sh` takes a picture of the screen), `press:<name>` (it clicks what has that
-///   name), `text:<letters>` (it types them), `labels:<name>` (it writes down what VoiceOver reads in
+///   name; `double:<name>` twice), `text:<letters>` (it types them), `labels:<name>` (it writes down what VoiceOver reads in
 ///   the front window) and `quit`.
 /// Add `-ApplePersistenceIgnoreState YES` so the windows of an earlier run are not restored.
 @MainActor
@@ -132,7 +132,7 @@ enum MacMainWindowChecks {
                 NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(value) == true }?.makeKeyAndOrderFront(nil)
             case "shot", "text": pause = 2.5
             // The script finds the element, then the page it opens has to load.
-            case "press", "labels": pause = 4
+            case "press", "double", "labels": pause = 4
             case "wait": pause = Double(value) ?? 1
             case "quit": NSApp.terminate(nil)
             default: open(step, in: model)
