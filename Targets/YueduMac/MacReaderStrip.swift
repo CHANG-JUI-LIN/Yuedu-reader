@@ -192,6 +192,22 @@ final class MacReaderStrip {
         return chapter.documentY(for: offset)
     }
 
+    /// How far down the strip the line that shows `place` starts; nil when its chapter is not here.
+    private func distance(of place: CoreTextReadingPosition) -> CGFloat? {
+        entries.first { $0.spine == place.spineIndex && $0.chapter != nil }.map { $0.start + distance(of: place.charOffset, in: $0) }
+    }
+
+    /// Whether the line of `place` is in the window, clear of the toolbar and with room under it.
+    func shows(_ place: CoreTextReadingPosition) -> Bool {
+        guard let line = distance(of: place), line >= top + arrangement.readingInset - 2 else { return false }
+        return top >= furthestTop - 1 || line < top + arrangement.length - DSSpacing.xxl * 2
+    }
+
+    /// Where the window's part starts with `place` at the reading line.
+    func top(showing place: CoreTextReadingPosition) -> CGFloat? {
+        distance(of: place).map { min(max(0, $0 - arrangement.readingInset), furthestTop) }
+    }
+
     /// The text the window shows of the reader's chapter, for a bookmark.
     var shownRange: ReaderPageBookmarkRange? {
         guard let place, let entry = entries.first(where: { $0.spine == place.spineIndex }), entry.chapter != nil else { return nil }

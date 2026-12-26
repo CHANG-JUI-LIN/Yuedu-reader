@@ -63,6 +63,26 @@ final class MacReaderOnlineChapters {
         fetch(chapter)
     }
 
+    /// Fetches `chapter` to be read aloud, unless it is at hand.
+    /// - Returns: whether its text is there.
+    func bring(_ chapter: Int) async -> Bool {
+        if chapters.isChapterContentAvailable(at: chapter) { return true }
+        fetch(chapter, priority: .jump)
+        // The first value is how the chapter stood before it was asked for.
+        for await states in chapters.$chapterStates.dropFirst().values {
+            switch states[chapter] {
+            case .ready:
+                // Told a turn before `hasArrived` hands it to the engine.
+                _ = await ReaderChapterContentUpdate.available.supply(to: engine, chapterIndex: chapter)
+                return true
+            case .failed: return false
+            case .cancelled where chapter != current: fetch(chapter, priority: .jump)
+            default: continue
+            }
+        }
+        return false
+    }
+
     /// 重試: the chapter's bad copy goes, and it is fetched again whatever failed before.
     func retry(_ chapter: Int, reason: ChapterRetryLog.Reason = .userTapped) {
         recovered.remove(chapter)

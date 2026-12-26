@@ -29,7 +29,7 @@ extension MacReaderSession {
         }
         guard isLatestStrip(request) else { return }
         let arrangement = MacStripArrangement(viewport: viewport, style: style, isVertical: writingMode.isVertical)
-        let settings = style.scrollSettings(in: arrangement, writingMode: writingMode, translation: translation,
+        let settings = style.scrollSettings(in: arrangement, writingMode: writingMode, translation: shownTranslation,
                                             bookID: record?.bookID, displayScale: NSScreen.main?.backingScaleFactor ?? 2)
         engine.usesViewportScrolling = !writingMode.isVertical
         engine.updateRenderSettings(settings)
@@ -52,6 +52,8 @@ extension MacReaderSession {
         guard let strip, let place = strip.place else { return }
         if place != position { reached(place, by: .read, isSaved: stopped) }
         else if stopped { saveScrolledPlace() }
+        // On its way to the sentence being spoken, the text is not there yet.
+        if !strip.isAnimating { narrator?.pagesChanged() }
     }
 
     /// A screen on (1) or back (-1). At the end of what scrolls together, the next chapter: one
@@ -67,7 +69,13 @@ extension MacReaderSession {
 
     /// What is marked in the chapters that scroll.
     var stripMarks: MacReaderStripMarks {
-        MacReaderStripMarks(selection: selection, searchHit: searchHit, annotations: marks?.annotations ?? [])
+        MacReaderStripMarks(selection: selection, searchHit: searchHit, annotations: marks?.annotations ?? [],
+                            spoken: narrator?.spoken, spokenStyle: spokenStyle)
+    }
+
+    /// How the sentence being spoken is washed (朗讀高亮); nil with nothing to wash.
+    var spokenStyle: ReaderPlaybackHighlightStyle? {
+        narrator?.spoken == nil ? nil : .resolve(isSearchHit: false, settings: .current)
     }
 
     /// The colours around the text: the book's own when its chapter has one.

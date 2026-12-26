@@ -1666,6 +1666,13 @@
 "Mac.Settings" = "設定…";
 "Mac.Account" = "我的帳號…";
 "Mac.ReaderSettings" = "閱讀設定…";
+"Mac.ReadAloud" = "朗讀";
+"Mac.PauseReading" = "暫停朗讀";
+"Mac.ResumeReading" = "繼續朗讀";
+"Mac.ReadFromHere" = "從這裡開始朗讀";
+"Mac.NarrationControls" = "語音朗讀…";
+"Mac.TranslateChapters" = "整章翻譯…";
+"Mac.Assistant" = "AI 助手…";
 "實際大小" = "實際大小";
 "資料不一致，請點擊重試" = "資料不一致，請點一下重試";
 "部分完成" = "部分完成";

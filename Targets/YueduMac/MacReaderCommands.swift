@@ -40,9 +40,31 @@ struct MacReaderCommands: Commands {
             Button(localized(isAutoScrolling ? "暫停自動捲動" : "開始自動捲動")) { book?.toggleAutoScroll() }
         }
         Divider()
+        Button(localized(narrationTitle)) { book?.readAloud() }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(state?.narration == nil)
+        Button(localized("停止")) { book?.stopReadingAloud() }
+            .keyboardShortcut(".")
+            .disabled(state?.narration == nil || state?.narration == .stopped)
+        Button(localized("Mac.NarrationControls")) { book?.toggle(.narration) }
+            .disabled(state?.narration == nil)
+        Divider()
+        Button(localized("Mac.TranslateChapters")) { book?.openTranslation() }
+            .disabled(state?.hasAI != true)
+        Button(localized("Mac.Assistant")) { book?.openAssistant() }
+            .disabled(state?.hasAI != true)
+        Divider()
         Button(localized(state?.isBookmarked == true ? "移除書籤" : "加入書籤")) { book?.toggleBookmark() }
             .keyboardShortcut("d")
             .disabled(state?.canBookmark != true)
+    }
+
+    private var narrationTitle: String {
+        switch state?.narration {
+        case .playing: "Mac.PauseReading"
+        case .paused: "Mac.ResumeReading"
+        default: "Mac.ReadAloud"
+        }
     }
 
     /// 編輯's 尋找 items.

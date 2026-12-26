@@ -6,6 +6,9 @@ import YueduCoreText
 struct MacReaderPageMarks: Equatable {
     var selection: NSRange?
     var searchHit: NSRange?
+    /// The sentence being read aloud, and how it is washed.
+    var spoken: NSRange?
+    var spokenStyle: ReaderPlaybackHighlightStyle?
     var annotations: [CoreTextTextAnnotation] = []
     /// The pages with a bookmark, by their place in the spread.
     var bookmarkedPages: Set<Int> = []
@@ -89,6 +92,14 @@ final class MacReaderMarksView: NSView {
             case .underline:
                 AnnotationRenderer.underline(rects, color: AnnotationRenderer.underlineColor,
                                              isVertical: annotations.isVertical, context: context)
+            }
+        }
+        if let spoken = marks.spoken, let style = marks.spokenStyle {
+            let rects = BrowserTextGeometry.rects(in: list, range: spoken).map { $0.insetBy(dx: -1, dy: -1) }
+            if let box = style.box {
+                for rect in rects { ReaderHighlightBox.fill(rect: rect, baseColor: box.color, style: box.style, in: context) }
+            } else {
+                AnnotationRenderer.fill(rects, color: style.fillColor, context: context)
             }
         }
         if let selection = marks.selection {

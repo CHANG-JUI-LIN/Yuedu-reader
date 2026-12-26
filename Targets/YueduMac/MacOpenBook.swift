@@ -27,12 +27,23 @@ protocol MacOpenBook: AnyObject {
     func resetSize()
     /// 開始自動捲動 and 暫停自動捲動.
     func toggleAutoScroll()
+    /// 朗讀: starts, pauses and goes on.
+    func readAloud()
+    func stopReadingAloud()
+    /// 整章翻譯.
+    func openTranslation()
+    /// AI 助手.
+    func openAssistant()
 }
 
 extension MacOpenBook {
     func goBack() {}
     func stepSearch(by step: Int) {}
     func toggleAutoScroll() {}
+    func readAloud() {}
+    func stopReadingAloud() {}
+    func openTranslation() {}
+    func openAssistant() {}
 }
 
 extension FocusedValues {
@@ -60,6 +71,10 @@ struct MacReaderMenuState: Equatable {
     var canShrink = false
     /// Nil for a book that does not scroll by itself.
     var isAutoScrolling: Bool?
+    /// How 朗讀 stands; nil for a book that is not read aloud.
+    var narration: TTSPlaybackState?
+    /// The book has 整章翻譯 and AI 助手, which ask for Pro themselves.
+    var hasAI = false
 }
 
 extension MacReaderMenuState {
@@ -78,10 +93,16 @@ extension MacReaderMenuState {
         canEnlarge = appearance.canEnlargeFont
         isAutoScrolling = reader.strip == nil ? nil : reader.isAutoScrolling
         canShrink = appearance.canShrinkFont
+        narration = reader.narrator?.state
+        hasAI = reader.record != nil
     }
 }
 
 extension MacReaderSession: MacOpenBook {
     func enlarge(by step: Int) { appearance.stepFontSize(by: CGFloat(step)) }
     func resetSize() { appearance.resetFontSize() }
+    func readAloud() { narrator?.playOrPause() }
+    func stopReadingAloud() { narrator?.stop() }
+    func openTranslation() { sheet = allowsAI ? .translation : .pro(.aiReading) }
+    func openAssistant() { openAssistant(nil) }
 }

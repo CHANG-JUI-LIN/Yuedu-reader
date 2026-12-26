@@ -309,6 +309,15 @@ final class MacReaderStripView: MacReaderTextView {
         return true
     }
 
+    /// Brings `place` to the reading line, when it is near.
+    /// - Returns: false when it is not: the strip opens there instead.
+    func scroll(to place: CoreTextReadingPosition) -> Bool {
+        guard let strip, let target = strip.top(showing: place),
+              abs(target - strip.top) < 2 * strip.arrangement.length else { return false }
+        move(to: target, animated: true)
+        return true
+    }
+
     private func move(to target: CGFloat, animated: Bool) {
         guard let strip, !strip.isAnimating else { return }
         let clip = scrollView.contentView
@@ -377,10 +386,13 @@ struct MacReaderStripMarks: Equatable {
     var selection: MacReaderTextRange?
     var searchHit: MacReaderTextRange?
     var annotations: [CoreTextTextAnnotation] = []
+    var spoken: MacReaderTextRange?
+    var spokenStyle: ReaderPlaybackHighlightStyle?
 
     func inChapter(_ spine: Int) -> MacReaderPageMarks {
         MacReaderPageMarks(selection: selection?.spineIndex == spine ? selection?.range : nil,
                            searchHit: searchHit?.spineIndex == spine ? searchHit?.range : nil,
+                           spoken: spoken?.spineIndex == spine ? spoken?.range : nil, spokenStyle: spokenStyle,
                            annotations: annotations.filter { $0.spineIndex == spine })
     }
 }

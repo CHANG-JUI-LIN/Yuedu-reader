@@ -13,7 +13,7 @@ struct MacReadingRecord {
     let positions: JSONFileReadingPositionStore
     let places: ReadingPlaceWriter
     /// The book as the library has it now, its chapters included.
-    var book: ReadingBook? { library.readingBook(id: bookID) }
+    @MainActor var book: ReadingBook? { library.readingBook(id: bookID) }
 }
 
 /// One book open in a Mac reader window: the browser engine laying it out, whatever its format
@@ -32,12 +32,16 @@ final class MacReaderSession {
     private(set) var contents: [BookChapter] = []
     /// The chapters laid out, by title.
     private(set) var chapterTitles: [String] = []
+    /// The same, as the book's text is asked for by chapter.
+    private(set) var chapters: [BookChapter] = []
     /// The page or pages shown.
     private(set) var spread: MacReaderSpread?
     /// The chapters as they scroll (捲動), in place of pages.
     private(set) var strip: MacReaderStrip?
     /// 自動捲動 is on.
     var isAutoScrolling = false
+    /// Text the system translates, in a popover of its own.
+    var translationText: String?
     /// A note of the book the reader opened from its link.
     var footnote: MacReaderFootnote?
     /// 頁首 and 頁尾 of each page shown, in the spread's order.
@@ -89,6 +93,10 @@ final class MacReaderSession {
     @ObservationIgnored private var stripsAsked = 0
     /// The place scrolled to is not saved yet.
     @ObservationIgnored private var scrolledPlaceIsUnsaved = false
+    /// The book's text for AI.
+    @ObservationIgnored private(set) lazy var assistant = MacReaderAssistant(reader: self)
+    /// 語音朗讀; nil for a file outside the library.
+    @ObservationIgnored private(set) lazy var narrator = MacReaderNarrator(reader: self)
     /// The window's toolbar, which hides while the reader reads.
     @ObservationIgnored let toolbar = MacReaderToolbar()
     @ObservationIgnored private(set) var engine: BrowserLayoutPageEngine?
@@ -210,7 +218,11 @@ final class MacReaderSession {
     /// it would leave a position file for a book that is gone.
     static func closeBook(_ bookID: String) {
         ReadingPlaceWriter.Ledger.shared.forget(bookID)
-        for session in openSessions.allObjects where session.bookID == bookID { session.close(writesShelf: false) }
+        MacReaderNarrator.stopNarration(of: bookID)
+        for session in openSessions.allObjects where session.bookID == bookID {
+            session.narrator?.stop()
+            session.close(writesShelf: false)
+        }
     }
 
     /// The window is closing the book, or the app is quitting. Work still running for the book
@@ -232,9 +244,9 @@ final class MacReaderSession {
         opening?.cancel()
         subscriptions.removeAll()
         barsController.releaseContent()
-        online?.close()
         laidOutBy?.onChapterReady = nil
-        laidOutBy?.cancelPendingWork(cause: .readerTeardown)
+        // Read aloud, the book goes on being fetched and laid out.
+        if narrator?.goOnWithoutWindow() != true { letGo() }
         Self.openSessions.remove(self)
         finishStatistics()
         guard let record else { return }
@@ -245,6 +257,13 @@ final class MacReaderSession {
         guard writesShelf, savedAPlace,
               let percentage = record.library.shelfRecord(id: record.bookID)?.currentPosition else { return }
         record.library.updatePosition(bookId: record.bookID, position: percentage, forceSave: true)
+    }
+
+    /// Stops all that still works for the book, once nothing reads it.
+    func letGo() {
+        narrator?.end()
+        online?.close()
+        laidOutBy?.cancelPendingWork(cause: .readerTeardown)
     }
 
     /// The window's page area settled at `size`: the book opens at it the first time, and is laid
@@ -300,13 +319,16 @@ final class MacReaderSession {
     /// A book without a writing mode of its own is set in 排版方向.
     var wantsVerticalText: Bool { book?.allowsVerticalWritingMode == true && style.input.writingMode.isVertical }
 
+    /// The text is set in columns.
+    var isVertical: Bool { laidOutFor?.settings.writingMode.isVertical ?? wantsVerticalText }
+
     private var wantedLayout: PageLayout {
         let modes = content?.modes
         let writingMode = modes?.direction.principalMode ?? (wantsVerticalText ? .verticalRTL : .horizontal)
         let arrangement = MacPageArrangement(viewport: viewport, style: style, isVertical: writingMode.isVertical)
         return PageLayout(
             arrangement: arrangement,
-            settings: style.renderSettings(in: arrangement, writingMode: writingMode, translation: translation,
+            settings: style.renderSettings(in: arrangement, writingMode: writingMode, translation: shownTranslation,
                                            bookID: record?.bookID, displayScale: NSScreen.main?.backingScaleFactor ?? 2),
             documentStyle: style.documentStyle, scrolls: style.scrolls
         )
@@ -344,6 +366,7 @@ final class MacReaderSession {
         recordStatistics(arrival)
         refreshBars()
         scrolledPlaceIsUnsaved = true
+        translateShownChapter()
         if isSaved { saveScrolledPlace() }
         if entersChapter { online?.enter(place.spineIndex) }
     }
@@ -395,7 +418,10 @@ final class MacReaderSession {
             self.content = content
             title = content.title
             contents = content.contents
+            // Other chapters than were being read aloud (換源).
+            if !chapterTitles.isEmpty, chapterTitles != content.chapterTitles { narrator?.stop() }
             chapterTitles = content.chapterTitles
+            chapters = content.chapters
             // Read once the book's text is settled: opening it may have moved the place
             // (`MacReaderContentLoader`).
             var start = savedPlace()
@@ -410,6 +436,7 @@ final class MacReaderSession {
                 commentDecorator.reset(work: WorkReviewQuery(title: book.title, authors: [book.author], contentKind: .text),
                                        chapterTitles: { [chapterTitles] in chapterTitles })
             }
+            followTranslation()
             let layout = wantedLayout
             laidOutFor = layout
             readsRightToLeft = content.modes?.direction.isRTL ?? layout.settings.writingMode.isVertical
@@ -438,6 +465,8 @@ final class MacReaderSession {
             if layout.scrolls { await scroll(engine, to: start) } else { show(start) }
             guard !isClosed else { return }
             online?.enter(start.spineIndex)
+            narrator?.begin()
+            translateShownChapter()
             if let record { openAsked(record.bookID) }
             #if DEBUG
             for _ in 0..<UserDefaults.standard.integer(forKey: "mac-turn-pages") { turn(by: 1) }
@@ -629,6 +658,7 @@ final class MacReaderSession {
             if !isClosed, self.strip === strip, !strip.entries.contains(where: { $0.spine == place.spineIndex }) {
                 await scroll(engine, to: place)
             }
+            narrator?.pagesChanged()
             refreshBars()
             return
         }
@@ -636,6 +666,32 @@ final class MacReaderSession {
         online?.enter(place.spineIndex)
         await engine.preloadChapter(at: place.spineIndex)
         if !isClosed, placeIsPending { show(position) }
+    }
+
+    /// Whether `place` is on screen.
+    func shows(_ place: CoreTextReadingPosition) -> Bool {
+        if let strip { return strip.shows(place) }
+        return spread?.pages.contains { $0.range?.contains(place) == true } == true
+    }
+
+    /// Goes to the sentence being read aloud, unless it is on screen.
+    func showSpoken(_ place: CoreTextReadingPosition) async {
+        guard !isClosed, let engine, !shows(place) else { return }
+        if let strip {
+            if let view = textView as? MacReaderStripView, view.scroll(to: place) { return }
+            reached(place, by: .read, isSaved: true)
+            await strip.open(place)
+            if !isClosed, self.strip === strip, !strip.entries.contains(where: { $0.spine == place.spineIndex }) {
+                await scroll(engine, to: place)
+            }
+            return
+        }
+        landsOnChapterEnd = nil
+        pendingTurns = 0
+        pagesSeenByWaitingTurn = nil
+        if engine.pageIndex(for: place) == nil { await engine.preloadChapter(at: place.spineIndex) }
+        guard !isClosed, strip == nil else { return }
+        show(place, arrival: .read)
     }
 
     /// A chapter laid out (its first page, or all of it) moves the pages after it: the page
@@ -786,6 +842,7 @@ final class MacReaderSession {
                 display([.loading(chapterTitle: chapterTitle(at: place), position: place)], from: pageIndex)
             }
             if let arrival { save(arrival) }
+            if arrival == .chosen { narrator?.readerLeft() }
             return
         }
         showPage(page, keeping: place, arrival: arrival)
@@ -814,7 +871,9 @@ final class MacReaderSession {
         if let arrival {
             save(arrival)
             recordStatistics(arrival)
+            narrator?.pagesChanged()
         }
+        translateShownChapter()
         online?.enter(position.spineIndex)
         layOutNeighbours(of: first)
     }

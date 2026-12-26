@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import YueduCoreText
 
 // MARK: - 目錄
@@ -26,9 +27,8 @@ extension MacReaderSession {
             let resolver = EPUBCFIResolver(spineReferences: publication.opfSpineReferences,
                                            manifestItemsByID: publication.opfManifestItemsByID)
             let spine = resolver.resolveSpineIndex(cfi, chapters: publication.chapters) ?? entry.index
-            guard let anchors = engine.chapterAnchorOffsets(forSpine: spine), let text = engine.chapterText(forSpine: spine),
-                  let offset = resolver.resolveCharOffset(cfi, anchorOffsets: anchors, contentLength: (text as NSString).length)
-            else { return nil }
+            guard let anchors = engine.chapterAnchorOffsets(forSpine: spine), let text = engine.chapterText(forSpine: spine) else { return nil }
+            let offset = resolver.resolveCharOffset(cfi, anchorOffsets: anchors, contentLength: (text as NSString).length)
             return CoreTextReadingPosition(spineIndex: spine, charOffset: offset)
         }
         return engine.charOffset(forSpine: entry.index, fragment: fragment)
@@ -47,6 +47,17 @@ extension MacReaderSession {
             await engine.preloadChapter(at: entry.index)
             guard !isClosed else { return }
             jump(to: place(of: entry) ?? .chapterStart(entry.index))
+        }
+    }
+
+    /// Reads aloud from an entry of 目錄.
+    func readAloud(from entry: BookChapter) {
+        guard let narrator else { return }
+        if let place = place(of: entry) { return narrator.read(place) }
+        Task {
+            guard let engine else { return }
+            await engine.preloadChapter(at: entry.index)
+            if !isClosed { narrator.read(place(of: entry) ?? .chapterStart(entry.index)) }
         }
     }
 

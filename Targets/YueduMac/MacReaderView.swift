@@ -31,6 +31,9 @@ struct MacReaderView: View {
                         }
                     }
                     .overlay(alignment: .bottomLeading) { returnButton }
+                    .overlay(alignment: .bottom) {
+                        if let narrator = reader.narrator { MacReaderNarrationReturn(reader: reader, narrator: narrator) }
+                    }
                     .overlay(alignment: .bottomTrailing) {
                         if reader.search.isNavigating { MacReaderSearchStepper(reader: reader) }
                     }
@@ -58,6 +61,12 @@ struct MacReaderView: View {
         } message: { _ in
             Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
         }
+        .onChange(of: reader.allowsAI) { reader.aiAccessChanged() }
+        .onChange(of: reader.style.input.textConversion) { reader.assistant.textChanged() }
+        .onReceive(ReplaceRuleStore.shared.$rules.dropFirst()) { _ in reader.assistant.textChanged() }
+        .readerSelectionTranslation(
+            isPresented: Binding(get: { reader.translationText != nil }, set: { if !$0 { reader.translationText = nil } }),
+            text: reader.translationText ?? "")
         .sheet(item: Binding(get: { reader.sheet }, set: { reader.sheet = $0 })) { MacReaderSheetView(sheet: $0, reader: reader) }
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.
@@ -102,6 +111,14 @@ struct MacReaderView: View {
             ToolbarItem(placement: .principal) { title }.sharedBackgroundVisibility(.hidden)
         } else if #available(macOS 15, *) {
             ToolbarItem(placement: .principal) { title }
+        }
+        if let narrator = reader.narrator, narrator.isActive || reader.openPanel == .narration {
+            ToolbarItem(placement: .primaryAction) { MacReaderNarrationButton(narrator: narrator) }
+            ToolbarItem(placement: .primaryAction) {
+                panelButton(.narration, title: localized("語音朗讀"), symbol: "headphones") {
+                    MacReaderNarrationPanel(reader: reader, narrator: narrator)
+                }
+            }
         }
         ToolbarItem(placement: .primaryAction) {
             panelButton(.appearance, title: localized("外觀"), symbol: "textformat.size") {

@@ -13,8 +13,19 @@ enum MacReaderSheet: Hashable, Identifiable {
     case background(ReaderBackgroundEditorRoute)
     /// The reader asked for something that needs Pro.
     case pro(PremiumFeature)
+    /// 整章翻譯.
+    case translation
+    /// AI 助手.
+    case assistant
+    /// AI 查詞 on a word and the sentence it is in.
+    case wordLookup(term: String, context: String)
+    /// 查字典 in the reader's own dictionaries.
+    case dictionary(term: String)
 
     var id: Self { self }
+
+    /// What it shows is made from the whole book's text.
+    var readsWholeText: Bool { self == .assistant }
 }
 
 /// The sheet's content.
@@ -31,6 +42,17 @@ struct MacReaderSheetView: View {
             MacReaderBackgroundSheet(route: route, reader: reader, appearance: appearance)
         case .pro(let feature):
             MacProSheet(pro: reader.pro, highlightedFeature: feature)
+        case .translation:
+            MacReaderTranslationSheet(reader: reader)
+        case .assistant:
+            MacReaderAssistantSheet(reader: reader)
+        case .wordLookup(let term, let context):
+            AIWordLookupView(term: term, context: context.isEmpty ? term : context, bookTitle: reader.title,
+                             bookID: reader.sourceIdentity.bookID, onAskAI: { reader.sheet = .assistant })
+                .frame(minWidth: DSLayout.macSheetSize.width, minHeight: DSLayout.macSheetSize.height)
+        case .dictionary(let term):
+            ReaderDictionarySheet(term: term)
+                .frame(minWidth: DSLayout.macSheetSize.width, minHeight: DSLayout.macSheetSize.height)
         }
     }
 }

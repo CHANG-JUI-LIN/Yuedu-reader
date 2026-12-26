@@ -183,7 +183,7 @@ private struct MacNowPlayingBar: View {
         if isShown {
             Divider()
             HStack(spacing: DSSpacing.sm) {
-                Button { hub.openFromRootBar() } label: {
+                Button(action: open) {
                     HStack(spacing: DSSpacing.sm) {
                         cover
                         VStack(alignment: .leading, spacing: 0) {
@@ -202,7 +202,7 @@ private struct MacNowPlayingBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(localized(hub.artworkReopensNarratedBook ? "打開這本書到正在朗讀的地方" : "打開播放控制面板"))
+                .accessibilityHint(localized(hub.source == .tts ? "打開這本書到正在朗讀的地方" : "打開播放控制面板"))
                 Button { hub.togglePlayback() } label: {
                     Image(systemName: hub.playbackState == .playing ? "pause.fill" : "play.fill")
                 }
@@ -219,8 +219,19 @@ private struct MacNowPlayingBar: View {
         }
     }
 
+    /// The book read aloud comes forward in its window, on the sentence being spoken.
+    private func open() {
+        if hub.source == .tts, let id = MacReaderNarrator.bookBeingRead {
+            MacWindows.shared.openBook(id)
+        } else {
+            hub.openFromRootBar()
+        }
+    }
+
+    /// Unlike the iPhone's bar it shows with the reader open too: that is a window of its own.
     private var isShown: Bool {
-        NowPlayingHub.showsMiniPlayer(
+        if hub.source == .tts { return hub.playbackState != .stopped }
+        return NowPlayingHub.showsMiniPlayer(
             inReader: false, readerTTSVisible: false, audiobookLoaded: hub.showsGlobalBar,
             narrationOutlivesReader: hub.holdsNarrationPastReader, readerHostsPlayer: hub.readerHostsPlayer
         )

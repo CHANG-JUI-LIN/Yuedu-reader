@@ -246,12 +246,28 @@ class MacReaderTextView: NSView, NSMenuItemValidation {
         menu.addItem(MacActionMenuItem(localized("複製")) { reader.copySelection() })
         if reader.dictionaryTerm != nil {
             menu.addItem(MacActionMenuItem(localized("查字典")) { [weak self] in self?.lookUpSelection() })
+            if !DictionaryRuleStore.shared.enabledRules.isEmpty {
+                menu.addItem(MacActionMenuItem(localized("字典規則")) { reader.lookUpInDictionaries() })
+            }
+        }
+        menu.addItem(MacActionMenuItem(localized("翻譯")) { reader.translationText = reader.selectedText })
+        let actions = reader.selectionActions
+        if !actions.isEmpty {
+            menu.addItem(.separator())
+            for action in actions { menu.addItem(MacActionMenuItem(action.title) { reader.ask(action) }) }
+            menu.addItem(.separator())
         }
         menu.addItem(MacActionMenuItem(localized("搜尋書籍")) {
             guard let text = reader.selectedText else { return }
             reader.runSearch(text)
             reader.openPanel = .search
         })
+        if let narrator = reader.narrator, let selection = reader.selection {
+            menu.addItem(MacActionMenuItem(localized("Mac.ReadFromHere")) {
+                reader.selection = nil
+                narrator.read(selection.start)
+            })
+        }
         if let annotation {
             menu.addItem(.separator())
             menu.addItem(MacActionMenuItem(localized("刪除標註")) {

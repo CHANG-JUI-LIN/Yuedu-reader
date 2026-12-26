@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The toolbar's popovers, one open at a time.
 enum MacReaderPanel: Hashable {
-    case contents, bookmarks, notes, appearance, search
+    case contents, bookmarks, notes, appearance, search, narration
 }
 
 /// A highlight's note while it is being written, and where its popover points.
@@ -69,6 +69,7 @@ extension MacReaderSession {
         func inChapter(_ text: MacReaderTextRange?) -> NSRange? { text?.spineIndex == chapter.spineIndex ? text?.range : nil }
         return MacReaderPageMarks(
             selection: inChapter(selection), searchHit: inChapter(searchHit),
+            spoken: inChapter(narrator?.spoken), spokenStyle: spokenStyle,
             annotations: marks?.annotations.filter { $0.spineIndex == chapter.spineIndex } ?? [],
             bookmarkedPages: Set(ranges.indices.filter { index in
                 ranges[index].map { marks?.hasBookmark(in: $0) == true } ?? false
@@ -260,7 +261,7 @@ extension MacReaderSession {
     var sourceIdentity: ReaderAISourceIdentity {
         let book = book
         return ReaderAISourceIdentity(bookID: record?.bookID ?? Self.fileID, sourceID: book?.bookSourceId,
-                                      source: book?.source ?? bookID, chapters: contents)
+                                      source: book?.source ?? bookID, chapters: chapters)
     }
 
     /// Stands for a file outside the library, which has no record.

@@ -1670,6 +1670,13 @@
 "Mac.Settings" = "Settings…";
 "Mac.Account" = "My Account…";
 "Mac.ReaderSettings" = "Reading Settings…";
+"Mac.ReadAloud" = "Read Aloud";
+"Mac.PauseReading" = "Pause Reading Aloud";
+"Mac.ResumeReading" = "Resume Reading Aloud";
+"Mac.ReadFromHere" = "Read Aloud from Here";
+"Mac.NarrationControls" = "Read Aloud Settings…";
+"Mac.TranslateChapters" = "Chapter Translation…";
+"Mac.Assistant" = "AI Assistant…";
 "實際大小" = "Actual Size";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";

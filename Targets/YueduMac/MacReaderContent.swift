@@ -21,6 +21,9 @@ struct MacReaderContent {
     /// The legacy engine's text of the book's chapters, for the marks it saved in them.
     let legacy: (any LegacyTextRebuilding)?
 
+    /// The chapters themselves, for a book's text and a contents list of its own.
+    var chapters: [BookChapter] { MacReaderContentLoader.spine(of: resource) }
+
     var chapterTitles: [String] { (0..<resource.chapterCount).map { resource.chapterTitle(at: $0) } }
 }
 
@@ -82,7 +85,7 @@ struct MacReaderContentLoader {
     }
 
     /// A contents list of the chapters themselves, for a book without one of its own.
-    private static func spine(of resource: any BrowserLayoutResourceProviding) -> [BookChapter] {
+    fileprivate static func spine(of resource: any BrowserLayoutResourceProviding) -> [BookChapter] {
         (0..<resource.chapterCount).map { BookChapter(index: $0, title: resource.chapterTitle(at: $0), content: "") }
     }
 
