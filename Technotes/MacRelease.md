@@ -25,7 +25,11 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 | `APP_STORE_CONNECT_KEY_ID` | 這把金鑰的 Key ID |
 | `APP_STORE_CONNECT_ISSUER_ID` | 同一頁上方的 Issuer ID |
 
-- 憑證只有帳號持有人（Account Holder）能建立：Xcode → Settings → Accounts → 選團隊 → Manage Certificates → 左下「+」→ Developer ID Application；再對它按 Control 鍵點一下，選 Export Certificate。
+- 憑證只有帳號持有人（Account Holder）能建立，而且要在 [Apple 網站](https://developer.apple.com/account/resources/certificates/add)建立：Xcode 27 把帳號持有人當成 Admin，會說「This operation can only be performed by the Account Holder」（[Apple 已重現](https://developer.apple.com/forums/thread/857637)）。步驟：
+  1. 產生私鑰和申請檔：`openssl req -new -newkey rsa:2048 -nodes -keyout key.pem -out yuedu.certSigningRequest -subj "/CN=Yuedu Mac DMG"`
+  2. 在網站選 Developer ID Application、G2 Sub-CA，上傳申請檔，下載 `developerID_application.cer`。
+  3. 合成 `.p12`：`openssl x509 -inform der -in developerID_application.cer -out cert.pem`，再 `openssl pkcs12 -export -inkey key.pem -in cert.pem -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out cert.p12`。指定舊的加密方式，因為 macOS 的 `security import` 讀不了 OpenSSL 3 預設的格式。
+  4. `base64 -i cert.p12 | pbcopy`
 - 金鑰在 [App Store Connect → 使用者和存取權限 → 整合](https://appstoreconnect.apple.com/access/integrations/api) 建立，要用團隊金鑰：[個人金鑰不能用來公證](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)。角色選 App Manager：公證之外，打包時還用它產生描述檔。`.p8` 只能下載一次。
 - 缺任何一個時，DMG 改用 ad-hoc 簽章：只能在做它的那台 Mac 上試，不能發行。
 
