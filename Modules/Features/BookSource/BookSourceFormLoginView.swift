@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import JavaScriptCore
 
 // MARK: - BookSourceFormLoginView
@@ -22,7 +26,9 @@ struct BookSourceFormLoginView: View {
         self.onDismiss = onDismiss
     }
 
+    #if os(iOS)
     @MainActor private static weak var currentToastAlert: UIAlertController?
+    #endif
 
     private let gs = GlobalSettings.shared
     @State private var fields: [LoginField] = []
@@ -99,7 +105,7 @@ struct BookSourceFormLoginView: View {
                     Button {
                         onDismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("取消"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("取消"))
                 }
@@ -111,7 +117,7 @@ struct BookSourceFormLoginView: View {
                             Button {
                                 doLogin()
                             } label: {
-                                Image(systemName: "checkmark")
+                                BarButtonLabel(localized("完成"), systemImage: "checkmark")
                             }
                             .accessibilityLabel(localized("完成"))
                         }
@@ -122,7 +128,7 @@ struct BookSourceFormLoginView: View {
                             persistCurrentFormValues()
                             onDismiss()
                         } label: {
-                            Image(systemName: "checkmark")
+                            BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         }
                         .accessibilityLabel(localized("完成"))
                     }
@@ -556,7 +562,7 @@ struct BookSourceFormLoginView: View {
         // If it's a URL, open in browser; if JS, run it
         if action.hasPrefix("http://") || action.hasPrefix("https://") {
             if let url = URL(string: action) {
-                UIApplication.shared.open(url)
+                PlatformApp.open(url)
             }
         } else {
             // JS button action
@@ -630,7 +636,7 @@ struct BookSourceFormLoginView: View {
                 // java.startBrowser / java.startBrowserAwait open through
                 // `SourceBrowserPresenter`, the same as from any other script.
 
-                // Wire java.toast / java.longToast — shows a UIAlertController auto-dismiss
+                // Wire java.toast / java.longToast — shows a PlatformAlertController auto-dismiss
                 engine.toastHandler = { msg in
                     Task { @MainActor in
                         BookSourceFormLoginView.presentToastAlert(message: msg)
@@ -957,9 +963,10 @@ struct BookSourceFormLoginView: View {
 
     // MARK: - UIKit Helpers
 
-    /// Returns the topmost presented UIViewController for presenting modal sheets from background tasks.
+    /// Returns the topmost presented PlatformViewController for presenting modal sheets from background tasks.
     @MainActor
-    static func topViewController() -> UIViewController? {
+    static func topViewController() -> PlatformViewController? {
+        #if os(iOS)
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
               let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
@@ -967,8 +974,12 @@ struct BookSourceFormLoginView: View {
         var top = root
         while let p = top.presentedViewController { top = p }
         return top
+        #else
+        return PlatformViewController.frontmost()
+        #endif
     }
 
+    #if os(iOS)
     @MainActor
     static func presentToastAlert(message: String) {
         let showNewAlert = {
@@ -1006,8 +1017,8 @@ struct BookSourceFormLoginView: View {
     }
 
     @MainActor
-    private static func showToastAlert(message: String, from presenter: UIViewController) {
-        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+    private static func showToastAlert(message: String, from presenter: PlatformViewController) {
+        let alert = PlatformAlertController(title: nil, message: message, preferredStyle: .alert)
         currentToastAlert = alert
         presenter.present(alert, animated: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -1021,20 +1032,27 @@ struct BookSourceFormLoginView: View {
     }
 
     @MainActor
-    private static func topViewControllerForToast() -> UIViewController? {
+    private static func topViewControllerForToast() -> PlatformViewController? {
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene }).first,
               let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
         else { return nil }
         var top = root
         while let presented = top.presentedViewController {
-            if presented is UIAlertController {
+            if presented is PlatformAlertController {
                 break
             }
             top = presented
         }
         return top
     }
+    #else
+    static func presentToastAlert(message: String) { MacToast.show(message) }
+
+    /// A toast stands in no sheet's way on the Mac.
+    @MainActor
+    static func dismissToastAlert(then completion: @escaping @MainActor () -> Void) { completion() }
+    #endif
 }
 
 // MARK: - Preview

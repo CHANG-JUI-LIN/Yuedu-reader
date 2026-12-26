@@ -238,7 +238,7 @@ final class BookSourceAddFlow: ObservableObject {
     /// 粘貼源: imports the clipboard's book-source JSON (or fetches it when the clipboard holds
     /// a URL), through the same import path as 本地導入.
     func pasteFromClipboard() {
-        guard let text = UIPasteboard.general.string,
+        guard let text = PlatformPasteboard.string,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             fail(localized("剪貼簿為空"))
             return
@@ -521,15 +521,14 @@ private struct BookSourceImportSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "info.circle").foregroundColor(DSColor.accent)
-                    Text(localized("貼上 Legado 格式的來源配置 JSON（支援單個 {} 或陣列 []），或選取 .json 文件。"))
-                        .font(DSFont.caption).foregroundColor(DSColor.textSecondary)
-                }
-                .padding()
-                .background(DSColor.accent.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .padding()
+                Text(localized("Legado 來源配置 JSON"))
+                    .font(DSFont.footnote)
+                    .foregroundStyle(DSColor.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .top])
+                    .padding(.bottom, DSSpacing.sm)
+                    // The editor below carries the same name.
+                    .accessibilityHidden(true)
 
                 TextEditor(text: $flow.importJSON)
                     .font(DSFont.fixed(size: 13, design: .monospaced))
@@ -538,6 +537,7 @@ private struct BookSourceImportSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .padding(.horizontal)
                     .frame(maxHeight: 280)
+                    .accessibilityLabel(localized("Legado 來源配置 JSON"))
 
                 Button {
                     flow.requestFileImport()
@@ -561,7 +561,7 @@ private struct BookSourceImportSheet: View {
                     Button {
                         flow.cancelImport()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -569,7 +569,7 @@ private struct BookSourceImportSheet: View {
                     Button {
                         flow.importText(flow.importJSON)
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(flow.importJSON.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -590,22 +590,12 @@ private struct BookSourceNetworkImportSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "network").foregroundColor(DSColor.accent)
-                    Text(localized("輸入來源配置 JSON 的網路地址，支援直接返回 JSON 的 URL。"))
-                        .font(DSFont.caption).foregroundColor(DSColor.textSecondary)
-                }
-                .padding()
-                .background(DSColor.accent.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .padding()
-
-                TextField("https://example.com/booksource.json", text: $flow.importURLString)
+                TextField(localized("來源配置 JSON URL"), text: $flow.importURLString)
                     .textFieldStyle(.roundedBorder)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
+                    .padding([.horizontal, .top])
 
                 if flow.networkImportLoading {
                     ProgressView()
@@ -622,7 +612,7 @@ private struct BookSourceNetworkImportSheet: View {
                     Button {
                         flow.cancelNetworkImport()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -630,7 +620,7 @@ private struct BookSourceNetworkImportSheet: View {
                     Button {
                         flow.importFromNetwork()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(

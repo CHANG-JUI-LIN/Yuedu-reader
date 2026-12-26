@@ -1,6 +1,10 @@
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 設定 → 回饋中心 → 診斷紀錄 (設定 → 診斷與回報 until 2026-10-15).
 ///
@@ -212,7 +216,7 @@ struct DiagnosticsView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        UIPasteboard.general.string = exportBundle.render()
+                        PlatformPasteboard.string = exportBundle.render()
                         showCopiedAlert = true
                     } label: {
                         Label(localized("複製全部"), systemImage: "doc.on.doc")
@@ -286,7 +290,7 @@ struct DiagnosticsView: View {
             presenting: model.sendOutcome
         ) { outcome in
             if case .sent(let receipt) = outcome {
-                Button(localized("複製編號")) { UIPasteboard.general.string = receipt.reportID }
+                Button(localized("複製編號")) { PlatformPasteboard.string = receipt.reportID }
             }
             Button(localized("好"), role: .cancel) {}
         } message: { outcome in

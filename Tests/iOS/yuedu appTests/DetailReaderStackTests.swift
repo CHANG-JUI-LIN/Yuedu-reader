@@ -218,14 +218,22 @@ final class DetailReaderStackTests: XCTestCase {
 final class DetailReaderStackPathTests: XCTestCase {
     private var path = NavigationPath(["detail"])
     private var closed = 0
+    private var open: DetailReaderStack.OpenReader? = .init()
 
     private func makeStack() -> DetailReaderStack {
-        DetailReaderStack(path: Binding(get: { self.path }, set: { self.path = $0 }), open: .init())
+        DetailReaderStack(path: Binding(get: { self.path }, set: { self.path = $0 }), open: open)
+    }
+
+    /// A detail page appearing at the end of the path.
+    private func openPage(in stack: DetailReaderStack) -> DetailReaderPage? {
+        var page: DetailReaderPage?
+        stack.pageAppeared(Binding(get: { page }, set: { page = $0 }))
+        return page
     }
 
     func testBackPastACoveredReaderClosesItAndTheNextOneOpens() {
         let stack = makeStack()
-        let page = path
+        let page = openPage(in: stack)
         stack.push(.book(UUID()), from: page) { self.closed += 1 }
         XCTAssertEqual(path.count, 2)
         stack.readerDisappeared()
@@ -241,7 +249,7 @@ final class DetailReaderStackPathTests: XCTestCase {
 
     func testAReaderInSightClosesOnceItHasLeft() {
         let stack = makeStack()
-        stack.push(.book(UUID()), from: path) { self.closed += 1 }
+        stack.push(.book(UUID()), from: openPage(in: stack)) { self.closed += 1 }
         path.removeLast()
         stack.pathChanged()
         XCTAssertEqual(closed, 0)
@@ -251,7 +259,7 @@ final class DetailReaderStackPathTests: XCTestCase {
 
     func testAPageLeftMeanwhileOpensNothing() {
         let stack = makeStack()
-        let page = path
+        let page = openPage(in: stack)
         path = NavigationPath(["another detail"])
         stack.push(.book(UUID()), from: page) {}
         XCTAssertEqual(path, NavigationPath(["another detail"]))
@@ -260,11 +268,40 @@ final class DetailReaderStackPathTests: XCTestCase {
         XCTAssertTrue(path.isEmpty)
     }
 
+    func testTheSameWorkOpenedAgainIsAnotherPage() {
+        let stack = makeStack()
+        let left = openPage(in: stack)
+        path.removeLast()
+        stack.pathChanged()
+        path.append("detail")
+        stack.pathChanged()
+        stack.push(.book(UUID()), from: left) {}
+        XCTAssertEqual(path.count, 1, "before the new page appears")
+        let page = openPage(in: stack)
+        stack.push(.book(UUID()), from: left) {}
+        XCTAssertEqual(path.count, 1)
+        stack.push(.book(UUID()), from: page) {}
+        XCTAssertEqual(path.count, 2)
+    }
+
     func testASecondTapOpensOneReader() {
         let stack = makeStack()
-        let page = path
+        let page = openPage(in: stack)
         stack.push(.book(UUID()), from: page) {}
         stack.push(.book(UUID()), from: page) {}
         XCTAssertEqual(path.count, 2)
+    }
+
+    /// A tab rebuilt with its reader open lets go of the page the reader was opened from.
+    func testAClosureHoldingItsPageGoesWithTheTab() {
+        final class PageData {}
+        var data: PageData? = PageData()
+        weak var released = data
+        let stack = makeStack()
+        stack.push(.book(UUID()), from: openPage(in: stack)) { [data] in _ = (data, stack) }
+        data = nil
+        XCTAssertNotNil(released)
+        open = nil
+        XCTAssertNil(released)
     }
 }

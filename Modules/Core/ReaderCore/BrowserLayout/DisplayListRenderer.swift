@@ -2,7 +2,11 @@ import YueduCoreText
 import CoreGraphics
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Renders a single-page DisplayList into a UIImage. Coordinates are page
 /// canvas-local; the renderer owns no layout state. Glyph drawing goes through
@@ -22,17 +26,13 @@ enum DisplayListRenderer {
         _ list: DisplayList,
         size: CGSize,
         scale: CGFloat = 1,
-        backgroundColor: UIColor = .white,
-        readerBackgroundImage: UIImage? = nil,
+        backgroundColor: PlatformColor = .white,
+        readerBackgroundImage: PlatformImage? = nil,
         bars: ReaderPageBars? = nil
-    ) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = true
-        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+    ) -> PlatformImage {
         let bounds = CGRect(origin: .zero, size: size)
-        return renderer.image { context in
-            backgroundColor.setFill()
+        return PlatformImageRenderer.image(size: size, scale: scale, opaque: true) { context in
+            context.setFillColor(backgroundColor.cgColor)
             context.fill(bounds)
             // The snapshot stands in for a real page during the curl and cover
             // transitions, so it has to carry the same surface that page draws
@@ -43,10 +43,10 @@ enum DisplayListRenderer {
             }
             ReaderDisplayListDrawer.draw(
                 list,
-                in: context.cgContext,
+                in: context,
                 skipAuthoredBackgroundPaint: readerBackgroundImage != nil
             )
-            bars?.draw(in: bounds, context: context.cgContext)
+            bars?.draw(in: bounds, context: context)
         }
     }
 }

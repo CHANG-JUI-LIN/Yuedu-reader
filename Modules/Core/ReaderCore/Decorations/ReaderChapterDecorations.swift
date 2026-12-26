@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A module's comments on a chapter, on the chapter's own paragraphs: 段評 bubbles, 熱評
 /// cards and the cards after the chapter (作者說, 本章說). What to draw and what a tap opens,

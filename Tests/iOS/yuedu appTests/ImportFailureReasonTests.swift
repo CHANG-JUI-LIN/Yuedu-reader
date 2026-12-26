@@ -94,11 +94,11 @@ struct ImportFailureReasonTests {
         for (index, _) in reasons.enumerated() {
             outcome.recordFailure(PublicationSessionError.parsingFailed("x"), item: "\(index + 1).epub")
         }
-        let message = ContentView.sharedImportMessage(for: outcome)
+        let message = SharedImportReviews.message(for: outcome)
         let lines = message.components(separatedBy: "\n")
         #expect(lines.first == String(format: localized("成功匯入 %1$d 個項目，%2$d 個失敗"), 1, 5))
-        #expect(Array(lines.suffix(ContentView.sharedImportReasonLimit)) == Array(reasons.prefix(ContentView.sharedImportReasonLimit)))
-        #expect(!message.contains(reasons[ContentView.sharedImportReasonLimit]))
+        #expect(Array(lines.suffix(SharedImportReviews.reasonLimit)) == Array(reasons.prefix(SharedImportReviews.reasonLimit)))
+        #expect(!message.contains(reasons[SharedImportReviews.reasonLimit]))
         #expect(!message.contains("parsingFailed"))
     }
 }

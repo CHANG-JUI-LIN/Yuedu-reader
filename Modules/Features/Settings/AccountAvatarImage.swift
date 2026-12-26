@@ -1,7 +1,11 @@
 import Combine
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Resolves stored avatar URLs for the active route. Old profiles carry a
 /// Firebase Storage URL, which is exactly what a Chinese device cannot fetch;
@@ -38,10 +42,10 @@ enum GatewayAvatarURLResolver {
 final class GatewayAvatarImageLoader: ObservableObject {
     static let shared = GatewayAvatarImageLoader()
 
-    @Published private(set) var image: UIImage?
+    @Published private(set) var image: PlatformImage?
     @Published private(set) var failed = false
 
-    private static let cache = NSCache<NSString, UIImage>()
+    private static let cache = NSCache<NSString, PlatformImage>()
     private var loadedKey: String?
     private var task: Task<Void, Never>?
 
@@ -65,7 +69,7 @@ final class GatewayAvatarImageLoader: ObservableObject {
                 let request = GatewayRequest(method: "GET", path: "/v1/avatar")
                 let data = try await GatewaySessionStore.shared.authorizedSendForData(request)
                 guard !Task.isCancelled else { return }
-                guard let decoded = UIImage(data: data) else {
+                guard let decoded = PlatformImage(data: data) else {
                     self.failed = true
                     return
                 }
@@ -102,8 +106,8 @@ struct AccountAvatarImageView: View {
 
     var body: some View {
         Group {
-            if let avatarData, let image = UIImage(data: avatarData) {
-                Image(uiImage: image)
+            if let avatarData, let image = PlatformImage(data: avatarData) {
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else if let url = GatewayAvatarURLResolver.resolvedURL(
@@ -148,7 +152,7 @@ struct AccountAvatarImageView: View {
     @ViewBuilder
     private func gatewayImage(url: URL) -> some View {
         if let image = gatewayLoader.image {
-            Image(uiImage: image)
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFill()
         } else {

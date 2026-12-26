@@ -1,6 +1,10 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 import YueduCoreTextTypography
 

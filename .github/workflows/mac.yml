@@ -4,6 +4,13 @@ name: Mac
 
 on:
   workflow_dispatch:
+    inputs:
+      app_run:
+        description: "Skip the build: check the app this earlier run built (its run id)"
+        default: ""
+      checks:
+        description: "Which checks to run, by the names of their folders; all of them when empty"
+        default: ""
   push:
     branches:
       - "claude/**"
@@ -19,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: mac-${{ github.ref }}
@@ -36,32 +44,96 @@ jobs:
           ls -d /Applications/Xcode*.app
           xcodebuild -version
           sw_vers
-      - uses: actions/cache@v4
+      # The packages and what they were built into: a run compiles only the app.
+      - id: packages
+        if: ${{ !inputs.app_run }}
+        uses: actions/cache/restore@v4
         with:
-          path: ~/spm
-          key: spm-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            ~/spm
+            ~/Library/Developer/Xcode/DerivedData
+          key: mac-packages-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Build
+        if: ${{ !inputs.app_run }}
         run: |
           set -o pipefail
           xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
-            -clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation build 2>&1 \
+            -clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation \
+            -IDEBuildingContinueBuildingAfterErrors=YES build 2>&1 \
             | tee build.log | grep -E '(error|warning: unre|\*\* BUILD)' || { tail -60 build.log; exit 1; }
+      - if: always() && !inputs.app_run && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/spm
+            ~/Library/Developer/Xcode/DerivedData
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+      - name: Package.resolved as Xcode writes it
+        if: ${{ !inputs.app_run }}
+        run: git diff -- Yuedu-Reader.xcodeproj; cat Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | head -3
+      # Kept for a later run that only checks (`app_run`): a run of the steps takes minutes less.
+      - name: Pack the app
+        if: ${{ !inputs.app_run }}
+        run: |
+          built="$(xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
+            -clonedSourcePackagesDirPath ~/spm -showBuildSettings -json 2>/dev/null \
+            | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["BUILT_PRODUCTS_DIR"]+"/"+s["FULL_PRODUCT_NAME"])')"
+          mkdir app
+          ditto "$built" "app/閱讀.app"
+          ditto -c -k --keepParent "app/閱讀.app" app.zip
+      - if: ${{ !inputs.app_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app.zip
+          compression-level: 0
+          retention-days: 7
+      - if: ${{ inputs.app_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: app
+          run-id: ${{ inputs.app_run }}
+          github-token: ${{ github.token }}
+      - if: ${{ inputs.app_run }}
+        run: ditto -x -k app.zip app
       # Two real books, one of them vertical: marks text, writes a note, searches and goes back, with
       # the mouse, the menus and the keyboard; then its notes without Pro. The pictures and logs are
       # kept for a person to read.
       - name: Open books and use them
+        timeout-minutes: 30
+        env:
+          CHECKS: ${{ inputs.checks }}
         run: |
-          app="$(xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
-            -clonedSourcePackagesDirPath ~/spm -showBuildSettings -json 2>/dev/null \
-            | python3 -c 'import json,sys; s=json.load(sys.stdin)[0]["buildSettings"]; print(s["BUILT_PRODUCTS_DIR"]+"/"+s["FULL_PRODUCT_NAME"])')"
+          swift scripts/mac_check_screen.swift || true
+          app="$PWD/app/閱讀.app"
           books="Tests/iOS/yuedu appTests/Fixtures/MOBI"
           zh=(-AppleLanguages '(zh-Hant)' -AppleLocale zh_TW)
           pro=(-mac-check-pro YES)
           failed=0
-          scripts/mac_check.sh "$app" "$books/gutenberg-11.epub" check/marks "front,spine:3,log,menus,drag:quite forgot how to speak,log,shot:selected,type:c,log,click:quite forgot,log,menu:quite forgot how|黃色,log,menu:largest telescope|筆記,shot:note,note:回頭再查這一段,close,log,menu:poor little feet|底線,log,type:d,log,menus,shot:marked,bookmarks,shot:bookmarks,close,notes,shot:notes,close,click:largest telescope,menu-submenu,shot:highlight-menu,menu-escape,menu-escape,menu:largest telescope|刪除標註,shot:delete,answer:只刪除筆記,log,menu:poor little feet|筆記,note:刪掉的筆記,close,menu:poor little feet|筆記,shot:note-again,note-delete,answer:刪除筆記和標註,log,type:d,log,point:998x57,log,turn,turn,type:d,log,shot:ribbon,type:shift+d,log,shot:bookmarks-two,point:170x180,log,shot:bookmark-opened,type:[,log,app:Finder,front,type:t,log" "${zh[@]}" "${pro[@]}" || failed=1
-          scripts/mac_check.sh "$app" - check/search "front,log,shot:reopened,find:telescope,search,shot:results,point:850x307,shot:hit,log,menus,type:g,log,edit:尋找上一個,log,type:shift+g,log,search,type:g,log,close,point:972x679,log,point:918x679,log,point:990x679,log,point:49x679,log,shot:returned,hit:1,log,type:[,log,turn,turn,turn,turn,log,find:zzzz,search,shot:no-results,close,log,type:f,log,shot:find,type:f,log,find:Alice,hit:3,escape,log,contents,shot:contents,close,drag:Alice,menu:Alice|搜尋書籍,log,close,click:Alice,log" "${zh[@]}" "${pro[@]}" || failed=1
-          scripts/mac_check.sh "$app" - check/pro "front,log,menu:Alice|筆記,log,shot:locked,pro:YES,log,menu:Alice|筆記,note:有 Pro 時寫的,close,log,pro:NO,click:Alice,shot:locked-menu,menu-escape,menu:Alice|筆記,log,shot:read-only,note:改掉,close,log,notes,shot:notes,close,menu:Alice|刪除標註,answer:只刪除筆記,log,menu:Alice|筆記,log,shot:locked-again,pro:YES,log" "${zh[@]}" || failed=1
-          scripts/mac_check.sh "$app" "$books/vertical-zh.epub" check/vertical "front,drag:守燈人在石階修好了窗板,log,shot:selected,menu:守燈人在石階修好了窗板|筆記,note:直排的筆記,shot:note,close,menu:擦亮了鏡片|綠色,menu:擦亮了鏡片|底線,type:d,log,theme:夜間,shot:marked,notes,shot:notes,close,find:燈室,hit:4,log,shot:hit,escape,type:[,log,theme:白天,turn,back,log,shot:ribbon,click:守燈人在石階修好了窗板,shot:highlight-menu,menu-escape,log" "${zh[@]}" "${pro[@]}" || failed=1
+          wants() { [[ -z "$CHECKS" || " $CHECKS " == *" $1 "* ]]; }
+          # Every page of the main window and of 設定, light and dark.
+          mkdir -p books/shelf
+          cp "$books"/{gutenberg-11,vertical-zh,fixed-layout,features}.epub "Tests/iOS/yuedu appTests/Fixtures/TXTEncodings/traditional-big5.txt" books/shelf/
+          wants pages && { scripts/mac_check.sh "$app" books/shelf check/pages "front:main,window:1240x800,shot:00-onboarding,tour-done,shot:01-first,import:@,shelf:all,shot:02-shelf,explore,wait:12,shot:03-explore,sources,shot:04-sources,modules,shot:05-modules,remote,shot:06-remote,rss,subscriptions,shot:07-rss,search:alice,shot:08-search,settings:general,shot:10-general,settings:appearance,shot:11-appearance,settings:sources,shot:12-sources,settings:modules,shot:13-modules,settings:remoteLibraries,shot:14-remote,settings:aggregation,shot:15-aggregation,settings:network,shot:16-network,settings:narration,shot:17-narration,settings:ai,shot:18-ai,settings:replaceRules,shot:19-replace,settings:tocRules,shot:20-toc,settings:dictionaries,shot:21-dictionaries,settings:statistics,shot:21b-statistics,settings:backup,shot:22-backup,settings:downloads,shot:23-downloads,settings:cache,shot:24-cache,settings:lanServer,shot:25-lan,settings:about,shot:26-about,dark:YES,settings:appearance,shot:27-dark-settings,front:main,shelf:all,shot:28-dark-shelf,explore,shot:29-dark-explore" "${zh[@]}" "${pro[@]}" || failed=1; }
+          wants reader && { scripts/mac_check.sh "$app" "$books/gutenberg-11.epub" check/reader "front,spine:3,shot:01-pages,appearance,shot:02-appearance,close,sheet:settings,shot:03-settings,close,narration,shot:04-narration,close,sheet:translation,shot:05-translation,close,sheet:assistant,shot:06-assistant,close,sheet:detail,shot:07-detail,close,sheet:changeSource,shot:08-source,close,theme:夜間,shot:09-dark,scroll:YES,shot:10-scroll,turn,shot:11-scrolled,scroll:NO,theme:白天,shot:12-pages-again,menus" "${zh[@]}" "${pro[@]}" || failed=1; }
+          # Online books, from a site of its own.
+          mkdir books/online
+          python3 scripts/mac_check_source.py books/site &
+          site=$!
+          curl -sf --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8123/sources.json -o books/online/sources.json
+          wants online && { scripts/mac_check.sh "$app" books/online check/online "front:main,window:1240x800,tour-done,source:@/sources.json,sources,shot:01-sources,settings:sources,shot:02-manage,front:main,search:守燈人夜話,shot:03-search,online:霧港漫畫,shot:04-comic,online:燈塔下的貓,front:main,shelf:all,shot:05-shelf,online:守燈人夜話,shot:06-novel" "${zh[@]}" "${pro[@]}" || failed=1; }
+          wants onlinereader && { scripts/mac_check.sh "$app" - check/onlinereader "front,log,contents,shot:01-contents,close,sheet:detail,shot:02-detail,close,sheet:changeSource,shot:03-source,close,sheet:download,shot:04-download,close,turn,turn,turn,log,scroll:YES,shot:05-scroll,scroll:NO,menus" "${zh[@]}" "${pro[@]}" || failed=1; }
+          wants marks && { scripts/mac_check.sh "$app" "$books/gutenberg-11.epub" check/marks "front,spine:3,log,menus,drag:quite forgot how to speak,log,shot:selected,type:c,log,click:quite forgot,log,menu:quite forgot how|黃色,log,menu:largest telescope|筆記,shot:note,note:回頭再查這一段,close,log,menu:poor little feet|底線,log,type:d,log,menus,shot:marked,bookmarks,shot:bookmarks,close,notes,shot:notes,close,click:largest telescope,menu-submenu,shot:highlight-menu,menu-escape,menu-escape,menu:largest telescope|刪除標註,shot:delete,answer:只刪除筆記,log,menu:poor little feet|筆記,note:刪掉的筆記,close,menu:poor little feet|筆記,shot:note-again,note-delete,answer:刪除筆記和標註,log,type:d,log,point:998x57,log,turn,turn,type:d,log,shot:ribbon,type:shift+d,log,shot:bookmarks-two,point:170x180,log,shot:bookmark-opened,type:[,log,app:Finder,front,type:t,log" "${zh[@]}" "${pro[@]}" || failed=1; }
+          wants search && { scripts/mac_check.sh "$app" - check/search "front,log,shot:reopened,find:telescope,search,shot:results,point:850x307,shot:hit,log,menus,type:g,log,edit:尋找上一個,log,type:shift+g,log,search,type:g,log,close,point:972x679,log,point:918x679,log,point:990x679,log,point:49x679,log,shot:returned,hit:1,log,type:[,log,turn,turn,turn,turn,log,find:zzzz,search,shot:no-results,close,log,type:f,log,shot:find,type:f,log,find:Alice,hit:3,escape,log,contents,shot:contents,close,drag:Alice,menu:Alice|搜尋書籍,log,close,click:Alice,log" "${zh[@]}" "${pro[@]}" || failed=1; }
+          wants pro && { scripts/mac_check.sh "$app" - check/pro "front,log,menu:Alice|筆記,log,shot:locked,pro:YES,log,menu:Alice|筆記,note:有 Pro 時寫的,close,log,pro:NO,click:Alice,shot:locked-menu,menu-escape,menu:Alice|筆記,log,shot:read-only,note:改掉,close,log,notes,shot:notes,close,menu:Alice|刪除標註,answer:只刪除筆記,log,menu:Alice|筆記,log,shot:locked-again,pro:YES,log" "${zh[@]}" || failed=1; }
+          wants vertical && { scripts/mac_check.sh "$app" "$books/vertical-zh.epub" check/vertical "front,drag:守燈人在石階修好了窗板,log,shot:selected,menu:守燈人在石階修好了窗板|筆記,note:直排的筆記,shot:note,close,menu:擦亮了鏡片|綠色,menu:擦亮了鏡片|底線,type:d,log,theme:夜間,shot:marked,notes,shot:notes,close,find:燈室,hit:4,log,shot:hit,escape,type:[,log,theme:白天,turn,back,log,shot:ribbon,click:守燈人在石階修好了窗板,shot:highlight-menu,menu-escape,log" "${zh[@]}" "${pro[@]}" || failed=1; }
+          # Last: `-` opens the book read last, which the audiobook would be.
+          # With the mouse: an audiobook, a feed's article, a catalogue, a work and a search result.
+          wants use && { scripts/mac_check.sh "$app" books/online check/use "front:main,window:1240x800,tour-done,source:@/sources.json,shelve:霧笛廣播劇,shelf:all,labels:shelf,double:霧笛廣播劇,wait:3,shot:01-player,labels:player,front:main,shot:02-playing,rss,subscriptions,press:首頁訂閱測試,shot:03-feed,press:首頁訂閱測試文章一,wait:4,shot:04-article,web:04-article-page,settings:remoteLibraries,press:Project Gutenberg,wait:3,shot:05-catalogue-added,front:main,remote,press:Project Gutenberg,wait:4,shot:06-remote,labels:remote,explore,wait:10,press:今年熱門,wait:5,shot:07-list,press:凡人修仙傳,wait:5,shot:07-work,labels:work,search:守燈人夜話,shot:08-search,labels:search,press:守燈人夜話，林港,wait:3,shot:09-result,labels:result" "${zh[@]}" "${pro[@]}" || failed=1; }
+          wants languages && for language in en ja ko zh-Hans; do
+            scripts/mac_check.sh "$app" books/shelf "check/$language" "front:main,window:1000x700,tour-done,shelf:all,shot:01-shelf,rss,subscriptions,shot:02-rss,modules,shot:03-modules,explore,wait:6,shot:04-explore,settings:general,shot:05-general,settings:appearance,shot:06-appearance,settings:network,shot:07-network,settings:narration,shot:08-narration,settings:backup,shot:09-backup" -AppleLanguages "($language)" -AppleLocale "$language" "${pro[@]}" || failed=1
+          done
+          kill $site
           exit $failed
       - if: always()
         uses: actions/upload-artifact@v4

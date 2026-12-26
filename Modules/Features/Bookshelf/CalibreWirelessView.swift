@@ -53,7 +53,7 @@ struct CalibreWirelessView: View {
                     if let error = service.discoveryError {
                         Text(error).font(DSFont.footnote).foregroundStyle(DSColor.textSecondary)
                         Button(localized("開啟系統設定")) {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                            if let url = PlatformApp.systemSettingsURL { openURL(url) }
                         }
                     }
                     Button(service.isDiscovering ? localized("停止搜尋") : localized("搜尋附近電腦")) {
@@ -129,20 +129,20 @@ struct CalibreWirelessView: View {
             if let completed = current.last(where: { entry in
                 entry.phase == .completed && previous.first(where: { $0.id == entry.id })?.phase != .completed
             }) {
-                UIAccessibility.post(notification: .announcement, argument: completed.title + localized("，") + localized("已加入書架"))
+                PlatformAccessibility.announce(completed.title + localized("，") + localized("已加入書架"))
             }
         }
         .onChange(of: service.state) { _, current in
             switch current {
             case .connected(let name):
-                UIAccessibility.post(notification: .announcement, argument: localized("已連線") + localized("，") + name)
+                PlatformAccessibility.announce(localized("已連線") + localized("，") + name)
             case .failed(let message):
-                UIAccessibility.post(notification: .announcement, argument: message)
+                PlatformAccessibility.announce(message)
             default: break
             }
         }
         .onChange(of: service.discoveryError) { _, message in
-            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+            if let message { PlatformAccessibility.announce(message) }
         }
     }
 

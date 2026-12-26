@@ -148,7 +148,7 @@ struct AIChatAssistantMessage: View {
                 }
             }
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
     }
 
     /// Everything the reader should be able to check lives behind one control. When the
@@ -160,7 +160,7 @@ struct AIChatAssistantMessage: View {
     private var footer: some View {
         HStack(spacing: DSSpacing.sm) {
             Button {
-                UIPasteboard.general.string = message.text
+                PlatformPasteboard.string = message.text
                 copyCount += 1
                 AccessibilityNotification.Announcement(localized("已複製")).post()
             } label: {
@@ -310,7 +310,7 @@ struct AIChatSuggestionBar: View {
             }
             .padding(.horizontal, DSSpacing.md)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         // The capsules' glass edge extends past their frames.
         .scrollClipDisabled()
     }
@@ -442,6 +442,7 @@ struct AIChatComposer: View {
         } label: {
             AIChatComposerMenuLabel(systemImage: "cpu", title: modelTitle)
         }
+        .inPageMenu()
         .accessibilityLabel(localized("選擇模型"))
         .accessibilityValue(modelTitle)
     }
@@ -465,6 +466,7 @@ struct AIChatComposer: View {
         } label: {
             AIChatComposerMenuLabel(systemImage: wholeBook ? "books.vertical" : "book", title: title)
         }
+        .inPageMenu()
         .accessibilityLabel(localized("閱讀範圍"))
         .accessibilityValue(title)
     }

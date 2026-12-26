@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 final class EPUBBookService: Sendable {
     static let shared = EPUBBookService()
@@ -23,7 +27,7 @@ final class EPUBBookService: Sendable {
         return try await PublicationSession.open(sourceURL: url)
     }
 
-    func extractCoverImage(from sourceURL: URL) async -> UIImage? {
+    func extractCoverImage(from sourceURL: URL) async -> PlatformImage? {
         await PublicationSession.extractCoverImage(sourceURL: sourceURL)
     }
 }

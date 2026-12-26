@@ -56,7 +56,7 @@ struct AICharacterMemoryView: View {
     private var maximumViewChapter: Int { max(0, min(adapter.chunkSections.count - 1, allowFutureView ? adapter.chunkSections.count - 1 : adapter.boundary().spineIndex)) }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 Picker(localized("建檔範圍"), selection: $buildWholeBook) {
                     Text(localized("截至目前閱讀位置")).tag(false)
@@ -103,6 +103,7 @@ struct AICharacterMemoryView: View {
                 ForEach(visible.page(query: query, offset: page * 40)) { card in
                     Button { selected = Selection(id: card.id) } label: {
                         ThemedLabeledContent(card.names.joined(separator: "、"), value: String(format: localized("%d 筆經歷記錄"), card.facts.count))
+                            .labeledContentStyle(.trailingValue)
                     }
                 }
                 if page > 0 { Button(localized("上一頁")) { page -= 1 } }
@@ -304,7 +305,7 @@ struct AIMemoryCardView: View {
     @State private var error: String?
     private var card: AIMemoryCard? { view.cards.first { $0.entityIDs.contains(entityID) } }
     var body: some View {
-        List {
+        GroupedList {
             if let card {
                 Section {
                     Text(card.names.joined(separator: "、")).font(DSFont.title3).foregroundStyle(DSColor.textPrimary)

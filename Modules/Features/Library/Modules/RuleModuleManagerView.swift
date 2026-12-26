@@ -52,7 +52,7 @@ struct RuleModuleManagerView: View {
                                             subtitle: subtitle(of: repository), origin: repository.id.absoluteString,
                                             count: repository.index?.modules.count)
                     }
-                    .swipeActions {
+                    .rowActions {
                         Button(localized("取消訂閱"), role: .destructive) { pendingUnsubscription = repository }
                     }
                     .accessibilityIdentifier("modules.repository.\(repository.id.absoluteString)")

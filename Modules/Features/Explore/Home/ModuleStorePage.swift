@@ -154,7 +154,7 @@ struct ModuleGenresPage: View {
     private var listings: [ModuleStoreListing] { ModuleStores.listings(in: modules) }
 
     var body: some View {
-        List {
+        GroupedList {
             ForEach(listings) { listing in
                 NavigationLink(value: ExploreNavigationRoute.moduleStore(listing.route)) {
                     Label {

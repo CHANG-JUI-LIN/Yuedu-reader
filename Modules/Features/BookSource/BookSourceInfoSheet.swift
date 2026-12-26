@@ -29,7 +29,7 @@ struct BookSourceInfoSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 Section {
                     infoRow(localized("來源配置名稱"), value: displayName)
                     infoRow(
@@ -111,7 +111,7 @@ struct BookSourceInfoSheet: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }

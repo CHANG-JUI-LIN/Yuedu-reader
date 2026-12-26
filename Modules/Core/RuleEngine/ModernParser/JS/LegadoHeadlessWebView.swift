@@ -196,7 +196,9 @@ final class LegadoHeadlessWebView: NSObject, WKNavigationDelegate, WKScriptMessa
             // Legado's pool lets media play unprompted (`mediaPlaybackRequiresUserGesture =
             // false`), so its page fetches the stream it plays; here the link the page hands
             // its player is reported instead (`snifferScript`), and nothing plays.
+            #if os(iOS)
             config.allowsInlineMediaPlayback = true
+            #endif
             config.mediaTypesRequiringUserActionForPlayback = .all
             config.userContentController.addUserScript(WKUserScript(
                 source: Self.snifferScript, injectionTime: .atDocumentStart, forMainFrameOnly: false

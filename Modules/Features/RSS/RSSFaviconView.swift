@@ -1,18 +1,22 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import CryptoKit
 
 struct RSSFaviconView: View {
     let source: RSSSource
     var size: CGFloat = 28
 
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var loadKey = ""
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
             } else {
@@ -58,7 +62,7 @@ struct RSSFaviconView: View {
 private actor RSSFaviconImageLoader {
     static let shared = RSSFaviconImageLoader()
 
-    private var imageCache: [String: UIImage] = [:]
+    private var imageCache: [String: PlatformImage] = [:]
 
     // On-disk persistence so favicons survive app relaunch.
     private let directory: URL
@@ -92,7 +96,7 @@ private actor RSSFaviconImageLoader {
         }
     }
 
-    func image(for source: RSSSource) async -> UIImage? {
+    func image(for source: RSSSource) async -> PlatformImage? {
         let sourceKey = [
             source.id,
             source.url,
@@ -144,7 +148,7 @@ private actor RSSFaviconImageLoader {
         return nil
     }
 
-    private func store(_ image: UIImage, urlKey: String, sourceKey: String) {
+    private func store(_ image: PlatformImage, urlKey: String, sourceKey: String) {
         imageCache[urlKey] = image
         imageCache[sourceKey] = image
         if missingMap[sourceKey] != nil {
@@ -157,19 +161,19 @@ private actor RSSFaviconImageLoader {
         }
     }
 
-    private func loadFromMemoryOrDisk(urlKey: String) -> UIImage? {
+    private func loadFromMemoryOrDisk(urlKey: String) -> PlatformImage? {
         if let cached = imageCache[urlKey] {
             return cached
         }
         let fileURL = directory.appendingPathComponent(diskKey(for: urlKey))
-        guard let data = try? Data(contentsOf: fileURL), let image = UIImage(data: data) else {
+        guard let data = try? Data(contentsOf: fileURL), let image = PlatformImage(data: data) else {
             return nil
         }
         imageCache[urlKey] = image
         return image
     }
 
-    private func downloadImage(from url: URL) async -> UIImage? {
+    private func downloadImage(from url: URL) async -> PlatformImage? {
         var request = URLRequest(url: url.upgradedToHTTPS())
         request.timeoutInterval = 10
         request.cachePolicy = .returnCacheDataElseLoad
@@ -181,7 +185,7 @@ private actor RSSFaviconImageLoader {
                !(200...299).contains(httpResponse.statusCode) {
                 return nil
             }
-            guard let image = UIImage(data: data) else {
+            guard let image = PlatformImage(data: data) else {
                 return nil
             }
             try? data.write(to: directory.appendingPathComponent(diskKey(for: url.absoluteString)))

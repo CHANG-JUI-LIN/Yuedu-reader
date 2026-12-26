@@ -7,6 +7,11 @@ private enum TTSImportPresentationRoute: Hashable {
     case network
 }
 
+private enum TTSOptionRoute: Hashable {
+    case select
+    case clear
+}
+
 struct TTSSettingsView: View {
     /// Pushed inside 語音朗讀's own navigation rather than presented as a sheet: no stack
     /// of its own — one nested in a pushed page never appeared — and no ✕.
@@ -14,6 +19,7 @@ struct TTSSettingsView: View {
     @Bindable private var gs = GlobalSettings.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.presentationMode) private var presentationMode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var testCoordinator = TTSCoordinator()
     @State private var sourceListURL = ""
     @State private var sourceImportMessage: String?
@@ -28,8 +34,14 @@ struct TTSSettingsView: View {
     @State private var showLegacyImportChooser = false
     @State private var legacyImportSequence =
         DismissalSequencedPresentation<TTSImportPresentationRoute>()
+    @State private var showsLegacyOptionsChooser = false
+    @State private var legacyOptionsSequence = DismissalSequencedPresentation<TTSOptionRoute>()
     @State private var searchText = ""
+    @State private var editMode = EditMode.inactive
     @State private var selectedSourceIds: Set<String> = []
+    /// The imported sources 刪除 or 清除已匯入語音源 is asking about.
+    @State private var pendingDeletion: Set<String> = []
+    @State private var showsDeleteConfirm = false
     @State private var loginSource: ImportedTTSSource?
     /// Web login asked for from the login form. Retained until that form is really gone —
     /// same presentation boundary the import chooser above already respects.
@@ -52,6 +64,12 @@ struct TTSSettingsView: View {
 
     private var filteredSourceIds: Set<String> {
         Set(filteredSources.map(\.id))
+    }
+
+    private var isSelecting: Bool { editMode == .active }
+
+    private var isAllSelected: Bool {
+        !filteredSources.isEmpty && filteredSourceIds.isSubset(of: selectedSourceIds)
     }
 
     var body: some View {
@@ -92,16 +110,14 @@ struct TTSSettingsView: View {
 
     private var settingsPage: some View {
         AdaptiveSheetContainer(maxWidth: DSLayout.readableWideWidth) {
-            VStack(spacing: 0) {
-                sourceList
-
-                Divider()
-
-                bottomToolbar
-            }
+            sourceList
         }
         .background(PageBackgroundView(scope: .settings).ignoresSafeArea())
-        .navigationTitle(localized("語音朗讀設定"))
+        // How many are selected, once any is: 刪除 also takes those a search has hidden.
+        .navigationTitle(
+            selectedSourceIds.isEmpty
+                ? localized("語音朗讀設定")
+                : String(format: localized("已選 %d 個"), sourceCount(of: selectedSourceIds)))
         .toolbarTitleDisplayMode(.inline)
         .pageBackgroundToolbar(for: .settings)
         .searchable(
@@ -109,21 +125,21 @@ struct TTSSettingsView: View {
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: localized("搜索語音源")
         )
-        .toolbar {
-            // Pushed, the back button takes its place.
-            if !isPushed {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button { dismissSettings() } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel(localized("關閉"))
-                }
-            }
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                importToolbarControl
-                .disabled(isImportingSources)
-            }
+        // 全選 takes what the search found.
+        .keepsToolbarWhileSearching(isSelecting)
+        .toolbar { toolbar }
+        // Deleting the last source while selecting leaves nothing to select.
+        .onChange(of: gs.importedTTSSources.isEmpty) { _, isEmpty in
+            if isEmpty { endSelecting() }
         }
+        .alert(localized("確認刪除"), isPresented: $showsDeleteConfirm) {
+            Button(localized("取消"), role: .cancel) {}
+            Button(localized("刪除"), role: .destructive) { deleteSources(pendingDeletion) }
+        } message: {
+            Text(String(format: localized("確定要刪除 %d 個語音源嗎？"), sourceCount(of: pendingDeletion)))
+        }
+        // Outside `.toolbar`, so it and the List share one binding.
+        .environment(\.editMode, $editMode)
         .sheet(
             isPresented: $showLegacyImportChooser,
             onDismiss: presentLegacyImportAfterChooserDismissal
@@ -144,6 +160,22 @@ struct TTSSettingsView: View {
                         ),
                     ],
                     onSelect: { legacyImportSequence.select($0) }
+                )
+            }
+        }
+        .sheet(isPresented: $showsLegacyOptionsChooser, onDismiss: {
+            if let route = legacyOptionsSequence.consumeAfterDismissal() { perform(route) }
+        }) {
+            AdaptiveSheetContainer(maxWidth: DSLayout.readableCompactWidth) {
+                DismissalSequencedActionChooser(
+                    title: localized("更多"),
+                    actions: [
+                        DismissalSequencedAction(
+                            route: .select, title: localized("選取"), systemImage: "checkmark.circle"),
+                        DismissalSequencedAction(
+                            route: .clear, title: localized("清除已匯入語音源"), systemImage: "trash"),
+                    ],
+                    onSelect: { legacyOptionsSequence.select($0) }
                 )
             }
         }
@@ -173,7 +205,103 @@ struct TTSSettingsView: View {
         }
     }
 
-    // MARK: - Private
+    // MARK: - Toolbar
+
+    /// 匯入 and •••; while selecting, 全選 and done, with the selection's actions in a bottom
+    /// bar — 書架's and 來源配置管理's 選取 layout.
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if isSelecting {
+            // Its own pill via the prominent + clear-tint trick so it doesn't merge with done.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    toggleSelectAll()
+                } label: {
+                    Text(localized(isAllSelected ? "全不選" : "全選"))
+                        .font(DSFont.subheadline.weight(.medium))
+                        .foregroundStyle(DSColor.textPrimary)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.clear)
+                .disabled(filteredSources.isEmpty)
+                .accessibilityIdentifier("tts.selectAll")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    endSelecting()
+                } label: {
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
+                        .font(DSFont.toolbarIcon)
+                }
+                .accessibilityLabel(localized("完成"))
+            }
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button(role: .destructive) {
+                    confirmDeletion(of: selectedSourceIds)
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .tint(.red)
+                .disabled(selectedSourceIds.isEmpty)
+                .accessibilityLabel(localized("刪除"))
+                Spacer()
+            }
+        } else {
+            // Pushed, the back button takes its place.
+            if !isPushed {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismissSettings() } label: {
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
+                    }
+                    .accessibilityLabel(localized("關閉"))
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                importToolbarControl
+                    .disabled(isImportingSources)
+                if !gs.importedTTSSources.isEmpty { optionsMenu }
+            }
+        }
+    }
+
+    /// 清除已匯入語音源 asks in an alert, which iOS 17 can drop while a `Menu` is still going
+    /// away: there the actions are a sheet, and the picked one runs once it is gone.
+    @ViewBuilder
+    private var optionsMenu: some View {
+        if MenuModalPresentationPolicy.requiresDismissalSequencedChooser {
+            Button {
+                legacyOptionsSequence.cancel()
+                showsLegacyOptionsChooser = true
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel(localized("更多"))
+        } else {
+            Menu {
+                Button {
+                    perform(.select)
+                } label: {
+                    Label(localized("選取"), systemImage: "checkmark.circle")
+                }
+                Divider()
+                Button(role: .destructive) {
+                    perform(.clear)
+                } label: {
+                    Label(localized("清除已匯入語音源"), systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel(localized("更多"))
+        }
+    }
+
+    private func perform(_ route: TTSOptionRoute) {
+        switch route {
+        case .select: beginSelecting()
+        case .clear: confirmDeletion(of: Set(gs.importedTTSSources.map(\.id)))
+        }
+    }
 
     @ViewBuilder
     private var importToolbarControl: some View {
@@ -218,88 +346,109 @@ struct TTSSettingsView: View {
 
     // MARK: - Source list
 
+    /// While selecting, only what can be selected: the imported sources, which otherwise sit
+    /// below the other settings, mostly off screen.
     private var sourceList: some View {
-        List {
-            Section {
-                Picker(localized("預合成並行數"), selection: $gs.ttsPreSynthesisConcurrency) {
-                    ForEach(GlobalSettings.ttsPreSynthesisConcurrencyRange, id: \.self) { count in
-                        Text(count, format: .number).tag(count)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("tts_pre_synthesis_concurrency")
-            } header: {
-                Text(localized("語音預合成"))
-                    .foregroundStyle(DSColor.textSecondary)
-            } footer: {
-                Text(localized("同時合成語音的請求數。適用於網路語音，下次開始朗讀時生效。"))
-                    .dsSectionFooter()
-            }
-            .interfaceSectionSurface()
-
-            Section {
-                systemVoiceSourceRow
-                systemVoicePickerRow
-                    .frame(minHeight: DSLayout.minimumTapTarget)
-                edgeVoiceRows
-            } header: {
-                Text(localized("內建語音"))
-                    .accessibilityIdentifier("tts_builtin_section")
-                    .foregroundStyle(DSColor.textSecondary)
-            } footer: {
-                if let error = testCoordinator.errorMessage {
-                    Text(error)
-                        .dsSectionFooter(color: DSColor.destructive)
-                        .accessibilityIdentifier("tts_preview_error")
+        Group {
+            // A list of its own in 選取: kept, the rows that moved up to the top drew their
+            // separators from the card's margin, not from the name (iOS 27.3).
+            if isSelecting {
+                // Native multi-select, as the bookshelf: the selection Set drives the system selection
+                // circles and the two-finger drag in edit mode.
+                List(selection: $selectedSourceIds) { importedSourcesSection }
+            } else {
+                GroupedList {
+                    voiceSettingsSections
+                    importedSourcesSection
                 }
             }
-            .interfaceSectionSurface()
-
-            Section {
-                ForEach(CloudTTSService.allCases, id: \.self) { service in
-                    NavigationLink {
-                        TTSCloudVoiceSettingsView(service: service)
-                    } label: {
-                        LabeledContent(localized(service.displayNameKey)) {
-                            Text(cloudServiceStatus(service))
-                                .foregroundStyle(DSColor.textSecondary)
-                        }
-                    }
-                    .accessibilityIdentifier("tts_cloud_\(service.rawValue)")
-                }
-            } header: {
-                Text(localized("能演出語氣的語音"))
-                    .foregroundStyle(DSColor.textSecondary)
-            } footer: {
-                Text(localized("使用你自己的金鑰。多角色朗讀時能依 AI 判斷的情緒讀出生氣、悲傷、耳語等語氣。"))
-                    .dsSectionFooter()
-            }
-            .interfaceSectionSurface()
-
-            Section {
-                if filteredSources.isEmpty {
-                    Text(localized("尚無語音源"))
-                        .foregroundStyle(DSColor.textSecondary)
-                        .frame(minHeight: DSLayout.minimumTapTarget)
-                } else {
-                    ForEach(filteredSources) { source in
-                        sourceRow(source)
-                    }
-                }
-            } header: {
-                Text(localized("已匯入語音源"))
-                    .accessibilityIdentifier("tts_imported_section")
-                    .foregroundStyle(DSColor.textSecondary)
-            }
-            .interfaceSectionSurface()
         }
         .softScrollEdges()
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
     }
 
+    private var importedSourcesSection: some View {
+        Section {
+            if filteredSources.isEmpty {
+                Text(localized("尚無語音源"))
+                    .foregroundStyle(DSColor.textSecondary)
+                    .frame(minHeight: DSLayout.minimumTapTarget)
+            } else {
+                ForEach(filteredSources) { source in
+                    sourceRow(source)
+                        .tag(source.id)
+                }
+            }
+        } header: {
+            Text(localized("已匯入語音源"))
+                .accessibilityIdentifier("tts_imported_section")
+                .foregroundStyle(DSColor.textSecondary)
+        }
+        .interfaceSectionSurface()
+    }
+
+    @ViewBuilder
+    private var voiceSettingsSections: some View {
+        Section {
+            Picker(localized("預合成並行數"), selection: $gs.ttsPreSynthesisConcurrency) {
+                ForEach(GlobalSettings.ttsPreSynthesisConcurrencyRange, id: \.self) { count in
+                    Text(count, format: .number).tag(count)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("tts_pre_synthesis_concurrency")
+        } header: {
+            Text(localized("語音預合成"))
+                .foregroundStyle(DSColor.textSecondary)
+        } footer: {
+            Text(localized("同時合成語音的請求數。適用於網路語音，下次開始朗讀時生效。"))
+                .dsSectionFooter()
+        }
+        .interfaceSectionSurface()
+
+        Section {
+            systemVoiceSourceRow
+            systemVoicePickerRow
+                .frame(minHeight: DSLayout.minimumTapTarget)
+            edgeVoiceRows
+        } header: {
+            Text(localized("內建語音"))
+                .accessibilityIdentifier("tts_builtin_section")
+                .foregroundStyle(DSColor.textSecondary)
+        } footer: {
+            if let error = testCoordinator.errorMessage {
+                Text(error)
+                    .dsSectionFooter(color: DSColor.destructive)
+                    .accessibilityIdentifier("tts_preview_error")
+            }
+        }
+        .interfaceSectionSurface()
+
+        Section {
+            ForEach(CloudTTSService.allCases, id: \.self) { service in
+                NavigationLink {
+                    TTSCloudVoiceSettingsView(service: service)
+                } label: {
+                    LabeledContent(localized(service.displayNameKey)) {
+                        Text(cloudServiceStatus(service))
+                            .foregroundStyle(DSColor.textSecondary)
+                    }
+                }
+                .accessibilityIdentifier("tts_cloud_\(service.rawValue)")
+            }
+        } header: {
+            Text(localized("能演出語氣的語音"))
+                .foregroundStyle(DSColor.textSecondary)
+        } footer: {
+            Text(localized("使用你自己的金鑰。多角色朗讀時能依 AI 判斷的情緒讀出生氣、悲傷、耳語等語氣。"))
+                .dsSectionFooter()
+        }
+        .interfaceSectionSurface()
+    }
+
     /// One VoiceOver element per voice source — same contract as 書源管理's row
-    /// (`BookSourceListView.sourceRow`): the 核取方塊 / 名稱區 / 更多選單 collapse into a
+    /// (`BookSourceRow`): the 名稱區 and 更多選單 collapse into a
     /// single focus, every control comes back as a rotor action, and the 網址 moves to
     /// rotor custom content so it isn't re-read on every swipe. `docs/design.md` §7.
     @ViewBuilder
@@ -310,14 +459,20 @@ struct TTSSettingsView: View {
             .accessibilityIdentifier("tts_imported_\(source.id)")
             .accessibilityValue(sourceAccessibilityValue(source))
             .accessibilityAddTraits(sourceAccessibilityTraits(source))
-            .accessibilityHint(localized("點兩下設為使用中"))
+            .accessibilityHint(isSelecting ? "" : localized("點兩下設為使用中"))
             .accessibilityCustomContent(Text(localized("網址")), Text(source.urlTemplate))
-            .accessibilityAction { selectSource(source) }
+            .accessibilityAction {
+                if isSelecting {
+                    toggleSelection(source.id)
+                } else {
+                    selectSource(source)
+                }
+            }
             .accessibilityActions { sourceRotorActions(source) }
     }
 
     /// Announce selection and account requirements without adding visual subtitles.
-    /// Checkbox selection rides on the `.isSelected` trait instead.
+    /// 選取 rides on the `.isSelected` trait instead.
     private func sourceAccessibilityValue(_ source: ImportedTTSSource) -> String {
         var parts: [String] = []
         if isSelected(source) { parts.append(localized("使用中")) }
@@ -334,7 +489,7 @@ struct TTSSettingsView: View {
         return traits
     }
 
-    /// Everything the row's checkbox and menu can do. Must stay in sync with the visible
+    /// Everything the row's menu can do, and 選取. Must stay in sync with the visible
     /// controls in `sourceRowContent` — the merged element is VoiceOver's only route to them.
     @ViewBuilder
     private func sourceRotorActions(_ source: ImportedTTSSource) -> some View {
@@ -359,182 +514,85 @@ struct TTSSettingsView: View {
 
     private func sourceRowContent(_ source: ImportedTTSSource) -> some View {
         HStack(spacing: DSSpacing.sm) {
-            Button {
-                toggleSelection(source.id)
-            } label: {
-                Image(systemName: selectedSourceIds.contains(source.id) ? "checkmark.square.fill" : "square")
-                    .font(DSFont.fixed(size: 20))
-                    .foregroundColor(
-                        selectedSourceIds.contains(source.id) ? DSColor.accent : DSColor.textSecondary
-                    )
-                    .frame(minWidth: DSLayout.minimumTapTarget, minHeight: DSLayout.minimumTapTarget)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-
-            Button {
-                selectSource(source)
-            } label: {
-                Text(isSelected(source)
-                     ? "\(source.name) · \(localized("使用中"))"
-                     : source.name)
-                    .font(DSFont.body)
-                    .foregroundStyle(DSColor.textPrimary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            Menu {
+            if isSelecting {
+                // The tap is the list's.
+                sourceName(source)
+            } else {
                 Button {
                     selectSource(source)
                 } label: {
-                    Label(localized("設為使用"), systemImage: "checkmark.circle")
+                    sourceName(source)
                 }
-
-                Button {
-                    testPlayback(source)
-                } label: {
-                    Label(localized("測試播放"), systemImage: "play.circle")
-                }
-
-                if source.loginUi != nil {
-                    Button {
-                        openLoginForm(source)
-                    } label: {
-                        Label(localized("帳號設定"), systemImage: "person.fill")
-                    }
-                }
-
-                Button {
-                    copySourceJSON(source)
-                } label: {
-                    Label(localized("複製 JSON"), systemImage: "doc.on.doc")
-                }
-
-                Divider()
-
-                Button(role: .destructive) {
-                    deleteSource(source)
-                } label: {
-                    Label(localized("刪除"), systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(DSFont.toolbarIcon)
-                    .foregroundColor(DSColor.textSecondary)
-                    .rotationEffect(.degrees(90))
-                    .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
+                sourceMenu(source)
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(localized("更多"))
         }
         .frame(minHeight: DSLayout.minimumTapTarget)
     }
 
-    private var bottomToolbar: some View {
-        HStack(spacing: 0) {
+    private func sourceName(_ source: ImportedTTSSource) -> some View {
+        Text(isSelected(source)
+             ? "\(source.name) · \(localized("使用中"))"
+             : source.name)
+            .font(DSFont.body)
+            .foregroundStyle(DSColor.textPrimary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func sourceMenu(_ source: ImportedTTSSource) -> some View {
+        Menu {
             Button {
-                toggleSelectAll()
+                selectSource(source)
             } label: {
-                HStack(spacing: 6) {
-                    Image(
-                        systemName: selectedSourceIds == filteredSourceIds && !filteredSources.isEmpty
-                            ? "checkmark.square.fill" : "square"
-                    )
-                    .font(DSFont.fixed(size: 18))
-                    .foregroundColor(
-                        selectedSourceIds == filteredSourceIds && !filteredSources.isEmpty
-                            ? DSColor.accent : Color(UIColor.systemGray3)
-                    )
-                    .accessibilityHidden(true)
-                    Text(String(format: localized("全選(%1$d/%2$d)"), selectedSourceIds.count, gs.importedTTSSources.count))
-                        .font(DSFont.fixed(size: 13))
-                        .foregroundColor(DSColor.textPrimary)
+                Label(localized("設為使用"), systemImage: "checkmark.circle")
+            }
+
+            Button {
+                testPlayback(source)
+            } label: {
+                Label(localized("測試播放"), systemImage: "play.circle")
+            }
+
+            if source.loginUi != nil {
+                Button {
+                    openLoginForm(source)
+                } label: {
+                    Label(localized("帳號設定"), systemImage: "person.fill")
                 }
             }
-            .buttonStyle(.plain)
-            .padding(.leading, 16)
-            .accessibilityLabel(localized("全選"))
-            .accessibilityValue("\(selectedSourceIds.count)/\(gs.importedTTSSources.count)")
-
-            Spacer()
 
             Button {
-                invertSelection()
+                copySourceJSON(source)
             } label: {
-                Text(localized("反選"))
-                    .font(DSFont.fixed(size: 13))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .background(Color(UIColor.systemGray5))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .foregroundStyle(DSColor.textPrimary)
+                Label(localized("複製 JSON"), systemImage: "doc.on.doc")
             }
-            .buttonStyle(.plain)
-            .disabled(filteredSources.isEmpty)
 
-            Spacer().frame(width: 10)
+            Divider()
 
             Button(role: .destructive) {
-                deleteSelectedSources()
+                deleteSource(source)
             } label: {
-                Text(localized("刪除"))
-                    .font(DSFont.fixed(size: 13))
-                    .foregroundColor(selectedSourceIds.isEmpty ? .secondary : .red)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .background(Color(UIColor.systemGray5))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                Label(localized("刪除"), systemImage: "trash")
             }
-            .buttonStyle(.plain)
-            .disabled(selectedSourceIds.isEmpty)
-
-            Spacer().frame(width: 10)
-
-            Menu {
-                Button(role: .destructive) {
-                    clearSources()
-                } label: {
-                    Label(localized("清除已匯入語音源"), systemImage: "trash")
-                }
-                .disabled(gs.importedTTSSources.isEmpty)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(DSFont.toolbarIcon)
-                    .foregroundColor(DSColor.textSecondary)
-                    .frame(width: 32, height: 32)
-                    .rotationEffect(.degrees(90))
-            }
-            .accessibilityLabel(localized("更多"))
-            .padding(.trailing, 12)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(DSFont.toolbarIcon)
+                .foregroundColor(DSColor.textSecondary)
+                .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
         }
-        .padding(.vertical, 8)
-        // `.bar` — the system toolbar material, matching 書源管理's bottom bar and the ones
-        // in RSS 訂閱 / 線上書詳情 / 聽書. It honours Reduce Transparency on its own, which a
-        // hardcoded `systemBackground` could not.
-        .background(.bar)
+        .buttonStyle(.borderless)
+        .accessibilityLabel(localized("更多"))
     }
 
     private var networkImportSheet: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "network").foregroundColor(DSColor.accent)
-                    Text(localized("輸入語音源 JSON 的網路地址，支援直接返回 JSON 的 URL。"))
-                        .font(DSFont.caption)
-                        .foregroundColor(DSColor.textSecondary)
-                }
-                .padding()
-                .background(DSColor.accent.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .padding()
-
                 TextField(localized("語音源 JSON URL"), text: $sourceListURL)
                     .textFieldStyle(.roundedBorder)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
+                    .padding([.horizontal, .top])
 
                 if isImportingSources {
                     ProgressView()
@@ -551,15 +609,17 @@ struct TTSSettingsView: View {
                     Button {
                         showNetworkImport = false
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
+                    .accessibilityLabel(localized("關閉"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await importTTSSources() }
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
+                    .accessibilityLabel(localized("匯入"))
                     .disabled(sourceListURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isImportingSources)
                 }
             }
@@ -732,25 +792,53 @@ struct TTSSettingsView: View {
         testCoordinator.speak(text: "這是一段測試文字，用於確認系統離線語音是否正常。", title: "測試")
     }
 
+    private func beginSelecting() {
+        withAnimation(reduceMotion ? nil : DSAnimation.standard) { editMode = .active }
+    }
+
+    private func endSelecting() {
+        withAnimation(reduceMotion ? nil : DSAnimation.standard) {
+            editMode = .inactive
+            selectedSourceIds = []
+        }
+    }
+
+    /// VoiceOver's 選取 on a row outside 選取 mode enters it.
     private func toggleSelection(_ id: String) {
         if selectedSourceIds.contains(id) {
             selectedSourceIds.remove(id)
         } else {
             selectedSourceIds.insert(id)
+            if !isSelecting { beginSelecting() }
         }
     }
 
     private func toggleSelectAll() {
-        let allIds = filteredSourceIds
-        if selectedSourceIds == allIds {
-            selectedSourceIds.removeAll()
+        if isAllSelected {
+            selectedSourceIds.subtract(filteredSourceIds)
         } else {
-            selectedSourceIds = allIds
+            selectedSourceIds.formUnion(filteredSourceIds)
         }
     }
 
-    private func invertSelection() {
-        selectedSourceIds = filteredSourceIds.subtracting(selectedSourceIds)
+    /// Counts sources, not ids: a pack can give several one `id`, and they are selected and
+    /// deleted together.
+    private func sourceCount(of ids: Set<String>) -> Int {
+        gs.importedTTSSources.count { ids.contains($0.id) }
+    }
+
+    /// 刪除 on one row asks only when others go with it.
+    private func deleteSource(_ source: ImportedTTSSource) {
+        if sourceCount(of: [source.id]) > 1 {
+            confirmDeletion(of: [source.id])
+        } else {
+            deleteSources([source.id])
+        }
+    }
+
+    private func confirmDeletion(of ids: Set<String>) {
+        pendingDeletion = ids
+        showsDeleteConfirm = true
     }
 
     private func testPlayback(_ source: ImportedTTSSource) {
@@ -769,51 +857,28 @@ struct TTSSettingsView: View {
     private func copySourceJSON(_ source: ImportedTTSSource) {
         if let data = try? JSONEncoder().encode(source),
            let string = String(data: data, encoding: .utf8) {
-            UIPasteboard.general.string = string
+            PlatformPasteboard.string = string
             sourceImportMessage = localized("已複製語音源 JSON")
         }
     }
 
-    private func deleteSource(_ source: ImportedTTSSource) {
-        gs.importedTTSSources.removeAll { $0.id == source.id }
-        selectedSourceIds.remove(source.id)
-        LoginManager.shared.clearLogin(sourceUrl: source.id)
-        if isSelected(source) {
-            gs.httpTtsUrlTemplate = ""
-            gs.httpTtsHeaders = [:]
-            testCoordinator.stop(reason: "deleted selected source")
+    private func deleteSources(_ ids: Set<String>) {
+        var stopsNarration = gs.importedTTSSources.contains {
+            ids.contains($0.id) && isSelected($0)
         }
-    }
-
-    private func deleteSelectedSources() {
-        let selected = selectedSourceIds
-        guard !selected.isEmpty else { return }
-        let deletingActiveSource = gs.importedTTSSources.contains {
-            selected.contains($0.id) && isSelected($0)
-        }
-        for id in selected {
+        for id in ids {
             LoginManager.shared.clearLogin(sourceUrl: id)
         }
-        gs.importedTTSSources.removeAll { selected.contains($0.id) }
-        selectedSourceIds.removeAll()
-        if deletingActiveSource {
+        gs.importedTTSSources.removeAll { ids.contains($0.id) }
+        selectedSourceIds.subtract(ids)
+        // With none left, neither can one that is no longer in the list be in use.
+        if gs.importedTTSSources.isEmpty, !gs.usesEdgeTTS, gs.activeCloudTTSService == nil {
+            stopsNarration = true
+        }
+        if stopsNarration {
             gs.httpTtsUrlTemplate = ""
             gs.httpTtsHeaders = [:]
-            testCoordinator.stop(reason: "deleted selected sources")
-        }
-    }
-
-    private func clearSources() {
-        let keepsBuiltInVoice = gs.usesEdgeTTS || gs.activeCloudTTSService != nil
-        for source in gs.importedTTSSources {
-            LoginManager.shared.clearLogin(sourceUrl: source.id)
-        }
-        gs.importedTTSSources = []
-        selectedSourceIds.removeAll()
-        if !keepsBuiltInVoice {
-            gs.httpTtsUrlTemplate = ""
-            gs.httpTtsHeaders = [:]
-            testCoordinator.stop(reason: "cleared sources")
+            testCoordinator.stop(reason: "deleted the source in use")
         }
     }
 

@@ -1,7 +1,11 @@
 import CoreGraphics
 import Foundation
 import Nuke
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Crop borders processor
 //
@@ -19,7 +23,7 @@ struct FixedPageCropBordersProcessor: ImageProcessing {
     private let downscale: CGFloat = 0.4
 
     func process(_ image: PlatformImage) -> PlatformImage? {
-        guard let cgImage = image.cgImage,
+        guard let cgImage = image.platformCGImage,
               let cropRect = contentRect(in: image),
               let cropped = cgImage.cropping(to: cropRect) else { return image }
         return PlatformImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
@@ -29,7 +33,7 @@ struct FixedPageCropBordersProcessor: ImageProcessing {
     /// when there is no border worth cropping. `PDFPageRasterizer` converts it to page
     /// proportions so every zoom level of a page crops the same region.
     func contentRect(in image: PlatformImage) -> CGRect? {
-        guard let cgImage = image.cgImage else { return nil }
+        guard let cgImage = image.platformCGImage else { return nil }
 
         return autoreleasepool {
             let origW = CGFloat(cgImage.width)
@@ -37,7 +41,7 @@ struct FixedPageCropBordersProcessor: ImageProcessing {
             guard origW > 10, origH > 10 else { return nil }
 
             let downsampledImage = downsample(image)
-            guard let downsampledCG = downsampledImage.cgImage else { return nil }
+            guard let downsampledCG = downsampledImage.platformCGImage else { return nil }
             let cropRect = createCropRect(downsampledCG, origW: origW, origH: origH)
             guard !cropRect.isEmpty else { return nil }
 
@@ -117,13 +121,10 @@ struct FixedPageCropBordersProcessor: ImageProcessing {
         return CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
     }
 
-    private func downsample(_ image: UIImage) -> UIImage {
+    private func downsample(_ image: PlatformImage) -> PlatformImage {
         let targetW = max(50, image.size.width * downscale)
         let targetH = max(50, image.size.height * downscale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: targetW, height: targetH), format: format)
-        return renderer.image { _ in
+        return PlatformImageRenderer.image(size: CGSize(width: targetW, height: targetH), scale: 1) { _ in
             image.draw(in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
         }
     }

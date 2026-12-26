@@ -1,7 +1,12 @@
 import Darwin
 import ImageIO
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import os
+import YueduCoreTextTypography
 
 struct CommentBubbleSVG {
     let viewBox: CGRect
@@ -9,10 +14,10 @@ struct CommentBubbleSVG {
     let height: CGFloat
     
     enum Element {
-        case path(d: String, strokeColor: UIColor?, strokeWidth: CGFloat?, fillColor: UIColor?, transform: CGAffineTransform)
-        case rect(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, rx: CGFloat, ry: CGFloat, strokeColor: UIColor?, strokeWidth: CGFloat?, fillColor: UIColor?, transform: CGAffineTransform)
+        case path(d: String, strokeColor: PlatformColor?, strokeWidth: CGFloat?, fillColor: PlatformColor?, transform: CGAffineTransform)
+        case rect(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, rx: CGFloat, ry: CGFloat, strokeColor: PlatformColor?, strokeWidth: CGFloat?, fillColor: PlatformColor?, transform: CGAffineTransform)
         case image(data: Data, rect: CGRect, transform: CGAffineTransform)
-        case text(text: String, x: CGFloat, y: CGFloat, fontSize: CGFloat, fontFamily: String?, fontWeight: String?, anchor: String?, color: UIColor?, transform: CGAffineTransform, baseline: TextBaseline = .alphabetic)
+        case text(text: String, x: CGFloat, y: CGFloat, fontSize: CGFloat, fontFamily: String?, fontWeight: String?, anchor: String?, color: PlatformColor?, transform: CGAffineTransform, baseline: TextBaseline = .alphabetic)
     }
 
     /// `dominant-baseline`: which line of the glyphs sits on the text's `y`. QiReader's
@@ -83,12 +88,12 @@ struct CommentBubbleSVG {
     /// paragraph with a spoken comment shows a sound wave under its count, as 起點's does):
     /// the count made smaller and lifted, five bars under it in the count's colour. A bubble
     /// with no count gets the wave low in its middle.
-    func addingVoiceWave(themeTextColor: UIColor) -> CommentBubbleSVG {
+    func addingVoiceWave(themeTextColor: PlatformColor) -> CommentBubbleSVG {
         let textIndex = elements.firstIndex { if case .text = $0 { return true } else { return false } }
         var elements = elements
         let unit: CGFloat
         let center: CGPoint
-        let color: UIColor
+        let color: PlatformColor
         let transform: CGAffineTransform
         if let textIndex, case let .text(text, x, y, fontSize, family, weight, anchor, textColor, textTransform, baseline) = elements[textIndex] {
             // Where the count's middle is, from the point the SVG anchors it on.
@@ -227,7 +232,7 @@ struct CommentBubbleSVGRecognizer {
     // wrong image, and an all-unique chapter is simply no worse than before this cache.
     private final class RecognizedBox: Sendable { let svg: CommentBubbleSVG?; init(_ svg: CommentBubbleSVG?) { self.svg = svg } }
     private static let recognizeCache = ConcurrentCache<RecognizedBox>(countLimit: 256)
-    private static let bubbleImageCache = ConcurrentCache<UIImage>(countLimit: 512)
+    private static let bubbleImageCache = ConcurrentCache<PlatformImage>(countLimit: 512)
 
     // Cache-hit telemetry so the win is visible on device: filter Console for
     // "⟐ bubble cache" — a 段評 chapter should show draws ≪ hits once counts repeat.
@@ -390,7 +395,7 @@ struct CommentBubbleSVGRecognizer {
         svgContent: String?,
         mode: RecognitionMode
     ) -> CommentBubbleSVG? {
-        guard let rawSVG = getSVGString(src: src, svgContent: svgContent) else {
+        guard let rawSVG = svgString(src: src, svgContent: svgContent) else {
             diag("reject:no-svg", context: ["srcPrefix": String(src.prefix(48))])
             return nil
         }
@@ -478,12 +483,12 @@ struct CommentBubbleSVGRecognizer {
         src: String,
         svgContent: String?,
         pointSize: CGFloat,
-        themeTextColor: UIColor,
-        pageBackground: UIColor,
+        themeTextColor: PlatformColor,
+        pageBackground: PlatformColor,
         recognizedBubble: CommentBubbleSVG? = nil,
         sourceTextFace: BubbleTextFace = .declared,
         traits: CommentBubbleTraits = .plain
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         // One read for the key and the image, so a settings change between them cannot file
         // an image drawn with the new settings under the old key.
         let settings = GlobalSettingsSnapshot.current
@@ -529,9 +534,9 @@ struct CommentBubbleSVGRecognizer {
         count: String,
         traits: CommentBubbleTraits = .plain,
         pointSize: CGFloat,
-        themeTextColor: UIColor,
-        pageBackground: UIColor
-    ) -> UIImage? {
+        themeTextColor: PlatformColor,
+        pageBackground: PlatformColor
+    ) -> PlatformImage? {
         let svg = builtinTemplate(builtinBubbleSVG, isHot: traits.isHot)
         guard let template = recognize(src: "", svgContent: svg) else {
             return nil
@@ -561,7 +566,7 @@ struct CommentBubbleSVGRecognizer {
         src: String,
         svgContent: String?,
         pointSize: CGFloat,
-        themeTextColor: UIColor,
+        themeTextColor: PlatformColor,
         isNight: Bool,
         displayText: String?,
         sourceTextFace: BubbleTextFace,
@@ -569,7 +574,7 @@ struct CommentBubbleSVGRecognizer {
     ) -> String {
         let identity = (svgContent?.isEmpty == false) ? svgContent! : src
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        themeTextColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        themeTextColor.readRGBA(&r, green: &g, blue: &b, alpha: &a)
         let rgba = String(format: "%.2f-%.2f-%.2f-%.2f", r, g, b, a)
         let sig = [
             s.commentBubbleFollowsSourceSVG ? "F1" : "F0",
@@ -601,12 +606,12 @@ struct CommentBubbleSVGRecognizer {
         src: String,
         svgContent: String?,
         pointSize: CGFloat,
-        themeTextColor: UIColor,
-        pageBackground: UIColor,
+        themeTextColor: PlatformColor,
+        pageBackground: PlatformColor,
         sourceBubble: CommentBubbleSVG? = nil,
         sourceTextFace: BubbleTextFace,
         traits: CommentBubbleTraits = .plain
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         guard let sourceBubble = sourceBubble ?? recognize(src: src, svgContent: svgContent) else {
             return nil
         }
@@ -647,8 +652,8 @@ struct CommentBubbleSVGRecognizer {
         mode: ReaderCommentBubblePresetMode,
         style: ReaderCommentBubbleCustomStyle?,
         traits: CommentBubbleTraits,
-        themeTextColor: UIColor,
-        pageBackground: UIColor
+        themeTextColor: PlatformColor,
+        pageBackground: PlatformColor
     ) -> CommentBubbleSVG? {
         let voiceSVG = mode == .custom && traits.hasVoice
             ? style?.voiceSVG.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } : nil
@@ -683,8 +688,8 @@ struct CommentBubbleSVGRecognizer {
         _ svg: String,
         style: ReaderCommentBubbleCustomStyle,
         isHot: Bool,
-        themeTextColor: UIColor,
-        pageBackground: UIColor
+        themeTextColor: PlatformColor,
+        pageBackground: PlatformColor
     ) -> String {
         var source = svg
         // These tokens are ASCII bytes. Bounded UTF-8 search avoids Unicode
@@ -716,9 +721,9 @@ struct CommentBubbleSVGRecognizer {
     /// QiReader's count-colour placeholder in `backgroundSVGData`.
     static let qiReaderTextColorToken = "__TEXT__"
 
-    static func hexString(_ color: UIColor) -> String {
+    static func hexString(_ color: PlatformColor) -> String {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        color.readRGBA(&r, green: &g, blue: &b, alpha: &a)
         func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
         // The reader hands bubbles a translucent text colour (the badge's 55%,
         // `.secondaryLabel`); CSS's `#RRGGBBAA` keeps that so `AUTO` fades like the rest.
@@ -740,11 +745,11 @@ struct CommentBubbleSVGRecognizer {
     /// decides it, as it decides the chapter title's template (`yd_isDark`). The text colour
     /// does not: a reader on 黑色 who dims the text to #777 is still reading at night, and
     /// deciding by the text's brightness drew the cards' day glass on a black page (FB-230).
-    static func isNightPage(background: UIColor) -> Bool {
+    static func isNightPage(background: PlatformColor) -> Bool {
         background.yd_isDark
     }
 
-    private static func getSVGString(src: String, svgContent: String?) -> String? {
+    static func svgString(src: String, svgContent: String?) -> String? {
         if let svgContent, !svgContent.isEmpty {
             // Guard: dde5251b's bridged SVG came from a source never pinned down (the SVG editor,
             // the one producer found, now saves native text; see `native`). Delete once every
@@ -1177,7 +1182,7 @@ struct CommentBubbleSVGRecognizer {
         return ops.reversed().reduce(.identity) { $0.concatenating($1) }
     }
     
-    private static func parseColor(_ val: String?) -> UIColor? {
+    private static func parseColor(_ val: String?) -> PlatformColor? {
         guard let val else { return nil }
         let clean = val.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if clean == "none" || clean == "transparent" { return nil }
@@ -1185,7 +1190,7 @@ struct CommentBubbleSVGRecognizer {
             return parseRGBColor(clean)
         }
         if let rgb = cssNamedColors[clean] {
-            return UIColor(
+            return PlatformColor(
                 red: CGFloat((rgb >> 16) & 0xFF) / 255.0,
                 green: CGFloat((rgb >> 8) & 0xFF) / 255.0,
                 blue: CGFloat(rgb & 0xFF) / 255.0,
@@ -1244,13 +1249,13 @@ struct CommentBubbleSVGRecognizer {
     /// without this, every such shape painted transparent and the bubble body
     /// vanished entirely (the recognizer kept returning a valid bubble, but the
     /// drawing pass skipped the nil-fill paths).
-    private static func parseRGBColor(_ val: String) -> UIColor? {
+    private static func parseRGBColor(_ val: String) -> PlatformColor? {
         let inner = val.dropFirst("rgb(".count).dropLast()
         let parts = inner.split(separator: ",").compactMap { component -> Double? in
             Double(component.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         guard parts.count >= 3 else { return nil }
-        return UIColor(
+        return PlatformColor(
             red: CGFloat(parts[0]) / 255.0,
             green: CGFloat(parts[1]) / 255.0,
             blue: CGFloat(parts[2]) / 255.0,
@@ -1272,7 +1277,7 @@ struct CommentBubbleSVGRecognizer {
 
     /// Parses a colour token, resolving `currentColor` to `inheritedColor`. Used both for an
     /// element's own colour and for resolving `currentColor` paints down the tree.
-    private static func resolveColor(_ raw: String?, inheritedColor: UIColor?) -> UIColor? {
+    private static func resolveColor(_ raw: String?, inheritedColor: PlatformColor?) -> PlatformColor? {
         guard let raw else { return nil }
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.lowercased() == "currentcolor" { return inheritedColor }
@@ -1282,7 +1287,7 @@ struct CommentBubbleSVGRecognizer {
     /// Resolves an element's CSS `color`, inheriting the root value when the element does not
     /// specify one. This must stay separate from `resolvePaint`: an omitted `fill`/`stroke`
     /// is not the same as `fill="currentColor"`/`stroke="currentColor"`.
-    private static func resolveElementColor(in tag: String, inheritedColor: UIColor?) -> UIColor? {
+    private static func resolveElementColor(in tag: String, inheritedColor: PlatformColor?) -> PlatformColor? {
         let raw = styleProperty("color", in: tag) ?? extractAttribute("color", in: tag)
         guard let raw else { return inheritedColor }
         return resolveColor(raw, inheritedColor: inheritedColor)
@@ -1292,7 +1297,7 @@ struct CommentBubbleSVGRecognizer {
     /// `style="fill: …"`, then its presentation attribute; resolves `currentColor` against
     /// `inheritedColor`; and folds the matching `*-opacity` in as alpha. 光遇 段評 bubbles carry
     /// their colour exclusively via `style=` + `currentColor`, which the bare attribute read missed.
-    private static func resolvePaint(_ property: String, in tag: String, inheritedColor: UIColor?) -> UIColor? {
+    private static func resolvePaint(_ property: String, in tag: String, inheritedColor: PlatformColor?) -> PlatformColor? {
         let raw = styleProperty(property, in: tag) ?? extractAttribute(property, in: tag)
         guard let base = resolveColor(raw, inheritedColor: inheritedColor) else { return nil }
         // The paint's own opacity and the element's `opacity` both fade it, as AndroidSVG
@@ -1319,7 +1324,7 @@ struct CommentBubbleSVGRecognizer {
         return CGFloat(Double(cleaned) ?? 0)
     }
     
-    private static func parseHexColor(_ hex: String) -> UIColor? {
+    private static func parseHexColor(_ hex: String) -> PlatformColor? {
         var cleanHex = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if cleanHex.hasPrefix("#") {
             cleanHex.removeFirst()
@@ -1338,7 +1343,7 @@ struct CommentBubbleSVGRecognizer {
         guard cleanHex.count == 6 else { return nil }
         var rgbValue: UInt64 = 0
         Scanner(string: cleanHex).scanHexInt64(&rgbValue)
-        return UIColor(
+        return PlatformColor(
             red: CGFloat((rgbValue & 0xFF0000) >> 16) / 255.0,
             green: CGFloat((rgbValue & 0x00FF00) >> 8) / 255.0,
             blue: CGFloat(rgbValue & 0x0000FF) / 255.0,
@@ -1354,10 +1359,10 @@ extension CommentBubbleSVGRecognizer {
     static func draw(
         svg: CommentBubbleSVG,
         pointSize: CGFloat,
-        themeTextColor: UIColor,
+        themeTextColor: PlatformColor,
         overallScale: CGFloat = 1,
         textFace: BubbleTextFace = .declared
-    ) -> UIImage {
+    ) -> PlatformImage {
         let defaultHeight = max(12, pointSize * 0.96)
         let targetHeight = max(8, defaultHeight * min(max(overallScale, 0.5), 2.0))
         
@@ -1373,18 +1378,11 @@ extension CommentBubbleSVGRecognizer {
         let leadingGap: CGFloat = 0
         let canvasSize = CGSize(width: leadingGap + targetWidth, height: targetHeight)
         
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-        format.scale = 3
-        let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
-        
         let rendered = SourcePerfTrace.span(
             "commentBubble.draw",
             "vb=\(Int(vW))x\(Int(vH)) elements=\(svg.elements.count)",
             thresholdMs: perfSpanThresholdMs
-        ) { renderer.image { rendererContext in
-            let context = rendererContext.cgContext
-
+        ) { PlatformImageRenderer.image(size: canvasSize, scale: 3) { context in
             // Root opacity is group opacity: the bubble composites as one, so overlapping
             // shapes don't show through each other. Only paid for when it is below 1.
             let fadesAsGroup = svg.opacity < 1
@@ -1419,7 +1417,7 @@ extension CommentBubbleSVGRecognizer {
                 case .rect(let x, let y, let w, let h, let rx, let ry, let stroke, let strokeWidth, let fill, let transform):
                     context.concatenate(transform)
                     let rect = CGRect(x: x, y: y, width: w, height: h)
-                    let path = UIBezierPath(roundedRect: rect, byRoundingCorners: .allCorners, cornerRadii: CGSize(width: rx, height: ry))
+                    let path = PlatformBezierPath(roundedRect: rect, byRoundingCorners: .allCorners, cornerRadii: CGSize(width: rx, height: ry))
 
                     if let fill {
                         fill.setFill()
@@ -1437,7 +1435,7 @@ extension CommentBubbleSVGRecognizer {
                     if d.isEmpty {
                         let rect = CGRect(x: svg.viewBox.minX, y: svg.viewBox.minY, width: svg.viewBox.width, height: svg.viewBox.height)
                         let radius = min(svg.viewBox.width, svg.viewBox.height) / 2
-                        let path = UIBezierPath(roundedRect: rect, cornerRadius: radius)
+                        let path = PlatformBezierPath(roundedRect: rect, cornerRadius: radius)
                         if let fill {
                             fill.setFill()
                             path.fill()
@@ -1464,7 +1462,7 @@ extension CommentBubbleSVGRecognizer {
 
                 case .image(let data, let rect, let transform):
                     context.concatenate(transform)
-                    UIImage(data: data)?.draw(in: rect)
+                    PlatformImage(data: data)?.draw(in: rect)
 
                 case .text:
                     // Text is drawn in a second pass below, in canvas space — see note there.
@@ -1497,7 +1495,7 @@ extension CommentBubbleSVGRecognizer {
                 // Weight is the SVG's own; the reader's bold setting widened every count.
                 let isBold = isBoldSVGWeight(fontWeight)
                 var textAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: textColor]
-                let font: UIFont
+                let font: PlatformFont
                 switch textFace {
                 case .declared:
                     font = declaredFont(family: fontFamily, isBold: isBold, size: canvasFontSize)
@@ -1553,7 +1551,7 @@ extension CommentBubbleSVGRecognizer {
     /// The face an SVG `font-family` list names, as AndroidSVG resolves it for legado: the
     /// first family that exists wins; `sans-serif` and the system aliases are the system
     /// face; with nothing usable named it falls back to serif, AndroidSVG's default.
-    private static func declaredFont(family: String?, isBold: Bool, size: CGFloat) -> UIFont {
+    private static func declaredFont(family: String?, isBold: Bool, size: CGFloat) -> PlatformFont {
         let names = (family ?? "")
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t\n'\"")) }
@@ -1561,12 +1559,12 @@ extension CommentBubbleSVGRecognizer {
         for name in names {
             switch name.lowercased() {
             case "sans-serif", "-apple-system", "system-ui", "blinkmacsystemfont", "cursive", "fantasy":
-                return UIFont.systemFont(ofSize: size, weight: isBold ? .bold : .regular)
+                return PlatformFont.systemFont(ofSize: size, weight: isBold ? .bold : .regular)
             case "monospace":
-                return UIFont.monospacedSystemFont(ofSize: size, weight: isBold ? .bold : .regular)
+                return PlatformFont.monospacedSystemFont(ofSize: size, weight: isBold ? .bold : .regular)
             case "serif":
                 return installedFont(family: "Times New Roman", isBold: isBold, size: size)
-                    ?? UIFont.systemFont(ofSize: size, weight: isBold ? .bold : .regular)
+                    ?? PlatformFont.systemFont(ofSize: size, weight: isBold ? .bold : .regular)
             default:
                 if let font = installedFont(family: name, isBold: isBold, size: size) {
                     return font
@@ -1574,18 +1572,18 @@ extension CommentBubbleSVGRecognizer {
             }
         }
         return installedFont(family: "Times New Roman", isBold: isBold, size: size)
-            ?? UIFont.systemFont(ofSize: size, weight: isBold ? .bold : .regular)
+            ?? PlatformFont.systemFont(ofSize: size, weight: isBold ? .bold : .regular)
     }
 
-    private static func installedFont(family: String, isBold: Bool, size: CGFloat) -> UIFont? {
-        guard let installed = UIFont.familyNames.first(where: {
+    private static func installedFont(family: String, isBold: Bool, size: CGFloat) -> PlatformFont? {
+        guard let installed = PlatformFont.familyNames.first(where: {
             $0.caseInsensitiveCompare(family) == .orderedSame
         }) else { return nil }
-        var descriptor = UIFontDescriptor(fontAttributes: [.family: installed])
-        if isBold, let bold = descriptor.withSymbolicTraits(.traitBold) {
+        var descriptor = PlatformFontDescriptor(fontAttributes: [.family: installed])
+        if isBold, let bold = descriptor.withSymbolicTraitsIfAvailable(.traitBold) {
             descriptor = bold
         }
-        return UIFont(descriptor: descriptor, size: size)
+        return PlatformFont.resolving(descriptor, size: size)
     }
 }
 
@@ -1598,8 +1596,8 @@ struct SVGPathParser {
         case number(CGFloat)
     }
     
-    static func parse(d: String) -> UIBezierPath {
-        let path = UIBezierPath()
+    static func parse(d: String) -> PlatformBezierPath {
+        let path = PlatformBezierPath()
         let tokens = tokenize(d)
         var index = 0
         
@@ -1709,7 +1707,7 @@ struct SVGPathParser {
     private static func execute(
         command: Character,
         args: [CGFloat],
-        path: UIBezierPath,
+        path: PlatformBezierPath,
         currentPoint: inout CGPoint,
         subpathStart: inout CGPoint,
         controlPoint: inout CGPoint
@@ -1832,7 +1830,7 @@ struct SVGPathParser {
     /// Uses the endpoint → center parameterization from SVG spec and splits
     /// arcs into ≤90° segments, each approximated by a cubic bezier.
     private static func addArc(
-        to path: UIBezierPath,
+        to path: PlatformBezierPath,
         from p1: CGPoint, to p2: CGPoint,
         rx: CGFloat, ry: CGFloat,
         xAxisRotation: CGFloat,
@@ -1905,9 +1903,9 @@ struct SVGPathParser {
     }
 }
 
-extension UIImage {
-    func trimmingTransparentPixels() -> UIImage? {
-        guard let cgImage = self.cgImage else { return nil }
+extension PlatformImage {
+    func trimmingTransparentPixels() -> PlatformImage? {
+        guard let cgImage = self.platformCGImage else { return nil }
         
         let width = cgImage.width
         let height = cgImage.height
@@ -1963,6 +1961,6 @@ extension UIImage {
             return self
         }
         
-        return UIImage(cgImage: croppedCgImage, scale: self.scale, orientation: self.imageOrientation)
+        return PlatformImage(cgImage: croppedCgImage, scale: self.scale, orientation: self.imageOrientation)
     }
 }

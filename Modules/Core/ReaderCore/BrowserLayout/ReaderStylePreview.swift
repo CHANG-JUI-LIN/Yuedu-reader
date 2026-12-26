@@ -1,8 +1,13 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// A few lines laid out as the reader lays out a chapter of its own, for the settings pages that
-/// preview a style on them: 章節標題樣式, 對話氣泡 and 正規表示式高亮. The lines are written as a
+/// preview a style on them: 章節標題樣式, 對話氣泡, 正規表示式高亮 and 閱讀設定's own. The lines are written as a
 /// TXT chapter writes its HTML (`TXTChapterHTML`, the title through `OnlineChapterHTML`), styled
 /// with the reader's sheet (`ReaderStyleSheet`) and laid out under the reader's configuration
 /// (`BrowserLayoutConfigInputs`), so a preview is what a page shows under the same settings.
@@ -18,6 +23,9 @@ struct ReaderStylePreview {
     /// The space a column keeps after its last paragraph is left out, as a page's last line
     /// leaves nothing below it to see.
     let height: CGFloat
+    /// How wide the lines stand: the column's width, or in vertical writing all of its columns,
+    /// the first at the right edge.
+    var width: CGFloat = 0
     /// How far what is drawn reaches above the column's top and below `height`: a bubble's
     /// avatar and sticker may paint past its box (`BrowserHostDecoration.inkOutset`).
     var inkAbove: CGFloat = 0
@@ -30,20 +38,22 @@ struct ReaderStylePreview {
     var isEmpty: Bool { displayList.items.isEmpty }
 
     /// Lays out `title` (no heading when nil), then each line of `text` as a paragraph, in a
-    /// column `width` wide under `settings`, written horizontally whatever the reader's writing
-    /// mode: none of the three styles is drawn in vertical writing.
+    /// column `width` wide under `settings`. They are written horizontally whatever the reader's
+    /// writing mode, as none of the three styles is drawn in vertical writing, unless
+    /// `verticalColumnHeight` is given: then in columns that tall, from right to left.
     @MainActor
     static func layout(title: String?, text: String, settings: ReaderRenderSettings,
-                       width: CGFloat) async throws -> ReaderStylePreview {
+                       width: CGFloat, verticalColumnHeight: CGFloat? = nil) async throws -> ReaderStylePreview {
         guard width.isFinite, width > 0 else {
             return ReaderStylePreview(displayList: .empty, height: 0)
         }
         let start = SourcePerfTrace.now
         var settings = settings
-        settings.writingMode = .horizontal
+        let writingMode: ReaderWritingMode = verticalColumnHeight == nil ? .horizontal : .verticalRTL
+        settings.writingMode = writingMode
         settings.bookID = nil
         var titleHTML = ""
-        var images: [String: UIImage] = [:]
+        var images: [String: PlatformImage] = [:]
         if let title {
             let heading = try await TXTChapterHTML.title(title, settings: settings)
             titleHTML = heading.html
@@ -70,11 +80,11 @@ struct ReaderStylePreview {
         let document = try await BrowserChapterDocument.parse(input: input)
         let configuration = BrowserLayoutConfigInputs(
             settings: settings,
-            writingMode: .horizontal,
+            writingMode: writingMode,
             fontScalePolicy: PublicationFontScalePolicy.resolve(bodyInlineStyle: document.bodyInlineStyle),
             contentWidth: width,
-            // A column has no height of its own; none of these lines is sized by one.
-            contentHeight: width,
+            // A horizontal column has no height of its own; none of these lines is sized by one.
+            contentHeight: verticalColumnHeight ?? width,
             textColor: settings.textColor,
             backgroundColor: settings.backgroundColor,
             contentInsets: .zero,
@@ -86,7 +96,7 @@ struct ReaderStylePreview {
             textIsPrepared: true
         ).makeConfiguration()
         let evaluation = await BrowserChapterDocument.evaluate(document, configuration: configuration,
-                                                               writingMode: .horizontal)
+                                                               writingMode: writingMode)
         try Task.checkCancellation()
         let preview = try await lay(evaluation, store: BrowserLayoutImageStore(images))
         SourcePerfTrace.record("settings.stylePreview", "chars=\(text.utf16.count) width=\(Int(width))",
@@ -115,6 +125,7 @@ struct ReaderStylePreview {
         }
         let height = min(bottom, column.contentSize.height)
         return ReaderStylePreview(displayList: column.displayList, height: height,
+                                  width: column.contentSize.width,
                                   inkAbove: ink.isNull ? 0 : max(0, -ink.minY),
                                   inkBelow: ink.isNull ? 0 : max(0, ink.maxY - height))
     }

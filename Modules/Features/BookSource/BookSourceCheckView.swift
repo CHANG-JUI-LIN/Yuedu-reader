@@ -7,7 +7,6 @@ private enum ResultFilter: Hashable { case all, ruleMissing, parseFailed, enviro
 private enum CheckListItem: Hashable {
     case progress
     case failureFilter
-    case resultsHeader
     /// Index into `BookSourceHealthChecker.items`.
     case result(Int)
     case summary
@@ -32,7 +31,6 @@ struct BookSourceCheckView: View {
         if failedCount > 0 {
             items.append(.failureFilter)
         }
-        items.append(.resultsHeader)
         switch filter {
         case .all:
             items.append(contentsOf: checker.items.indices.lazy.map(CheckListItem.result))
@@ -73,7 +71,7 @@ struct BookSourceCheckView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -102,17 +100,9 @@ struct BookSourceCheckView: View {
     // MARK: - Empty State
 
     private var emptyView: some View {
-        VStack(spacing: DSSpacing.xl) {
-            Spacer()
-            Image(systemName: "waveform.and.magnifyingglass")
-                .font(DSFont.fixed(size: 56))
-                .foregroundColor(DSColor.textSecondary.opacity(0.35))
-            Text(localized("沒有選取的來源配置"))
-                .font(DSFont.title3.weight(.semibold))
-                .foregroundStyle(DSColor.textPrimary)
-            Spacer()
+        ContentUnavailableView {
+            UnavailableLabel(localized("沒有選取的來源配置"), systemImage: "waveform.and.magnifyingglass")
         }
-        .padding()
     }
 
     // MARK: - Result List
@@ -120,8 +110,13 @@ struct BookSourceCheckView: View {
     /// Only the rows on screen are built — see `HostedCollectionList`. Each publication
     /// refreshes the visible rows; the row order changes only with the filter.
     private var resultList: some View {
-        HostedCollectionList(
-            items: listItems,
+        let items = listItems
+        let firstResult = items.first {
+            if case .result = $0 { return true }
+            return false
+        }
+        return HostedCollectionList(
+            items: items,
             // `cancel()` flips `isRunning` without a publication; the progress card and the
             // stage dots still have to repaint.
             contentVersion: checker.publicationVersion &* 2 + (checker.isRunning ? 1 : 0),
@@ -129,25 +124,18 @@ struct BookSourceCheckView: View {
                 if case .result = item { return true }
                 return false
             },
-            usesSystemMargins: { _ in true },
-            drawsCellSurface: { item in
-                switch item {
-                case .progress, .failureFilter, .result: return true
-                case .resultsHeader, .summary: return false
-                }
+            usesSystemMargins: { $0 != .failureFilter },
+            drawsCellSurface: { $0 != .summary && $0 != .failureFilter },
+            startsCard: { item in
+                if case .result = item { return item == firstResult }
+                return true
             }
         ) { item in
             switch item {
             case .progress:
                 progressCard
             case .failureFilter:
-                failureFilterSection
-            case .resultsHeader:
-                Text(localized("驗證結果"))
-                    .font(DSFont.headline)
-                    .foregroundColor(DSColor.textPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
+                failureFilterBar
             case .result(let index):
                 if checker.items.indices.contains(index) {
                     BookSourceCheckResultRow(item: checker.items[index])
@@ -156,6 +144,9 @@ struct BookSourceCheckView: View {
                 summaryFooter
             }
         }
+        // Under the bars and down to the sheet's edge, like a `List`: placed above the home
+        // indicator, the cards were cut off square there.
+        .hostedListRunsUnderBars()
     }
 
     private var progressCard: some View {
@@ -188,11 +179,7 @@ struct BookSourceCheckView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(DSSpacing.md)
-        // Follows 毛玻璃／分組卡片／透明度 like 書源管理's stats card; a hardcoded
-        // `secondarySystemBackground` stayed opaque at every setting.
-        .interfaceCardSurface(in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+        .padding(.vertical, DSSpacing.xs)
     }
 
     private var endedTitle: String {
@@ -219,43 +206,20 @@ struct BookSourceCheckView: View {
         }
     }
 
-    private var failureFilterSection: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.sm) {
-            Text(localized("失敗類型細分"))
-                .font(DSFont.headline)
-                .foregroundStyle(DSColor.textPrimary)
-            // A `Grid` row, not an `HStack` of capsules: four labels of different
-            // widths ("全部" vs "Environment Issues") squeezed into one line each,
-            // so the capsules came out at four different widths and wrapped their
-            // text into 1–3 lines, turning the narrow ones into circles. Grid gives
-            // every tile the same width and the same height as the tallest one.
-            SourceFilterButtonGroup {
-                Grid(horizontalSpacing: DSSpacing.sm, verticalSpacing: 0) {
-                    GridRow {
-                        filterChip(.all, icon: "line.3.horizontal.circle",
-                                   label: localized("全部"), count: failedCount)
-                        filterChip(.ruleMissing, icon: "wrench.and.screwdriver",
-                                   label: localized("規則缺失"), count: count(.ruleMissing))
-                        filterChip(.parseFailed, icon: "text.badge.xmark",
-                                   label: localized("解析失效"), count: count(.parseFailed))
-                        filterChip(.environment, icon: "network.slash",
-                                   label: localized("環境問題"), count: count(.environment))
-                    }
-                }
-            }
+    private var failureFilterBar: some View {
+        SourceFilterBar {
+            filterButton(.all, label: localized("全部"), count: checker.items.count)
+            filterButton(.ruleMissing, label: localized("規則缺失"), count: count(.ruleMissing))
+            filterButton(.parseFailed, label: localized("解析失效"), count: count(.parseFailed))
+            filterButton(.environment, label: localized("環境問題"), count: count(.environment))
         }
-        .padding(.top, DSSpacing.xs)
+        // The four just overrun the cards' width: they run on to the sheet's edge, not cut off
+        // at the cards'.
+        .scrollClipDisabled()
     }
 
-    private func filterChip(_ value: ResultFilter, icon: String, label: String, count: Int) -> some View {
-        FailureFilterChip(
-            icon: icon,
-            label: label,
-            count: count,
-            selected: filter == value
-        ) {
-            filter = value
-        }
+    private func filterButton(_ value: ResultFilter, label: String, count: Int) -> some View {
+        SourceFilterButton(label: label, count: count, selected: filter == value) { filter = value }
     }
 
     // MARK: - Footer
@@ -315,6 +279,7 @@ private struct BookSourceCheckResultRow: View {
             stageProgressRow
         }
         .padding(.vertical, DSSpacing.sm)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 
     @ViewBuilder
@@ -397,70 +362,6 @@ private struct BookSourceCheckResultRow: View {
             ? DSColor.success.opacity(0.5)
             : DSColor.textDisabled.opacity(0.3)
     }
-}
-
-// MARK: - Failure Filter Chip
-
-/// One failure-bucket tile: the same system glass button as 書源管理's pages
-/// (`sourceFilterButtonStyle`), shaped as a rounded tile because it holds two lines.
-/// The label weight stays fixed, so tapping never changes the text — only the button's
-/// material. Sized to fill its grid cell in both axes so all four tiles line up no
-/// matter how long the localized label is.
-private struct FailureFilterChip: View {
-    let icon: String
-    let label: String
-    let count: Int
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: DSSpacing.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.xs) {
-                    Image(systemName: icon)
-                        .font(DSFont.caption)
-                        .accessibilityHidden(true)
-                    Text("\(count)")
-                        .font(DSFont.title3.weight(.semibold))
-                        .monospacedDigit()
-                }
-                Text(label)
-                    .font(DSFont.caption)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.8)
-            }
-            .padding(.vertical, DSSpacing.xs)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .sourceFilterButtonStyle(
-            selected: selected, shape: .roundedRectangle(radius: DSRadius.lg))
-        .accessibilityLabel(label)
-        .accessibilityValue("\(count)")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-#Preview("失敗類型細分") {
-    VStack(alignment: .leading, spacing: DSSpacing.sm) {
-        Text(localized("失敗類型細分"))
-            .font(DSFont.headline)
-        SourceFilterButtonGroup {
-            Grid(horizontalSpacing: DSSpacing.sm, verticalSpacing: 0) {
-                GridRow {
-                    FailureFilterChip(icon: "line.3.horizontal.circle",
-                                      label: localized("全部"), count: 19, selected: true) {}
-                    FailureFilterChip(icon: "wrench.and.screwdriver",
-                                      label: localized("規則缺失"), count: 1, selected: false) {}
-                    FailureFilterChip(icon: "text.badge.xmark",
-                                      label: localized("解析失效"), count: 13, selected: false) {}
-                    FailureFilterChip(icon: "network.slash",
-                                      label: localized("環境問題"), count: 5, selected: false) {}
-                }
-            }
-        }
-    }
-    .padding()
 }
 
 #Preview("驗證結果列") {

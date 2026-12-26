@@ -185,7 +185,7 @@ struct AICharacterListView: View {
             }
         }
         .listRowBackground(Color.clear)
-        .swipeActions(edge: .trailing) {
+        .rowActions {
             Button(role: .destructive) {
                 store.remove(name: profile.name, forBook: bookID)
             } label: {

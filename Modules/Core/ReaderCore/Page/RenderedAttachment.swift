@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// A tappable area inside a rasterized image attachment. Rects are normalized to the image's
@@ -17,7 +21,7 @@ struct RenderedAttachment {
     }
 
     let rect: CGRect
-    let image: UIImage
+    let image: PlatformImage
     let opacity: CGFloat
     let sourceHref: String?
     let alt: String?
@@ -31,7 +35,7 @@ struct RenderedAttachment {
 
     init(
         rect: CGRect,
-        image: UIImage,
+        image: PlatformImage,
         opacity: CGFloat,
         sourceHref: String? = nil,
         alt: String? = nil,

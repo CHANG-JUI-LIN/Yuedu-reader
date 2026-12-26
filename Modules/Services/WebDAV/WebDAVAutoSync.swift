@@ -1,6 +1,10 @@
 import Combine
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// WebDAV 自動同步 (feedback #217): the manual 備份到雲端 / 從雲端還原 of `WebDAVManager`,
 /// run by the app itself.
@@ -253,11 +257,11 @@ final class WebDAVAutoSync {
 /// backup is cancelled when iOS takes the time back. Mirrors `ICloudSyncBackgroundTimeLease`.
 @MainActor
 private final class WebDAVBackgroundTimeLease {
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private var identifier: PlatformBackgroundTask.ID = .invalid
     var work: Task<Void, Never>?
 
     func begin() {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "WebDAV auto sync") { [self] in
+        identifier = PlatformBackgroundTask.begin(withName: "WebDAV auto sync") { [self] in
             MainActor.assumeIsolated {
                 AppLogger.sync("webdav auto(background): background time ran out; cancelling", level: .error)
                 work?.cancel()
@@ -271,7 +275,7 @@ private final class WebDAVBackgroundTimeLease {
 
     func end() {
         guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
+        PlatformBackgroundTask.end(identifier)
         identifier = .invalid
     }
 }

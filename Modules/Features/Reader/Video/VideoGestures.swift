@@ -2,7 +2,9 @@ import AVFoundation
 import MediaPlayer
 import Observation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 // MARK: - What a drag does
 
@@ -80,6 +82,7 @@ struct VideoPan: Equatable {
 
 // MARK: - Recognizers
 
+#if os(iOS)
 /// Tap, hold and pinch on the picture. Its parent handles a drag across the transport controls too.
 struct VideoGestureSurface: UIViewRepresentable {
     /// Only a tap while locked: it shows or hides the unlock button.
@@ -223,3 +226,18 @@ struct VideoVolumeHost: UIViewRepresentable {
         controls.volumeView = view
     }
 }
+#else
+/// A click on the picture. A Mac speeds up and scrubs with the controls and the keyboard.
+struct VideoGestureSurface: View {
+    let isLocked: Bool
+    let onTap: () -> Void
+    let onLongPress: (Bool) -> Void
+    let onPinch: (CGFloat) -> Void
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+    }
+}
+#endif

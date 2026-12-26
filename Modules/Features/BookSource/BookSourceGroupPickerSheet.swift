@@ -81,7 +81,7 @@ struct BookSourceGroupPickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 Section {
                     Text(subtitle)
                         .font(DSFont.footnote)

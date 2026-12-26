@@ -25,7 +25,7 @@ struct AIBookSummaryView: View {
     private var isRunning: Bool { if case .running = run { return true } else { return false } }
 
     var body: some View {
-        List {
+        GroupedList {
             bookSection
             actionSection
             if let plan, !plan.readVolumes.isEmpty { volumeSection(plan) }
@@ -142,6 +142,7 @@ struct AIBookSummaryView: View {
                             }
                         }
                     }
+                    .labeledContentStyle(.trailingValue)
                 }
             }
         } header: {
@@ -214,7 +215,7 @@ struct AIBookSummaryView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { self.proposal = nil } label: { Image(systemName: "xmark") }
+                    Button { self.proposal = nil } label: { BarButtonLabel(localized("取消"), systemImage: "xmark") }
                         .accessibilityLabel(localized("取消"))
                 }
             }
@@ -246,7 +247,7 @@ private struct AIVolumeSummaryView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 if let summary = record.volumes[volume.id] {
                     AIAnswerMarkdownView(text: summary.text)

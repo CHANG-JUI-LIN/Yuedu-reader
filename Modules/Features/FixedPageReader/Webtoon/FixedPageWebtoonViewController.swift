@@ -222,7 +222,7 @@ final class FixedPageWebtoonViewController: UIViewController, FixedPageModeReade
 
     @objc private func handleAutoScrollTick(_ link: CADisplayLink) {
         guard isAutoScrolling, !isPausedByTouch else { return }
-        let step = Self.autoScrollStep(
+        let step = FixedPageAutoScroll.step(
             speedSetting: fixedPageReaderConfiguration.autoScrollSpeed,
             frameInterval: link.targetTimestamp - link.timestamp
         )
@@ -236,16 +236,6 @@ final class FixedPageWebtoonViewController: UIViewController, FixedPageModeReade
         } else {
             collectionView.contentOffset.y = newOffset
         }
-    }
-
-    /// Points to scroll in one display-link frame.
-    ///
-    /// `autoScrollSpeed` was tuned as a step per 60Hz frame, the only rate an
-    /// iPhone gave this link before Info.plist unlocked ProMotion. Scaling by the
-    /// frame's real interval keeps that distance per second at 120Hz instead of
-    /// doubling it.
-    nonisolated static func autoScrollStep(speedSetting: Int, frameInterval: CFTimeInterval) -> CGFloat {
-        CGFloat(max(1, speedSetting)) * 0.8 * CGFloat(frameInterval * 60)
     }
 
     // MARK: Pinch & Double-Tap Zoom

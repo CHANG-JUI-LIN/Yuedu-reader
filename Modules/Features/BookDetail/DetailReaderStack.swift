@@ -10,34 +10,54 @@ import SwiftUI
 ///
 /// A value, not a closure, as `OpenPublicLibraryBooksAction` is.
 @MainActor
-struct DetailReaderStack {
+struct DetailReaderStack: Equatable {
     /// The reader opened, at which depth, and what its page does once it is left.
     final class OpenReader {
         fileprivate var reader: (depth: Int, onClose: () -> Void)?
         /// A page is above the reader, so taking both away does not make the reader disappear again.
         fileprivate var isCovered = false
+        /// The detail page at each depth of the path.
+        fileprivate var pages: [Int: UUID] = [:]
     }
 
     let path: Binding<NavigationPath>
-    let open: OpenReader
+    /// The tab's own. Weak: `onClose` captures its page, and the page has this value.
+    private weak var open: OpenReader?
+    private let tab: ObjectIdentifier?
 
-    /// `page` is the path the asking page is the end of, read when it appeared. Opening waits for
-    /// the chapter's place or a download, and a page left meanwhile opens nothing.
-    func push(_ route: DetailReaderPathRoute, from page: NavigationPath?, onClose: @escaping () -> Void) {
+    init(path: Binding<NavigationPath>, open: OpenReader?) {
+        self.path = path
+        self.open = open
+        tab = open.map(ObjectIdentifier.init)
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.tab == rhs.tab }
+
+    /// `page` is the asking page's own state, made the first time it appears.
+    func pageAppeared(_ page: Binding<DetailReaderPage?>) {
+        let shown = page.wrappedValue ?? DetailReaderPage(path: path.wrappedValue)
+        if page.wrappedValue == nil { page.wrappedValue = shown }
+        open?.pages[shown.path.count] = shown.id
+    }
+
+    /// Opening waits for the chapter's place or a download: a page left meanwhile opens nothing,
+    /// the same work's page opened again included.
+    func push(_ route: DetailReaderPathRoute, from page: DetailReaderPage?, onClose: @escaping () -> Void) {
+        guard let open, let page else { return }
         // A second tap while the first reader is on its way.
         if let reader = open.reader, path.wrappedValue.count >= reader.depth { return }
-        guard path.wrappedValue == page else { return }
+        guard path.wrappedValue == page.path, open.pages[page.path.count] == page.id else { return }
         path.wrappedValue.append(route)
         open.reader = (path.wrappedValue.count, onClose)
         open.isCovered = false
     }
 
-    func readerAppeared() { open.isCovered = false }
+    func readerAppeared() { open?.isCovered = false }
 
     /// The reader's page left the screen. A page opened above it does that too; only a reader
     /// gone from the path is closed.
     func readerDisappeared() {
-        guard let reader = open.reader else { return }
+        guard let open, let reader = open.reader else { return }
         guard path.wrappedValue.count < reader.depth else {
             open.isCovered = true
             return
@@ -48,8 +68,17 @@ struct DetailReaderStack {
 
     /// Back past a covered reader (a long press on Back, a tap on the tab): it is closed too.
     func pathChanged() {
+        guard let open else { return }
+        let depth = path.wrappedValue.count
+        open.pages = open.pages.filter { $0.key <= depth }
         if open.isCovered { readerDisappeared() }
     }
+}
+
+/// One opening of a 作品詳情: the path it is the end of, and which opening it is.
+struct DetailReaderPage {
+    let id = UUID()
+    let path: NavigationPath
 }
 
 /// A 作品詳情's reader on its tab's path.
@@ -90,8 +119,10 @@ private struct DetailReaderStackHost: ViewModifier {
 }
 
 private struct DetailReaderDestinations: ViewModifier {
+    private var pages = StackPageEnvironment()
+
     func body(content: Content) -> some View {
-        content.navigationDestination(for: DetailReaderPathRoute.self) { DetailReaderPathPage(route: $0) }
+        content.navigationDestination(for: DetailReaderPathRoute.self) { DetailReaderPathPage(route: $0).stackPage(pages) }
     }
 }
 

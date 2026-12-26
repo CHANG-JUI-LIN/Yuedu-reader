@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// Draws what a chapter's evaluation asks the reader to draw (`externalRenderRequests`) into
@@ -32,7 +36,7 @@ enum BrowserExternalEmbedPreparer {
         for request in requests where seen.insert(request.sourceKey).inserted {
             guard !Task.isCancelled else { return drawn }
             guard store.image(for: request.sourceKey) == nil else { continue }
-            let image: UIImage?
+            let image: PlatformImage?
             switch request.kind {
             case .mathML:
                 image = await formula(request, renderWidth: renderWidth, displayScale: displayScale)
@@ -50,7 +54,7 @@ enum BrowserExternalEmbedPreparer {
     // MARK: - Formulas
 
     private static func formula(_ request: BrowserExternalRenderRequest, renderWidth: CGFloat,
-                                displayScale: CGFloat) async -> UIImage? {
+                                displayScale: CGFloat) async -> PlatformImage? {
         guard let latex = await BrowserMathMarkup.latex(from: request.markup) else {
             AppLogger.render("[MathEmbed] no LaTeX for \(request.sourceKey); drawing its text instead")
             return fallbackText(for: request, latex: "", displayScale: displayScale)
@@ -68,16 +72,13 @@ enum BrowserExternalEmbedPreparer {
     /// The legacy engine's text for a formula it could not draw (`MathMLLatexConverter.fallbackText`:
     /// its alternative text in brackets, else `[math]`), as a picture on the text's baseline.
     private static func fallbackText(for request: BrowserExternalRenderRequest, latex: String,
-                                     displayScale: CGFloat) -> UIImage {
-        let font = UIFont.systemFont(ofSize: request.fontSize)
+                                     displayScale: CGFloat) -> PlatformImage {
+        let font = PlatformFont.systemFont(ofSize: request.fontSize)
         let text = NSAttributedString(
             string: MathMLLatexConverter.fallbackText(alt: request.altText, latex: latex),
             attributes: [.font: font, .foregroundColor: request.textColor.platformColor.withAlphaComponent(0.6)])
         let size = CGSize(width: ceil(text.size().width), height: ceil(font.ascender - font.descender))
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-        format.scale = displayScale
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        let image = PlatformImageRenderer.image(size: size, scale: displayScale) { _ in
             text.draw(at: CGPoint(x: 0, y: (size.height - font.lineHeight) / 2))
         }
         return image.withBaselineOffset(fromBottom: -font.descender)
@@ -85,7 +86,7 @@ enum BrowserExternalEmbedPreparer {
 
     // MARK: - Vector pictures
 
-    private static func vectorPicture(_ request: BrowserExternalRenderRequest, renderWidth: CGFloat) async -> UIImage? {
+    private static func vectorPicture(_ request: BrowserExternalRenderRequest, renderWidth: CGFloat) async -> PlatformImage? {
         let rasterizer = SVGWebViewRasterizer.shared
         let markup = coloured(request.markup, with: request.textColor)
         let size = rasterizer.resolveSVGSize(styleWidth: nil, styleHeight: nil, svgString: markup,

@@ -1,5 +1,10 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// 對話氣泡 — the block-level dialogue treatment, and the screen that configures
 /// it.
@@ -432,7 +437,7 @@ struct ReaderDialogueBubbleSettingsView: View {
         assign: @escaping (inout ReaderDialogueBubbleStyle, UInt32) -> Void
     ) -> Binding<Color> {
         Binding(
-            get: { Color(uiColor: UIColor(readerStyleHex: hex)) },
+            get: { Color(platformColor: PlatformColor(readerStyleHex: hex)) },
             set: { newValue in
                 let resolved = newValue.rgbHex ?? hex
                 update { assign(&$0, resolved) }
@@ -488,15 +493,15 @@ private struct DialogueBubblePreview: View {
 
     private var request: ReaderStylePreviewRequest {
         let config = ReaderConfig.shared
-        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        let traits = PlatformTraits(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
         let lines = [
             "「" + localized("你今天怎麼這麼早？") + "」",
             "「" + localized("睡不著，就先過來了。") + "」",
         ]
         let settings = ReaderRenderSettings(
             theme: "dialogue-bubble-preview",
-            textColor: UIColor.label.resolvedColor(with: traits),
-            backgroundColor: UIColor.secondarySystemGroupedBackground.resolvedColor(with: traits),
+            textColor: PlatformColor.label.resolvedColor(with: traits),
+            backgroundColor: PlatformColor.secondarySystemGroupedBackground.resolvedColor(with: traits),
             fontSize: config.fontSize,
             lineHeightMultiple: max(1.0, config.lineHeightMultiple),
             lineSpacing: config.lineSpacing,

@@ -1,6 +1,10 @@
 import Foundation
 import SwiftSoup
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// A module's comments in a chapter the browser engine lays out (a reflowable EPUB's): the
@@ -73,7 +77,7 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
         return added.html
     }
 
-    func prefetchImages(forChapter index: Int, html: String, renderWidth: CGFloat) async -> [String: UIImage] {
+    func prefetchImages(forChapter index: Int, html: String, renderWidth: CGFloat) async -> [String: PlatformImage] {
         var images = await base.prefetchImages(forChapter: index, html: html, renderWidth: renderWidth)
         for (name, picture) in pictures[index] ?? [:] where html.contains(name) {
             images[name] = await image(of: picture, forChapter: index, renderWidth: renderWidth)
@@ -81,14 +85,14 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
         return images
     }
 
-    func loadImage(forChapter index: Int, source: String, renderWidth: CGFloat) async -> UIImage? {
+    func loadImage(forChapter index: Int, source: String, renderWidth: CGFloat) async -> PlatformImage? {
         if let picture = pictures[index]?[source] { return await image(of: picture, forChapter: index, renderWidth: renderWidth) }
         return await base.loadImage(forChapter: index, source: source, renderWidth: renderWidth)
     }
 
     // MARK: - Pictures
 
-    private func image(of picture: Picture, forChapter index: Int, renderWidth: CGFloat) async -> UIImage? {
+    private func image(of picture: Picture, forChapter index: Int, renderWidth: CGFloat) async -> PlatformImage? {
         guard let settings = settings() else { return nil }
         return await picture.image(settings: settings, renderWidth: renderWidth) { [base] source in
             await base.loadImage(forChapter: index, source: source, renderWidth: renderWidth)

@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+extension View {
+    /// Lets a `HostedCollectionList` run under the bars, as a `List` does: its collection view insets
+    /// its rows by the safe area it then overlaps.
+    func hostedListRunsUnderBars() -> some View { ignoresSafeArea(.container, edges: .vertical) }
+}
+
 // MARK: - Why this is UIKit
 //
 // SwiftUI `List` calls its `ForEach` closure for every element on every update — measured
@@ -19,6 +25,15 @@ import UIKit
 struct HostedCollectionListScrollRequest<Item: Hashable & Sendable>: Equatable {
     let item: Item
     let serial: Int
+}
+
+/// 選取 mode of a hosted list: a tap on a row, or a two-finger drag over several, selects.
+/// The owner's state is the selection and its rows draw it; the collection view's own is only
+/// what its gestures work from, and follows the owner's.
+struct HostedCollectionListSelection<Item: Hashable & Sendable> {
+    let canSelect: (Item) -> Bool
+    let isSelected: (Item) -> Bool
+    let setSelected: (Item, Bool) -> Void
 }
 
 /// A plain list that builds only the visible rows.
@@ -41,18 +56,27 @@ struct HostedCollectionList<Item: Hashable & Sendable, Row: View>: UIViewControl
     /// Items drawn on the 毛玻璃／分組卡片 surface across the full cell — what a `List`
     /// section's `interfaceSectionSurface()` painted behind its rows.
     var drawsCellSurface: (Item) -> Bool = { _ in false }
+    /// Set while the page is in 選取 mode. Rows leave the tap to the list then.
+    var selection: HostedCollectionListSelection<Item>? = nil
+    /// Set for rounded cards on the page's background, as a settings `List` draws its
+    /// sections: whether the item starts a new card. Nil is one full-width run of rows.
+    /// Whether it is set is fixed for a list's lifetime.
+    var startsCard: ((Item) -> Bool)? = nil
     @ViewBuilder let row: (Item) -> Row
 
     func makeUIViewController(context: Context) -> HostedCollectionListController<Item, Row> {
         HostedCollectionListController(
             row: row, showsSeparator: showsSeparator, usesSystemMargins: usesSystemMargins,
-            drawsCellSurface: drawsCellSurface)
+            drawsCellSurface: drawsCellSurface, startsCard: startsCard)
     }
 
     func updateUIViewController(
         _ controller: HostedCollectionListController<Item, Row>,
         context: Context
     ) {
+        // Before `update`, whose rebuilt rows take their selection from it.
+        controller.setSelection(selection)
+        controller.startsCard = startsCard
         controller.update(
             items: items,
             contentVersion: contentVersion,
@@ -72,7 +96,8 @@ struct HostedCollectionList<Item: Hashable & Sendable, Row: View>: UIViewControl
 }
 
 @MainActor
-final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>: UIViewController {
+final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>: UIViewController,
+    UICollectionViewDelegate {
     /// A data item can appear more than once; diffable identity belongs to its
     /// occurrence in the list, not to the shared underlying value.
     private struct RowID: Hashable, Sendable {
@@ -80,7 +105,7 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         let occurrence: Int
     }
     private(set) var collectionView: UICollectionView!
-    private var dataSource: UICollectionViewDiffableDataSource<Int, RowID>!
+    private var dataSource: UICollectionViewDiffableDataSource<RowID?, RowID>!
     private var items: [Item] = []
     private var contentVersion: Int?
     private var lastScrollSerial: Int?
@@ -88,6 +113,8 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
     private var showsSeparator: (Item) -> Bool
     private var usesSystemMargins: (Item) -> Bool
     private var drawsCellSurface: (Item) -> Bool
+    private var selection: HostedCollectionListSelection<Item>?
+    fileprivate(set) var startsCard: ((Item) -> Bool)?
     /// How many times a row view was built — the evidence that only visible rows are.
     private(set) var rowBuildCount = 0
 
@@ -95,8 +122,10 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         row: @escaping (Item) -> Row,
         showsSeparator: @escaping (Item) -> Bool,
         usesSystemMargins: @escaping (Item) -> Bool = { _ in false },
-        drawsCellSurface: @escaping (Item) -> Bool = { _ in false }
+        drawsCellSurface: @escaping (Item) -> Bool = { _ in false },
+        startsCard: ((Item) -> Bool)? = nil
     ) {
+        self.startsCard = startsCard
         self.row = row
         self.showsSeparator = showsSeparator
         self.usesSystemMargins = usesSystemMargins
@@ -113,7 +142,8 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         super.viewDidLoad()
         view.backgroundColor = .clear
 
-        var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
+        var configuration = UICollectionLayoutListConfiguration(
+            appearance: startsCard == nil ? .plain : .insetGrouped)
         configuration.backgroundColor = .clear
         configuration.itemSeparatorHandler = { [weak self] indexPath, separator in
             var separator = separator
@@ -122,16 +152,32 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
                 separator.bottomSeparatorVisibility = .hidden
                 return separator
             }
-            separator.bottomSeparatorVisibility = self.showsSeparator(item) ? .visible : .hidden
+            // A card's last row ends at the card's edge.
+            let endsCard = self.startsCard != nil
+                && indexPath.item == self.collectionView.numberOfItems(inSection: indexPath.section) - 1
+            separator.bottomSeparatorVisibility = self.showsSeparator(item) && !endsCard ? .visible : .hidden
             return separator
         }
-        let layout = UICollectionViewCompositionalLayout.list(using: configuration)
+        let layout = UICollectionViewCompositionalLayout { [weak self] index, environment in
+            let section = NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
+            if let self, self.startsCard != nil {
+                // A list that opens with a card keeps it off the bars; a clear first row
+                // (來源配置管理's page buttons) brings its own space.
+                let opensWithCard = index == 0 && self.items.first.map(self.drawsCellSurface) == true
+                section.contentInsets.top = opensWithCard ? DSSpacing.lg : 0
+                section.contentInsets.bottom = DSSpacing.lg
+            }
+            return section
+        }
 
         let collectionView = HostedListCollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.backgroundColor = .clear
-        // Rows own their controls (checkbox, switch, menus); a cell-level selection
-        // highlight would fire on every tap between them.
+        // Rows own their controls (switch, menus); a cell-level selection highlight would
+        // fire on every tap between them. Only 選取 mode selects (`setSelection`).
         collectionView.allowsSelection = false
+        collectionView.allowsSelectionDuringEditing = true
+        collectionView.allowsMultipleSelectionDuringEditing = true
+        collectionView.delegate = self
         collectionView.keyboardDismissMode = .onDrag
         collectionView.onSafeAreaInsetsChange = { [weak self] in self?.insetBottomToVisibleHeight() }
         // The guide's top is this view's bottom while no keyboard is docked, not the safe
@@ -154,12 +200,20 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         view.clipsToBounds = true
         view.addSubview(collectionView)
         self.collectionView = collectionView
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            // As `softScrollEdges()` gives a `List`.
+            collectionView.topEdgeEffect.style = .soft
+            collectionView.bottomEdgeEffect.style = .soft
+            collectionView.bottomEdgeEffect.isHidden = true
+        }
+        #endif
 
-        let registration = UICollectionView.CellRegistration<UICollectionViewListCell, Item> {
+        let registration = UICollectionView.CellRegistration<HostedListCell, Item> {
             [weak self] cell, _, item in
             self?.configure(cell, with: item)
         }
-        dataSource = UICollectionViewDiffableDataSource<Int, RowID>(
+        dataSource = UICollectionViewDiffableDataSource<RowID?, RowID>(
             collectionView: collectionView
         ) { collectionView, indexPath, item in
             collectionView.dequeueConfiguredReusableCell(
@@ -209,6 +263,10 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        nameContentScrollView()
+    }
+
+    private func nameContentScrollView() {
         // The navigation bar tracks one scroll view for its scroll-edge appearance. With
         // the list in UIKit, SwiftUI has none to hand it, so name this one on the
         // navigation stack's page.
@@ -216,7 +274,80 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
         while let candidate = page, let parent = candidate.parent, !(parent is UINavigationController) {
             page = parent
         }
-        page?.setContentScrollView(collectionView, for: .top)
+        // The bottom one is for a page with a bottom toolbar (來源配置管理's 選取 mode).
+        page?.setContentScrollView(collectionView, for: [.top, .bottom])
+    }
+
+    // MARK: Selection
+
+    func setSelection(_ newSelection: HostedCollectionListSelection<Item>?) {
+        loadViewIfNeeded()
+        selection = newSelection
+        let selects = newSelection != nil
+        // Leaving editing also drops the collection view's own selection.
+        guard collectionView.isEditing != selects else { return }
+        collectionView.isEditing = selects
+        #if compiler(>=6.2)
+        // The bottom fade is 選取's toolbar's. Without one it would be the root tab bar's, which
+        // still counts while hidden (`HiddenBottomScrollEdge`).
+        if #available(iOS 26.0, *) { collectionView.bottomEdgeEffect.isHidden = !selects }
+        #endif
+        if viewIfLoaded?.window != nil { nameContentScrollView() }
+    }
+
+    /// Brings the collection view's selection of one row in line with the owner's. Rows off
+    /// screen are brought in line as they come on (`willDisplay`), so 全選 over 50,000 rows
+    /// selects a screenful.
+    private func syncSelection(at indexPath: IndexPath) {
+        guard let selection, let item = dataSource.itemIdentifier(for: indexPath)?.item else { return }
+        let selected = selection.canSelect(item) && selection.isSelected(item)
+        let isSelected = collectionView.indexPathsForSelectedItems?.contains(indexPath) ?? false
+        guard selected != isSelected else { return }
+        if selected {
+            collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
+        } else {
+            collectionView.deselectItem(at: indexPath, animated: false)
+        }
+    }
+
+    private func report(_ indexPath: IndexPath, selected: Bool) {
+        guard let selection, let item = dataSource.itemIdentifier(for: indexPath)?.item else { return }
+        selection.setSelected(item, selected)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        guard let selection, let item = dataSource.itemIdentifier(for: indexPath)?.item else { return false }
+        return selection.canSelect(item)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool {
+        self.collectionView(collectionView, shouldSelectItemAt: indexPath)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        report(indexPath, selected: true)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didDeselectItemAt indexPath: IndexPath) {
+        report(indexPath, selected: false)
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath
+    ) -> Bool {
+        selection != nil
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+    ) {
+        // A row built ahead of the scroll misses the refreshes of the rows on screen.
+        if let cell = cell as? HostedListCell, cell.contentVersion != contentVersion,
+           let item = dataSource.itemIdentifier(for: indexPath)?.item {
+            configure(cell, with: item)
+        }
+        syncSelection(at: indexPath)
     }
 
     func update(
@@ -244,9 +375,22 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
                 occurrences[item] = occurrence + 1
                 return RowID(item: item, occurrence: occurrence)
             }
-            var snapshot = NSDiffableDataSourceSnapshot<Int, RowID>()
-            snapshot.appendSections([0])
-            snapshot.appendItems(rowIDs)
+            // A card is named by the row that starts it; one full-width run has no name.
+            var snapshot = NSDiffableDataSourceSnapshot<RowID?, RowID>()
+            var cards: [(id: RowID?, rows: ArraySlice<RowID>)] = []
+            if let startsCard {
+                for (index, id) in rowIDs.enumerated() {
+                    if cards.isEmpty || startsCard(id.item) {
+                        cards.append((id, rowIDs[index...index]))
+                    } else {
+                        cards[cards.count - 1].rows = rowIDs[cards[cards.count - 1].rows.startIndex...index]
+                    }
+                }
+            } else {
+                cards = [(nil, rowIDs[...])]
+            }
+            snapshot.appendSections(cards.map(\.id))
+            for card in cards { snapshot.appendItems(Array(card.rows), toSection: card.id) }
             if animated {
                 dataSource.apply(snapshot, animatingDifferences: true)
                 // An animated apply only inserts, deletes and moves; a row that moved *and*
@@ -277,14 +421,16 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
     private func reconfigureVisibleRows() {
         for indexPath in collectionView.indexPathsForVisibleItems {
             guard let item = dataSource.itemIdentifier(for: indexPath)?.item,
-                  let cell = collectionView.cellForItem(at: indexPath) as? UICollectionViewListCell
+                  let cell = collectionView.cellForItem(at: indexPath) as? HostedListCell
             else { continue }
             configure(cell, with: item)
+            syncSelection(at: indexPath)
         }
     }
 
-    private func configure(_ cell: UICollectionViewListCell, with item: Item) {
+    private func configure(_ cell: HostedListCell, with item: Item) {
         rowBuildCount += 1
+        cell.contentVersion = contentVersion
         let surface = drawsCellSurface(item)
         // The cell's background belongs to the hosting configuration: its `.background` is
         // installed as the cell's background configuration. Never assign one here — `.clear()`
@@ -305,6 +451,11 @@ final class HostedCollectionListController<Item: Hashable & Sendable, Row: View>
             ? configuration
             : configuration.margins(.all, 0)
     }
+}
+
+private final class HostedListCell: UICollectionViewListCell {
+    /// The list's `contentVersion` its row was built from.
+    var contentVersion: Int?
 }
 
 /// Reports its safe-area changes, which move the bottom inset its controller keeps.

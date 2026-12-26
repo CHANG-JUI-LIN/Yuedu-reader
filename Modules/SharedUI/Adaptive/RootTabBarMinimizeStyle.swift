@@ -12,10 +12,10 @@ import SwiftUI
 /// iPhone only: where iPad's `.sidebarAdaptable` puts the bar at the top, it stays in full.
 ///
 /// The `#if compiler` guard is there because the iOS 26 API only exists in the Xcode 26 SDK,
-/// and the project still has to compile on older toolchains.
+/// and the project still has to compile on older toolchains. A Mac window has no tab bar.
 struct RootTabBarMinimizeStyle: ViewModifier {
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
+        #if compiler(>=6.2) && os(iOS)
         if #available(iOS 26.0, *) {
             content.tabBarMinimizeBehavior(.onScrollDown)
         } else {

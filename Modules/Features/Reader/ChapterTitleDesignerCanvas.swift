@@ -1,6 +1,10 @@
 import YueduCoreText
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct ChapterTitleDesignerCanvas: View {
     @ObservedObject var model: ChapterTitleDesignerModel
@@ -397,7 +401,7 @@ private extension View {
     }
 }
 
-private struct ChapterTitlePlanPreview: UIViewRepresentable {
+private struct ChapterTitlePlanPreview: PlatformViewRepresentable {
     let plan: ChapterTitleRenderPlan
     let writingMode: ReaderWritingMode
 
@@ -411,21 +415,12 @@ private struct ChapterTitlePlanPreview: UIViewRepresentable {
     }
 }
 
-private final class ChapterTitlePlanDrawView: UIView {
-    var plan: ChapterTitleRenderPlan? { didSet { setNeedsDisplay() } }
-    var writingMode: ReaderWritingMode = .horizontal { didSet { setNeedsDisplay() } }
+private final class ChapterTitlePlanDrawView: PlatformCanvasView {
+    var plan: ChapterTitleRenderPlan? { didSet { redraw() } }
+    var writingMode: ReaderWritingMode = .horizontal { didSet { redraw() } }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        isAccessibilityElement = false
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func draw(_ rect: CGRect) {
-        guard let plan, let context = UIGraphicsGetCurrentContext() else { return }
+    override func drawContent(in context: CGContext) {
+        guard let plan else { return }
         ChapterTitleCanvasPainter.draw(
             plan,
             in: bounds,
@@ -435,7 +430,7 @@ private final class ChapterTitlePlanDrawView: UIView {
     }
 }
 
-extension UIColor {
+extension PlatformColor {
     convenience init(readerStyleHex hex: UInt32) {
         self.init(
             red: CGFloat((hex >> 16) & 0xFF) / 255,

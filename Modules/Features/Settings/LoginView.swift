@@ -200,8 +200,13 @@ struct LoginView: View {
     }
 
     private func handleGoogleSignIn() {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootViewController = windowScene.windows.first(where: { $0.isKeyWindow })?.rootViewController else {
+        #if os(iOS)
+        let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        let presenter = windowScene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+        #else
+        let presenter = PlatformViewController.frontmost()
+        #endif
+        guard let rootViewController = presenter else {
             errorMessage = localized("無法取得登入視窗")
             return
         }

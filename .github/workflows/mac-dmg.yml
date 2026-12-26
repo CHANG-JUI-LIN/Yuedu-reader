@@ -40,9 +40,11 @@ jobs:
       HAS_NOTARY_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
       HAS_NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' }}
       HAS_NOTARY_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID != '' }}
+      HAS_UPDATE_KEY: ${{ secrets.MAC_UPDATE_PRIVATE_KEY != '' }}
     outputs:
       version: ${{ steps.app.outputs.version }}
       build: ${{ steps.app.outputs.build }}
+      tag: ${{ steps.app.outputs.tag }}
     steps:
       - name: Look for the signing secrets
         id: signing
@@ -65,16 +67,51 @@ jobs:
               exit 1
             fi
           fi
+          if [ "$HAS_UPDATE_KEY" != true ]; then
+            echo "::warning::No release can update this build: MAC_UPDATE_PRIVATE_KEY is missing."
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::Nothing is published that later releases cannot update."
+              exit 1
+            fi
+          fi
           if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::Releases are made from main."
             exit 1
           fi
       - uses: actions/checkout@v4
+      # Before the long build: apps already installed refuse every update signed with another key.
+      - name: Check the update key
+        if: env.HAS_UPDATE_KEY == 'true'
+        env:
+          UPDATE_PRIVATE_KEY: ${{ secrets.MAC_UPDATE_PRIVATE_KEY }}
+        run: |
+          public="$(swift scripts/mac_dmg/update_key.swift public <<< "$UPDATE_PRIVATE_KEY")"
+          trusted="$(plutil -extract SUPublicEDKey raw Targets/YueduMac/Info.plist || true)"
+          if [ "$trusted" != "$public" ]; then
+            echo "::error::SUPublicEDKey in Targets/YueduMac/Info.plist is not MAC_UPDATE_PRIVATE_KEY's public half, $public"
+            exit 1
+          fi
       - name: Look for the release notes
         if: inputs.publish
         run: |
           version="$(sed -nE 's/^MARKETING_VERSION = (.*)$/\1/p' xcconfig/Yuedu-reader_version.xcconfig)"
           test -f "Technotes/ReleaseNotes/mac-$version.md" || { echo "::error::Technotes/ReleaseNotes/mac-$version.md is missing."; exit 1; }
+      # Installed apps compare build numbers and nothing else: a lower one is never offered to them,
+      # whatever the version says.
+      - name: Check that the build number went up
+        if: inputs.publish
+        run: |
+          build="$(sed -nE 's/^CURRENT_PROJECT_VERSION = (.*)$/\1/p' xcconfig/Yuedu-reader_version.xcconfig)"
+          feed="$(plutil -extract SUFeedURL raw Targets/YueduMac/Info.plist)"
+          status="$(curl -sSL -o "$RUNNER_TEMP/appcast.xml" -w '%{http_code}' "$feed")"
+          case "$status" in
+            404) echo "No release has a feed yet." ;;
+            200)
+              released="$(sed -nE 's/.*<sparkle:version>([0-9]+)<.*/\1/p' "$RUNNER_TEMP/appcast.xml" | sort -n | tail -1)"
+              echo "released: $released, this one: $build"
+              [ "$build" -gt "$released" ] || { echo "::error::Build $build is not above $released, the released one."; exit 1; } ;;
+            *) echo "::error::The update feed answered $status."; exit 1 ;;
+          esac
       - uses: actions/cache@v4
         with:
           path: ~/spm
@@ -126,7 +163,8 @@ jobs:
         env:
           NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-        run: scripts/mac_dmg.sh pack "$OUT"
+          UPDATE_PRIVATE_KEY: ${{ secrets.MAC_UPDATE_PRIVATE_KEY }}
+        run: SPM_PACKAGES=~/spm scripts/mac_dmg.sh pack "$OUT"
       - name: Remove the certificate
         if: always()
         run: |
@@ -134,12 +172,17 @@ jobs:
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
       - name: Install it and read a book
         run: scripts/mac_dmg.sh check "$OUT"
+      # macOS lets an app be replaced by code of its own team, which an ad hoc signature has none of.
+      - name: Update an older copy to it
+        if: steps.signing.outputs.ready == 'true'
+        run: scripts/mac_dmg.sh update "$OUT"
       - name: Version
         id: app
         run: |
           plist="$OUT/閱讀.app/Contents/Info.plist"
           echo "version=$(plutil -extract CFBundleShortVersionString raw "$plist")" >> "$GITHUB_OUTPUT"
           echo "build=$(plutil -extract CFBundleVersion raw "$plist")" >> "$GITHUB_OUTPUT"
+          echo "tag=$(cat "$OUT/tag")" >> "$GITHUB_OUTPUT"
           (cd "$OUT/YueduReader.xcarchive" && zip -qry "$OUT/dSYMs.zip" dSYMs)
       - uses: actions/upload-artifact@v4
         with:
@@ -148,6 +191,11 @@ jobs:
           path: |
             build/mac-dmg/*.dmg
             build/mac-dmg/*.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feed
+          if-no-files-found: error
+          path: build/mac-dmg/feed/appcast.xml
       # The symbols read a crash report from this build later.
       - if: always()
         uses: actions/upload-artifact@v4
@@ -172,13 +220,34 @@ jobs:
         with:
           name: dmg
           path: dmg
+      - uses: actions/download-artifact@v4
+        with:
+          name: feed
+          path: feed
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.package.outputs.version }}
           BUILD: ${{ needs.package.outputs.build }}
+          TAG: ${{ needs.package.outputs.tag }}
         run: |
           (cd dmg && sha256sum --check ./*.sha256)
-          gh release create "mac-v$VERSION-$BUILD" dmg/*.dmg dmg/*.sha256 --target "$GITHUB_SHA" \
+          # The app's update window shows the notes too, where nobody needs telling how to install.
+          {
+            echo '需要 macOS 14 Sonoma 或更新版本。下載下面的 `.dmg`，打開後把 App 拖進「應用程式」。'
+            echo
+            cat "Technotes/ReleaseNotes/mac-$VERSION.md"
+          } > notes.md
+          gh release create "$TAG" dmg/*.dmg dmg/*.sha256 --target "$GITHUB_SHA" \
             --title "閱讀 Mac 版 $VERSION（build $BUILD）" \
-            --notes-file "Technotes/ReleaseNotes/mac-$VERSION.md"
+            --notes-file notes.md
+      # Installed apps find the release here: the feed's address is in every copy of the app, so this
+      # tag stays for good. A pre-release, so that GitHub never shows it as the latest one.
+      - name: Offer it to installed apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view mac-updates > /dev/null 2>&1 || gh release create mac-updates --prerelease --target "$GITHUB_SHA" \
+            --title "Mac 版自動更新資訊" \
+            --notes "已安裝的 Mac 版從這裡得知有沒有新版本，請勿刪除。要下載 App，請到最新的 Mac 版發行頁。"
+          gh release upload mac-updates feed/appcast.xml --clobber

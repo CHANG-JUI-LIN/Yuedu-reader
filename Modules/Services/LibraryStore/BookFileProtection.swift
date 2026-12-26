@@ -56,7 +56,7 @@ enum BookFileProtection {
     /// Whether a file in this class stops being readable when the device locks.
     static func locksWithDevice(_ protection: FileProtectionType) -> Bool {
         #if os(iOS)
-        if #available(iOS 17.0, *), protection == .completeWhenUserInactive { return true }
+        if #available(iOS 17.0, macOS 14.0, *), protection == .completeWhenUserInactive { return true }
         #endif
         return protection == .complete || protection == .completeUnlessOpen
     }

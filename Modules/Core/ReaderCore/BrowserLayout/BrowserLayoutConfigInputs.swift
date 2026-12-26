@@ -69,12 +69,10 @@ struct BrowserLayoutConfigInputs: Sendable {
             defaultTextAlignment: settings.bodyTextAlignment.nsTextAlignment,
             textTransform: BrowserReaderAttributes.transform(settings: settings),
             fontResolver: { families, weight, italic, size in
-                #if os(iOS)
                 // A 對話氣泡's own font, named by the bubble's text declarations.
                 if let bubbleFont = ReaderDialogueBubbleSegmenter.font(families: families, weight: weight, size: size) {
                     return bubbleFont
                 }
-                #endif
                 // The title's fonts, named by the reader's title sheet (`ReaderChapterTitleStyleSheet`).
                 switch families.first {
                 case ReaderChapterTitleStyleSheet.fontFamily:
@@ -102,17 +100,15 @@ struct BrowserLayoutConfigInputs: Sendable {
         // Every character advances its size plus 字距, so an indent of N characters, 段首縮排 or
         // the book's own, counts it too, or the first line leaves the grid (FB-354).
         configuration.letterSpacesTextIndent = true
-        #if os(iOS)
         configuration.supportedExternalEmbeds = BrowserExternalEmbedPreparer.supportedKinds
         // A video plays in place, an audio opens the player sheet, a frame's page loads in
         // place (`InlineLiveContent`, `EPUBMediaPlayerView.sheet`).
         configuration.supportedMediaKinds = [.video, .audio, .webPage]
         // 對話氣泡: speech split out of its paragraphs into bubbles, sized against the body
-        // text. The Mac app has no 對話氣泡 yet.
+        // text.
         configuration.paragraphSegmenter = ReaderDialogueBubbleSegmenter.segmenter(
             style: settings.dialogueBubbleStyle, columnWidth: contentWidth,
             bodyFontSize: configuration.rootFontSize)
-        #endif
         // 整章翻譯: each unit's translation laid out with it, taking no character of the chapter.
         // Offered whenever translation is on, translated or not: the units are also what the
         // chapter is sent to the translator as (`BrowserReaderTranslation.serviceText`).

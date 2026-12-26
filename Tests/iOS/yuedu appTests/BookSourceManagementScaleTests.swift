@@ -102,7 +102,6 @@ struct BookSourceManagementScaleTests {
         let secondKeystroke = measureMs { model.searchText = "小说" }
         let clearSearch = measureMs { model.searchText = "" }
         let selectAll = measureMs { model.toggleSelectAll() }
-        let invert = measureMs { model.invertSelection() }
         let switchPage = measureMs { model.filter = .fetchError }
         let switchBack = measureMs { model.filter = .all }
 
@@ -118,7 +117,7 @@ struct BookSourceManagementScaleTests {
         print(
             "SCALE interactions sources=\(count) searchFirstKeyMs=\(firstKeystroke) "
                 + "searchSecondKeyMs=\(secondKeystroke) clearSearchMs=\(clearSearch) "
-                + "selectAllMs=\(selectAll) invertMs=\(invert) switchPageMs=\(switchPage) "
+                + "selectAllMs=\(selectAll) switchPageMs=\(switchPage) "
                 + "switchBackMs=\(switchBack) toggleSourceMs=\(toggle)"
         )
     }

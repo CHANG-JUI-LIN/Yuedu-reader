@@ -1,5 +1,9 @@
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import os
 
 /// Downloads iOS's optional CJK system fonts on demand.
@@ -22,7 +26,7 @@ final class CJKFontInstaller: Sendable {
 
     /// True when the family already has at least one installed face.
     func isAvailable(_ family: String) -> Bool {
-        !UIFont.fontNames(forFamilyName: family).isEmpty
+        !PlatformFont.fontNames(forFamilyName: family).isEmpty
     }
 
     /// Requests `family` from the system if it isn't installed yet. No-op if already available or

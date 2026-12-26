@@ -41,6 +41,7 @@
 		4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001D /* ReadiumStreamer */; };
 		4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001F /* ReadiumZIPFoundation */; };
 		4D0C00000000000000000022 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000021 /* SwiftSoup */; };
+		4D0C00000000000000000025 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000024 /* Sparkle */; };
 		54FF42D0FA99075B5C91D59B /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 7F41A49C749809CDAB632913 /* ReadiumZIPFoundation */; };
 		54FF42D1FA99075B5C91D59B /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 54FF42D2FA99075B5C91D59B /* ReadiumShared */; };
 		54FF42D3FA99075B5C91D59B /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 54FF42D4FA99075B5C91D59B /* ReadiumStreamer */; };
@@ -55,6 +56,13 @@
 		BBBB2222BBBB2222BBBB0001 /* LNPopupUI-Static in Frameworks */ = {isa = PBXBuildFile; productRef = BBBB2222BBBB2222BBBB0002 /* LNPopupUI-Static */; };
 		D4C329B2F01E414A88BD6077 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = E661223F57364063B509666C /* GoogleService-Info.plist */; };
 		D698BFBD3CA24E3C9A05AD4B /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = E661223F57364063B509666C /* GoogleService-Info.plist */; };
+		4D0C00000000000000000041 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000040 /* FirebaseAuth */; };
+		4D0C00000000000000000043 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000042 /* FirebaseFirestore */; };
+		4D0C00000000000000000045 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000044 /* FirebaseFunctions */; };
+		4D0C00000000000000000047 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000046 /* FirebaseStorage */; };
+		4D0C00000000000000000049 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000048 /* GoogleSignIn */; };
+		4D0C0000000000000000004B /* Nuke in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000004A /* Nuke */; };
+		4D0C0000000000000000004D /* ReadiumFuzi in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000004C /* ReadiumFuzi */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -109,7 +117,7 @@
 		460D36662F51C5B9006E774C /* yuedu appTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "yuedu appTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		460D36702F51C5B9006E774C /* yuedu appUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "yuedu appUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4639A10E2FFD2ACF008040BE /* YueduPro.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; name = YueduPro.storekit; path = Configuration/YueduPro.storekit; sourceTree = "<group>"; };
-		4D0C00000000000000000002 /* YueduReader.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YueduReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D0C00000000000000000002 /* 閱讀.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "閱讀.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D0C0000000000000000000B /* YueduMac.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = YueduMac.xcconfig; sourceTree = "<group>"; };
 		4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = yuedu_app_ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -117,6 +125,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		4D0C00000000000000000026 /* Exceptions for "Targets/YueduMac" folder in "Yuedu Mac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 4D0C00000000000000000001 /* Yuedu Mac */;
+		};
 		AA11BB22CC33DD44EE55FF66AA11BB22 /* Exceptions for "Widget" folder in "Yuedu-Reader Widget" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -151,6 +166,9 @@
 		};
 		4D0C00000000000000000009 /* Targets/YueduMac */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				4D0C00000000000000000026 /* Exceptions for "Targets/YueduMac" folder in "Yuedu Mac" target */,
+			);
 			path = Targets/YueduMac;
 			sourceTree = "<group>";
 		};
@@ -240,6 +258,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D0C00000000000000000041 /* FirebaseAuth in Frameworks */,
+				4D0C00000000000000000043 /* FirebaseFirestore in Frameworks */,
+				4D0C00000000000000000045 /* FirebaseFunctions in Frameworks */,
+				4D0C00000000000000000047 /* FirebaseStorage in Frameworks */,
+				4D0C00000000000000000049 /* GoogleSignIn in Frameworks */,
+				4D0C0000000000000000004B /* Nuke in Frameworks */,
+				4D0C0000000000000000004D /* ReadiumFuzi in Frameworks */,
+				4D0C00000000000000000025 /* Sparkle in Frameworks */,
 				4D0C00000000000000000022 /* SwiftSoup in Frameworks */,
 				4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */,
 				4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */,
@@ -305,7 +331,7 @@
 				460D36702F51C5B9006E774C /* yuedu appUITests.xctest */,
 				4E4E1DDA4EE35F67778097F0 /* yuedu_app_Widget.appex */,
 				81F92752186D8D0E971A17B9 /* yuedu_app_ShareExtension.appex */,
-				4D0C00000000000000000002 /* YueduReader.app */,
+				4D0C00000000000000000002 /* 閱讀.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -457,10 +483,19 @@
 			fileSystemSynchronizedGroups = (
 				460D365B2F51C5B8006E774C /* Resources */,
 				4D0C00000000000000000009 /* Targets/YueduMac */,
+				A10000000000000000000001 /* Targets/Yuedu */,
 				A10000000000000000000002 /* Modules */,
 			);
 			name = "Yuedu Mac";
 			packageProductDependencies = (
+				4D0C00000000000000000040 /* FirebaseAuth */,
+				4D0C00000000000000000042 /* FirebaseFirestore */,
+				4D0C00000000000000000044 /* FirebaseFunctions */,
+				4D0C00000000000000000046 /* FirebaseStorage */,
+				4D0C00000000000000000048 /* GoogleSignIn */,
+				4D0C0000000000000000004A /* Nuke */,
+				4D0C0000000000000000004C /* ReadiumFuzi */,
+				4D0C00000000000000000024 /* Sparkle */,
 				4D0C00000000000000000021 /* SwiftSoup */,
 				4D0C0000000000000000001F /* ReadiumZIPFoundation */,
 				4D0C0000000000000000001D /* ReadiumStreamer */,
@@ -472,7 +507,7 @@
 				4D0C00000000000000000011 /* YueduCoreText */,
 			);
 			productName = "Yuedu Mac";
-			productReference = 4D0C00000000000000000002 /* YueduReader.app */;
+			productReference = 4D0C00000000000000000002 /* 閱讀.app */;
 			productType = "com.apple.product-type.application";
 		};
 		C7BCB242F4C3B08FEE1E0216 /* Yuedu-Reader ShareExtension */ = {
@@ -553,6 +588,7 @@
 				46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */,
 				4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */,
+				4D0C00000000000000000023 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				D8654E038B484E472D6D37EA /* XCLocalSwiftPackageReference "Packages/CLexbor" */,
 				9E73816D0186A1DA34077B88 /* XCLocalSwiftPackageReference "Packages/SwiftSoup" */,
 				BBBB2222BBBB2222BBBB0003 /* XCLocalSwiftPackageReference "Packages/LNPopupUI" */,
@@ -1126,6 +1162,7 @@
 				ENABLE_PREVIEWS = YES;
 				EXECUTABLE_NAME = YueduReader;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Targets/YueduMac/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
@@ -1167,6 +1204,7 @@
 				ENABLE_PREVIEWS = YES;
 				EXECUTABLE_NAME = YueduReader;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Targets/YueduMac/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
@@ -1404,6 +1442,14 @@
 				minimumVersion = 12.14.0;
 			};
 		};
+		4D0C00000000000000000023 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.1;
+			};
+		};
 		4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/kostub/iosMath.git";
@@ -1589,6 +1635,11 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = SwiftSoup;
 		};
+		4D0C00000000000000000024 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4D0C00000000000000000023 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
 		54FF42D2FA99075B5C91D59B /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ReadiumShared;
@@ -1624,6 +1675,41 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
 			productName = YueduCoreText;
+		};
+		4D0C00000000000000000040 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		4D0C00000000000000000042 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		4D0C00000000000000000044 /* FirebaseFunctions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFunctions;
+		};
+		4D0C00000000000000000046 /* FirebaseStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseStorage;
+		};
+		4D0C00000000000000000048 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 463C854A2FA4F38E008F9AD7 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+		4D0C0000000000000000004A /* Nuke */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AAAA1111AAAA1111AAAA0003 /* XCRemoteSwiftPackageReference "Nuke" */;
+			productName = Nuke;
+		};
+		4D0C0000000000000000004C /* ReadiumFuzi */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8A11B0E12F9A1C7300A1B001 /* XCRemoteSwiftPackageReference "Fuzi" */;
+			productName = ReadiumFuzi;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

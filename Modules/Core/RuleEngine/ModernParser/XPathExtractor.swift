@@ -2,6 +2,10 @@ import Foundation
 import SwiftSoup
 #if canImport(ReadiumFuzi)
 import ReadiumFuzi
+
+// The Mac's Foundation has classes of these names too.
+private typealias XMLDocument = ReadiumFuzi.XMLDocument
+private typealias XMLElement = ReadiumFuzi.XMLElement
 #endif
 
 // MARK: - XPathExtractor

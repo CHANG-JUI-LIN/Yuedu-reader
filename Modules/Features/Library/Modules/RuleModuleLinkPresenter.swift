@@ -1,6 +1,10 @@
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A `yuedu://module?src=` link (Phase 6e-2), from the system (`onOpenURL`) or from a page in
 /// the in-app browser: the same import sheet as 從網址, already loading the linked address,
@@ -30,7 +34,7 @@ enum RuleModuleLinkPresenter {
             return
         }
         guard RuleModuleAddAccess.isGranted() else {
-            top.present(UIHostingController(rootView: PaywallView(highlightedFeature: .moduleImport)
+            top.present(PlatformHostingController(rootView: PaywallView(highlightedFeature: .moduleImport)
                 .environmentObject(SubscriptionStore.shared)), animated: true)
             return
         }
@@ -41,12 +45,12 @@ enum RuleModuleLinkPresenter {
         presentSheet(address, from: top)
     }
 
-    private static func presentDisclaimer(from top: UIViewController) {
+    private static func presentDisclaimer(from top: PlatformViewController) {
         // The continue button needs the controller that does not exist yet when its own
         // `rootView` is built; held weakly, so nothing retains a cycle.
-        final class ControllerBox { weak var controller: UIViewController? }
+        final class ControllerBox { weak var controller: PlatformViewController? }
         let box = ControllerBox()
-        let host = UIHostingController(rootView: SourceDisclaimerView {
+        let host = PlatformHostingController(rootView: SourceDisclaimerView {
             disclaimer.accept()
             // The sheet opens once the disclaimer has really gone.
             box.controller?.dismiss(animated: true) {
@@ -55,15 +59,17 @@ enum RuleModuleLinkPresenter {
                 presentSheet(address, from: top)
             }
         })
+        #if os(iOS)
         host.coversFullScreen()
+        #endif
         box.controller = host
         top.present(host, animated: true)
     }
 
-    private static func presentSheet(_ address: URL, from top: UIViewController) {
+    private static func presentSheet(_ address: URL, from top: PlatformViewController) {
         let model = RuleModuleImportModel()
         model.address = address.absoluteString
-        top.present(UIHostingController(rootView: RuleModuleImportSheet(model: model, title: localized("新增模組"))),
+        top.present(PlatformHostingController(rootView: RuleModuleImportSheet(model: model, title: localized("新增模組"))),
                     animated: true)
         Task { await model.fetch(linked: true) }
     }

@@ -21,7 +21,7 @@ struct AIBookCharactersView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 NavigationLink { AICharacterMemoryView(adapter: adapter, onOpenCitation: onOpenCitation) } label: {
                     Label(localized("整理已讀人物"), systemImage: "wand.and.stars")
@@ -66,6 +66,7 @@ struct AIBookCharactersView: View {
                         } label: {
                             LabeledContent(card.names.joined(separator: "、"),
                                            value: String(format: localized("%d 筆經歷記錄"), card.facts.count))
+                            .labeledContentStyle(.trailingValue)
                         }
                     }
                 } header: { Text(localized("人物經歷")).foregroundStyle(DSColor.textSecondary) }
@@ -75,7 +76,16 @@ struct AIBookCharactersView: View {
                 Section {
                     ForEach(profiles, id: \.name) { profile in
                         NavigationLink { AICharacterProfileView(profile: profile) } label: {
-                            ThemedLabeledContent(profile.name, value: profile.role ?? "")
+                            // Under the name on every row: the role is the model's own words, up to a sentence.
+                            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                                Text(profile.name)
+                                    .foregroundStyle(DSColor.textPrimary)
+                                if let role = profile.role {
+                                    Text(role)
+                                        .font(DSFont.footnote)
+                                        .foregroundStyle(DSColor.textSecondary)
+                                }
+                            }
                         }
                     }
                 } header: { Text(localized("已保存人物卡")).foregroundStyle(DSColor.textSecondary) }
@@ -101,7 +111,7 @@ private struct AICharacterProfileView: View {
     let profile: AICharacterProfile
 
     var body: some View {
-        List {
+        GroupedList {
             if profile.role != nil || profile.firstAppearance != nil || !profile.aliasCandidates.isEmpty {
                 Section {
                     if let role = profile.role { ThemedLabeledContent(localized("身分"), value: role) }

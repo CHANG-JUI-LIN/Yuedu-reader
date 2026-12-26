@@ -1,5 +1,9 @@
 import ImageIO
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Loads chapter images for ONLINE book sources.
 ///
@@ -44,14 +48,14 @@ enum OnlineImageLoader {
         src: String,
         renderWidth: CGFloat,
         bodyPointSize: CGFloat = 0,
-        themeTextColor: UIColor? = nil,
-        pageBackground: UIColor? = nil,
+        themeTextColor: PlatformColor? = nil,
+        pageBackground: PlatformColor? = nil,
         timeout: TimeInterval = 8,
         headers: [String: String] = [:],
         cachePolicy: URLRequest.CachePolicy = .returnCacheDataElseLoad,
         session: URLSession = .trusting,
         decode: (@Sendable (Data, String) async -> Data?)? = nil
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         let cleaned = cleanImageSource(src)
         guard !cleaned.isEmpty else { return nil }
         // A Legado per-image `headers` option rides on the src as a fragment (the chapter
@@ -100,13 +104,13 @@ enum OnlineImageLoader {
         _ cleaned: String,
         renderWidth: CGFloat,
         bodyPointSize: CGFloat = 0,
-        themeTextColor: UIColor? = nil,
-        pageBackground: UIColor? = nil,
+        themeTextColor: PlatformColor? = nil,
+        pageBackground: PlatformColor? = nil,
         headers: [String: String] = [:],
         cachePolicy: URLRequest.CachePolicy,
         session: URLSession,
         decode: (@Sendable (Data, String) async -> Data?)? = nil
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         if cleaned.hasPrefix("data:") {
             return await loadDataURIImage(
                 cleaned,
@@ -138,9 +142,9 @@ enum OnlineImageLoader {
     /// continuation that never resumes), we still return, so the caller is never blocked.
     private static func withTimeoutOrNil(
         seconds: TimeInterval,
-        operation: @escaping @Sendable () async -> UIImage?
-    ) async -> UIImage? {
-        await withTaskGroup(of: UIImage?.self) { group in
+        operation: @escaping @Sendable () async -> PlatformImage?
+    ) async -> PlatformImage? {
+        await withTaskGroup(of: PlatformImage?.self) { group in
             group.addTask { await operation() }
             group.addTask {
                 // convention-allow: timing-wait the timeout side of a race, for loads that ignore cancellation
@@ -181,10 +185,10 @@ enum OnlineImageLoader {
         _ uri: String,
         renderWidth: CGFloat,
         bodyPointSize: CGFloat = 0,
-        themeTextColor: UIColor? = nil,
-        pageBackground: UIColor? = nil,
+        themeTextColor: PlatformColor? = nil,
+        pageBackground: PlatformColor? = nil,
         decode: (@Sendable (Data, String) async -> Data?)? = nil
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         guard uri.hasPrefix("data:"), let commaIdx = uri.firstIndex(of: ",") else { return nil }
         let meta = uri[uri.index(uri.startIndex, offsetBy: 5)..<commaIdx].lowercased()
         let payload = String(uri[uri.index(after: commaIdx)...])
@@ -249,13 +253,13 @@ enum OnlineImageLoader {
         _ urlString: String,
         renderWidth: CGFloat,
         bodyPointSize: CGFloat = 0,
-        themeTextColor: UIColor? = nil,
-        pageBackground: UIColor? = nil,
+        themeTextColor: PlatformColor? = nil,
+        pageBackground: PlatformColor? = nil,
         headers: [String: String] = [:],
         cachePolicy: URLRequest.CachePolicy = .returnCacheDataElseLoad,
         session: URLSession = .trusting,
         decode: (@Sendable (Data, String) async -> Data?)? = nil
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         guard let url = URL(string: urlString) else { return nil }
         // CRITICAL: the renderer loads images SEQUENTIALLY (await per node), so a single hung
         // remote image (段評 avatar/emoji, 版权页 photo) blocks the whole chapter → "infinite
@@ -337,10 +341,10 @@ enum OnlineImageLoader {
     /// Never upscales: `kCGImageSourceThumbnailMaxPixelSize` is a ceiling, so the 716×1023 plates
     /// in the same chapter come back untouched. Bytes ImageIO can't open (a broken `imageDecode`
     /// rule, say) fall back to `UIImage(data:)` so they degrade exactly as before.
-    static func decodedImage(from data: Data) -> UIImage? {
+    static func decodedImage(from data: Data) -> PlatformImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
-            return UIImage(data: data)
+            return PlatformImage(data: data)
         }
         let thumbnailOptions = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -349,9 +353,9 @@ enum OnlineImageLoader {
             kCGImageSourceThumbnailMaxPixelSize: maxImagePixelSize
         ] as [CFString: Any] as CFDictionary
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else {
-            return UIImage(data: data)
+            return PlatformImage(data: data)
         }
-        return UIImage(cgImage: cgImage)
+        return PlatformImage(cgImage: cgImage)
     }
 
     @MainActor
@@ -359,10 +363,10 @@ enum OnlineImageLoader {
         _ svg: String,
         renderWidth: CGFloat,
         bodyPointSize: CGFloat,
-        themeTextColor: UIColor?,
-        pageBackground: UIColor?,
+        themeTextColor: PlatformColor?,
+        pageBackground: PlatformColor?,
         baseURL: URL?
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         // Every caller passes the column it lays out in (at least 1pt); the screen's width is not
         // the reader's on an iPad, an iPhone Duo or in landscape.
         let column = max(1, renderWidth)

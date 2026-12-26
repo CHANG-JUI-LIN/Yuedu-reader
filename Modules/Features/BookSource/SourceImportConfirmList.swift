@@ -122,7 +122,7 @@ struct SourceImportConfirmList<Source: ImportableSource, ExtraOptions: View>: Vi
             Button {
                 onCancel()
             } label: {
-                Image(systemName: "xmark")
+                BarButtonLabel(localized("取消"), systemImage: "xmark")
             }
             .accessibilityLabel(localized("取消"))
         }
@@ -131,13 +131,13 @@ struct SourceImportConfirmList<Source: ImportableSource, ExtraOptions: View>: Vi
             Button {
                 onConfirm()
             } label: {
-                Image(systemName: "checkmark")
+                BarButtonLabel(confirmTitle, systemImage: "checkmark")
             }
             .accessibilityLabel(confirmTitle)
             .disabled(plan.selectedCount == 0)
         }
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             ToolbarItem(placement: .bottomBar) { selectAllButton }
             ToolbarSpacer(.flexible, placement: .bottomBar)
             // A count, not a control. Otherwise it sits in a glass capsule like a button, and
@@ -205,13 +205,7 @@ struct SourceImportConfirmList<Source: ImportableSource, ExtraOptions: View>: Vi
         Button {
             plan.toggleSelectAll()
         } label: {
-            HStack(spacing: DSSpacing.xs) {
-                Image(systemName: plan.isSelectingAll ? "checkmark.square.fill" : "square")
-                    .foregroundColor(plan.isSelectingAll ? DSColor.accent : Color(UIColor.systemGray3))
-                    .accessibilityHidden(true)
-                Text(localized(plan.isSelectingAll ? "取消全選" : "全選"))
-                    .font(DSFont.subheadline)
-            }
+            Text(localized(plan.isSelectingAll ? "取消全選" : "全選"))
         }
         .accessibilityLabel(localized(plan.isSelectingAll ? "取消全選" : "全選"))
         .accessibilityValue("\(plan.selectedCount)/\(plan.totalCount)")
@@ -261,8 +255,9 @@ private struct SourceImportRow: View {
             HStack(spacing: DSSpacing.sm) {
                 Button(action: onToggle) {
                     HStack(spacing: DSSpacing.sm) {
-                        Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                            .foregroundColor(isSelected ? DSColor.accent : Color(UIColor.systemGray3))
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(DSFont.title3)
+                            .foregroundStyle(isSelected ? DSColor.accent : DSColor.textTertiary)
                             .accessibilityHidden(true)
                         Text(name)
                             .font(DSFont.body)

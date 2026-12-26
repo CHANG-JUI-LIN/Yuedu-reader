@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import Security
 import StoreKit
 
 /// Whether the reader has 閱讀Pro on this Mac.
@@ -9,7 +8,8 @@ import StoreKit
 /// purchase nor Sign in with Apple
 /// (https://developer.apple.com/help/account/reference/supported-capabilities-macos/), so the Mac
 /// goes by the record the iOS app keeps in the reader's own iCloud (`SubscriptionICloudMirror`),
-/// and never writes it.
+/// and never writes it; and, signed in to a 閱讀 account, by the Pro bound to that account, as the
+/// iOS app does (`SubscriptionStore`, which the shared screens ask).
 ///
 /// Only a build signed with the iCloud entitlement can read it
 /// (`Targets/YueduMac/YueduMac-DeveloperID.entitlements`). In any other build nobody has Pro.
@@ -26,20 +26,24 @@ final class MacProStatus {
     private(set) var isChecking = false
     /// What the last check found; nil before the first one ends.
     private(set) var finding: Finding?
-    private var entitlement: CachedSubscriptionEntitlement?
+    private var entitlement: CachedSubscriptionEntitlement? { didSet { didChange?() } }
+    /// The signed-in 閱讀 account has Pro (`SubscriptionStore`).
+    var accountIsProActive = false { didSet { didChange?() } }
+    /// Tells `SubscriptionStore`, which publishes it for the shared screens.
+    @ObservationIgnored var didChange: (() -> Void)?
     /// iCloud changed while a check was running.
     @ObservationIgnored private var checksAgain = false
 
     #if DEBUG
     /// Stands in for iCloud, which a Debug build is not signed for (`MacReaderChecks`).
-    var debugIsProActive = UserDefaults.standard.bool(forKey: "mac-check-pro")
+    var debugIsProActive = UserDefaults.standard.bool(forKey: "mac-check-pro") { didSet { didChange?() } }
     #endif
 
     /// The keychain account of the last entitlement read, beside the iOS app's per-user ones.
     private static let cacheAccount = "icloud-mirror"
 
     init() {
-        guard Self.readsICloud else { return }
+        guard ICloudContainer.isSignedFor else { return }
         // Outside the App Store there is no `AppTransaction` to ask. The Pro read here was bought
         // in the App Store.
         SubscriptionRuntimeEnvironment.remember(.production)
@@ -50,13 +54,13 @@ final class MacProStatus {
         #if DEBUG
         if debugIsProActive { return true }
         #endif
-        return entitlement?.isActive() == true
+        return accountIsProActive || entitlement?.isActive() == true
     }
 
     /// Reads iCloud: at launch, when the app comes to the front, when the Mac's iCloud account
     /// changes, and when the reader asks. Offline, the last entitlement read stands until it expires.
     func check() async {
-        guard Self.readsICloud else {
+        guard ICloudContainer.isSignedFor else {
             finding = .buildCannotRead
             return
         }
@@ -81,11 +85,4 @@ final class MacProStatus {
             ?? SubscriptionEntitlementCache.delete(uid: Self.cacheAccount)
         if !isKept { AppLogger.error("Pro entitlement could not be kept in the keychain") }
     }
-
-    /// Whether this build is signed for CloudKit. `CKContainer` stops an app that is not.
-    private static let readsICloud: Bool = {
-        guard let task = SecTaskCreateFromSelf(nil) else { return false }
-        let services = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-services" as CFString, nil)
-        return (services as? [String])?.contains("CloudKit") == true
-    }()
 }

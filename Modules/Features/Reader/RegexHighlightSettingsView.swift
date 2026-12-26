@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 正則高亮 — the rule list.
 ///
@@ -275,7 +279,7 @@ struct RegexHighlightSettingsView: View {
                 .foregroundStyle(DSColor.textTertiary)
                 .accessibilityHidden(true)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: !isBuiltIn) {
+        .rowActions(allowsFullSwipe: !isBuiltIn) {
             if !isBuiltIn {
                 Button(role: .destructive) {
                     model.delete(ruleID: rule.id)
@@ -332,12 +336,12 @@ struct RegexHighlightSettingsView: View {
     private func ruleSwatch(_ rule: RegexHighlightRule) -> AnyShapeStyle {
         if let gradient = rule.lightStyle.text.effectiveGradient {
             let stops = gradient.stops.sorted { $0.location < $1.location }.map {
-                Gradient.Stop(color: Color(uiColor: UIColor(rgbHex: $0.colorHex)), location: $0.location)
+                Gradient.Stop(color: Color(platformColor: PlatformColor(rgbHex: $0.colorHex)), location: $0.location)
             }
             return AnyShapeStyle(LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing))
         }
         let hex = rule.lightStyle.text.colorHex ?? 0x808080
-        return AnyShapeStyle(Color(uiColor: UIColor(rgbHex: hex)))
+        return AnyShapeStyle(Color(platformColor: PlatformColor(rgbHex: hex)))
     }
 }
 

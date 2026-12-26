@@ -1798,7 +1798,7 @@ class JSCoreEngine {
                 EP.nodeName = function () { return this.tagName(); };
                 EP.normalName = function () { return this.tagName().toLowerCase(); };
                 EP.id = function () { return this._n ? this._n.id() : ''; };
-                EP.className = function () { return this._n ? this._n.className() : ''; };
+                EP.className = function () { return this._n ? this._n.classAttribute() : ''; };
                 EP.classNames = function () { return this.className().split(/\\s+/).filter(function (c) { return c; }); };
                 // jsoup compares each whitespace-separated class ignoring case
                 // (oracle case file elements-hasclass.json).

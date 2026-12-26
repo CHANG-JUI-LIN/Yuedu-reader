@@ -40,9 +40,11 @@ final class CommentVoicePlayer {
         stop()
         // 聽書 and 有聲書 set the session up for themselves (spoken audio, long-form); one
         // already playing back is left as it is, so starting a clip cannot change their mode.
+        #if os(iOS)
         if AVAudioSession.sharedInstance().category != .playback {
             AudioSessionActivator.activate(category: .playback)
         }
+        #endif
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         self.player = player

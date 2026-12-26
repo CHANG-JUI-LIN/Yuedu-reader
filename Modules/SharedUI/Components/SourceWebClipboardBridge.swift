@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 /// Installs the clipboard contract expected by ordinary login pages and source-authored
@@ -83,7 +87,7 @@ final class SourceWebClipboardBridge: NSObject, WKScriptMessageHandlerWithReply 
         }
         let text = message.body as? String ?? String(describing: message.body)
         Task { @MainActor in
-            UIPasteboard.general.string = text
+            PlatformPasteboard.string = text
             replyHandler(true, nil)
         }
     }

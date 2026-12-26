@@ -354,7 +354,7 @@ final class JsBridgeBrowserBridge: @MainActor ObservableObject {
 
 // MARK: - UIViewRepresentable
 
-struct JsBridgeBrowserRepresentable: UIViewRepresentable {
+struct JsBridgeBrowserRepresentable: PlatformViewRepresentable {
     let urlString: String
     let initialHTML: String?
     let injectedJavaScript: String
@@ -512,7 +512,9 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
         // Let JavaScript-driven input focus raise the keyboard (SMS 验证码 fields focus a hidden
         // <input> on tap; the 番茄 验证码 step couldn't open the keyboard otherwise). One-time,
         // process-wide WKContentView patch.
+        #if os(iOS)
         _ = WKWebView.patchKeyboardFocusOnce
+        #endif
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -651,6 +653,7 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
         /// (e.g. you collapse the 番茄 验证码 keyboard, then can't reopen it). Blur the active
         /// element once the keyboard is fully gone so the next tap is a fresh focus.
         func installKeyboardReFocusWorkaround() {
+            #if os(iOS)
             keyboardHideObserver = NotificationCenter.default.addObserver(
                 forName: UIResponder.keyboardDidHideNotification,
                 object: nil,
@@ -664,6 +667,7 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
                     )
                 }
             }
+            #endif
         }
 
         isolated deinit {
@@ -945,8 +949,8 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
 
         private func presentImportResult(_ message: String, in webView: WKWebView) {
             guard let top = Self.topPresenter(in: webView) else { return }
-            let alert = UIAlertController(title: localized("來源配置導入"), message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: localized("完成"), style: .default))
+            let alert = PlatformAlertController(title: localized("來源配置導入"), message: message, preferredStyle: .alert)
+            alert.addAction(PlatformAlertAction(title: localized("完成"), style: .default))
             top.present(alert, animated: true)
         }
 
@@ -958,10 +962,10 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
             // The dismiss callbacks need the controller that does not exist yet when its own
             // `rootView` is built. The box holds it weakly, so nothing retains a cycle.
             final class PresentedControllerBox {
-                weak var controller: UIViewController?
+                weak var controller: PlatformViewController?
             }
             let box = PresentedControllerBox()
-            let host = UIHostingController(
+            let host = PlatformHostingController(
                 rootView: BookSourceImportReviewHost(
                     sources: sources,
                     route: .sourcePage,
@@ -980,13 +984,17 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
             top.present(host, animated: true)
         }
 
-        private static func topPresenter(in webView: WKWebView) -> UIViewController? {
+        private static func topPresenter(in webView: WKWebView) -> PlatformViewController? {
+            #if os(iOS)
             guard let root = webView.window?.rootViewController else { return nil }
             var top = root
             while let presented = top.presentedViewController {
                 top = presented
             }
             return top
+            #else
+            return PlatformViewController.frontmost()
+            #endif
         }
 
         static func onlineImportSourceURL(from url: URL) -> URL? {
@@ -1009,6 +1017,7 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
 // raises the keyboard, but the 验证码 boxes never do. There is no public API for this, so we
 // swizzle the private `WKContentView` focus callback ONCE to always report user interaction.
 // Runtime-only: no private symbols are linked (looked up via NSClassFromString / sel_getUid).
+#if os(iOS)
 extension WKWebView {
     /// Lazily-evaluated, thread-safe one-shot patch. Touch `WKWebView.patchKeyboardFocusOnce`
     /// from any web view's `makeUIView` to install it process-wide.
@@ -1041,6 +1050,7 @@ extension WKWebView {
         }
     }()
 }
+#endif
 
 // MARK: - Preview
 

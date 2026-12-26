@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Hand-authored dark-appearance colors for one custom theme. Absent means the
 /// dark version is derived from the light colors, which is what every built-in
@@ -10,9 +14,9 @@ import UIKit
 /// built-in theme leaves these unset and keeps the system label colours, which
 /// is why adding them changes nothing until an appearance pack asks for them.
 struct AppearanceThemeTextColors: Hashable, Sendable {
-    var primary: UIColor
-    var secondary: UIColor
-    var tertiary: UIColor
+    var primary: PlatformColor
+    var secondary: PlatformColor
+    var tertiary: PlatformColor
 }
 
 struct AppearanceCustomThemeDarkColors: Codable, Hashable {
@@ -135,13 +139,13 @@ struct AppearanceCustomTheme: Identifiable, Codable, Hashable {
 /// The five colors that make up one appearance of a theme, in the form the
 /// preset draws with. Used to carry a custom theme's hand-authored dark palette.
 struct AppearanceThemeDarkColors: Hashable {
-    var background: UIColor
-    var text: UIColor
-    var bar: UIColor
-    var accent: UIColor
-    var dialogue: UIColor
+    var background: PlatformColor
+    var text: PlatformColor
+    var bar: PlatformColor
+    var accent: PlatformColor
+    var dialogue: PlatformColor
 
-    init(background: UIColor, text: UIColor, bar: UIColor, accent: UIColor, dialogue: UIColor) {
+    init(background: PlatformColor, text: PlatformColor, bar: PlatformColor, accent: PlatformColor, dialogue: PlatformColor) {
         self.background = background
         self.text = text
         self.bar = bar
@@ -178,12 +182,12 @@ struct AppearanceThemePreset: Identifiable, Hashable {
     let id: String
     let nameKey: String
     let displayName: String?
-    let background: UIColor
-    let text: UIColor
-    let bar: UIColor
-    let accent: UIColor
-    let dialogue: UIColor
-    let previewBackground: UIColor
+    let background: PlatformColor
+    let text: PlatformColor
+    let bar: PlatformColor
+    let accent: PlatformColor
+    let dialogue: PlatformColor
+    let previewBackground: PlatformColor
     let relativePreviewImagePath: String?
     let imagePaths: [String]
     let requiresPro: Bool
@@ -222,12 +226,12 @@ struct AppearanceThemePreset: Identifiable, Hashable {
     var keepsSystemDarkBackgrounds = false
 
     var localizedName: String { displayName ?? localized(nameKey) }
-    var backgroundColor: Color { Color(uiColor: background) }
-    var textColor: Color { Color(uiColor: text) }
-    var barColor: Color { Color(uiColor: bar) }
-    var accentColor: Color { Color(uiColor: accent) }
-    var dialogueColor: Color { Color(uiColor: dialogue) }
-    var previewBackgroundColor: Color { Color(uiColor: previewBackground) }
+    var backgroundColor: Color { Color(platformColor: background) }
+    var textColor: Color { Color(platformColor: text) }
+    var barColor: Color { Color(platformColor: bar) }
+    var accentColor: Color { Color(platformColor: accent) }
+    var dialogueColor: Color { Color(platformColor: dialogue) }
+    var previewBackgroundColor: Color { Color(platformColor: previewBackground) }
 
     /// The app's original look: no tint override, system default accent. A 默認 whose
     /// colours the user edited is a palette like any other, except that it keeps the
@@ -240,14 +244,14 @@ struct AppearanceThemePreset: Identifiable, Hashable {
     /// used to be mixed in (12%) so the tint showed against near-white cards, which
     /// made 強調色 repaint the page — a red accent turned it pink. The accent is for
     /// what can be tapped (Apple HIG › Color; user's call, 2026-09-29).
-    var appPageBackground: UIColor { background }
+    var appPageBackground: PlatformColor { background }
     /// Cards, rows, sheets — a step off the page, the way the system's grouped
     /// backgrounds stack. Light: toward white. A page already near white has no
     /// lighter step left, so its cards step down instead, as iOS pairs its white
     /// background with a grey one for grouping; without that, a white 背景 would
     /// leave the cards invisible now that the accent no longer tints the page.
     /// Dark: a small step up in brightness.
-    var appCardBackground: UIColor {
+    var appCardBackground: PlatformColor {
         if isDarkAppearancePalette { return Self.mix(background, .white, 0.10) }
         return hasNearWhiteBackground
             ? Self.mix(background, .black, 0.04)
@@ -255,7 +259,7 @@ struct AppearanceThemePreset: Identifiable, Hashable {
     }
     /// Nested / secondary surfaces, between the page and the cards. Dark: one step
     /// lighter again, matching iOS's tertiary-over-secondary stacking.
-    var appSecondaryBackground: UIColor {
+    var appSecondaryBackground: PlatformColor {
         if isDarkAppearancePalette { return Self.mix(background, .white, 0.16) }
         return hasNearWhiteBackground
             ? Self.mix(background, .black, 0.02)
@@ -267,8 +271,8 @@ struct AppearanceThemePreset: Identifiable, Hashable {
     private var hasNearWhiteBackground: Bool {
         Self.relativeLuminance(background) >= 0.92
     }
-    var appSeparator: UIColor { text.withAlphaComponent(0.12) }
-    var appBorder: UIColor { text.withAlphaComponent(0.18) }
+    var appSeparator: PlatformColor { text.withAlphaComponent(0.12) }
+    var appBorder: PlatformColor { text.withAlphaComponent(0.18) }
 
     // MARK: - Light / dark palettes
 
@@ -372,9 +376,9 @@ struct AppearanceThemePreset: Identifiable, Hashable {
         // so the accent supplies it.
         let hue = bg.s > 0.02 ? bg.h : ac.h
         let tint = min(max(bg.s * 2.6, 0.06), 0.32)
-        let darkBackground = UIColor(hue: hue, saturation: tint, brightness: 0.11, alpha: 1)
-        let darkBar = UIColor(hue: hue, saturation: tint * 0.9, brightness: 0.17, alpha: 1)
-        let darkText = UIColor(
+        let darkBackground = PlatformColor(hue: hue, saturation: tint, brightness: 0.11, alpha: 1)
+        let darkBar = PlatformColor(hue: hue, saturation: tint * 0.9, brightness: 0.17, alpha: 1)
+        let darkText = PlatformColor(
             hue: hue,
             saturation: min(tint * 0.25, 0.08),
             brightness: 0.92,
@@ -384,7 +388,7 @@ struct AppearanceThemePreset: Identifiable, Hashable {
         // as the system's dark-mode accents (systemBlue goes #007AFF → #0A84FF).
         // It is what keeps accent-colored *text* above 4.5:1 on the dark
         // background; dimmer accents measured ~4:1 and failed.
-        let darkAccent = UIColor(
+        let darkAccent = PlatformColor(
             hue: ac.h,
             saturation: min(ac.s, 0.90),
             brightness: max(ac.b, 0.98),
@@ -408,12 +412,12 @@ struct AppearanceThemePreset: Identifiable, Hashable {
         )
     }
 
-    private static func hsb(_ color: UIColor) -> (h: CGFloat, s: CGFloat, b: CGFloat)? {
+    private static func hsb(_ color: PlatformColor) -> (h: CGFloat, s: CGFloat, b: CGFloat)? {
         var hue: CGFloat = 0
         var saturation: CGFloat = 0
         var brightness: CGFloat = 0
         var alpha: CGFloat = 0
-        guard color.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else {
+        guard color.readHSBA(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else {
             return nil
         }
         return (hue, saturation, brightness)
@@ -421,12 +425,12 @@ struct AppearanceThemePreset: Identifiable, Hashable {
 
     /// WCAG relative luminance, used only to tell an authored-dark palette from
     /// an authored-light one.
-    private static func relativeLuminance(_ color: UIColor) -> CGFloat {
+    private static func relativeLuminance(_ color: PlatformColor) -> CGFloat {
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return 1 }
+        guard color.readRGBA(&red, green: &green, blue: &blue, alpha: &alpha) else { return 1 }
         func linearized(_ component: CGFloat) -> CGFloat {
             let clamped = min(max(component, 0), 1)
             return clamped <= 0.03928
@@ -437,12 +441,12 @@ struct AppearanceThemePreset: Identifiable, Hashable {
     }
 
     /// Linear interpolation between two colors in sRGB.
-    static func mix(_ a: UIColor, _ b: UIColor, _ t: CGFloat) -> UIColor {
+    static func mix(_ a: PlatformColor, _ b: PlatformColor, _ t: CGFloat) -> PlatformColor {
         var ar: CGFloat = 0, ag: CGFloat = 0, ab: CGFloat = 0, aa: CGFloat = 0
         var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
-        a.getRed(&ar, green: &ag, blue: &ab, alpha: &aa)
-        b.getRed(&br, green: &bg, blue: &bb, alpha: &ba)
-        return UIColor(
+        a.readRGBA(&ar, green: &ag, blue: &ab, alpha: &aa)
+        b.readRGBA(&br, green: &bg, blue: &bb, alpha: &ba)
+        return PlatformColor(
             red: ar + (br - ar) * t,
             green: ag + (bg - ag) * t,
             blue: ab + (bb - ab) * t,
@@ -704,11 +708,11 @@ struct AppearanceThemePreset: Identifiable, Hashable {
             id: "pack_" + sanitizedID(folderName),
             nameKey: "",
             displayName: folderName,
-            background: isDark ? UIColor(white: 0.02, alpha: 0.62) : UIColor(white: 1.0, alpha: 0.84),
+            background: isDark ? PlatformColor(white: 0.02, alpha: 0.62) : PlatformColor(white: 1.0, alpha: 0.84),
             text: isDark ? hex(0xECE8DF) : hex(0x2E322F),
-            bar: isDark ? UIColor(white: 0.03, alpha: 0.82) : UIColor(white: 0.98, alpha: 0.88),
+            bar: isDark ? PlatformColor(white: 0.03, alpha: 0.82) : PlatformColor(white: 0.98, alpha: 0.88),
             accent: isDark ? hex(0xE0B25E) : hex(0x5A8E78),
-            dialogue: isDark ? UIColor(red: 1.0, green: 0.82, blue: 0.46, alpha: 0.18) : UIColor(red: 0.34, green: 0.56, blue: 0.47, alpha: 0.16),
+            dialogue: isDark ? PlatformColor(red: 1.0, green: 0.82, blue: 0.46, alpha: 0.18) : PlatformColor(red: 0.34, green: 0.56, blue: 0.47, alpha: 0.16),
             previewBackground: isDark ? hex(0x312B27) : hex(0xF2EDE4),
             relativePreviewImagePath: previewPath,
             imagePaths: imagePaths,
@@ -755,8 +759,8 @@ struct AppearanceThemePreset: Identifiable, Hashable {
         return collapsed.trimmingCharacters(in: CharacterSet(charactersIn: "_"))
     }
 
-    static func hex(_ value: UInt32, alpha: CGFloat = 1.0) -> UIColor {
-        UIColor(
+    static func hex(_ value: UInt32, alpha: CGFloat = 1.0) -> PlatformColor {
+        PlatformColor(
             red: CGFloat((value >> 16) & 0xFF) / 255.0,
             green: CGFloat((value >> 8) & 0xFF) / 255.0,
             blue: CGFloat(value & 0xFF) / 255.0,
@@ -765,13 +769,13 @@ struct AppearanceThemePreset: Identifiable, Hashable {
     }
 }
 
-extension UIColor {
+extension PlatformColor {
     var rgbHex: UInt32? {
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        guard getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
+        guard readRGBA(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
         // Clamp before conversion: Display P3 colors can surface out-of-range
         // components (extended range) here, and UInt32(negative) traps.
         let byte: (CGFloat) -> UInt32 = { UInt32((min(max($0, 0), 1) * 255).rounded()) }
@@ -783,7 +787,7 @@ extension Color {
     /// The colour's sRGB hex, through the one clamped conversion above. ColorPicker hands
     /// back Display P3 colours, so a copy without the clamp traps on the first wide-gamut
     /// pick.
-    var rgbHex: UInt32? { UIColor(self).rgbHex }
+    var rgbHex: UInt32? { PlatformColor(self).rgbHex }
 }
 
 struct AppearanceThemeBackgroundView: View {
@@ -792,8 +796,8 @@ struct AppearanceThemeBackgroundView: View {
 
     var body: some View {
         if let url = preset?.backgroundImageURL(colorScheme: colorScheme),
-           let image = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: image)
+           let image = PlatformImage(contentsOfFile: url.path) {
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFill()
                 .ignoresSafeArea()
@@ -818,7 +822,7 @@ struct ActiveAppThemes: Equatable {
         colorScheme == .dark ? dark : light
     }
 
-    func theme(for style: UIUserInterfaceStyle) -> AppearanceThemePreset? {
+    func theme(for style: PlatformInterfaceStyle) -> AppearanceThemePreset? {
         style == .dark ? dark : light
     }
 }

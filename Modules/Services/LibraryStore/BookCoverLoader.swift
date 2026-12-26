@@ -1,5 +1,9 @@
 import ImageIO
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Loads and caches remote book covers, applying the headers many book-source
 /// CDNs require (browser `User-Agent` + `Referer`) — `AsyncImage` sends neither,
@@ -70,7 +74,7 @@ enum BookCoverLoader {
         return "\(session.sessionDescription ?? String(describing: ObjectIdentifier(session)))|\(urlString)"
     }
 
-    static func cachedImage(for urlString: String, session: URLSession? = nil) -> UIImage? {
+    static func cachedImage(for urlString: String, session: URLSession? = nil) -> PlatformImage? {
         pipeline.cachedNetworkImage(forKey: cacheKey(for: urlString, session: session))
     }
 
@@ -83,7 +87,7 @@ enum BookCoverLoader {
     }
 
     /// Fetch a cover image, honoring the in-memory cache and the supplied headers.
-    static func loadImage(urlString: String, headers: [String: String], session: URLSession? = nil) async -> UIImage? {
+    static func loadImage(urlString: String, headers: [String: String], session: URLSession? = nil) async -> PlatformImage? {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         guard URL(string: trimmed) != nil else {
@@ -153,10 +157,10 @@ enum BookCoverLoader {
     /// Also used for covers that never came from the network — a photo-library
     /// pick is routinely 12MP, and storing that full size would put a full-size
     /// decode on the main thread in every shelf row that draws it.
-    static func decodedCover(from data: Data) -> UIImage? {
+    static func decodedCover(from data: Data) -> PlatformImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
-            return UIImage(data: data)
+            return PlatformImage(data: data)
         }
         let thumbnailOptions = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -165,9 +169,9 @@ enum BookCoverLoader {
             kCGImageSourceThumbnailMaxPixelSize: maxCoverPixelSize
         ] as [CFString: Any] as CFDictionary
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else {
-            return UIImage(data: data)
+            return PlatformImage(data: data)
         }
-        return UIImage(cgImage: cgImage)
+        return PlatformImage(cgImage: cgImage)
     }
 
     /// The cover already saved for a book, read from `ReadingBook.coverImagePath`,
@@ -180,7 +184,7 @@ enum BookCoverLoader {
     /// and invalidation, so what these callers get is exactly what the shelf shows.
     /// `StorageLocations` routes between `Covers` and `CustomCovers`; callers must not
     /// join that path themselves.
-    static func localImage(filename: String?) -> UIImage? {
+    static func localImage(filename: String?) -> PlatformImage? {
         guard let filename, !filename.isEmpty else { return nil }
         let request = CoverImageRequest(source: .bookCover(filename: filename), size: .largest)
         return pipeline.loadImmediately(request).image

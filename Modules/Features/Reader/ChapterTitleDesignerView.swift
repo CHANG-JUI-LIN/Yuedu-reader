@@ -154,7 +154,7 @@ struct ChapterTitleDesignerView: View {
                         model.cancel()
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("取消"), systemImage: "xmark")
                             .accessibilityHidden(true)
                     }
                     .accessibilityLabel(localized("取消"))

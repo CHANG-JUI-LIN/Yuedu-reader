@@ -51,7 +51,7 @@ private struct ReviewCardRow: View {
             }
             .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollClipDisabled()
@@ -238,12 +238,12 @@ struct CommentWriterBadge: View {
 struct CommentAvatarImage: View {
     let url: URL
     var placeholder = "person.crop.circle.fill"
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         Group {
             if let image = image ?? BookCoverLoader.cachedImage(for: url.absoluteString) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else {

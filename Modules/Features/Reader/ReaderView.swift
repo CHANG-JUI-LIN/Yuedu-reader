@@ -97,6 +97,8 @@ struct ReaderView: View {
     @State var pageTurnVersion: UInt = 0
     @State var showBars = false
     @State var showSettings = false
+    /// What 閱讀設定's preview shows, picked as it opens (`openReaderSettings`).
+    @State private var settingsPreviewPassage: ReaderSettingsPassage?
     @State private var readerSettingsDeferredPresentation =
         DismissalSequencedPresentation<ReaderSettingsDeferredPresentationRoute>()
     @State private var readerStyleImportRoute: ReaderStyleImportRoute?
@@ -489,15 +491,7 @@ struct ReaderView: View {
     /// was, and a change of appearance moved the symbol without the page).
     func syncActiveThemePreset() {
         let resolution = readerBackgroundResolution
-        var preset: AppearanceThemePreset?
-        if let background = resolution.customBackground {
-            preset = settings.readerBackgroundPreset(for: background)
-        } else if resolution.paintsWithAppearanceTheme {
-            preset = settings.appearanceTheme(
-                for: settings.readerMode,
-                isProActive: subscriptionStore.hasAccess(.readerThemePacks)
-            )
-        }
+        let preset = settings.readerPreset(for: resolution, isProActive: subscriptionStore.hasAccess(.readerThemePacks))
 
         // Order matters: changing the theme recolors the render-settings snapshot, so
         // the preset must already be in place before that happens.
@@ -2158,7 +2152,7 @@ struct ReaderView: View {
                         },
                         onOpenSettings: {
                             withAnimation(DSAnimation.standard) { showAutoReadPanel = false }
-                            showSettings = true
+                            openReaderSettings()
                         },
                         onCollapse: { consumeTapForAutoReadPanel() },
                         onClose: {
@@ -2830,6 +2824,10 @@ struct ReaderView: View {
                         get: { readerTheme },
                         set: { readerTheme = $0 }
                     ),
+                    pageSettings: readerRenderSettings(for: activeReaderDisplayMode),
+                    previewPassage: settingsPreviewPassage.flatMap { passage in
+                        epubRenderer.engine?.chapterText(forSpine: passage.spineIndex).flatMap(passage.words)
+                    },
                     readerSafeTop: effectiveReaderSafeTop,
                     readerSafeBottom: effectiveReaderSafeBottom,
                     pageMarginHUpperBound: pageMarginHUpperBound,
@@ -3292,13 +3290,24 @@ struct ReaderView: View {
         showSettings = false
     }
 
+    private func openReaderSettings() {
+        settingsPreviewPassage = epubRenderer.engine.flatMap { engine in
+            guard usesCoreTextEPUB, let page = currentPageBookmarkRange,
+                  let text = engine.chapterText(forSpine: page.spineIndex) else { return nil }
+            return ReaderSettingsPassage.starting(
+                on: page, of: text, paragraphs: engine.chapterParagraphRanges(forSpine: page.spineIndex),
+                title: chapterTitle(forSpineIndex: page.spineIndex).converted(to: settings.textConversion))
+        }
+        showSettings = true
+    }
+
     /// Runs whatever the quick panel asked for, once its sheet is actually gone.
     private func presentDeferredQuickPanelRoute() {
         guard let route = quickPanelDeferredRoute else { return }
         quickPanelDeferredRoute = nil
         switch route {
         case .settings:
-            showSettings = true
+            openReaderSettings()
         case .paywall(let feature):
             paywallFeature = feature
         }

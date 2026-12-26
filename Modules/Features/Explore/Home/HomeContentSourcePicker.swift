@@ -182,6 +182,7 @@ struct HomeContentSourcePicker: View {
                     RuleModuleSizedIcon(module: installed.module, base: DSLayout.moduleRowIconSide)
                 }
             }
+            .labeledContentStyle(.trailingValue)
         }
         .accessibilityIdentifier("homePicker.module.\(installed.module.id)")
     }
@@ -197,6 +198,7 @@ struct HomeContentSourcePicker: View {
                     .accessibilityHidden(true)
             }
         }
+        .labeledContentStyle(.trailingValue)
     }
 }
 
@@ -479,7 +481,9 @@ struct HomeSourceChoices: View {
     var body: some View {
         let sources = listed
         HostedCollectionList(items: sources.map(\.bookSourceUrl), contentVersion: currentSourceURL.hashValue,
-                             showsSeparator: { _ in true }, usesSystemMargins: { _ in true }) { url in
+                             showsSeparator: { _ in true }, usesSystemMargins: { _ in true },
+                             drawsCellSurface: { _ in true },
+                             startsCard: { $0 == sources.first?.bookSourceUrl }) { url in
             let source = sources.first { $0.bookSourceUrl == url }
             Button { opened = url } label: {
                 HStack {
@@ -504,8 +508,9 @@ struct HomeSourceChoices: View {
         // Under the navigation and search bars like a `List`, as 來源配置管理's list: the bar
         // carries the content of the scroll view it tracks as it grows back when search is
         // cancelled. Placed below the bar, the list moved down with it too and drew 54pt low
-        // until the bar's animation ended, then jumped up (FB-303).
-        .ignoresSafeArea(.container, edges: .top)
+        // until the bar's animation ended, then jumped up (FB-303). At the bottom the card would
+        // be cut off square above the home indicator.
+        .hostedListRunsUnderBars()
         // The keyboard covers the list, which keeps its rows above it itself. Shortened by
         // SwiftUI's keyboard avoidance, its edge came down after the keyboard on iOS 27.2 and
         // left a blank band as search was cancelled (FB-303).

@@ -102,7 +102,7 @@ struct ReaderNoteEditorView: View {
                 Button {
                     onSave(text)
                 } label: {
-                    Image(systemName: "checkmark")
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
                 }
                 .accessibilityLabel(localized("完成"))
             }
@@ -112,7 +112,7 @@ struct ReaderNoteEditorView: View {
                 Button {
                     onClose()
                 } label: {
-                    Image(systemName: "xmark")
+                    BarButtonLabel(localized("關閉"), systemImage: "xmark")
                 }
                 .accessibilityLabel(localized("關閉"))
             }

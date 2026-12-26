@@ -139,7 +139,9 @@ struct ExploreEntryLabel: View {
         .interfaceCardSurface(in: exploreEntryShape)
         .shadow(color: DSColor.shadow, radius: DSLayout.exploreCardShadowRadius, y: DSLayout.exploreCardShadowY)
         .contentShape(exploreEntryShape)
+        #if os(iOS)
         .contentShape(.contextMenuPreview, exploreEntryShape)
+        #endif
     }
 
     /// A line under the name. In the grid an empty one keeps its height, so the cards of a row
