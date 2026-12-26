@@ -1,5 +1,6 @@
 #if os(iOS)
 import BackgroundTasks
+import UIKit
 #endif
 import Foundation
 
