@@ -72,13 +72,13 @@ struct ReaderSettingsPreviewPanelTests {
 
     /// More text than the panel holds: what is cut off must not reach over the rows below it, or
     /// past the screen's edge in vertical writing.
-    @Test("VoiceOver finds the page's paragraph where the panel is", arguments: [
+    @Test("VoiceOver finds the page's text where the panel is", arguments: [
         ReaderWritingMode.horizontal, .verticalRTL,
     ])
     func voiceOverReadsTheParagraphs(_ writingMode: ReaderWritingMode) async throws {
         let settings = Self.settings(Spacing(fontSize: 18, lineHeight: 1.65, paragraph: 0.8, writingMode: writingMode))
         let passage = "第一段。\n" + String(repeating: "國", count: 380)
-        let panel = ReaderSettingsPreviewPanel(settings: settings, marginH: Self.margin, paragraph: passage)
+        let panel = ReaderSettingsPreviewPanel(settings: settings, marginH: Self.margin, passage: [passage])
         try await withAccessibilityHost(in: panel.ignoresSafeArea(), height: ReaderSettingsPreviewPanel.height) { view in
             let deadline = Date().addingTimeInterval(5)
             while try Self.inkLines(of: view, vertical: writingMode.isVertical).count < 3, Date() < deadline {
@@ -94,12 +94,30 @@ struct ReaderSettingsPreviewPanelTests {
         }
     }
 
+    /// The end of a chapter: the panel begins as far back as it takes to be full, and no further.
+    @Test("words that do not fill the panel begin further back")
+    func fillsThePanel() async throws {
+        let settings = Self.settings(Spacing(fontSize: 18, lineHeight: 1.65, paragraph: 0.8))
+        let line = String(repeating: "國", count: 60)
+        let passage = (0..<6).map { ["末段。"] + Array(repeating: line, count: $0) }.map { $0.reversed().joined(separator: "\n") }
+        let panel = ReaderSettingsPreviewPanel(settings: settings, marginH: Self.margin, passage: passage)
+        try await withAccessibilityHost(in: panel.ignoresSafeArea(), height: ReaderSettingsPreviewPanel.height) { view in
+            let deadline = Date().addingTimeInterval(5)
+            while try Self.inkLines(of: view, vertical: false).count < 3, Date() < deadline {
+                view.layoutIfNeeded()
+                await Task.yield()
+            }
+            // Four lines to a paragraph of 60: one is short of the panel's 172pt, two are past it.
+            #expect(accessibilityElements(in: view).map(\.accessibilityLabel) == [passage[2]])
+        }
+    }
+
     /// A slider sends a change per step; a layout has to land before the next step for the
     /// preview to follow it. The numbers are printed; the bound only catches a runaway.
     @Test("a slider's steps are laid out as they come")
     func followsASlider() async throws {
         // As much text as a book ever gives the panel.
-        let text = String(repeating: "清晨的霧還沒散。", count: ReaderSettingsParagraph.maximumLength / 8)
+        let text = String(repeating: "清晨的霧還沒散。", count: ReaderSettingsPassage.maximumLength / 8)
         var wall: [Double] = [], main: [Double] = []
         for step in 0..<29 {
             let settings = Self.settings(Spacing(fontSize: 18, lineHeight: 1 + CGFloat(step) * 0.05, paragraph: 0.8))
@@ -160,7 +178,7 @@ struct ReaderSettingsPreviewPanelTests {
         let previous = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: panelWidth, height: ReaderSettingsPreviewPanel.height)
-        let host = UIHostingController(rootView: ReaderSettingsPreviewPanel(settings: settings, marginH: marginH, paragraph: text)
+        let host = UIHostingController(rootView: ReaderSettingsPreviewPanel(settings: settings, marginH: marginH, passage: [text])
             .ignoresSafeArea())
         window.rootViewController = host
         window.makeKeyAndVisible()
