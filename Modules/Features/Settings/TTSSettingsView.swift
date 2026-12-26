@@ -518,23 +518,12 @@ struct TTSSettingsView: View {
     private var networkImportSheet: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "network").foregroundColor(DSColor.accent)
-                    Text(localized("輸入語音源 JSON 的網路地址，支援直接返回 JSON 的 URL。"))
-                        .font(DSFont.caption)
-                        .foregroundColor(DSColor.textSecondary)
-                }
-                .padding()
-                .background(DSColor.accent.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .padding()
-
                 TextField(localized("語音源 JSON URL"), text: $sourceListURL)
                     .textFieldStyle(.roundedBorder)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
+                    .padding([.horizontal, .top])
 
                 if isImportingSources {
                     ProgressView()
@@ -553,6 +542,7 @@ struct TTSSettingsView: View {
                     } label: {
                         Image(systemName: "xmark")
                     }
+                    .accessibilityLabel(localized("關閉"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -560,6 +550,7 @@ struct TTSSettingsView: View {
                     } label: {
                         Image(systemName: "checkmark")
                     }
+                    .accessibilityLabel(localized("匯入"))
                     .disabled(sourceListURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isImportingSources)
                 }
             }
