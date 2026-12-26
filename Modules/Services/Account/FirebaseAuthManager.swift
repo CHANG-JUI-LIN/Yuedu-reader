@@ -758,7 +758,12 @@ final class FirebaseAuthManager: ObservableObject {
     }
 
     private func requestGoogleIDTokens(presenting presenter: PlatformViewController) async throws -> GoogleIDTokens {
+        #if os(macOS)
+        guard let window = presenter.view.window else { throw AuthFlowError.missingPresenter }
+        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: window)
+        #else
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
+        #endif
         guard let idToken = result.user.idToken?.tokenString else {
             throw AuthFlowError.missingGoogleIDToken
         }

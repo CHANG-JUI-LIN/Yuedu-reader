@@ -12,7 +12,22 @@ import SwiftUI
 ///
 /// One stack, with 探索's destinations: every page here is one 探索 already pushes.
 struct LibraryTabRoot: View {
+    /// One section by itself, a row of the Mac's sidebar.
+    enum Part: String, CaseIterable, Hashable {
+        case sources, modules, remoteLibraries
+
+        var title: String {
+            switch self {
+            case .sources: localized("來源配置")
+            case .modules: localized("模組")
+            case .remoteLibraries: localized("遠端書庫")
+            }
+        }
+    }
+
     @ObservedObject var browser: BrowserState
+    /// The section shown; nil, as on iOS, for all of them.
+    var part: Part?
     @EnvironmentObject private var store: BookStore
     @ObservedObject private var availability = PublicLibraryAvailability.shared
     @ObservedObject private var connections = RemoteLibraryConnectionStore.shared
@@ -45,6 +60,8 @@ struct LibraryTabRoot: View {
         LibraryListing.available(connections: connections.connections, librariesAvailable: availability.isAvailable)
     }
 
+    private func shows(_ section: Part) -> Bool { part == nil || part == section }
+
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -59,13 +76,15 @@ struct LibraryTabRoot: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.xl) {
                     if trimmedQuery.isEmpty {
-                        LibraryTabNotice()
-                        RuleModuleSection(library: modules) { key, layout in
-                            publicLibraryTile(key, layout: layout)
+                        if part == nil { LibraryTabNotice() }
+                        if shows(.modules) {
+                            RuleModuleSection(library: modules) { key, layout in
+                                publicLibraryTile(key, layout: layout)
+                            }
                         }
-                        remoteLibrariesSection
-                        sourcesSection
-                        subscriptionsSection
+                        if shows(.remoteLibraries) { remoteLibrariesSection }
+                        if shows(.sources) { sourcesSection }
+                        if part == nil { subscriptionsSection }
                     } else if !matchingSources.isEmpty {
                         LibrarySection(localized("來源配置")) { layout in
                             ForEach(matchingSources) { source in
@@ -93,7 +112,7 @@ struct LibraryTabRoot: View {
             .scrollDismissesKeyboard(.immediately)
             .background(PageBackgroundView(scope: .library).ignoresSafeArea())
             .pageBackgroundToolbar(for: .library)
-            .rootTabTitle(localized("資源庫"), onScroll: .minimizesBar)
+            .rootTabTitle(part?.title ?? localized("資源庫"), onScroll: .minimizesBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { moreControl }
             }

@@ -1892,7 +1892,7 @@ class BookStore: @MainActor ObservableObject {
     private static let widgetDataKey = "widget_last_book"
 
     private func syncWidgetData() {
-        guard let defaults = UserDefaults(suiteName: Self.widgetAppGroupID) else { return }
+        guard let defaults = PlatformAppGroup.defaults(Self.widgetAppGroupID) else { return }
         guard let lastBook = books
             .sorted(by: { ($0.lastOpenedDate ?? $0.addedDate) > ($1.lastOpenedDate ?? $1.addedDate) })
             .first

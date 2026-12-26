@@ -409,12 +409,7 @@ struct BookSearchView: View {
                 .environmentObject(bookStore)
                 .environment(\.readerNavigator, nil)
         }
-        // At the tab root on iOS 27 the field rises to the top as the bar slides away.
-        .searchable(
-            text: $query,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: localized("輸入書名或作者")
-        )
+        .modifier(SearchPageField(query: $query, isRoot: isTabRoot, submit: submit))
         .sheet(isPresented: $showsSourceScopeSheet) {
             SearchSourceScopeSheet(
                 enabledSources: enabledSources,
@@ -422,7 +417,6 @@ struct BookSearchView: View {
                 onSave: applySearchSourceScope
             )
         }
-        .onSubmit(of: .search) { submit() }
         .task(id: showsCombinedResults ? trimmedQuery : "") {
             await shelfSearch.search(showsCombinedResults ? trimmedQuery : "", in: bookStore)
         }

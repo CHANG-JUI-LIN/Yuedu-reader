@@ -36,16 +36,28 @@ jobs:
           ls -d /Applications/Xcode*.app
           xcodebuild -version
           sw_vers
-      - uses: actions/cache@v4
+      # The packages and what they were built into: a run compiles only the app.
+      - id: packages
+        uses: actions/cache/restore@v4
         with:
-          path: ~/spm
-          key: spm-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            ~/spm
+            ~/Library/Developer/Xcode/DerivedData
+          key: mac-packages-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -destination 'platform=macOS,arch=arm64' \
-            -clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation build 2>&1 \
+            -clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation \
+            -IDEBuildingContinueBuildingAfterErrors=YES build 2>&1 \
             | tee build.log | grep -E '(error|warning: unre|\*\* BUILD)' || { tail -60 build.log; exit 1; }
+      - if: always() && steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/spm
+            ~/Library/Developer/Xcode/DerivedData
+          key: ${{ steps.packages.outputs.cache-primary-key }}
       - name: Package.resolved as Xcode writes it
         run: git diff -- Yuedu-Reader.xcodeproj; cat Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | head -3
       # Two real books, one of them vertical: marks text, writes a note, searches and goes back, with
