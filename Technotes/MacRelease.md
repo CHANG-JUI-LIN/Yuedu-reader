@@ -56,6 +56,7 @@ key="$(openssl rand -base64 32)" && security add-generic-password -a yuedu-mac -
 - Developer ID 發行的 App [不能用 App 內購買和「使用 Apple 登入」](https://developer.apple.com/help/account/reference/supported-capabilities-macos/)。CloudKit、鑰匙圈共享、推播可以，但要多嵌入一份 Developer ID 描述檔。Mac 版從 iCloud 認出 Pro，所以發行版用 `Targets/YueduMac/YueduMac-DeveloperID.entitlements` 簽章，描述檔由 `scripts/mac_dmg/profile.py` 向 Apple 取得。沒有密鑰時的 ad-hoc 版沒有 iCloud，會把每個人都當成沒有 Pro。
 - Release 版的 bundle id 和 iOS App 相同。Mac 上已經裝了 App Store 的 iOS 版時，兩者會不會搶同一個容器，Apple 沒有文件說明，也還沒實測。
 - 沒有自動更新的舊版（3.0.4 build 23 以前的測試版）要手動換一次。
+- Release 版的 App 是逐檔編譯（`xcconfig/YueduMac.xcconfig` 的 `SWIFT_COMPILATION_MODE`），和 iOS 的整個模組一起編譯不同。2026-12-26 在 GitHub 的雲端 Mac（3 核心、7 GB 記憶體）量過：整個模組一起編譯，只編 Apple 晶片要 44 分鐘，而且記憶體不夠、用到 swap；兩種晶片一起編 77 分鐘還沒完成。逐檔編譯兩種晶片共 39 分鐘，沒有用到 swap。速度有沒有差別還沒量。
 
 ## 已測和沒測的
 

@@ -56,3 +56,9 @@ ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR = all
 
 // The TXT decoder reads old Chinese and Japanese encodings with the system's iconv.
 OTHER_LDFLAGS = $(inherited) -liconv
+
+// Release compiles the app file by file, not the whole module at once as the iOS app does: for that,
+// one architecture's compiler alone needs more memory than the 7 GB cloud Mac that packs the app
+// has, and both had not finished after 77 minutes (Technotes/MacRelease.md). The packages,
+// YueduCoreText's layout among them, are still compiled whole.
+SWIFT_COMPILATION_MODE = singlefile
