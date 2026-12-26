@@ -224,6 +224,8 @@
   - 閱讀：EPUB、TXT、MOBI、Markdown、固定版面、漫畫、線上書，翻頁和捲動。朗讀、整章翻譯、AI 助手、作品詳情、換源、下載都在書籍選單和工具列。有聲書是另一個視窗。
   - 共用的 `List`、`Form` 在 Mac 有同名的函式（`ListsAndForms+Mac.swift`），讓整列按鈕不會畫成灰色方塊、開關不會畫成勾選框。`List(data) { … }` 會和 SwiftUI 的撞名，要寫成 `List { ForEach(data) { … } }`。橫向捲動的列用 `.sidewaysScroll()`：Mac 用滑鼠沒辦法橫捲，所以指標移上去時兩端出現箭頭。
   - 表單打開時 App 沒辦法結束（`preventsApplicationTerminationWhenModal`），已修。
+  - 分頁根畫面設在 `NavigationStack` 外面的環境值，Mac 上推進去的頁面讀不到（側欄分割畫面自己畫那些頁面），探索清單裡的書因此點了沒反應。登記頁面的 modifier 用 `StackPageEnvironment` 讀出來，再用 `.stackPage(_:)` 交給頁面；新加這種環境值要一起加進去。
+  - GitHub 的雲端 Mac 畫不出網頁（Safari 也是空白），網頁要用 `web:<檔名>` 讓網頁自己出圖來檢查。
   - 檢查（`mac.yml`）：`checks` 選要跑哪幾組，`app_run` 用某次執行建好的 App，不重新建置。`mac_check_source.py` 在本機開一個假的書源網站（小說、漫畫、有聲書，其中一章故意缺）。`press:<名稱>` 用真的滑鼠點有那個名稱的東西，`labels:<檔名>` 寫下 VoiceOver 會讀到的內容，沒有名稱的按鈕標 `??`。
   - 沒有實測：真的從 iCloud 讀到 Pro、觸控板的慣性捲動、macOS 14 到 26。發行版沒有 `GoogleService-Info.plist` 時，帳號和回饋中心不顯示。
 
