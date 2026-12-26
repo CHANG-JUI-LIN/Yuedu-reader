@@ -320,7 +320,7 @@ struct RSSListView: View {
             isExpanded: $smartFeedsExpanded
         ) {
             ForEach(RSSSmartFeedKind.allCases) { smartFeed in
-                NavigationLink(destination: RSSSmartFeedView(kind: smartFeed)) {
+                RSSFeedLink(route: .smart(smartFeed)) {
                     RSSMainFeedRow(
                         title: smartFeed.title,
                         unreadCount: store.unreadCount(for: smartFeed),
@@ -442,7 +442,7 @@ struct RSSListView: View {
     }
 
     private func sourceRow(_ source: RSSSource, indent: CGFloat) -> some View {
-        NavigationLink(destination: RSSFeedView(source: source)) {
+        RSSFeedLink(route: .source(source)) {
             RSSMainFeedRow(
                 title: source.name,
                 unreadCount: store.unreadCount(for: source.id),

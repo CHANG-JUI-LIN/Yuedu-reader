@@ -1682,6 +1682,8 @@
 "Mac.WorkDetail" = "作品详情…";
 "Mac.DownloadChapters" = "下载…";
 "Mac.SourceSignIn" = "来源配置登录…";
+"Mac.PickFeed" = "选一个订阅来看它的文章";
+"Mac.PickArticle" = "选一篇文章来读";
 "實際大小" = "实际大小";
 "資料不一致，請點擊重試" = "数据不一致，请轻点重试";
 "部分完成" = "部分完成";

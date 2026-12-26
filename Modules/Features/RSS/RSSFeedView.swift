@@ -45,6 +45,7 @@ struct RSSSmartFeedView: View {
     @State private var filter: RSSArticleTimelineFilter = .all
     @State private var searchText = ""
     @State private var selectedArticleID: String?
+    @Environment(RSSColumns.self) private var columns: RSSColumns?
 
     init(kind: RSSSmartFeedKind, store: RSSStore = .shared) {
         self.kind = kind
@@ -84,7 +85,7 @@ struct RSSSmartFeedView: View {
                         if let source = store.source(id: article.sourceId) {
                             Button {
                                 store.markRead(articleId: article.id, isRead: true)
-                                selectedArticleID = article.id
+                                if let columns { columns.articleID = article.id } else { selectedArticleID = article.id }
                             } label: {
                                 RSSArticleRow(
                                     source: source,
@@ -94,7 +95,7 @@ struct RSSSmartFeedView: View {
                             }
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
+                            .listRowBackground(columns?.articleID == article.id ? DSColor.accent.opacity(0.15) : .clear)
                             .swipeActions(edge: .leading) {
                                 Button {
                                     store.toggleFavorite(articleId: article.id)
@@ -207,6 +208,7 @@ struct RSSFeedView: View {
     @State private var filter: RSSArticleTimelineFilter = .all
     @State private var searchText = ""
     @State private var selectedArticleID: String?
+    @Environment(RSSColumns.self) private var columns: RSSColumns?
 
     // Legado compatibility state
     @State private var selectedSortEntry: RSSSortEntry?
@@ -304,7 +306,7 @@ struct RSSFeedView: View {
                 ForEach(articles) { article in
                     Button {
                         store.markRead(articleId: article.id, isRead: true)
-                        selectedArticleID = article.id
+                        if let columns { columns.articleID = article.id } else { selectedArticleID = article.id }
                     } label: {
                         RSSArticleRow(
                             source: currentSource,
@@ -314,7 +316,7 @@ struct RSSFeedView: View {
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(columns?.articleID == article.id ? DSColor.accent.opacity(0.15) : .clear)
                     .swipeActions(edge: .leading) {
                         Button {
                             store.toggleFavorite(articleId: article.id)

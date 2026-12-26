@@ -17,6 +17,11 @@ import SwiftUI
 ///   `-mac-snapshot-window <path>` the main window is drawn into a PNG at `<path>` just before, and
 ///   its sidebar rows, its toolbar (which the PNG leaves out) and the menu bar's menus are logged
 ///   as `[MacCheck]` lines.
+/// - `-mac-check-pages "<step>,<step>…"` runs the steps one after another, each a moment after the one
+///   before: a page as `-mac-page` names it, `search:<words>`, `settings:<page>`, `import:<folder>`
+///   (its files, as picked ones), `rss` (a feed of two articles, the first one opened), `dark:YES|NO`,
+///   `window:<width>x<height>`, `front:<window>` (`main`, `settings`, `book`), `wait:<seconds>`, `shot:<name>`
+///   (`scripts/mac_check.sh` takes a picture of the screen) and `quit`.
 /// Add `-ApplePersistenceIgnoreState YES` so the windows of an earlier run are not restored.
 @MainActor
 enum MacMainWindowChecks {
@@ -36,6 +41,8 @@ enum MacMainWindowChecks {
             model.settingsPage = page
             openWindow(id: MacWindowID.settings)
         }
+        let steps = (defaults.string(forKey: "mac-check-pages") ?? "").split(separator: ",").map(String.init)
+        if !steps.isEmpty { Task { await tour(steps, library: library, model: model, openWindow: openWindow) } }
         let quitAfter = defaults.double(forKey: "mac-quit-after")
         if quitAfter > 0 {
             Timer.scheduledTimer(withTimeInterval: quitAfter, repeats: false) { _ in
@@ -63,6 +70,53 @@ enum MacMainWindowChecks {
             if defaults.bool(forKey: "mac-open-shelf-book-again") { open(book) }
         } else if let path = defaults.string(forKey: "mac-open-book") {
             openWindow(id: MacWindowID.book, value: MacBookWindowTarget.file(path: path))
+        }
+    }
+
+    private static func tour(_ steps: [String], library: BookStore, model: MacMainModel, openWindow: OpenWindowAction) async {
+        for step in steps {
+            let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
+            let value = parts.count > 1 ? parts[1] : ""
+            AppLogger.info("[MacCheck] step \(step)")
+            // Written to a file, the log would otherwise wait for its buffer to fill.
+            fflush(nil)
+            var pause = 1.5
+            switch parts[0] {
+            case "search":
+                model.showsSearch = true
+                model.search.text = value
+                model.search.submit()
+                pause = 8
+            case "settings":
+                model.settingsPage = MacSettingsPage(rawValue: value) ?? .general
+                openWindow(id: MacWindowID.settings)
+            case "import":
+                do {
+                    let files = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: value), includingPropertiesForKeys: nil)
+                    let books = await model.importer.importFiles(files.sorted { $0.path < $1.path }, into: library)
+                    AppLogger.info("[MacCheck] imported \(books.map(\.title)) failures=\(model.importer.failures)")
+                } catch {
+                    AppLogger.error("[MacCheck] import folder could not be read", error: error)
+                }
+            case "rss": RSSStore.shared.seedForTesting()
+            case "dark": NSApp.appearance = NSAppearance(named: value == "YES" ? .darkAqua : .aqua)
+            case "window":
+                let size = value.split(separator: "x").compactMap { Double($0) }
+                if size.count == 2 { NSApp.keyWindow?.setContentSize(CGSize(width: size[0], height: size[1])) }
+            case "front":
+                NSApp.activate(ignoringOtherApps: true)
+                NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(value) == true }?.makeKeyAndOrderFront(nil)
+            case "shot": pause = 2.5
+            case "wait": pause = Double(value) ?? 1
+            case "quit": NSApp.terminate(nil)
+            default: open(step, in: model)
+            }
+            do {
+                // convention-allow: timing-wait a Debug tour's pace, for a person to see each page
+                try await Task.sleep(for: .seconds(pause))
+            } catch {
+                return
+            }
         }
     }
 

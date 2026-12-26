@@ -5,6 +5,8 @@
 #
 # Usage: scripts/mac_check.sh <閱讀.app> <book.epub | -> <output folder> <steps> [launch arguments…]
 #   The book is imported as a picked file is. `-` opens the shelf's most recently read book instead.
+#   A folder of books is for the main window's steps, `-mac-check-pages`' own (MacMainWindowChecks.swift):
+#   `import` among them imports what the folder holds.
 set -euo pipefail
 
 APP="$1" BOOK="$2" OUT="$3" STEPS="$4"
@@ -17,12 +19,23 @@ mkdir -p "$OUT"
 LOG="$OUT/app.log"
 : > "$LOG"
 
-ARGS=(-ApplePersistenceIgnoreState YES -mac-check-steps "$STEPS,quit")
-if [[ "$BOOK" == "-" ]]; then
+# The app reads only its own container, which its first launch makes.
+[[ "$BOOK" == "-" || -d "$CONTAINER" ]] || open -n -W "$APP" --args -mac-quit-after 3
+
+ARGS=(-ApplePersistenceIgnoreState YES)
+if [[ -d "$BOOK" ]]; then
+  rm -rf "$CONTAINER/tmp/check-books"
+  mkdir -p "$CONTAINER/tmp"
+  cp -R "$BOOK" "$CONTAINER/tmp/check-books"
+  ARGS+=(-mac-check-pages "${STEPS//import/import:$CONTAINER/tmp/check-books},quit")
+else
+  ARGS+=(-mac-check-steps "$STEPS,quit")
+fi
+if [[ -d "$BOOK" ]]; then
+  :
+elif [[ "$BOOK" == "-" ]]; then
   ARGS+=(-mac-open-shelf-book YES)
 else
-  # The app reads only its own container, which its first launch makes.
-  [[ -d "$CONTAINER" ]] || open -n -W "$APP" --args -mac-quit-after 3
   mkdir -p "$CONTAINER/tmp"
   cp "$BOOK" "$CONTAINER/tmp/"
   ARGS+=(-mac-import-book "$CONTAINER/tmp/$(basename "$BOOK")")
