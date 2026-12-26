@@ -80,6 +80,49 @@ struct ThemedLabeledContent: View {
     }
 }
 
+/// A rule in a settings list: its name over its pattern (a regex, a URL), and whether it is
+/// on. The state keeps one place on every row, trailing, and the pattern gives way by
+/// truncating; `LabeledContent` would put the state underneath on just the rows whose pattern
+/// is long (FB-361). At accessibility text sizes the state is underneath on every row.
+struct SettingsRuleRowLabel: View {
+    let name: String
+    let pattern: String
+    let isEnabled: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                rule
+                state
+            }
+        } else {
+            HStack(spacing: DSSpacing.md) {
+                rule.frame(maxWidth: .infinity, alignment: .leading)
+                state.fixedSize()
+            }
+        }
+    }
+
+    private var rule: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+            Text(name)
+                .foregroundStyle(DSColor.textPrimary)
+            Text(pattern)
+                .font(DSFont.caption.monospaced())
+                .foregroundStyle(DSColor.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var state: some View {
+        Text(localized(isEnabled ? "已啟用" : "已停用"))
+            .foregroundStyle(DSColor.textSecondary)
+    }
+}
+
 /// The label of a `ContentUnavailableView` in the theme's text colours: the title as 主文字,
 /// the symbol as 次級文字 — what the view gives them itself, in the system's colours,
 /// which 外觀主題 › 文字顏色 cannot reach. The description goes in 次級文字 at the call site.
@@ -248,4 +291,33 @@ struct SettingsLockedRow: View {
 
 #Preview("搜尋無結果") {
     UnavailableSearchView(text: "三體")
+}
+
+#Preview("規則") {
+    List {
+        Button {} label: {
+            SettingsRuleRowLabel(name: "Part N", pattern: #"^\s*Part\s*\d+"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "第X章", pattern: #"^\s*第[零一二三四五六七八九十百千萬万\d]+章[^\n]*"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "字典", pattern: "https://example.com/dictionary/search?type=all&word={{key}}", isEnabled: false)
+        }
+    }
+}
+
+#Preview("規則（輔助使用字級）") {
+    List {
+        Button {} label: {
+            SettingsRuleRowLabel(name: "Part N", pattern: #"^\s*Part\s*\d+"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "第X章", pattern: #"^\s*第[零一二三四五六七八九十百千萬万\d]+章[^\n]*"#, isEnabled: true)
+        }
+        Button {} label: {
+            SettingsRuleRowLabel(name: "字典", pattern: "https://example.com/dictionary/search?type=all&word={{key}}", isEnabled: false)
+        }
+    }
+    .environment(\.dynamicTypeSize, .accessibility3)
 }

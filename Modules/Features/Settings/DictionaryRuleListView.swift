@@ -122,21 +122,7 @@ struct DictionaryRuleListView: View {
         Button {
             editing = .existing(rule)
         } label: {
-            LabeledContent {
-                Text(localized(rule.enabled ? "已啟用" : "已停用"))
-                    .foregroundStyle(DSColor.textSecondary)
-            } label: {
-                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                    Text(rule.name)
-                        .foregroundStyle(DSColor.textPrimary)
-                    Text(rule.urlRule)
-                        .font(DSFont.caption.monospaced())
-                        .foregroundStyle(DSColor.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityHidden(true)
-                }
-            }
+            SettingsRuleRowLabel(name: rule.name, pattern: rule.urlRule, isEnabled: rule.enabled)
         }
         .accessibilityHint(localized("編輯規則"))
         .swipeActions(edge: .leading) {
