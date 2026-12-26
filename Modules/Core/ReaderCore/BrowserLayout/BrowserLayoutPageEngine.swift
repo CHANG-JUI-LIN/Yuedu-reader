@@ -2247,5 +2247,5 @@ extension BrowserLayoutPageEngine {
 #if canImport(UIKit)
 extension BrowserLayoutPageEngine: PageRenderingProvider, LinkNavigationProviding, PageBarsProviding {}
 #else
-extension BrowserLayoutPageEngine: StablePositionResolving, PagePositionWalking {}
+extension BrowserLayoutPageEngine: LayoutLifecycle, StablePositionResolving, PagePositionWalking {}
 #endif

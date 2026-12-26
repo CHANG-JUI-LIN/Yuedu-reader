@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct SettingsView: View {
     @EnvironmentObject var store: BookStore
@@ -98,7 +102,7 @@ struct SettingsView: View {
                             icon: "globe",
                             title: localized("語言"),
                             action: {
-                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                if let url = PlatformApp.systemSettingsURL {
                                     openURL(url)
                                 }
                             }
@@ -507,7 +511,7 @@ private struct AboutSupportView: View {
                     detail: officialQQGroupID,
                     trailingIcon: "doc.on.doc"
                 ) {
-                    UIPasteboard.general.string = officialQQGroupID
+                    PlatformPasteboard.string = officialQQGroupID
                     showCopiedQQGroup = true
                 }
 

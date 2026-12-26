@@ -189,7 +189,7 @@ struct SourceFilterButtonGroup<Content: View>: View {
 
     var body: some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) {
                 content
             }
@@ -209,7 +209,7 @@ extension View {
     @ViewBuilder
     func sourceFilterButtonStyle(selected: Bool, shape: ButtonBorderShape = .capsule) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             if selected {
                 buttonStyle(.onAccentGlassProminent).buttonBorderShape(shape).tint(DSColor.accent)
             } else {

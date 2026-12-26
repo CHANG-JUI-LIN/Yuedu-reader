@@ -134,7 +134,7 @@ struct AIAssistantPanelView: View {
                 .accessibilityLabel(localized("新對話"))
         }
         ToolbarItem(placement: .primaryAction) {
-            if #available(iOS 18.0, *) {
+            if #available(iOS 18.0, macOS 15.0, *) {
                 Menu {
                     Button(localized("對話列表"), systemImage: "clock.arrow.circlepath") { openScreen(.history) }
                     Section {
@@ -388,7 +388,7 @@ private extension View {
     /// no edge effect; the composer is a plain inset there.
     @ViewBuilder func floatingComposer<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             safeAreaBar(edge: .bottom, spacing: 0, content: bar)
         } else {
             safeAreaInset(edge: .bottom, spacing: 0, content: bar)
@@ -402,7 +402,7 @@ private extension View {
     /// answer streams, following it is `followsLatest`'s decision, so a reader who scrolled
     /// back up is not pulled down by growing text.
     @ViewBuilder func opensAtLatestMessage() -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             defaultScrollAnchor(.bottom, for: .initialOffset)
         } else {
             defaultScrollAnchor(.bottom)

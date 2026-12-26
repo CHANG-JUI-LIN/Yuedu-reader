@@ -1,6 +1,10 @@
 import CoreText
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Row content
 
@@ -136,14 +140,22 @@ struct SearchBookListRow<Cover: View>: View {
         guard let tag = content.titleTag else { return title }
         let mark = SearchTitleTag.mark(
             for: tag,
-            contentSize: UIContentSizeCategory(dynamicTypeSize),
+            traits: Self.traits(for: dynamicTypeSize),
             scale: displayScale
         )
         return title
             + Text(" ")
-            + Text(Image(uiImage: mark.image).renderingMode(.template))
+            + Text(Image(platformImage: mark.image).renderingMode(.template))
                 .foregroundStyle(DSColor.textSecondary)
                 .baselineOffset(mark.baselineOffset)
+    }
+
+    private static func traits(for size: DynamicTypeSize) -> PlatformTraits {
+        #if canImport(UIKit)
+        PlatformTraits(preferredContentSizeCategory: UIContentSizeCategory(size))
+        #else
+        .current
+        #endif
     }
 
     private var titleLineLimit: Int { dynamicTypeSize.isAccessibilitySize ? 4 : 2 }
@@ -182,15 +194,14 @@ struct SearchListCover<Artwork: View>: View {
 @MainActor
 enum SearchTitleTag {
     struct Mark {
-        let image: UIImage
+        let image: PlatformImage
         /// Where the tag sits against the title's baseline: centred on the title's cap
         /// height, as Apple Books centres its tag.
         let baselineOffset: CGFloat
     }
 
-    /// The tag for a row whose title is footnote semibold at `contentSize`.
-    static func mark(for text: String, contentSize: UIContentSizeCategory, scale: CGFloat) -> Mark {
-        let traits = UITraitCollection(preferredContentSizeCategory: contentSize)
+    /// The tag for a row whose title is footnote semibold at the text size `traits` say.
+    static func mark(for text: String, traits: PlatformTraits, scale: CGFloat) -> Mark {
         let postScriptName = GlobalAppTypography.activePostScriptName
         return mark(
             for: text,
@@ -210,7 +221,7 @@ enum SearchTitleTag {
         )
     }
 
-    static func mark(for text: String, titleFont: UIFont, tagFont: UIFont, scale: CGFloat) -> Mark {
+    static func mark(for text: String, titleFont: PlatformFont, tagFont: PlatformFont, scale: CGFloat) -> Mark {
         let key = "\(text)|\(tagFont.fontName)|\(tagFont.pointSize)|\(titleFont.capHeight)|\(scale)" as NSString
         if let cached = cache.object(forKey: key) { return cached.mark }
         let image = draw(text, font: tagFont, scale: scale)
@@ -229,7 +240,7 @@ enum SearchTitleTag {
 
     private static let cache = NSCache<NSString, CachedMark>()
 
-    private static func draw(_ text: String, font: UIFont, scale: CGFloat) -> UIImage {
+    private static func draw(_ text: String, font: PlatformFont, scale: CGFloat) -> PlatformImage {
         let line = CTLineCreateWithAttributedString(
             NSAttributedString(string: text, attributes: [.font: font])
         )
@@ -240,16 +251,12 @@ enum SearchTitleTag {
             width: ceil(ink.width + DSLayout.titleTagHorizontalPadding * 2),
             height: ceil(font.capHeight + DSLayout.titleTagVerticalPadding * 2)
         )
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = false
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            UIColor.black.setFill()
-            UIBezierPath(
+        let image = PlatformImageRenderer.image(size: size, scale: scale) { cg in
+            PlatformColor.black.setFill()
+            PlatformBezierPath(
                 roundedRect: CGRect(origin: .zero, size: size),
                 cornerRadius: DSRadius.titleTag
             ).fill()
-            let cg = context.cgContext
             cg.saveGState()
             // Core Text draws with y up, from the bottom of the box.
             cg.translateBy(x: 0, y: size.height)

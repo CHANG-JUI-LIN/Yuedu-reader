@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 回饋中心's one service: sends reports and replies, uploads their attachments, and
 /// keeps the inbox current. Views make one call each; everything that talks to the
@@ -64,7 +68,7 @@ final class FeedbackService {
 
     private let client: GatewayAPIClient
     private let inboxKey: () -> String
-    private let imageCache = NSCache<NSString, UIImage>()
+    private let imageCache = NSCache<NSString, PlatformImage>()
     /// One wake-up per open stream; poked by own writes and by the app coming back.
     private var wakeups: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var foregroundObserver: NSObjectProtocol?
@@ -73,7 +77,7 @@ final class FeedbackService {
         self.client = client
         self.inboxKey = inboxKey
         foregroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification,
+            forName: .platformAppWillEnterForeground,
             object: nil,
             queue: .main
         ) { [weak self] _ in
@@ -140,7 +144,7 @@ final class FeedbackService {
             attachments: uploaded.map(AttachmentBody.init),
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "",
             build: info?["CFBundleVersion"] as? String ?? "",
-            osVersion: "iOS \(UIDevice.current.systemVersion)",
+            osVersion: "\(PlatformApp.systemName) \(PlatformApp.systemVersion)",
             device: deviceInfo.modelIdentifier,
             locale: Locale.preferredLanguages.first ?? Locale.current.identifier,
             installId: CrashContext.installID,
@@ -323,12 +327,12 @@ final class FeedbackService {
     }
 
     /// An attachment image, from memory after the first load.
-    func image(for attachment: FeedbackAttachment) async throws -> UIImage {
+    func image(for attachment: FeedbackAttachment) async throws -> PlatformImage {
         if let cached = imageCache.object(forKey: attachment.path as NSString) { return cached }
         let file = try await client.download(try attachmentRequest(attachment))
         defer { removeTemporary(file) }
         let data = try Data(contentsOf: file)
-        guard let image = UIImage(data: data) else { throw FeedbackError.attachmentUnreadable }
+        guard let image = PlatformImage(data: data) else { throw FeedbackError.attachmentUnreadable }
         imageCache.setObject(image, forKey: attachment.path as NSString)
         return image
     }

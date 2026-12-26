@@ -5,7 +5,11 @@ import Combine
 @preconcurrency import FirebaseAuth
 import Foundation
 import GoogleSignIn
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Route-neutral auth facade. Owns exactly one live session at a time: either
 /// the Firebase SDK session (direct route) or the Gateway session (relay
@@ -107,7 +111,7 @@ final class FirebaseAuthManager: ObservableObject {
     // MARK: - Sign in
 
     @discardableResult
-    func signInWithGoogle(presenting rootViewController: UIViewController) async throws -> AccountUser {
+    func signInWithGoogle(presenting rootViewController: PlatformViewController) async throws -> AccountUser {
         try await performAccountOperation(operation: .signInWithGoogle) { route in
             switch route {
             case .direct:
@@ -753,7 +757,7 @@ final class FirebaseAuthManager: ObservableObject {
         let accessToken: String
     }
 
-    private func requestGoogleIDTokens(presenting presenter: UIViewController) async throws -> GoogleIDTokens {
+    private func requestGoogleIDTokens(presenting presenter: PlatformViewController) async throws -> GoogleIDTokens {
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
         guard let idToken = result.user.idToken?.tokenString else {
             throw AuthFlowError.missingGoogleIDToken
@@ -761,7 +765,7 @@ final class FirebaseAuthManager: ObservableObject {
         return GoogleIDTokens(idToken: idToken, accessToken: result.user.accessToken.tokenString)
     }
 
-    private func performDirectGoogleSignIn(presenting presenter: UIViewController) async throws -> AccountUser {
+    private func performDirectGoogleSignIn(presenting presenter: PlatformViewController) async throws -> AccountUser {
         let tokens = try await requestGoogleIDTokens(presenting: presenter)
         let credential = GoogleAuthProvider.credential(
             withIDToken: tokens.idToken,
@@ -804,7 +808,8 @@ final class FirebaseAuthManager: ObservableObject {
         )
     }
 
-    private func topViewController() throws -> UIViewController {
+    private func topViewController() throws -> PlatformViewController {
+        #if os(iOS)
         let scene = UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene
         guard var top = (scene ?? UIApplication.shared.connectedScenes.first as? UIWindowScene)?
             .windows.first(where: { $0.isKeyWindow })?.rootViewController else {
@@ -814,6 +819,10 @@ final class FirebaseAuthManager: ObservableObject {
             top = presented
         }
         return top
+        #else
+        guard let top = PlatformViewController.frontmost() else { throw AuthFlowError.missingPresenter }
+        return top
+        #endif
     }
 }
 

@@ -115,7 +115,7 @@ final class LoginWebBridge: @MainActor ObservableObject {
 
 // MARK: - UIViewRepresentable
 
-struct SourceLoginWebViewRepresentable: UIViewRepresentable {
+struct SourceLoginWebViewRepresentable: PlatformViewRepresentable {
     let login: SourceWebLogin
     let usesDesktopSite: Bool
     let bridge: LoginWebBridge

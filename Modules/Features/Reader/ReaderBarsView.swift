@@ -1,7 +1,11 @@
 import Combine
 import CoreText
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 // MARK: - One bar
@@ -40,17 +44,13 @@ struct ReaderBarView: View {
 }
 
 /// UIKit host so the bar goes through `ReaderBarRenderer.draw` unchanged.
-private struct ReaderBarCanvas: UIViewRepresentable {
+private struct ReaderBarCanvas: PlatformViewRepresentable {
     let model: ReaderBarRenderModel
 
     func makeUIView(context: Context) -> ReaderBarUIView {
+        // A canvas repaints for its new bounds: SwiftUI can finalize its size after its first
+        // draw, especially in a resizing List preview, while the model remains unchanged.
         let view = ReaderBarUIView()
-        view.backgroundColor = .clear
-        view.isOpaque = false
-        // SwiftUI can finalize the canvas size after its first draw, especially
-        // in a resizing List preview. Repaint for the new bounds instead of
-        // stretching the old text bitmap while the model remains unchanged.
-        view.contentMode = .redraw
         view.model = model
         return view
     }
@@ -60,21 +60,21 @@ private struct ReaderBarCanvas: UIViewRepresentable {
     }
 }
 
-final class ReaderBarUIView: UIView {
+final class ReaderBarUIView: PlatformCanvasView {
     var model: ReaderBarRenderModel? {
         didSet {
             guard model != oldValue else { return }
-            setNeedsDisplay()
+            redraw()
         }
     }
 
-    override func draw(_ rect: CGRect) {
-        guard let model, let ctx = UIGraphicsGetCurrentContext() else { return }
+    override func drawContent(in context: CGContext) {
+        guard let model else { return }
         ReaderBarRenderer.draw(
             model,
             in: bounds,
             canvasHeight: bounds.height,
-            context: ctx
+            context: context
         )
     }
 }
@@ -109,13 +109,13 @@ private struct ReaderBarsPreviewHost: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: theme.uiBackgroundColor).ignoresSafeArea()
+            Color(platformColor: theme.uiBackgroundColor).ignoresSafeArea()
             VStack(spacing: 0) {
                 bar(.header, padding: ReaderLayoutMetrics.defaultHeaderHorizontalPadding)
                 Spacer()
                 Text("正文……")
                     .font(.system(size: 17))
-                    .foregroundStyle(Color(uiColor: theme.uiTextColor))
+                    .foregroundStyle(Color(platformColor: theme.uiTextColor))
                 Spacer()
                 bar(.footer, padding: ReaderLayoutMetrics.defaultFooterHorizontalPadding)
             }
@@ -239,7 +239,7 @@ private struct ReaderPageBarsLayerPreviewHost: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: ReaderTheme.sepia.uiBackgroundColor).ignoresSafeArea()
+            Color(platformColor: ReaderTheme.sepia.uiBackgroundColor).ignoresSafeArea()
             ReaderPageBarsLayer(
                 visibility: ReaderBarVisibility(showsHeader: true, showsFooter: true),
                 drawsFixedBars: true,

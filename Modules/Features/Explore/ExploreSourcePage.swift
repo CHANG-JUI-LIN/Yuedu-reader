@@ -66,7 +66,7 @@ struct ExploreSourcePage: View {
                 if hasLogin {
                     // The account in its own glass, apart from the page's settings.
                     #if compiler(>=6.2)
-                    if #available(iOS 26.0, *) {
+                    if #available(iOS 26.0, macOS 26.0, *) {
                         ToolbarSpacer(.fixed, placement: .topBarTrailing)
                     }
                     #endif

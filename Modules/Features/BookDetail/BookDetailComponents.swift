@@ -141,10 +141,10 @@ struct BookDetailCardTone {
     let line: Color
 
     init(_ tone: GeneratedCoverTone) {
-        top = Color(uiColor: tone.top)
-        bottom = Color(uiColor: tone.bottom)
-        ink = Color(uiColor: tone.ink)
-        line = Color(uiColor: tone.line)
+        top = Color(platformColor: tone.top)
+        bottom = Color(platformColor: tone.bottom)
+        ink = Color(platformColor: tone.ink)
+        line = Color(platformColor: tone.line)
     }
 }
 
@@ -285,7 +285,9 @@ struct BookDetailScaffold<Hero: View, Content: View, Actions: View>: View {
                 // The bar's title and buttons over a tinted page are white too, and over the
                 // hero's block of colour until it has scrolled away.
                 .toolbarColorScheme(pageTint != nil || !heroScrolledAway ? .dark : nil, for: .navigationBar)
+                #if os(iOS)
                 .background { BarItemsOnBlock(isOnBlock: pageTint == nil && !heroScrolledAway) }
+                #endif
                 .toolbarTitleDisplayMode(.inline)
                 .hidesRootTabBar()
                 .toolbar {
@@ -319,7 +321,7 @@ struct BookDetailScaffold<Hero: View, Content: View, Actions: View>: View {
         let label = Text(compactAction.title)
             .font(DSFont.subheadline.weight(.semibold))
             .foregroundStyle(DSColor.textPrimary)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             Button(action: compactAction.action) { label }
         } else {
             Button(action: compactAction.action) { label }
@@ -436,7 +438,7 @@ struct CardButtonGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             content.glassEffect(glass, in: Capsule())
         } else {
             legacy(content)
@@ -447,7 +449,7 @@ struct CardButtonGlass: ViewModifier {
     }
 
     #if compiler(>=6.2)
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     private var glass: Glass {
         guard let tint else { return .regular.interactive() }
         return .regular.tint(tint.opacity(DSLayout.cardHeaderGlassTintOpacity)).interactive()
@@ -461,6 +463,7 @@ struct CardButtonGlass: ViewModifier {
     }
 }
 
+#if os(iOS)
 /// The bar's back button and items in white while the bar is over the hero's block of colour.
 /// Before iOS 26 they keep the app's tint, which does not read on a block of any colour (system
 /// blue on a dark olive block is under 3:1; seen on the iOS 18.6 simulator, 2026-11-12), and
@@ -478,7 +481,7 @@ private struct BarItemsOnBlock: UIViewControllerRepresentable {
         controller.isOnBlock = isOnBlock
     }
 
-    final class Controller: UIViewController {
+    final class Controller: PlatformViewController {
         var isOnBlock = false {
             didSet { if isOnBlock != oldValue { apply() } }
         }
@@ -498,7 +501,7 @@ private struct BarItemsOnBlock: UIViewControllerRepresentable {
             apply()
         }
 
-        override func didMove(toParent parent: UIViewController?) {
+        override func didMove(toParent parent: PlatformViewController?) {
             super.didMove(toParent: parent)
             apply()
         }
@@ -510,11 +513,12 @@ private struct BarItemsOnBlock: UIViewControllerRepresentable {
         }
 
         private func apply() {
-            if #available(iOS 26.0, *) { return }
-            navigationController?.navigationBar.tintColor = isShown && isOnBlock ? UIColor(DSColor.textOnFixedFill) : nil
+            if #available(iOS 26.0, macOS 26.0, *) { return }
+            navigationController?.navigationBar.tintColor = isShown && isOnBlock ? PlatformColor(DSColor.textOnFixedFill) : nil
         }
     }
 }
+#endif
 
 struct BookDetailRefreshModifier: ViewModifier {
     let onRefresh: (() async -> Void)?
@@ -1725,7 +1729,7 @@ private struct IntroLineHeight: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *), let points {
+        if #available(iOS 26.0, macOS 26.0, *), let points {
             content.lineHeight(.exact(points: points))
         } else {
             content

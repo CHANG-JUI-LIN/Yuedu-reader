@@ -174,7 +174,7 @@ extension View {
     /// file, so the answer arrives together with what it applies to.
     ///
     /// A sheet may be presented straight from `onConfirm`: SwiftUI's alert runs its
-    /// actions from the `UIAlertAction` handler, after the alert has been dismissed.
+    /// actions from the `PlatformAlertAction` handler, after the alert has been dismissed.
     func customizationImportPrompt<Pending>(
         _ pending: Binding<Pending?>,
         prompt: @escaping (Pending) -> CustomizationImportPrompt,

@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// A few lines laid out as the reader lays out a chapter of its own, for the settings pages that
@@ -43,7 +47,7 @@ struct ReaderStylePreview {
         settings.writingMode = .horizontal
         settings.bookID = nil
         var titleHTML = ""
-        var images: [String: UIImage] = [:]
+        var images: [String: PlatformImage] = [:]
         if let title {
             let heading = try await TXTChapterHTML.title(title, settings: settings)
             titleHTML = heading.html

@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Pure math for the paged reader's swipe-up-to-exit gesture: an ✕ chip rises
 /// from the bottom and grows while the finger travels up; releasing past the

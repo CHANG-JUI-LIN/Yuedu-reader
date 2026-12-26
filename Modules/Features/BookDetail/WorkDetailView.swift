@@ -253,7 +253,7 @@ struct WorkDetailView: View {
                 guard let key = WorkSourceFinder.shownOnFinding(listed: listed, found: found, chosen: chosen) else { return }
                 chosen = key
                 // The whole page changed under VoiceOver's cursor.
-                UIAccessibility.post(notification: .screenChanged, argument: nil)
+                PlatformAccessibility.screenChanged()
             }
             .onChange(of: finder.state) { _, state in
                 // The search ran on its own; say how it ended, as the row now does. Not a book
@@ -261,7 +261,7 @@ struct WorkDetailView: View {
                 guard finder.keepsVersions else { return }
                 switch state {
                 case .done, .failed, .noSources:
-                    UIAccessibility.post(notification: .announcement, argument: searchStatus)
+                    PlatformAccessibility.announce(searchStatus)
                 case .idle, .searching:
                     break
                 }

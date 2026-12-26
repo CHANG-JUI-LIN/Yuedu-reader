@@ -1,10 +1,14 @@
 import YueduCoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct ReaderRenderSettingsSnapshotInput {
     let theme: String
-    let textColor: UIColor
-    let backgroundColor: UIColor
+    let textColor: PlatformColor
+    let backgroundColor: PlatformColor
     let fontSize: CGFloat
     let lineHeightMultiple: CGFloat
     let lineSpacing: CGFloat
@@ -33,8 +37,8 @@ struct ReaderRenderSettingsSnapshotInput {
 }
 
 enum ReaderRenderSurface {
-    case paged(contentInsets: UIEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
-    case scroll(contentInsets: UIEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
+    case paged(contentInsets: PlatformEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
+    case scroll(contentInsets: PlatformEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
 }
 
 enum ReaderRenderSettingsSnapshotBuilder {
@@ -42,7 +46,7 @@ enum ReaderRenderSettingsSnapshotBuilder {
         input: ReaderRenderSettingsSnapshotInput,
         surface: ReaderRenderSurface
     ) -> ReaderRenderSettings {
-        let contentInsets: UIEdgeInsets
+        let contentInsets: PlatformEdgeInsets
         let marginV: CGFloat
         let footerHeight: CGFloat
         let isPaged: Bool

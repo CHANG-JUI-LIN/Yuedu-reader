@@ -171,7 +171,9 @@ private struct ExploreHomeRoot: View {
                 // 編輯首頁 hides the tab bar while the home is being edited, as 書架's 選取 does, and
                 // its ＋ takes the bar's place (maintainer, 2026-10-17).
                 .hidesRootTabBar(showsEditorBars, hasBottomBar: true)
+                #if os(iOS)
                 .background { ExploreZoomNavigationProbe(driver: zoomTransitions.pushDriver) }
+                #endif
                 .exploreRouteDestinations(openBrowser: openBrowser)
                 .homeEditDestinations()
                 .remoteLibraryDestinations()
@@ -440,7 +442,7 @@ private struct ExploreHomeRoot: View {
             if !ModuleStores.listings(in: modules).isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { genresButton }
                 #if compiler(>=6.2)
-                if #available(iOS 26.0, *) {
+                if #available(iOS 26.0, macOS 26.0, *) {
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
                 #endif
@@ -448,7 +450,7 @@ private struct ExploreHomeRoot: View {
             ToolbarItem(placement: .topBarTrailing) { configurationsButton }
             // 首頁配置 in its own glass, apart from ••• (maintainer, 2026-10-22).
             #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
+            if #available(iOS 26.0, macOS 26.0, *) {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
             #endif

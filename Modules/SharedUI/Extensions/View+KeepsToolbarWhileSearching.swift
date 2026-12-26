@@ -14,7 +14,7 @@ extension View {
 
 private struct KeepsToolbarWhileSearching: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 17.1, *) {
+        if #available(iOS 17.1, macOS 14.1, *) {
             content.searchPresentationToolbarBehavior(.avoidHidingContent)
         } else {
             content

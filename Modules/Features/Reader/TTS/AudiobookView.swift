@@ -1,8 +1,14 @@
 import AVFoundation
 import CoreImage
-import LNPopupUI
 import SwiftUI
+#if os(iOS)
+import LNPopupUI
+#endif
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Audiobook Reader (dedicated full-screen player page)
 //
@@ -289,7 +295,7 @@ struct AudiobookReaderView: View {
     private func cover(side: CGFloat) -> some View {
         Group {
             if let image = player.coverImage {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -309,7 +315,9 @@ struct AudiobookReaderView: View {
             y: coverIsLarge ? DSLayout.audiobookPlayerCoverShadowRadius / 2 : DSLayout.audiobookPlayerCoverShadowRadius / 4
         )
         // The cover the root bar's artwork grows into as the player opens, and shrinks back to.
+        #if os(iOS)
         .popupTransitionTarget()
+        #endif
         .overlay {
             if player.isLoading {
                 ProgressView()
@@ -527,7 +535,7 @@ struct AudiobookReaderView: View {
         case .copyPlayURL:
             if let source = callBackSource, let url = player.currentAudioURL?.absoluteString {
                 runSourceTap(.clickCopyPlayUrl, source: source, result: url) {
-                    UIPasteboard.general.string = url
+                    PlatformPasteboard.string = url
                     BookSourceFormLoginView.presentToastAlert(message: localized("已複製"))
                 }
             }

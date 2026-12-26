@@ -16,7 +16,7 @@ import SwiftUI
 struct RootTabBarMinimizeStyle: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             content.tabBarMinimizeBehavior(.onScrollDown)
         } else {
             content

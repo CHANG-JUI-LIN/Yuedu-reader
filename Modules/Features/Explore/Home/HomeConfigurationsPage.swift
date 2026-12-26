@@ -146,13 +146,13 @@ struct HomeConfigurationsPage: View {
 /// is beside it.
 struct HomeConfigurationPhoto: View {
     let name: String
-    let image: UIImage?
+    let image: PlatformImage?
     let size: CGFloat
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -241,7 +241,7 @@ struct HomeConfigurationForm: View {
         store.configurations.first { $0.id == configurationID }
     }
 
-    private var photo: UIImage? { photos.images[configurationID] }
+    private var photo: PlatformImage? { photos.images[configurationID] }
 
     var body: some View {
         Form {

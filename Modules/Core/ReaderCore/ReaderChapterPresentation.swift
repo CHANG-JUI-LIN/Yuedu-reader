@@ -26,7 +26,7 @@ enum ReaderChapterContentUpdate {
     /// Returns whether the visible page needs to be placed after supply. An already
     /// installed chapter must keep its current page and document revision.
     @MainActor
-    func supply(to engine: any PageRenderingProvider, chapterIndex: Int) async -> Bool {
+    func supply(to engine: any LayoutLifecycle, chapterIndex: Int) async -> Bool {
         let start = SourcePerfTrace.now
         switch self {
         case .available:

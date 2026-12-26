@@ -695,7 +695,7 @@ struct BookSourceListView: View {
 
     private func copyGroupToPasteboard(_ group: BookSourceRowGroup) {
         let json = store.exportToJSON(ids: group.sourceIDs)
-        UIPasteboard.general.string = json
+        PlatformPasteboard.string = json
         importSuccess = String(
             format: localized("已複製 %d 個來源配置到剪貼簿"), group.sourceIDs.count)
     }
@@ -725,7 +725,7 @@ struct BookSourceListView: View {
                     .font(DSFont.fixed(size: 18))
                     .foregroundColor(
                         model.isPageFullySelected
-                            ? DSColor.accent : Color(UIColor.systemGray3))
+                            ? DSColor.accent : Color(platformColor: PlatformColor.systemGray3))
                     .accessibilityHidden(true)
                     Text(String(format: localized("全選(%1$d/%2$d)"), model.pageSelectedCount, model.pageCount))
                         .font(DSFont.fixed(size: 13))
@@ -746,7 +746,7 @@ struct BookSourceListView: View {
                     .font(DSFont.fixed(size: 13))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
-                    .background(Color(UIColor.systemGray5))
+                    .background(Color(platformColor: PlatformColor.systemGray5))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .foregroundStyle(DSColor.textPrimary)
             }
@@ -764,7 +764,7 @@ struct BookSourceListView: View {
                     .foregroundColor(model.selectedIDs.isEmpty ? .secondary : .red)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
-                    .background(Color(UIColor.systemGray5))
+                    .background(Color(platformColor: PlatformColor.systemGray5))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
@@ -863,7 +863,7 @@ struct BookSourceListView: View {
         guard let data = try? JSONEncoder().encode(source),
               let str = String(data: data, encoding: .utf8)
         else { return }
-        UIPasteboard.general.string = str
+        PlatformPasteboard.string = str
         importSuccess = localized("已複製來源配置 JSON")
     }
 
@@ -896,7 +896,7 @@ struct BookSourceListView: View {
         }
         model.animateNextLibraryChange()
         model.revealAfterNextRebuild(source.id)
-        UIAccessibility.post(notification: .announcement, argument: announcement)
+        PlatformAccessibility.announce(announcement)
     }
 
     private func deleteSelected() {
@@ -963,14 +963,14 @@ struct BookSourceListView: View {
 
     private func copySelectedToPasteboard() {
         let json = store.exportToJSON(ids: Array(model.selectedIDs))
-        UIPasteboard.general.string = json
+        PlatformPasteboard.string = json
         importSuccess = String(
             format: localized("已複製 %d 個來源配置到剪貼簿"), model.selectedIDs.count)
     }
 
     private func copyAllToPasteboard() {
         let json = store.exportToJSON()
-        UIPasteboard.general.string = json
+        PlatformPasteboard.string = json
         importSuccess = String(
             format: localized("已複製全部 %d 個來源配置到剪貼簿"), store.sources.count)
     }

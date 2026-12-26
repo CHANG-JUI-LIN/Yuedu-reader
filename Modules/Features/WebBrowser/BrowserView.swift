@@ -1,6 +1,10 @@
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 // MARK: - Search Engines
@@ -702,7 +706,7 @@ private class BackgroundWebViewHandler: NSObject, WKNavigationDelegate {
 }
 
 // MARK: - WKWebView Wrapper
-struct WebViewRepresentable: UIViewRepresentable {
+struct WebViewRepresentable: PlatformViewRepresentable {
     let webView: WKWebView
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
@@ -1240,7 +1244,7 @@ struct WebTOCSheet: View {
                 .padding(.vertical, 12)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity)
-                .background(Color(UIColor.systemGroupedBackground))
+                .background(Color(platformColor: PlatformColor.systemGroupedBackground))
 
                 Divider()
 
@@ -1297,7 +1301,7 @@ struct WebTOCSheet: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Color(UIColor.systemBackground))
+                .background(Color(platformColor: PlatformColor.systemBackground))
             }
             .navigationTitle(localized("偵測到章節目錄"))
             .toolbarTitleDisplayMode(.inline)

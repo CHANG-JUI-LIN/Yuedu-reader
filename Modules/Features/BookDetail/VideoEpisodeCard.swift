@@ -79,7 +79,7 @@ struct VideoEpisodeCard: View {
         let shape = RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
         return ZStack {
             if let image = still?.image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
                     .transition(.opacity)

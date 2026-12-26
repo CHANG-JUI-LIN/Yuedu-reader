@@ -1,7 +1,11 @@
 import YueduCoreText
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct ReaderSettingsView: View {
     @Binding var fontSize: CGFloat
@@ -350,9 +354,9 @@ struct ReaderSettingsView: View {
     /// stores it for the *current* reading background only.
     private var readerTextColorBinding: Binding<Color> {
         Binding(
-            get: { Color(uiColor: theme.uiTextColor) },
+            get: { Color(platformColor: theme.uiTextColor) },
             set: { newColor in
-                guard let rgbHex = UIColor(newColor).rgbHex else { return }
+                guard let rgbHex = PlatformColor(newColor).rgbHex else { return }
                 setReaderTextColor(rgbHex)
             }
         )
@@ -1031,11 +1035,11 @@ struct ReaderSettingsView: View {
         let weight = bodyFontWeight
         if let postScript = settings.selectedReaderFontPostScript,
            !postScript.isEmpty,
-           let uiFont = UIFont(name: postScript, size: size) {
+           let uiFont = PlatformFont(name: postScript, size: size) {
             guard weight != ReaderBodyFontWeight.regular else { return Font(uiFont as CTFont) }
             return Font(UserReaderFontResolver.weightedBodyFont(uiFont, size: size, weight: weight) as CTFont)
         }
-        return Font(UIFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight)) as CTFont)
+        return Font(PlatformFont.systemFont(ofSize: size, weight: ReaderBodyFontWeight.uiFontWeight(weight)) as CTFont)
     }
 
     private var previewPanel: some View {

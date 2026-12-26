@@ -233,7 +233,7 @@ private extension View {
     @ViewBuilder
     func onboardingPrimaryButtonStyle() -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             buttonStyle(.onAccentGlassProminent).buttonBorderShape(.capsule).controlSize(.large)
         } else {
             buttonStyle(.onAccentProminent).buttonBorderShape(.capsule).controlSize(.large)

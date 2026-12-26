@@ -1,6 +1,10 @@
 import Foundation
 import JavaScriptCore
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import iosMath
 
 enum MathMLLatexConverter {
@@ -142,7 +146,7 @@ enum MathMLImageRenderer {
 
     /// A rasterised equation plus the metric needed to align it inline with surrounding text.
     final class Rendered: Sendable {
-        let image: UIImage
+        let image: PlatformImage
         /// Absolute height above/below the math baseline in image points. The bitmap is rendered at
         /// exactly `ascent + descent` tall (no label padding), so these map 1:1 onto the raster.
         let ascent: CGFloat
@@ -155,7 +159,7 @@ enum MathMLImageRenderer {
             return total > 0 ? max(0, min(1, descent / total)) : 0
         }
 
-        init(image: UIImage, ascent: CGFloat, descent: CGFloat) {
+        init(image: PlatformImage, ascent: CGFloat, descent: CGFloat) {
             self.image = image
             self.ascent = ascent
             self.descent = descent
@@ -167,7 +171,7 @@ enum MathMLImageRenderer {
     static func render(
         latex: String,
         fontSize: CGFloat,
-        textColor: UIColor,
+        textColor: PlatformColor,
         displayMode: DisplayMode,
         maxWidth: CGFloat,
         displayScale: CGFloat
@@ -212,14 +216,7 @@ enum MathMLImageRenderer {
         )
         guard imageSize.width > 0, imageSize.height > 0 else { return nil }
 
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-        format.scale = displayScale
-        let renderer = UIGraphicsImageRenderer(size: imageSize, format: format)
-        let image = renderer.image { context in
-            let cg = context.cgContext
-            UIColor.clear.setFill()
-            UIRectFill(CGRect(origin: .zero, size: imageSize))
+        let image = PlatformImageRenderer.image(size: imageSize, scale: displayScale) { cg in
             cg.saveGState()
             // MTMathListDisplay lays its CoreText glyphs out in a y-up coordinate system (`position`
             // is the baseline origin). UIGraphicsImageRenderer hands us a y-down context, so flip it;
@@ -239,7 +236,7 @@ enum MathMLImageRenderer {
     }
 }
 
-private extension UIColor {
+private extension PlatformColor {
     var cacheKey: String {
         var red: CGFloat = 0
         var green: CGFloat = 0

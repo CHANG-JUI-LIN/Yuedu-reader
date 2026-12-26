@@ -42,7 +42,7 @@ struct AIWordLookupView: View {
                 if case .finished = model.state {
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button {
-                            UIPasteboard.general.string = model.answer
+                            PlatformPasteboard.string = model.answer
                             copyCount += 1
                             AccessibilityNotification.Announcement(localized("已複製")).post()
                         } label: {

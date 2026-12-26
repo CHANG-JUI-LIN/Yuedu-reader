@@ -176,7 +176,7 @@ struct BookSourceRow: View {
             } label: {
                 Image(systemName: isSelected ? "checkmark.square.fill" : "square")
                     .font(DSFont.fixed(size: 20))
-                    .foregroundColor(isSelected ? DSColor.accent : Color(UIColor.systemGray3))
+                    .foregroundColor(isSelected ? DSColor.accent : Color(platformColor: PlatformColor.systemGray3))
             }
             .buttonStyle(.plain)
             .padding(.trailing, 12)

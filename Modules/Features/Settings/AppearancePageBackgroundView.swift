@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 外觀主題 › 頁面背景: the colours and pictures behind each page, for the scope being
 /// edited, with a preview. Its own page since 2026-09-29, grouped as the reference the
@@ -87,7 +91,7 @@ struct AppearancePageBackgroundView: View {
                     ? config.primaryHex(for: scheme)
                     : config.secondaryHex(for: scheme)
                 if let stored {
-                    return Color(uiColor: AppearanceThemePreset.hex(stored))
+                    return Color(platformColor: AppearanceThemePreset.hex(stored))
                 }
                 if pageBackgroundScope != .global {
                     let globalConfig = settings.pageBackgroundConfig(for: .global)
@@ -95,15 +99,15 @@ struct AppearancePageBackgroundView: View {
                         ? globalConfig.primaryHex(for: scheme)
                         : globalConfig.secondaryHex(for: scheme)
                     if let globalStored {
-                        return Color(uiColor: AppearanceThemePreset.hex(globalStored))
+                        return Color(platformColor: AppearanceThemePreset.hex(globalStored))
                     }
                 }
-                return Color(uiColor: AppearanceThemePreset.hex(
+                return Color(platformColor: AppearanceThemePreset.hex(
                     Self.defaultHex(scheme: scheme, slot: slot)
                 ))
             },
             set: { value in
-                guard let hex = UIColor(value).rgbHex else { return }
+                guard let hex = PlatformColor(value).rgbHex else { return }
                 var config = settings.pageBackgroundConfig(for: pageBackgroundScope)
                 if slot == .primary {
                     config.setPrimaryHex(hex, for: scheme)
@@ -154,7 +158,7 @@ struct AppearancePageBackgroundView: View {
             LabeledContent {
                 if let fileName,
                    let image = AppearancePageBackgroundImageStore.shared.image(fileName: fileName) {
-                    Image(uiImage: image)
+                    Image(platformImage: image)
                         .resizable()
                         .scaledToFill()
                         .frame(width: 44, height: 30)

@@ -189,7 +189,7 @@ struct RemoteLibraryConnectionEditor: View {
                 testResult = error.localizedDescription
             }
             isTesting = false
-            if let testResult { UIAccessibility.post(notification: .announcement, argument: testResult) }
+            if let testResult { PlatformAccessibility.announce(testResult) }
         }
     }
 }

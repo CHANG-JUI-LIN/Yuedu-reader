@@ -46,7 +46,7 @@ struct VideoDetailView: View {
     @Environment(\.appDependencies) private var dependencies
     /// The artwork the poster card drew, for the hero's full-width poster; nil while it loads
     /// and when there is none. A cached poster is there from the first frame.
-    @State private var poster: UIImage?
+    @State private var poster: PlatformImage?
     /// The average colour of the poster's foot, which it fades into and the page is drawn in.
     @State private var posterFoot: CoverTint.RGB?
     @Environment(\.colorSchemeContrast) private var contrast

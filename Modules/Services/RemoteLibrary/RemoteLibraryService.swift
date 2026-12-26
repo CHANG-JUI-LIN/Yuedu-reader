@@ -1,7 +1,11 @@
 import Combine
 import Foundation
 import ReadiumShared
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 @MainActor
 protocol RemoteLibraryServing: AnyObject, Sendable {

@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// 章節標題的進階樣式 on the browser engine, for a chapter whose title the reader writes
@@ -87,20 +91,17 @@ enum ChapterTitleArt: Equatable, Sendable {
 /// A chapter title's design as a picture the engine lays out at the design's canvas size and
 /// draws through `draw(in:)`, which paints the layers (`ChapterTitleCanvasPainter`) instead of
 /// a bitmap: drawn sharp at any scale, in a page, a scroll tile or a snapshot.
-final class ChapterTitleArtImage: UIImage, @unchecked Sendable {
+final class ChapterTitleArtImage: PlatformImage, @unchecked Sendable {
     /// Set once, by the initializer.
     private(set) var plan: ChapterTitleRenderPlan?
     private(set) var writingMode: ReaderWritingMode = .horizontal
     private var canvasSize: CGSize = .zero
 
+    #if canImport(UIKit)
     /// The picture of `plan`; nil for a canvas with no size.
     convenience init?(plan: ChapterTitleRenderPlan, writingMode: ReaderWritingMode) {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
         guard plan.canvasSize.width > 0, plan.canvasSize.height > 0,
-              let pixel = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format)
-                .image(actions: { _ in }).cgImage
+              let pixel = PlatformImageRenderer.image(size: CGSize(width: 1, height: 1), scale: 1, draw: { _ in }).cgImage
         else { return nil }
         self.init(cgImage: pixel, scale: 1, orientation: .up)
         self.plan = plan
@@ -129,4 +130,30 @@ final class ChapterTitleArtImage: UIImage, @unchecked Sendable {
     override func draw(at point: CGPoint) {
         draw(in: CGRect(origin: point, size: size))
     }
+    #else
+    /// The picture of `plan`; nil for a canvas with no size. `NSImage` takes the canvas as its
+    /// size, without a bitmap.
+    convenience init?(plan: ChapterTitleRenderPlan, writingMode: ReaderWritingMode) {
+        guard plan.canvasSize.width > 0, plan.canvasSize.height > 0 else { return nil }
+        self.init(size: plan.canvasSize)
+        self.plan = plan
+        self.writingMode = writingMode
+        canvasSize = plan.canvasSize
+    }
+
+    override func draw(in rect: CGRect) {
+        guard let plan, let context = NSGraphicsContext.current?.cgContext else { return }
+        ChapterTitleCanvasPainter.draw(plan, in: rect, writingMode: writingMode, context: context)
+    }
+
+    /// What `draw(in:blendMode:alpha:)` calls on the Mac.
+    override func draw(in rect: CGRect, from source: CGRect, operation: NSCompositingOperation, fraction: CGFloat,
+                       respectFlipped: Bool, hints: [NSImageRep.HintKey: Any]?) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        context.setAlpha(fraction)
+        draw(in: rect)
+        context.restoreGState()
+    }
+    #endif
 }

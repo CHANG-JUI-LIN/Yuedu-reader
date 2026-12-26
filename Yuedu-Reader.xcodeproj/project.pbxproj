@@ -55,6 +55,13 @@
 		BBBB2222BBBB2222BBBB0001 /* LNPopupUI-Static in Frameworks */ = {isa = PBXBuildFile; productRef = BBBB2222BBBB2222BBBB0002 /* LNPopupUI-Static */; };
 		D4C329B2F01E414A88BD6077 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = E661223F57364063B509666C /* GoogleService-Info.plist */; };
 		D698BFBD3CA24E3C9A05AD4B /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = E661223F57364063B509666C /* GoogleService-Info.plist */; };
+		4D0C00000000000000000041 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000040 /* FirebaseAuth */; };
+		4D0C00000000000000000043 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000042 /* FirebaseFirestore */; };
+		4D0C00000000000000000045 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000044 /* FirebaseFunctions */; };
+		4D0C00000000000000000047 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000046 /* FirebaseStorage */; };
+		4D0C00000000000000000049 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000048 /* GoogleSignIn */; };
+		4D0C0000000000000000004B /* Nuke in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000004A /* Nuke */; };
+		4D0C0000000000000000004D /* ReadiumFuzi in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000004C /* ReadiumFuzi */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -240,6 +247,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D0C00000000000000000041 /* FirebaseAuth in Frameworks */,
+				4D0C00000000000000000043 /* FirebaseFirestore in Frameworks */,
+				4D0C00000000000000000045 /* FirebaseFunctions in Frameworks */,
+				4D0C00000000000000000047 /* FirebaseStorage in Frameworks */,
+				4D0C00000000000000000049 /* GoogleSignIn in Frameworks */,
+				4D0C0000000000000000004B /* Nuke in Frameworks */,
+				4D0C0000000000000000004D /* ReadiumFuzi in Frameworks */,
 				4D0C00000000000000000022 /* SwiftSoup in Frameworks */,
 				4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */,
 				4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */,
@@ -457,10 +471,18 @@
 			fileSystemSynchronizedGroups = (
 				460D365B2F51C5B8006E774C /* Resources */,
 				4D0C00000000000000000009 /* Targets/YueduMac */,
+				A10000000000000000000001 /* Targets/Yuedu */,
 				A10000000000000000000002 /* Modules */,
 			);
 			name = "Yuedu Mac";
 			packageProductDependencies = (
+				4D0C00000000000000000040 /* FirebaseAuth */,
+				4D0C00000000000000000042 /* FirebaseFirestore */,
+				4D0C00000000000000000044 /* FirebaseFunctions */,
+				4D0C00000000000000000046 /* FirebaseStorage */,
+				4D0C00000000000000000048 /* GoogleSignIn */,
+				4D0C0000000000000000004A /* Nuke */,
+				4D0C0000000000000000004C /* ReadiumFuzi */,
 				4D0C00000000000000000021 /* SwiftSoup */,
 				4D0C0000000000000000001F /* ReadiumZIPFoundation */,
 				4D0C0000000000000000001D /* ReadiumStreamer */,
@@ -1624,6 +1646,41 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */;
 			productName = YueduCoreText;
+		};
+		4D0C00000000000000000040 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		4D0C00000000000000000042 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		4D0C00000000000000000044 /* FirebaseFunctions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFunctions;
+		};
+		4D0C00000000000000000046 /* FirebaseStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseStorage;
+		};
+		4D0C00000000000000000048 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 463C854A2FA4F38E008F9AD7 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+		4D0C0000000000000000004A /* Nuke */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AAAA1111AAAA1111AAAA0003 /* XCRemoteSwiftPackageReference "Nuke" */;
+			productName = Nuke;
+		};
+		4D0C0000000000000000004C /* ReadiumFuzi */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8A11B0E12F9A1C7300A1B001 /* XCRemoteSwiftPackageReference "Fuzi" */;
+			productName = ReadiumFuzi;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

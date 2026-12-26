@@ -241,7 +241,7 @@ struct LibraryTabRoot: View {
     /// stack of eager rows missed the same row. Lay out lazily everywhere once
     /// `testEveryGroupIsReachedAsThePageScrolls` passes lazy on iOS 27 too.
     private static var groupsLaidOutAtOnce: Bool {
-        if #available(iOS 27.0, *) { return true }
+        if #available(iOS 27.0, macOS 27.0, *) { return true }
         return false
     }
 

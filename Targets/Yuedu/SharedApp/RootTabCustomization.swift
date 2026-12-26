@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 enum RootTabItem: String, CaseIterable, Codable, Hashable, Identifiable {
     case bookshelf
@@ -142,7 +146,7 @@ final class RootTabIconStorageManager: Sendable {
         tab: RootTabItem,
         slot: RootTabIconSlot
     ) throws -> RootTabIconAsset {
-        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
+        guard let image = PlatformImage(data: data), image.size.width > 0, image.size.height > 0 else {
             throw RootTabIconStorageError.cannotReadImage
         }
         guard let output = ImportedImageNormalizer.normalize(
@@ -200,7 +204,7 @@ final class RootTabIconStorageManager: Sendable {
 }
 
 struct RootTabRenderedIcon {
-    let image: UIImage
+    let image: PlatformImage
     let isTemplate: Bool
 }
 
@@ -230,10 +234,10 @@ enum RootTabIconRenderer {
     /// `customIcon` is called from the root view's body, for every tab, on every root render;
     /// it read the file and redrew it each time. The modification date is part of the key, so
     /// an icon replaced under the same name is read again.
-    private static let preparedImages = ConcurrentCache<UIImage>()
+    private static let preparedImages = ConcurrentCache<PlatformImage>()
 
     @MainActor
-    private static func preparedImage(at url: URL, pointSize: CGFloat, displayScale: CGFloat) -> UIImage? {
+    private static func preparedImage(at url: URL, pointSize: CGFloat, displayScale: CGFloat) -> PlatformImage? {
         let modified: Date
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
@@ -244,7 +248,7 @@ enum RootTabIconRenderer {
         }
         let key = "\(url.path)|\(modified.timeIntervalSince1970)|\(pointSize)|\(displayScale)"
         if let cached = preparedImages.object(forKey: key) { return cached }
-        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
+        guard let image = PlatformImage(contentsOfFile: url.path) else { return nil }
         let prepared = image.rootTabIconPrepared(pointSize: pointSize, displayScale: displayScale)
         preparedImages.setObject(prepared, forKey: key)
         return prepared
@@ -255,14 +259,14 @@ enum RootTabIconRenderer {
         pointSize: CGFloat
     ) -> RootTabRenderedIcon {
         let size = Self.sanitizedIconSize(pointSize)
-        let configuration = UIImage.SymbolConfiguration(
+        let configuration = PlatformImage.SymbolConfiguration(
             pointSize: size,
             weight: .regular
         )
-        let image = UIImage(systemName: tab.defaultSystemImage, withConfiguration: configuration)
-            ?? UIImage(systemName: tab.defaultSystemImage, withConfiguration: configuration)
-            ?? UIImage(systemName: "circle", withConfiguration: configuration)
-            ?? UIImage()
+        let image = PlatformImage(systemName: tab.defaultSystemImage, withConfiguration: configuration)
+            ?? PlatformImage(systemName: tab.defaultSystemImage, withConfiguration: configuration)
+            ?? PlatformImage(systemName: "circle", withConfiguration: configuration)
+            ?? PlatformImage()
         return RootTabRenderedIcon(image: image.withRenderingMode(.alwaysTemplate), isTemplate: true)
     }
 
@@ -458,9 +462,9 @@ extension GlobalSettings {
     }
 }
 
-private extension UIImage {
+private extension PlatformImage {
     @MainActor
-    func rootTabIconPrepared(pointSize: CGFloat, displayScale: CGFloat) -> UIImage {
+    func rootTabIconPrepared(pointSize: CGFloat, displayScale: CGFloat) -> PlatformImage {
         guard size.width > 0, size.height > 0 else { return self }
         let ratio = min(pointSize / size.width, pointSize / size.height)
         let drawSize = CGSize(width: size.width * ratio, height: size.height * ratio)
@@ -468,11 +472,7 @@ private extension UIImage {
             x: (pointSize - drawSize.width) / 2,
             y: (pointSize - drawSize.height) / 2
         )
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = displayScale
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: pointSize, height: pointSize), format: format)
-        return renderer.image { _ in
+        return PlatformImageRenderer.image(size: CGSize(width: pointSize, height: pointSize), scale: displayScale) { _ in
             draw(in: CGRect(origin: origin, size: drawSize))
         }.withRenderingMode(.alwaysOriginal)
     }

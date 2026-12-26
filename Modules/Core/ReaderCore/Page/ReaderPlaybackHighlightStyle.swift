@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// How a page washes the text it is asked to show: a search hit in its own fixed wash,
 /// whatever 朗讀高亮 says (a hit nobody can see is a jump to nowhere); narration as 朗讀高亮
@@ -21,9 +25,9 @@ struct ReaderPlaybackHighlightStyle: Equatable {
     }
 
     /// The wash, when no box is drawn.
-    let fillColor: UIColor
+    let fillColor: PlatformColor
     /// The 底色框 drawn instead of the wash.
-    let box: (style: ReaderHighlightBox.Style, color: UIColor)?
+    let box: (style: ReaderHighlightBox.Style, color: PlatformColor)?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.fillColor == rhs.fillColor && lhs.box?.style == rhs.box?.style && lhs.box?.color == rhs.box?.color
@@ -35,16 +39,17 @@ struct ReaderPlaybackHighlightStyle: Equatable {
             return ReaderPlaybackHighlightStyle(fillColor: DSUIColor.readerSearchHit, box: nil)
         }
         guard settings.enabled else { return nil }
-        let fill = UIColor(rgbHex: settings.colorHex).withAlphaComponent(0.28)
+        let fill = PlatformColor(rgbHex: settings.colorHex).withAlphaComponent(0.28)
         guard settings.boxEnabled else { return ReaderPlaybackHighlightStyle(fillColor: fill, box: nil) }
         return ReaderPlaybackHighlightStyle(
             fillColor: fill,
             box: (ReaderHighlightBox.Style(rawValue: settings.boxStyleRaw) ?? .gradientPill,
-                  UIColor(rgbHex: settings.boxColorHex))
+                  PlatformColor(rgbHex: settings.boxColorHex))
         )
     }
 }
 
+#if canImport(UIKit)
 /// The spoken sentence's wash on a browser page, in a view of its own the size of the
 /// sentence: it changes once per sentence, and repainting the page's text through its
 /// `draw(_:)` that often, or a page-sized surface, is a cost the reader can feel.
@@ -93,9 +98,10 @@ final class ReaderPlaybackWashView: UIView {
         } else {
             context.setFillColor(style.fillColor.cgColor)
             for rect in local {
-                context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: 3).cgPath)
+                context.addPath(PlatformBezierPath(roundedRect: rect, cornerRadius: 3).cgPath)
             }
             context.fillPath()
         }
     }
 }
+#endif

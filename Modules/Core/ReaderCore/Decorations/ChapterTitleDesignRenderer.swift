@@ -1,7 +1,11 @@
 import YueduCoreText
 import YueduCoreTextTypography
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// An immutable, fully-resolved snapshot that the paginator can carry without
 /// consulting mutable settings or the asset store while drawing.
@@ -53,8 +57,8 @@ struct ChapterTitleRenderedLayer: Equatable, Sendable {
     let frame: CGRect
     let rotationRadians: CGFloat
     private let sharedAttributedText: LayoutShared<NSAttributedString>?
-    let image: UIImage?
-    let backgroundImage: UIImage?
+    let image: PlatformImage?
+    let backgroundImage: PlatformImage?
     let shape: ChapterTitleRenderedShape?
     let style: ChapterTitleLayerStyle
     let text: String?
@@ -66,8 +70,8 @@ struct ChapterTitleRenderedLayer: Equatable, Sendable {
         frame: CGRect,
         rotationRadians: CGFloat,
         attributedText: NSAttributedString?,
-        image: UIImage?,
-        backgroundImage: UIImage?,
+        image: PlatformImage?,
+        backgroundImage: PlatformImage?,
         shape: ChapterTitleRenderedShape?,
         style: ChapterTitleLayerStyle,
         text: String?
@@ -106,7 +110,7 @@ struct ChapterTitleRenderedLayer: Equatable, Sendable {
         }
     }
 
-    private static func imagesEqual(_ lhs: UIImage?, _ rhs: UIImage?) -> Bool {
+    private static func imagesEqual(_ lhs: PlatformImage?, _ rhs: PlatformImage?) -> Bool {
         switch (lhs, rhs) {
         case (nil, nil): return true
         case let (lhs?, rhs?): return lhs.isEqual(rhs)
@@ -172,7 +176,7 @@ enum ChapterTitleDesignRenderer {
             let style = appearance == .light ? layer.lightStyle : layer.darkStyle
             return requiredAssetIDs(for: layer, style: style)
         })
-        var resolvedImages: [UUID: UIImage] = [:]
+        var resolvedImages: [UUID: PlatformImage] = [:]
         resolvedImages.reserveCapacity(requiredIDs.count)
         for assetID in requiredIDs {
             resolvedImages[assetID] = try await loadImage(
@@ -245,7 +249,7 @@ enum ChapterTitleDesignRenderer {
     private static func loadImage(
         id: UUID,
         from assetStore: ReaderStyleAssetStore
-    ) async throws -> UIImage {
+    ) async throws -> PlatformImage {
         if let cached = await assetStore.cachedImage(for: id) {
             return cached
         }
@@ -266,7 +270,7 @@ enum ChapterTitleDesignRenderer {
             throw ChapterTitleDesignRendererError.invalidAsset(id)
         }
 
-        guard let image = UIImage(data: data) else {
+        guard let image = PlatformImage(data: data) else {
             throw ChapterTitleDesignRendererError.invalidAsset(id)
         }
         return image
@@ -326,7 +330,7 @@ enum ChapterTitleDesignRenderer {
             if let descriptor = font.fontDescriptor.withSymbolicTraits(
                 font.fontDescriptor.symbolicTraits.union(.traitItalic)
             ) {
-                let candidate = UIFont(descriptor: descriptor, size: fontSize)
+                let candidate = PlatformFont.resolving(descriptor, size: fontSize)
                 font = candidate.familyName == font.familyName
                     ? candidate
                     : FontTraits.synthesizedObliqueFont(from: font)
@@ -334,7 +338,9 @@ enum ChapterTitleDesignRenderer {
                 font = FontTraits.synthesizedObliqueFont(from: font)
             }
         }
+        #if canImport(UIKit)
         font = UIFontMetrics.default.scaledFont(for: font)
+        #endif
         font = ReaderFontCascade.preservingPrimary(font, size: font.pointSize)
 
         let paragraph = NSMutableParagraphStyle()
@@ -432,18 +438,18 @@ enum ChapterTitleCanvasPainter {
         )
 
         context.saveGState()
-        UIGraphicsPushContext(context)
-        context.translateBy(x: origin.x, y: origin.y)
-        context.scaleBy(x: scale, y: scale)
-        for layer in plan.layers {
-            draw(
-                layer,
-                canvasHeight: plan.canvasSize.height,
-                writingMode: writingMode,
-                context: context
-            )
+        PlatformGraphics.withCurrentContext(context) {
+            context.translateBy(x: origin.x, y: origin.y)
+            context.scaleBy(x: scale, y: scale)
+            for layer in plan.layers {
+                draw(
+                    layer,
+                    canvasHeight: plan.canvasSize.height,
+                    writingMode: writingMode,
+                    context: context
+                )
+            }
         }
-        UIGraphicsPopContext()
         context.restoreGState()
     }
 
@@ -464,7 +470,7 @@ enum ChapterTitleCanvasPainter {
             CGFloat(decoration.cornerRadius ?? 0),
             min(layer.frame.width, layer.frame.height) / 2
         )
-        let path = UIBezierPath(
+        let path = PlatformBezierPath(
             roundedRect: layer.frame,
             cornerRadius: radius
         ).cgPath
@@ -670,7 +676,7 @@ enum ChapterTitleCanvasPainter {
                 blur: CGFloat(shadow.radius),
                 color: color(shadow.colorHex).cgColor
             )
-            context.setFillColor(UIColor.black.cgColor)
+            context.setFillColor(PlatformColor.black.cgColor)
             context.addPath(path)
             context.fillPath()
             context.setShadow(offset: .zero, blur: 0, color: nil)
@@ -714,7 +720,7 @@ enum ChapterTitleCanvasPainter {
     }
 
     private static func draw(
-        _ image: UIImage,
+        _ image: PlatformImage,
         presentation: ReaderStyleImagePresentation,
         in rect: CGRect,
         context: CGContext
@@ -756,7 +762,7 @@ enum ChapterTitleCanvasPainter {
             context.setStrokeColor(color(first.colorHex).cgColor)
             context.setLineWidth(width)
             context.addPath(
-                UIBezierPath(
+                PlatformBezierPath(
                     roundedRect: rect.insetBy(dx: width / 2, dy: width / 2),
                     cornerRadius: max(0, radius - width / 2)
                 ).cgPath
@@ -788,12 +794,12 @@ enum ChapterTitleCanvasPainter {
         }
     }
 
-    private static func color(_ hex: UInt32) -> UIColor {
+    private static func color(_ hex: UInt32) -> PlatformColor {
         PlatformColor(rgbHex: hex)
     }
 
-    private static func color(patternImage: UIImage) -> UIColor {
-        UIColor(patternImage: patternImage)
+    private static func color(patternImage: PlatformImage) -> PlatformColor {
+        PlatformColor(patternImage: patternImage)
     }
 }
 

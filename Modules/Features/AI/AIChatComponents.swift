@@ -160,7 +160,7 @@ struct AIChatAssistantMessage: View {
     private var footer: some View {
         HStack(spacing: DSSpacing.sm) {
             Button {
-                UIPasteboard.general.string = message.text
+                PlatformPasteboard.string = message.text
                 copyCount += 1
                 AccessibilityNotification.Announcement(localized("已複製")).post()
             } label: {

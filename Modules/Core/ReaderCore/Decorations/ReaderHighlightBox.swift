@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Draws 朗讀底色框, the box the spoken sentence is shown in (`ReaderPlaybackWashView`).
 ///
@@ -19,7 +23,7 @@ enum ReaderHighlightBox {
 
     /// Fills one dialogue box rect in the current draw context (already in the correct coordinate
     /// space). The rect is the padded glyph box; shape and paint come from `style`.
-    static func fill(rect: CGRect, baseColor: UIColor, style: Style, in ctx: CGContext) {
+    static func fill(rect: CGRect, baseColor: PlatformColor, style: Style, in ctx: CGContext) {
         guard rect.width > 0.5, rect.height > 0.5 else { return }
 
         switch style {
@@ -27,7 +31,7 @@ enum ReaderHighlightBox {
             let radius = max(0, min(4, min(rect.width, rect.height) / 2))
             ctx.saveGState()
             ctx.setFillColor(baseColor.cgColor)
-            ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
+            ctx.addPath(PlatformBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
             ctx.fillPath()
             ctx.restoreGState()
 
@@ -41,7 +45,7 @@ enum ReaderHighlightBox {
             ) else { return }
 
             ctx.saveGState()
-            ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
+            ctx.addPath(PlatformBezierPath(roundedRect: rect, cornerRadius: radius).cgPath)
             ctx.clip()
             // Gradient runs along the box's long axis (the reading direction in either writing mode).
             let start: CGPoint
@@ -65,13 +69,13 @@ enum ReaderHighlightBox {
 
     /// Derives the reference's two translucent stops from a single base color:
     /// `base @ 45%` → `base blended 60% toward white @ 35%`.
-    static func gradientStops(from base: UIColor) -> (UIColor, UIColor) {
+    static func gradientStops(from base: PlatformColor) -> (PlatformColor, PlatformColor) {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard base.getRed(&r, green: &g, blue: &b, alpha: &a) else {
+        guard base.readRGBA(&r, green: &g, blue: &b, alpha: &a) else {
             return (base.withAlphaComponent(0.45), base.withAlphaComponent(0.35))
         }
-        let c0 = UIColor(red: r, green: g, blue: b, alpha: 0.45)
-        let c1 = UIColor(
+        let c0 = PlatformColor(red: r, green: g, blue: b, alpha: 0.45)
+        let c1 = PlatformColor(
             red: r + (1 - r) * 0.6,
             green: g + (1 - g) * 0.6,
             blue: b + (1 - b) * 0.6,

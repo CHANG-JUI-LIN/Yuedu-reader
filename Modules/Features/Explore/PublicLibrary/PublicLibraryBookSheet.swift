@@ -1,6 +1,10 @@
 import SwiftUI
 import Combine
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct PublicLibrarySheetContext: Sendable {
     let artworkHeight: CGFloat
@@ -25,12 +29,12 @@ private struct PublicLibrarySheetContextKey: EnvironmentKey {
 /// 180pt), and never reports the real size after it — measured 2026-10-09.
 @MainActor
 final class PublicLibraryCoverFrames {
-    private final class Anchor { weak var view: UIView? }
+    private final class Anchor { weak var view: PlatformView? }
     private var anchors: [String: Anchor] = [:]
     /// The shelf the last book was opened from.
     var activeScope = ""
 
-    func register(_ view: UIView, scope: String, id: String) {
+    func register(_ view: PlatformView, scope: String, id: String) {
         let anchor = anchors[scope + "|" + id] ?? Anchor()
         anchor.view = view
         anchors[scope + "|" + id] = anchor
@@ -39,7 +43,7 @@ final class PublicLibraryCoverFrames {
     /// The cover's frame on screen, in window (global) coordinates.
     func frame(for id: String) -> CGRect? {
         guard let view = anchors[activeScope + "|" + id]?.view, view.window != nil else { return nil }
-        return view.convert(view.bounds, to: nil)
+        return view.frameInWindow
     }
 }
 
@@ -165,19 +169,21 @@ private struct PublicLibraryCoverFrameReporter: ViewModifier {
     }
 }
 
-private struct PublicLibraryCoverAnchorView: UIViewRepresentable {
+private struct PublicLibraryCoverAnchorView: PlatformViewRepresentable {
     let frames: PublicLibraryCoverFrames
     let scope: String
     let id: String
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    func makeUIView(context: Context) -> PlatformView {
+        let view = PlatformView()
+        #if os(iOS)
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
+        #endif
         return view
     }
 
-    func updateUIView(_ view: UIView, context: Context) {
+    func updateUIView(_ view: PlatformView, context: Context) {
         frames.register(view, scope: scope, id: id)
     }
 }
@@ -695,7 +701,9 @@ private struct PublicLibraryExpandingCard<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { [space = Self.space] proxy in
                     proxy.frame(in: .named(space)).minY
                 } action: { chrome.offset = -$0 }
+                #if os(iOS)
                 .background { ScrollPanReleaseObserver(onRelease: released) }
+                #endif
         }
         .coordinateSpace(.named(Self.space))
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { chrome.inset = $0 }
@@ -744,6 +752,7 @@ private struct CardRestingTarget: ScrollTargetBehavior {
     }
 }
 
+#if os(iOS)
 /// Tells when a drag that began with the content at rest (not scrolled up) lets go,
 /// with how far the content is pulled past the top and the downward speed. A drag
 /// that began on an expanded card and ran past the top is a scroll back, not a pull.
@@ -790,6 +799,8 @@ private struct ScrollPanReleaseObserver: UIViewRepresentable {
         }
     }
 }
+
+#endif
 
 private struct PublicLibraryDetailPage: View {
     let book: PublicLibraryBook

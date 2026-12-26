@@ -1,6 +1,10 @@
 import YueduCoreText
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Paints 對話氣泡 in the boxes the browser engine laid the bubbled paragraphs out in
 /// (`ReaderDialogueBubbleSegmenter`). Image lookup is cache-only — drawing never decodes or
@@ -68,7 +72,7 @@ enum ReaderDialogueBubbleRenderer {
         defer { drawDecoration(bubble, context: context) }
 
         if let skin = style.skin,
-           let image = ReaderStyleAssetImageCache.shared.image(for: skin.assetID)?.cgImage {
+           let image = ReaderStyleAssetImageCache.shared.image(for: skin.assetID)?.platformCGImage {
             context.saveGState()
             context.setAlpha(CGFloat(skin.opacity))
             context.interpolationQuality = .high
@@ -90,7 +94,7 @@ enum ReaderDialogueBubbleRenderer {
             metrics.cornerRadius,
             min(bubble.rect.width, bubble.rect.height) / 2
         )
-        let path = UIBezierPath(roundedRect: bubble.rect, cornerRadius: radius).cgPath
+        let path = PlatformBezierPath(roundedRect: bubble.rect, cornerRadius: radius).cgPath
         let fill = PlatformColor(rgbHex: style.fillHex)
 
         context.saveGState()
@@ -111,7 +115,7 @@ enum ReaderDialogueBubbleRenderer {
             context.setStrokeColor(PlatformColor(rgbHex: borderHex).cgColor)
             context.setLineWidth(metrics.borderWidth)
             context.addPath(
-                UIBezierPath(roundedRect: inset, cornerRadius: radius).cgPath
+                PlatformBezierPath(roundedRect: inset, cornerRadius: radius).cgPath
             )
             context.strokePath()
         }
@@ -179,7 +183,7 @@ enum ReaderDialogueBubbleRenderer {
         // Deliberately *not* the bubble's text colour: that one is chosen to sit
         // on the bubble's fill, and this label sits on the page behind it — a
         // white-on-dark bubble colour turns the name invisible on light paper.
-        let color = UIColor.secondaryLabel
+        let color = PlatformColor.secondaryLabel
         let attributed = NSAttributedString(
             string: name,
             attributes: [
@@ -218,7 +222,7 @@ enum ReaderDialogueBubbleRenderer {
     private static func drawAvatar(_ bubble: Bubble, context: CGContext) {
         guard let avatar = bubble.metrics.avatar,
               avatar.size > 0.5,
-              let image = ReaderStyleAssetImageCache.shared.image(for: avatar.assetID)?.cgImage
+              let image = ReaderStyleAssetImageCache.shared.image(for: avatar.assetID)?.platformCGImage
         else {
             return
         }
@@ -237,7 +241,7 @@ enum ReaderDialogueBubbleRenderer {
             height: avatar.size
         )
         let radius = min(avatar.cornerRadius, avatar.size / 2)
-        let path = UIBezierPath(roundedRect: frame, cornerRadius: radius).cgPath
+        let path = PlatformBezierPath(roundedRect: frame, cornerRadius: radius).cgPath
 
         context.saveGState()
         context.interpolationQuality = .high
@@ -255,7 +259,7 @@ enum ReaderDialogueBubbleRenderer {
             context.setStrokeColor(PlatformColor(rgbHex: borderHex).cgColor)
             context.setLineWidth(avatar.borderWidth)
             context.addPath(
-                UIBezierPath(
+                PlatformBezierPath(
                     roundedRect: frame.insetBy(
                         dx: avatar.borderWidth / 2,
                         dy: avatar.borderWidth / 2

@@ -661,7 +661,7 @@ struct ChapterTitleInspectorView: View {
 
     private func colorBinding(hex: UInt32, update: @escaping (UInt32) -> Void) -> Binding<Color> {
         Binding(
-            get: { Color(uiColor: UIColor(readerStyleHex: hex)) },
+            get: { Color(platformColor: PlatformColor(readerStyleHex: hex)) },
             set: { color in update(color.rgbHex ?? hex) }
         )
     }

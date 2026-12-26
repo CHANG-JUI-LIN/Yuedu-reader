@@ -35,6 +35,12 @@ enum DSSpacing {
 // MARK: - Design System: Layout Tokens
 
 enum DSLayout {
+    /// The Mac: the least a page shown as a sheet takes. SwiftUI asks for next to nothing for
+    /// one that holds a list.
+    static let macSheetSize = CGSize(width: 520, height: 600)
+    /// The Mac: how far a passing message sits above its window's foot, and how wide it grows.
+    static let macToastBottomMargin: CGFloat = 48
+    static let macToastMaxWidth: CGFloat = 360
     /// Smallest comfortable hit target for any control (HIG default). Reach for
     /// it when a control's own content is shorter than a finger — a bare menu
     /// label, an icon button — rather than relying on the row's padding.

@@ -375,7 +375,7 @@ extension View {
     /// so around a row it brought back what the row hides — a symbol read out by its name.
     @ViewBuilder
     func accessibilityHidden(onlyWhen hides: Bool) -> some View {
-        if #available(iOS 18, *) {
+        if #available(iOS 18, macOS 15, *) {
             accessibilityHidden(true, isEnabled: hides)
         } else {
             // iOS 17 has only the one that always says. A container between keeps its `false` off
@@ -422,7 +422,7 @@ private struct HomeSectionCut: ViewModifier {
     let rowWidth: CGFloat
 
     func body(content: Content) -> some View {
-        if #available(iOS 27.1, *) {
+        if #available(iOS 27.1, macOS 27.1, *) {
             content.modifier(HomeSectionBarCut(home: home, rowWidth: rowWidth))
         } else {
             content.clipShape(HomeSectionFrame(outset: DSSpacing.xxl * home))
@@ -430,7 +430,7 @@ private struct HomeSectionCut: ViewModifier {
     }
 }
 
-@available(iOS 27.1, *)
+@available(iOS 27.1, macOS 27.1, *)
 private struct HomeSectionBarCut: ViewModifier {
     let home: CGFloat
     let rowWidth: CGFloat

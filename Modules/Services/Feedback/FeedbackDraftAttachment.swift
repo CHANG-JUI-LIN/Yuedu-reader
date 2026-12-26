@@ -3,7 +3,11 @@ import CoreTransferable
 import Foundation
 import PhotosUI
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import UniformTypeIdentifiers
 
 /// An image or video picked for a report, already prepared for upload: images re-encoded
@@ -18,14 +22,14 @@ struct FeedbackDraftAttachment: Identifiable, Hashable, Sendable {
     let fileExtension: String
     let bytes: Int
     let pixelSize: CGSize
-    let thumbnail: UIImage
+    let thumbnail: PlatformImage
 
     static let maxImageSide: CGFloat = 2048
 
     // MARK: - Preparing
 
     /// A screenshot taken in the app (the 截圖後顯示意見回饋入口 path).
-    static func image(_ image: UIImage) throws -> FeedbackDraftAttachment {
+    static func image(_ image: PlatformImage) throws -> FeedbackDraftAttachment {
         let scaled = downscaled(image)
         guard let data = scaled.jpegData(compressionQuality: 0.8) else {
             throw FeedbackService.FeedbackError.attachmentUnreadable
@@ -53,7 +57,7 @@ struct FeedbackDraftAttachment: Identifiable, Hashable, Sendable {
             return try await video(at: movie.url)
         }
         guard let data = try await item.loadTransferable(type: Data.self),
-              let image = UIImage(data: data) else {
+              let image = PlatformImage(data: data) else {
             throw FeedbackService.FeedbackError.attachmentUnreadable
         }
         return try self.image(image)
@@ -89,7 +93,7 @@ struct FeedbackDraftAttachment: Identifiable, Hashable, Sendable {
             fileExtension: ext,
             bytes: size,
             pixelSize: pixelSize,
-            thumbnail: UIImage(cgImage: frame)
+            thumbnail: PlatformImage(cgImage: frame)
         )
     }
 
@@ -99,7 +103,7 @@ struct FeedbackDraftAttachment: Identifiable, Hashable, Sendable {
             throw FeedbackService.FeedbackError.attachmentUnreadable
         }
         let output = temporaryURL(extension: "mp4")
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             try await session.export(to: output, as: .mp4)
         } else {
             session.outputURL = output
@@ -113,21 +117,19 @@ struct FeedbackDraftAttachment: Identifiable, Hashable, Sendable {
 
     // MARK: - Helpers
 
-    private static func downscaled(_ image: UIImage) -> UIImage {
+    private static func downscaled(_ image: PlatformImage) -> PlatformImage {
         let pixelWidth = image.size.width * image.scale
         let pixelHeight = image.size.height * image.scale
         let longest = max(pixelWidth, pixelHeight)
         guard longest > maxImageSide else { return image }
         let ratio = maxImageSide / longest
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
         let target = CGSize(width: (pixelWidth * ratio).rounded(), height: (pixelHeight * ratio).rounded())
-        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+        return PlatformImageRenderer.image(size: target, scale: 1) { _ in
             image.draw(in: CGRect(origin: .zero, size: target))
         }
     }
 
-    private static func thumbnail(of image: UIImage) -> UIImage {
+    private static func thumbnail(of image: PlatformImage) -> PlatformImage {
         image.preparingThumbnail(of: CGSize(width: 400, height: 400)) ?? image
     }
 

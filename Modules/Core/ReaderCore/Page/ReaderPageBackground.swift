@@ -1,21 +1,23 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A reader background picture on a page: aspect-filled and centred.
 enum ReaderPageBackground {
-    nonisolated static func draw(_ image: UIImage, in bounds: CGRect) {
+    nonisolated static func draw(_ image: PlatformImage, in bounds: CGRect) {
         let drawRect = imageRect(for: image.size, in: bounds)
         image.draw(in: drawRect)
     }
 
     /// `image` as `draw` puts it on a page, at the page's own pixels: drawing it there again
     /// is a copy. A picture with no more pixels than the page is returned as it is.
-    nonisolated static func fitted(_ image: UIImage, toPage pageSize: CGSize, scale: CGFloat) -> UIImage {
+    nonisolated static func fitted(_ image: PlatformImage, toPage pageSize: CGSize, scale: CGFloat) -> PlatformImage {
         let pagePixels = pageSize.width * pageSize.height * scale * scale
         let imagePixels = image.size.width * image.size.height * image.scale * image.scale
         guard pagePixels > 0, imagePixels > pagePixels else { return image }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        return UIGraphicsImageRenderer(size: pageSize, format: format).image { _ in
+        return PlatformImageRenderer.image(size: pageSize, scale: scale) { _ in
             draw(image, in: CGRect(origin: .zero, size: pageSize))
         }
     }

@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 評論列表: how the App's own comment list draws a comment — sliders, switches and a
 /// stylesheet (`CommentListStyle`). A reading setting: themes carry it and it syncs.
@@ -180,7 +184,7 @@ struct CommentListStylesheetView: View {
                     .accessibilityLabel(localized("樣式表"))
                     .accessibilityIdentifier("commentList.css")
                 Button {
-                    if let pasted = UIPasteboard.general.string { draft = pasted }
+                    if let pasted = PlatformPasteboard.string { draft = pasted }
                 } label: {
                     SettingsRowLabel(localized("從剪貼簿貼上樣式表"), systemImage: "doc.on.clipboard", role: .action)
                 }

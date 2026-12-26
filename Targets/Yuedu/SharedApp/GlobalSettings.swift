@@ -3,7 +3,11 @@ import Combine
 import FirebaseAuth
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Page-Turn Style
 
@@ -27,28 +31,28 @@ enum ReaderCustomBackgroundMode: String, CaseIterable, Identifiable {
 // MARK: - Reader Theme
 
 extension ReaderTheme {
-    private static let weChatAccent = UIColor(red: 56 / 255, green: 151 / 255, blue: 241 / 255, alpha: 1)
-    private static let weChatNightBarBackground = UIColor(red: 26 / 255, green: 26 / 255, blue: 26 / 255, alpha: 1)
+    private static let weChatAccent = PlatformColor(red: 56 / 255, green: 151 / 255, blue: 241 / 255, alpha: 1)
+    private static let weChatNightBarBackground = PlatformColor(red: 26 / 255, green: 26 / 255, blue: 26 / 255, alpha: 1)
 
     var backgroundColor: Color {
-        Color(uiColor: uiBackgroundColor)
+        Color(platformColor: uiBackgroundColor)
     }
 
     var previewBackgroundColor: Color {
-        Color(uiColor: builtInBackgroundColor)
+        Color(platformColor: builtInBackgroundColor)
     }
 
     @MainActor
     var textColor: Color {
-        Color(uiColor: uiTextColor)
+        Color(platformColor: uiTextColor)
     }
 
     var previewTextColor: Color {
-        Color(uiColor: builtInTextColor)
+        Color(platformColor: builtInTextColor)
     }
 
     var accentColor: Color {
-        Color(uiColor: uiAccentColor)
+        Color(platformColor: uiAccentColor)
     }
 
     /// A palette repaints only the background of its own tone: a light one never paints
@@ -67,7 +71,7 @@ extension ReaderTheme {
         activeAppearancePreset?.readerBackgroundID
     }
 
-    var uiBackgroundColor: UIColor {
+    var uiBackgroundColor: PlatformColor {
         if let preset = activeAppearancePreset { return preset.background }
         return builtInBackgroundColor
     }
@@ -77,13 +81,13 @@ extension ReaderTheme {
     /// 文字顏色 for this background (an explicit user choice, so it outranks the rest) →
     /// the bound appearance palette → the background's built-in text color.
     @MainActor
-    var uiTextColor: UIColor {
+    var uiTextColor: PlatformColor {
         uiTextColor(textColorOverrides: GlobalSettings.shared.readerTextColorOverrides)
     }
 
     /// `uiTextColor` with the reader's 文字顏色 overrides handed in, for a caller off the main
     /// actor (a source script's `java.getReadBookConfig()` runs on the JS queue).
-    func uiTextColor(textColorOverrides: [String: UInt32]) -> UIColor {
+    func uiTextColor(textColorOverrides: [String: UInt32]) -> PlatformColor {
         if let preset = activeAppearancePreset, preset.readerBackgroundID != nil {
             return preset.text
         }
@@ -94,7 +98,7 @@ extension ReaderTheme {
         return builtInTextColor
     }
 
-    var uiAccentColor: UIColor {
+    var uiAccentColor: PlatformColor {
         if let preset = activeAppearancePreset { return preset.accent }
         return Self.weChatAccent
     }
@@ -102,25 +106,25 @@ extension ReaderTheme {
     /// The fill of 起點's 神評論 tag, white text on it, on this background: red on 白色 and
     /// 黑色, the background's own hue on 護眼綠 and 棕色 (棕色's is 起點's, read off its
     /// parchment). A comment card template's `${accent}`.
-    var commentCardAccent: UIColor {
+    var commentCardAccent: PlatformColor {
         switch self {
-        case .white, .night: return UIColor(red: 217 / 255, green: 58 / 255, blue: 53 / 255, alpha: 1)
-        case .green: return UIColor(red: 63 / 255, green: 125 / 255, blue: 76 / 255, alpha: 1)
-        case .sepia: return UIColor(red: 151 / 255, green: 106 / 255, blue: 5 / 255, alpha: 1)
+        case .white, .night: return PlatformColor(red: 217 / 255, green: 58 / 255, blue: 53 / 255, alpha: 1)
+        case .green: return PlatformColor(red: 63 / 255, green: 125 / 255, blue: 76 / 255, alpha: 1)
+        case .sepia: return PlatformColor(red: 151 / 255, green: 106 / 255, blue: 5 / 255, alpha: 1)
         }
     }
 
     var barColor: Color {
-        Color(uiColor: uiBarColor)
+        Color(platformColor: uiBarColor)
     }
 
-    var uiBarColor: UIColor {
+    var uiBarColor: PlatformColor {
         if let preset = activeAppearancePreset { return preset.bar }
         switch self {
         case .white: return .white
         case .green:
-            return UIColor(red: 191 / 255, green: 218 / 255, blue: 188 / 255, alpha: 1)
-        case .sepia: return UIColor(red: 0.93, green: 0.91, blue: 0.83, alpha: 1)
+            return PlatformColor(red: 191 / 255, green: 218 / 255, blue: 188 / 255, alpha: 1)
+        case .sepia: return PlatformColor(red: 0.93, green: 0.91, blue: 0.83, alpha: 1)
         case .night: return Self.weChatNightBarBackground
         }
     }
@@ -1677,7 +1681,7 @@ class GlobalSettings {
     func validateGlobalFontSelection() {
         guard let selectedGlobalFontPostScript else { return }
         guard userFonts.contains(where: { $0.postScriptName == selectedGlobalFontPostScript }),
-              UIFont(name: selectedGlobalFontPostScript, size: 17) != nil else {
+              PlatformFont(name: selectedGlobalFontPostScript, size: 17) != nil else {
             self.selectedGlobalFontPostScript = nil
             return
         }
@@ -4154,7 +4158,7 @@ final class ReaderCustomBackgroundStorageManager: Sendable {
 
     private var fileManager: FileManager { .default }
     private let allowedExtensions: Set<String> = ["webp", "jpg", "jpeg", "png"]
-    private let thumbnails = ConcurrentCache<UIImage>()
+    private let thumbnails = ConcurrentCache<PlatformImage>()
 
     private init() {}
 
@@ -4177,7 +4181,7 @@ final class ReaderCustomBackgroundStorageManager: Sendable {
     }
 
     private func store(data: Data, fallbackExtension: String) throws -> String {
-        guard let image = UIImage(data: data),
+        guard let image = PlatformImage(data: data),
               image.size.width > 0,
               image.size.height > 0 else {
             throw ReaderCustomBackgroundStorageError.cannotReadImage
@@ -4209,10 +4213,10 @@ final class ReaderCustomBackgroundStorageManager: Sendable {
 
     /// A small copy for the list's tiles and the editor's preview, cached: the full
     /// picture is for the page itself.
-    func thumbnail(fileName: String) -> UIImage? {
+    func thumbnail(fileName: String) -> PlatformImage? {
         if let cached = thumbnails.object(forKey: fileName) { return cached }
         guard let url = try? fileURL(fileName: fileName),
-              let image = UIImage(contentsOfFile: url.path),
+              let image = PlatformImage(contentsOfFile: url.path),
               image.size.width > 0, image.size.height > 0 else {
             return nil
         }
@@ -4306,7 +4310,7 @@ final class LaunchImageStorageManager: Sendable {
         fallbackExtension: String,
         scheme: LaunchImageScheme
     ) throws -> String {
-        guard let image = UIImage(data: data),
+        guard let image = PlatformImage(data: data),
               image.size.width > 0,
               image.size.height > 0 else {
             throw LaunchImageStorageError.cannotReadImage

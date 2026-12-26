@@ -368,7 +368,7 @@ struct FeedbackMessageBubble: View {
 /// A sent attachment's square: the image itself, or a play symbol for a video.
 struct FeedbackAttachmentThumbnail: View {
     let attachment: FeedbackAttachment
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var failed = false
 
     var body: some View {
@@ -376,7 +376,7 @@ struct FeedbackAttachmentThumbnail: View {
             RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
                 .fill(DSColor.surfaceTertiary)
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else if attachment.kind == .video {
@@ -410,7 +410,7 @@ struct FeedbackAttachmentThumbnail: View {
 struct FeedbackAttachmentViewer: View {
     let attachment: FeedbackAttachment
     @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var player: AVPlayer?
     @State private var error: String?
 
@@ -418,7 +418,7 @@ struct FeedbackAttachmentViewer: View {
         NavigationStack {
             Group {
                 if let image {
-                    Image(uiImage: image)
+                    Image(platformImage: image)
                         .resizable()
                         .scaledToFit()
                         .accessibilityLabel(localized("圖片"))

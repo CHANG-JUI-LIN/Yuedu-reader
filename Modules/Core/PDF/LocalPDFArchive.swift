@@ -1,6 +1,10 @@
 import Foundation
 import PDFKit
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Local PDF document model
 //

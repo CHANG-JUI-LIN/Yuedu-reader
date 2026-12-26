@@ -54,7 +54,7 @@ struct TTSPanelView: View {
     /// Whether 下一章 has a chapter to read, decided where it is started.
     let canGoNextChapter: Bool
     let activeChapterTitle: String
-    let coverImage: UIImage?
+    let coverImage: PlatformImage?
     let bookTitle: String
     /// Only for the generated cover a book without artwork gets.
     let bookAuthor: String
@@ -318,7 +318,7 @@ struct TTSPanelView: View {
     private var cover: some View {
         Group {
             if let coverImage {
-                Image(uiImage: coverImage)
+                Image(platformImage: coverImage)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -574,15 +574,15 @@ private struct TTSHighlightSettingsView: View {
 
     private var highlightColorBinding: Binding<Color> {
         Binding(
-            get: { Color(uiColor: UIColor(rgbHex: gs.ttsHighlightColorHex)) },
-            set: { gs.ttsHighlightColorHex = UIColor($0).rgbHex ?? GlobalSettings.defaultTTSHighlightColorHex }
+            get: { Color(platformColor: PlatformColor(rgbHex: gs.ttsHighlightColorHex)) },
+            set: { gs.ttsHighlightColorHex = PlatformColor($0).rgbHex ?? GlobalSettings.defaultTTSHighlightColorHex }
         )
     }
 
     private var highlightBoxColorBinding: Binding<Color> {
         Binding(
-            get: { Color(uiColor: UIColor(rgbHex: gs.ttsHighlightBoxColorHex)) },
-            set: { gs.ttsHighlightBoxColorHex = UIColor($0).rgbHex ?? GlobalSettings.defaultTTSHighlightBoxColorHex }
+            get: { Color(platformColor: PlatformColor(rgbHex: gs.ttsHighlightBoxColorHex)) },
+            set: { gs.ttsHighlightBoxColorHex = PlatformColor($0).rgbHex ?? GlobalSettings.defaultTTSHighlightBoxColorHex }
         )
     }
 }
@@ -592,7 +592,7 @@ private extension View {
     @ViewBuilder
     func ttsPanelDoneButtonStyle() -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             buttonStyle(.glass).buttonBorderShape(.circle)
         } else {
             buttonStyle(.bordered).buttonBorderShape(.circle)
@@ -607,7 +607,7 @@ private extension View {
     /// value and the list scrolls inside it.
     @ViewBuilder
     func measuredContentHeight(_ height: Binding<CGFloat>) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             onScrollGeometryChange(for: CGFloat.self) { geometry in
                 // A height detent excludes the bottom safe area, which UIKit adds back.
                 geometry.contentSize.height + geometry.contentInsets.top

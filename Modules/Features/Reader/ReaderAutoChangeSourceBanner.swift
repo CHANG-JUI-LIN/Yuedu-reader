@@ -33,7 +33,7 @@ struct ReaderAutoChangeSourceBanner: View {
         .environment(\.colorScheme, colorScheme)
         .accessibilityHidden(true)
         .task(id: notice) {
-            UIAccessibility.post(notification: .announcement, argument: text)
+            PlatformAccessibility.announce(text)
             guard case .failed = notice else { return }
             do {
                 // convention-allow: timing-wait how long the failure banner stays on screen, a display duration

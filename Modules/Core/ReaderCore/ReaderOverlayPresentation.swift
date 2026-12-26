@@ -118,15 +118,15 @@ enum ReaderOverlayPresentationResolver {
 
     #if canImport(UIKit)
     static func rgbaHex(
-        _ color: UIColor,
-        userInterfaceStyle: UIUserInterfaceStyle
+        _ color: PlatformColor,
+        userInterfaceStyle: PlatformInterfaceStyle
     ) -> String? {
         let resolved = color.resolved(for: userInterfaceStyle)
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        guard resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+        guard resolved.readRGBA(&red, green: &green, blue: &blue, alpha: &alpha) else {
             return nil
         }
         return String(

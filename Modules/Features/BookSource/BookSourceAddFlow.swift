@@ -238,7 +238,7 @@ final class BookSourceAddFlow: ObservableObject {
     /// 粘貼源: imports the clipboard's book-source JSON (or fetches it when the clipboard holds
     /// a URL), through the same import path as 本地導入.
     func pasteFromClipboard() {
-        guard let text = UIPasteboard.general.string,
+        guard let text = PlatformPasteboard.string,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             fail(localized("剪貼簿為空"))
             return

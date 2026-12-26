@@ -210,7 +210,7 @@ struct AozoraWorkDetailView: View {
                 message = error.localizedDescription
             }
             action = nil
-            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
+            if let message { PlatformAccessibility.announce(message) }
         }
     }
 }
@@ -224,27 +224,35 @@ private struct AozoraIndexedList<Row: View, Destination: View>: View {
     @ViewBuilder let destination: (String) -> Destination
     @State private var selectedID: String?
     var body: some View {
+        #if os(iOS)
         if #available(iOS 26, *) {
-            List {
-                ForEach(groups) { group in
-                    Section {
-                        ForEach(group.ids, id: \.self) { id in
-                            if let select {
-                                Button { select(id) } label: { row(id) }
-                            } else {
-                                NavigationLink { destination(id) } label: { row(id) }
-                            }
-                        }
-                    } header: { Text(group.displayTitle) }
-                    .interfaceSectionSurface()
-                    .sectionIndexLabel(group.indexTitle)
-                }
-            }.listSectionIndexVisibility(.visible)
+            indexedList.listSectionIndexVisibility(.visible)
         } else {
             AozoraIndexedTable(groups: groups, row: row, select: { id in
                 if let select { select(id) } else { selectedID = id }
             })
                 .navigationDestination(item: $selectedID, destination: destination)
+        }
+        #else
+        indexedList
+        #endif
+    }
+
+    private var indexedList: some View {
+        List {
+            ForEach(groups) { group in
+                Section {
+                    ForEach(group.ids, id: \.self) { id in
+                        if let select {
+                            Button { select(id) } label: { row(id) }
+                        } else {
+                            NavigationLink { destination(id) } label: { row(id) }
+                        }
+                    }
+                } header: { Text(group.displayTitle) }
+                .interfaceSectionSurface()
+                .sectionIndexTitle(group.indexTitle)
+            }
         }
     }
 }
@@ -254,6 +262,19 @@ private extension AozoraIndexGroup {
     var indexTitle: String { id == "latin" ? "A" : id == "other" ? "#" : id }
 }
 
+private extension View {
+    /// The section's letter in the index along the list's edge, where the system draws one.
+    @ViewBuilder
+    func sectionIndexTitle(_ title: String) -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) { sectionIndexLabel(title) } else { self }
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
 struct AozoraIndexedTable<Row: View>: UIViewRepresentable {
     let groups: [AozoraIndexGroup]
     let row: (String) -> Row
@@ -263,7 +284,7 @@ struct AozoraIndexedTable<Row: View>: UIViewRepresentable {
         let table = UITableView(frame: .zero, style: .insetGrouped)
         table.backgroundColor = .clear
         table.sectionIndexBackgroundColor = .clear
-        table.sectionIndexColor = UIColor(DSColor.accent)
+        table.sectionIndexColor = PlatformColor(DSColor.accent)
         table.rowHeight = UITableView.automaticDimension
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
@@ -296,6 +317,8 @@ struct AozoraIndexedTable<Row: View>: UIViewRepresentable {
     }
 }
 
+#endif
+
 extension AozoraCatalogIndex {
     static var preview: Self {
         let person = AozoraPerson(id: "1", name: "夏目 漱石", yomi: "なつめ そうせき", sortYomi: "なつめそうせき", born: "1867-02-09", died: "1916-12-09")
@@ -308,8 +331,10 @@ extension AozoraCatalogIndex {
 #Preview("Aozora works") { NavigationStack { AozoraWorksView(index: .preview, works: AozoraCatalogIndex.preview.newWorks, title: localized("新着作品")) }.environmentObject(BookStore()) }
 #Preview("Aozora work") { NavigationStack { AozoraWorkDetailView(work: AozoraCatalogIndex.preview.newWorks[0], index: .preview) }.environmentObject(BookStore()) }
 #Preview("Aozora row") { List { AozoraWorkRow(work: AozoraCatalogIndex.preview.newWorks[0], index: .preview) }.environmentObject(BookStore()) }
+#if os(iOS)
 #Preview("Aozora legacy index") {
     AozoraIndexedTable(groups: AozoraCatalogIndex.preview.titleGroups, row: { id in
         Text(AozoraCatalogIndex.preview.worksByID[id]?.title ?? "")
     }, select: { _ in })
 }
+#endif

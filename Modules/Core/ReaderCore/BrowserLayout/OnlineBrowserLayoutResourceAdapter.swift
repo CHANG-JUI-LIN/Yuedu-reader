@@ -1,6 +1,10 @@
 import YueduCoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// An online book for the browser engine (`BrowserLayoutResourceProviding`): the chapters a
 /// 來源配置 serves, as the legacy builder read them (`OnlineProviderAttributedStringBuilder`).
@@ -278,7 +282,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
 
     // MARK: - Pictures
 
-    func prefetchImages(forChapter index: Int, html: String, renderWidth: CGFloat) async -> [String: UIImage] {
+    func prefetchImages(forChapter index: Int, html: String, renderWidth: CGFloat) async -> [String: PlatformImage] {
         let sources: Set<String>
         do {
             sources = try HTMLResourceReferences.imageSources(in: html)
@@ -289,7 +293,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
                             context: ["spine": "\(index)", "error": "\(error)"])
             return [:]
         }
-        var images: [String: UIImage] = [:]
+        var images: [String: PlatformImage] = [:]
         // One after another, as the legacy renderer loads them.
         for src in sources {
             if let image = await loadImage(forChapter: index, source: src, renderWidth: renderWidth) {
@@ -299,14 +303,14 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
         return images
     }
 
-    func loadImage(forChapter index: Int, source src: String, renderWidth: CGFloat) async -> UIImage? {
+    func loadImage(forChapter index: Int, source src: String, renderWidth: CGFloat) async -> PlatformImage? {
         if src.hasPrefix(BrowserAddedPicture.scheme + ":") {
             return await addedPicture(named: src, forChapter: index, renderWidth: renderWidth)
         }
         return await sourcePicture(src, forChapter: index, renderWidth: renderWidth)
     }
 
-    private func addedPicture(named name: String, forChapter index: Int, renderWidth: CGFloat) async -> UIImage? {
+    private func addedPicture(named name: String, forChapter index: Int, renderWidth: CGFloat) async -> PlatformImage? {
         if prepared[index]?.pictures[name] == nil {
             // Let go of with the chapter's prepared HTML while the engine still draws from it:
             // prepare the chapter again, which names the same pictures.
@@ -339,7 +343,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
     /// The legacy builder then asked the book's resources (`UniversalBookResourceAdapter`)
     /// for it, which for an online book is the same web address again without the source's
     /// headers; that second request is not made here.
-    private func sourcePicture(_ src: String, forChapter index: Int, renderWidth: CGFloat) async -> UIImage? {
+    private func sourcePicture(_ src: String, forChapter index: Int, renderWidth: CGFloat) async -> PlatformImage? {
         let requested = absolute(src, inChapter: index)
         let cleaned = OnlineImageLoader.cleanImageSource(requested)
         guard !cleaned.isEmpty else { return nil }

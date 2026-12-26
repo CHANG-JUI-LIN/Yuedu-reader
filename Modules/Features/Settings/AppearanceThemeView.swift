@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import UniformTypeIdentifiers
 
 /// One screen-level message alert, so the import-failure and import-summary
@@ -18,7 +22,9 @@ struct AppearanceThemeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(RecentReadingSelection.isShownStorageKey) private var searchShowsRecentReading = true
     @AppStorage(ReaderShelvePrompt.asksStorageKey) private var asksToShelveAfterReading = true
+    #if os(iOS)
     @AppStorage(ScreenOrientationLock.storageKey) private var orientationLock = ScreenOrientationLock.system
+    #endif
     /// The paywall, opened on the feature the locked control belongs to.
     @State private var paywallFeature: PremiumFeature?
 
@@ -238,6 +244,7 @@ struct AppearanceThemeView: View {
                 SettingsRowLabel(localized("閱讀後詢問加入書架"), systemImage: "books.vertical")
             }
             .accessibilityIdentifier("appearance.asksToShelveAfterReading")
+            #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .phone {
                 Picker(selection: $orientationLock) {
                     ForEach(ScreenOrientationLock.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -247,6 +254,7 @@ struct AppearanceThemeView: View {
                 .accessibilityIdentifier("appearance.screenOrientation")
                 .onChange(of: orientationLock) { ReaderOrientationController.shared.applyLock() }
             }
+            #endif
             launchImageRow
         } header: {
             Text(localized("介面"))
@@ -858,8 +866,8 @@ private struct ThemePreviewTile: View {
     private var previewBackground: some View {
         if preset.isImagePreset,
            let url = preset.backgroundImageURL(colorScheme: colorScheme),
-           let image = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: image)
+           let image = PlatformImage(contentsOfFile: url.path) {
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFill()
         } else {
@@ -962,7 +970,7 @@ private struct AppearanceReaderInterfaceView: View {
     private func colorBinding(_ slot: ReaderChromeSlot) -> Binding<Color> {
         Binding(
             get: { palette.color(for: slot) },
-            set: { settings.setReaderChromeColor(UIColor($0).rgbHex, slot: slot) }
+            set: { settings.setReaderChromeColor(PlatformColor($0).rgbHex, slot: slot) }
         )
     }
 
@@ -1038,7 +1046,7 @@ private struct AppearanceReaderInterfaceView: View {
     ) -> some View {
         Group {
             if let image = settings.readerChromeIconImage(for: item) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .renderingMode(.original)
                     .resizable()
                     .scaledToFit()

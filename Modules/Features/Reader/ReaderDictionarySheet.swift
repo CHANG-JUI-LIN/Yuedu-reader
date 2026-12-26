@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The reader's 查字典 sheet (FB-307), after Legado's `DictDialog`: one tab per enabled
 /// 字典規則 in list order, each looked up when its tab is first shown, with the system
@@ -213,7 +217,7 @@ enum DictionaryResultText {
             } else if let text = attributes[.link] as? String, let url = URL(string: text) {
                 run.link = url
             }
-            if let font = attributes[.font] as? UIFont, font.fontDescriptor.symbolicTraits.contains(.traitBold) {
+            if let font = attributes[.font] as? PlatformFont, font.fontDescriptor.symbolicTraits.contains(.traitBold) {
                 run.inlinePresentationIntent = .stronglyEmphasized
             }
             output += run

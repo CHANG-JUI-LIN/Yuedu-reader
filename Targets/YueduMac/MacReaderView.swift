@@ -49,7 +49,7 @@ struct MacReaderView: View {
             Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
         }
         .sheet(isPresented: Binding(get: { reader.asksForPro }, set: { reader.asksForPro = $0 })) {
-            MacProSheet(pro: reader.pro)
+            MacProSheet(pro: reader.pro, highlightedFeature: .paragraphNote)
         }
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.

@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 開啟網頁 and the copies of a source's URLs, from wherever a book of that source is shown:
 /// the detail page's 「更多」 and the reader's. A reader debugging one rule of a source
@@ -31,7 +35,7 @@ enum SourceWebPage {
     /// source wrote them — Legado `,{options}` included, which is what 調試規則 takes.
     static func copy(_ url: String) {
         guard !url.isEmpty else { return }
-        UIPasteboard.general.string = url
+        PlatformPasteboard.string = url
         BookSourceFormLoginView.presentToastAlert(message: localized("已複製"))
     }
 }

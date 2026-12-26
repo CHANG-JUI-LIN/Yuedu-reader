@@ -1,5 +1,10 @@
 import SwiftUI
+import YueduCoreTextTypography
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 enum GlobalAppTypography {
     nonisolated(unsafe) static var activePostScriptName: String?
@@ -50,7 +55,7 @@ enum GlobalAppTypography {
             }
         }
 
-        fileprivate var uiKitStyle: UIFont.TextStyle {
+        fileprivate var uiKitStyle: PlatformFont.TextStyle {
             switch self {
             case .caption2: .caption2
             case .caption: .caption1
@@ -66,7 +71,9 @@ enum GlobalAppTypography {
             }
         }
 
+        /// The style's size before Dynamic Type; a Mac's own, which are smaller.
         fileprivate var basePointSize: CGFloat {
+            #if canImport(UIKit)
             switch self {
             case .caption2: 11
             case .caption: 12
@@ -79,6 +86,9 @@ enum GlobalAppTypography {
             case .title: 28
             case .largeTitle: 34
             }
+            #else
+            PlatformFont.preferredFont(forTextStyle: uiKitStyle).pointSize
+            #endif
         }
 
         fileprivate var systemFont: Font {
@@ -104,7 +114,7 @@ enum GlobalAppTypography {
             }
         }
 
-        fileprivate var defaultUIKitWeight: UIFont.Weight {
+        fileprivate var defaultUIKitWeight: PlatformFont.Weight {
             switch self {
             case .headline: .semibold
             default: .regular
@@ -132,11 +142,11 @@ enum GlobalAppTypography {
     static func hasBolderFace(_ postScriptName: String) -> Bool {
         if let known = bolderFaceCache[postScriptName] { return known }
         let answer: Bool
-        if let font = UIFont(name: postScriptName, size: 17),
+        if let font = PlatformFont(name: postScriptName, size: 17),
            let descriptor = font.fontDescriptor.withSymbolicTraits(
                font.fontDescriptor.symbolicTraits.union(.traitBold)
            ) {
-            answer = UIFont(descriptor: descriptor, size: 17).fontName != font.fontName
+            answer = PlatformFont.resolving(descriptor, size: 17).fontName != font.fontName
         } else {
             answer = false
         }
@@ -158,8 +168,8 @@ enum GlobalAppTypography {
     }
 
     /// The UIKit side of `boldTextWeight(_:)`, for the bar fonts — the same steps.
-    static func boldTextWeight(_ weight: UIFont.Weight) -> UIFont.Weight {
-        let steps: [(from: UIFont.Weight, to: UIFont.Weight)] = [
+    static func boldTextWeight(_ weight: PlatformFont.Weight) -> PlatformFont.Weight {
+        let steps: [(from: PlatformFont.Weight, to: PlatformFont.Weight)] = [
             (.ultraLight, .light), (.thin, .regular), (.light, .medium), (.regular, .semibold),
             (.medium, .bold), (.semibold, .bold), (.bold, .heavy), (.heavy, .black),
         ]
@@ -187,7 +197,7 @@ enum GlobalAppTypography {
     ) -> Font {
         observeTypography()
         guard let postScriptName,
-              UIFont(name: postScriptName, size: style.basePointSize) != nil else {
+              PlatformFont(name: postScriptName, size: style.basePointSize) != nil else {
             let system = systemDesign == .default
                 ? style.systemFont
                 : .system(style.swiftUIStyle, design: systemDesign)
@@ -217,7 +227,7 @@ enum GlobalAppTypography {
             return .system(size: size, weight: weight, design: systemDesign)
         }
         guard let activePostScriptName,
-              UIFont(name: activePostScriptName, size: size) != nil else {
+              PlatformFont(name: activePostScriptName, size: size) != nil else {
             return .system(size: size, weight: weight, design: systemDesign)
         }
         return Font.custom(activePostScriptName, fixedSize: size)
@@ -231,24 +241,30 @@ enum GlobalAppTypography {
     /// Bar chrome (tab bar, navigation bar) lays out at a fixed height, so its
     /// labels must stop growing where UIKit's do. An unclamped scaled font
     /// overflows the item and draws on top of the tab icon.
+    /// A Mac has no Dynamic Type: the style's own size.
     static func chromeMaximumPointSize(_ style: Style) -> CGFloat {
-        UIFont.preferredFont(
+        #if canImport(UIKit)
+        PlatformFont.preferredFont(
             forTextStyle: style.uiKitStyle,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge)
+            compatibleWith: PlatformTraits(preferredContentSizeCategory: .extraExtraExtraLarge)
         ).pointSize
+        #else
+        style.basePointSize
+        #endif
     }
 
     @MainActor
     static func uiFont(
         _ style: Style,
         postScriptName: String?,
-        weight: UIFont.Weight? = nil,
+        weight: PlatformFont.Weight? = nil,
         maximumPointSize: CGFloat? = nil,
-        compatibleWith traits: UITraitCollection? = nil
-    ) -> UIFont {
+        compatibleWith traits: PlatformTraits? = nil
+    ) -> PlatformFont {
         observeTypography()
         let baseFont = baseUIFont(style, postScriptName: postScriptName, weight: weight)
 
+        #if canImport(UIKit)
         let metrics = UIFontMetrics(forTextStyle: style.uiKitStyle)
         guard let maximumPointSize else {
             return metrics.scaledFont(for: baseFont, compatibleWith: traits)
@@ -258,6 +274,9 @@ enum GlobalAppTypography {
             maximumPointSize: maximumPointSize,
             compatibleWith: traits
         )
+        #else
+        return baseFont
+        #endif
     }
 
     /// Resolves a semantic UIKit font at its base point size without applying
@@ -266,8 +285,8 @@ enum GlobalAppTypography {
     static func unscaledUIFont(
         _ style: Style,
         postScriptName: String?,
-        weight: UIFont.Weight? = nil
-    ) -> UIFont {
+        weight: PlatformFont.Weight? = nil
+    ) -> PlatformFont {
         observeTypography()
         return baseUIFont(style, postScriptName: postScriptName, weight: weight)
     }
@@ -275,19 +294,19 @@ enum GlobalAppTypography {
     private static func baseUIFont(
         _ style: Style,
         postScriptName: String?,
-        weight: UIFont.Weight?
-    ) -> UIFont {
+        weight: PlatformFont.Weight?
+    ) -> PlatformFont {
         guard let postScriptName,
-              let customFont = UIFont(name: postScriptName, size: style.basePointSize) else {
+              let customFont = PlatformFont(name: postScriptName, size: style.basePointSize) else {
             // The system font: UIKit applies Bold Text to it by itself.
-            return UIFont.systemFont(ofSize: style.basePointSize, weight: weight ?? style.defaultUIKitWeight)
+            return PlatformFont.systemFont(ofSize: style.basePointSize, weight: weight ?? style.defaultUIKitWeight)
         }
         let requested = weight ?? style.defaultUIKitWeight
         let resolvedWeight = isBoldTextActive ? boldTextWeight(requested) : requested
 
-        if resolvedWeight.rawValue >= UIFont.Weight.semibold.rawValue,
+        if resolvedWeight.rawValue >= PlatformFont.Weight.semibold.rawValue,
            let descriptor = customFont.fontDescriptor.withSymbolicTraits(.traitBold) {
-            return UIFont(descriptor: descriptor, size: style.basePointSize)
+            return PlatformFont.resolving(descriptor, size: style.basePointSize)
         }
         return customFont
     }

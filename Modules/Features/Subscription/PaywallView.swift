@@ -1,6 +1,10 @@
 import StoreKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Modal paywall for `Yuedu Pro`, and the only Pro page: presented from feature lock
 /// rows and from Settings' 「閱讀Pro」 row. Someone who owns Pro gets its member page

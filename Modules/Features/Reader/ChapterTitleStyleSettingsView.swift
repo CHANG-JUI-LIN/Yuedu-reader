@@ -1,6 +1,10 @@
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// "章節標題樣式" — the sub-page reached from reader settings. Two modes:
 ///
@@ -453,13 +457,13 @@ private struct ChapterTitlePreviewCard: View {
         }
         .padding(.horizontal, DSSpacing.lg)
         .padding(.vertical, DSSpacing.xl)
-        .background(Color(uiColor: backgroundColor))
+        .background(Color(platformColor: backgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: DSRadius.lg, style: .continuous))
         .padding(.vertical, DSSpacing.sm)
     }
 
-    private var textColor: UIColor { isDark ? UIColor(white: 0.95, alpha: 1) : UIColor(white: 0.11, alpha: 1) }
-    private var backgroundColor: UIColor { isDark ? UIColor(white: 0.11, alpha: 1) : .white }
+    private var textColor: PlatformColor { isDark ? PlatformColor(white: 0.95, alpha: 1) : PlatformColor(white: 0.11, alpha: 1) }
+    private var backgroundColor: PlatformColor { isDark ? PlatformColor(white: 0.11, alpha: 1) : .white }
 
     private var request: ReaderStylePreviewRequest {
         // The card previews the title block itself, vertically centered with

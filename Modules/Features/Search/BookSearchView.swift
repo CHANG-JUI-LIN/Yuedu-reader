@@ -153,6 +153,7 @@ private struct SearchPageTitle: ViewModifier {
     }
 }
 
+#if os(iOS)
 /// iOS 17's results in the native table: at the tab's root, the one list of works (unified
 /// search 4c-3); elsewhere, the sources' results. A view of its own, so the search page never
 /// reads the parts' changing finds (postmortem guardrail 13).
@@ -206,6 +207,7 @@ private struct IOS17SearchResults: View {
         )
     }
 }
+#endif
 
 /// The tab root's one list on iOS 18 and later: its status computed here, so the search page
 /// never reads the parts' changing finds (guardrail 13).
@@ -533,11 +535,15 @@ struct BookSearchView: View {
     // MARK: Result List
     @ViewBuilder
     private var resultList: some View {
+        #if os(iOS)
         if #available(iOS 18.0, *) {
             modernResultList
         } else {
             iOS17ResultList
         }
+        #else
+        modernResultList
+        #endif
     }
 
     @available(iOS 18.0, *)
@@ -595,6 +601,7 @@ struct BookSearchView: View {
         }
     }
 
+    #if os(iOS)
     private var iOS17ResultList: some View {
         IOS17SearchResults(
             works: showsCombinedResults ? unifiedSearch : nil,
@@ -618,6 +625,7 @@ struct BookSearchView: View {
             openWork: { route in pushed = .work(route) }
         )
     }
+    #endif
 
     private func resultLink(for book: SearchBook) -> some View {
         NavigationLink(

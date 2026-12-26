@@ -444,7 +444,7 @@ struct TTSSettingsView: View {
                     .font(DSFont.fixed(size: 18))
                     .foregroundColor(
                         selectedSourceIds == filteredSourceIds && !filteredSources.isEmpty
-                            ? DSColor.accent : Color(UIColor.systemGray3)
+                            ? DSColor.accent : Color(platformColor: PlatformColor.systemGray3)
                     )
                     .accessibilityHidden(true)
                     Text(String(format: localized("全選(%1$d/%2$d)"), selectedSourceIds.count, gs.importedTTSSources.count))
@@ -466,7 +466,7 @@ struct TTSSettingsView: View {
                     .font(DSFont.fixed(size: 13))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
-                    .background(Color(UIColor.systemGray5))
+                    .background(Color(platformColor: PlatformColor.systemGray5))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .foregroundStyle(DSColor.textPrimary)
             }
@@ -483,7 +483,7 @@ struct TTSSettingsView: View {
                     .foregroundColor(selectedSourceIds.isEmpty ? .secondary : .red)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
-                    .background(Color(UIColor.systemGray5))
+                    .background(Color(platformColor: PlatformColor.systemGray5))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
@@ -769,7 +769,7 @@ struct TTSSettingsView: View {
     private func copySourceJSON(_ source: ImportedTTSSource) {
         if let data = try? JSONEncoder().encode(source),
            let string = String(data: data, encoding: .utf8) {
-            UIPasteboard.general.string = string
+            PlatformPasteboard.string = string
             sourceImportMessage = localized("已複製語音源 JSON")
         }
     }

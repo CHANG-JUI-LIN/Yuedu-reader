@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Stable seed hashing
 
@@ -27,10 +31,10 @@ enum StableSeedHash {
 /// `top`/`bottom`, so a cover never depends on the app's accent — which the user
 /// can retint per appearance theme and which would clash on some paper tones.
 struct GeneratedCoverTone {
-    let top: UIColor
-    let bottom: UIColor
-    let line: UIColor
-    let ink: UIColor
+    let top: PlatformColor
+    let bottom: PlatformColor
+    let line: PlatformColor
+    let ink: PlatformColor
 }
 
 /// Muted paper tones, one picked per book by title hash.
@@ -70,8 +74,8 @@ enum GeneratedCoverPalette {
         GeneratedCoverTone(top: rgb(top), bottom: rgb(bottom), line: rgb(line), ink: rgb(ink))
     }
 
-    private static func rgb(_ value: UInt32) -> UIColor {
-        UIColor(
+    private static func rgb(_ value: UInt32) -> PlatformColor {
+        PlatformColor(
             red: CGFloat((value >> 16) & 0xFF) / 255,
             green: CGFloat((value >> 8) & 0xFF) / 255,
             blue: CGFloat(value & 0xFF) / 255,
@@ -314,7 +318,7 @@ enum GeneratedBookCoverRenderer {
         }
     }
 
-    private static let cache = ConcurrentCache<UIImage>(countLimit: 96, totalCostLimit: 24 * 1024 * 1024)
+    private static let cache = ConcurrentCache<PlatformImage>(countLimit: 96, totalCostLimit: 24 * 1024 * 1024)
 
     static func image(
         title: String,
@@ -324,7 +328,7 @@ enum GeneratedBookCoverRenderer {
         drawsName: Bool,
         drawsAuthor: Bool,
         scale: CGFloat
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         guard size.width >= 1, size.height >= 1 else { return nil }
         let author = displayableAuthor(author)
         let width = size.width.rounded()
@@ -338,11 +342,7 @@ enum GeneratedBookCoverRenderer {
 
         let tone = GeneratedCoverPalette.tone(seed: title, colorScheme: colorScheme)
         let canvas = CGSize(width: width, height: height)
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale = scale
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(size: canvas, format: format).image { context in
-            let cg = context.cgContext
+        let image = PlatformImageRenderer.image(size: canvas, scale: scale, opaque: true) { cg in
             drawGround(in: cg, size: canvas, tone: tone)
             let layout = Layout(size: canvas)
             if layout == .initial {
@@ -488,7 +488,7 @@ enum GeneratedBookCoverRenderer {
         _ text: String,
         centeredAt x: CGFloat,
         baseline: CGFloat,
-        font: UIFont,
+        font: PlatformFont,
         tone: GeneratedCoverTone,
         halo: CGFloat
     ) {
@@ -622,8 +622,8 @@ enum GeneratedBookCoverRenderer {
     /// Legado uses `DEFAULT_BOLD` for the title and `DEFAULT` for the author.
     /// Semibold is the iOS equivalent weight — full bold on PingFang closes up
     /// dense CJK glyphs at cover sizes.
-    private static func font(_ size: CGFloat, isAuthor: Bool) -> UIFont {
-        UIFont.systemFont(ofSize: size, weight: isAuthor ? .regular : .semibold)
+    private static func font(_ size: CGFloat, isAuthor: Bool) -> PlatformFont {
+        PlatformFont.systemFont(ofSize: size, weight: isAuthor ? .regular : .semibold)
     }
 }
 
@@ -655,7 +655,7 @@ struct GeneratedBookCover: View {
                 drawsAuthor: settings.defaultCoverDrawsBookAuthor,
                 scale: displayScale
             ) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .reportsCoverImage(image)
             } else {

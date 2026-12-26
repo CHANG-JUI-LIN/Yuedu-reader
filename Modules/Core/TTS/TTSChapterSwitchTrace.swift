@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Instrumentation for 「在播放器裡連按下一章，切五六章就卡死、機器發燙」 — reproducible every
 /// time with VoiceOver on, and possibly the same thing as 「鎖屏聽不了書」.
@@ -51,7 +55,7 @@ enum TTSChapterSwitchTrace {
         }
 
         let totalMs = Int(Date().timeIntervalSince(started) * 1000)
-        let voiceOver = UIAccessibility.isVoiceOverRunning
+        let voiceOver = PlatformAccessibility.isVoiceOverRunning
         AppLogger.error(
             "[TTS] ⟐ ttsSwitch",
             context: [

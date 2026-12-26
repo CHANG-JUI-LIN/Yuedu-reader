@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 // MARK: - Fixed-layout EPUB rendering
@@ -61,8 +65,8 @@ final class FixedLayoutEPUBRenderer {
 
     /// Rendered pages, keyed by document + page + requested width. Cost is the
     /// image's byte size; a full-screen page on a 3x device is ~7 MB.
-    private let cache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
+    private let cache: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
         cache.countLimit = 8
         cache.totalCostLimit = 48 * 1024 * 1024
         return cache
@@ -99,7 +103,7 @@ final class FixedLayoutEPUBRenderer {
     /// page out at its declared viewport — that's what makes the layout correct — but
     /// the snapshot is taken at display size instead of viewport size. With
     /// `cropBorders` only the page's content region is captured, widened to `targetWidth`.
-    func image(sourceURL: URL, pageIndex: Int, targetWidth: CGFloat, cropBorders: Bool = false) async -> UIImage? {
+    func image(sourceURL: URL, pageIndex: Int, targetWidth: CGFloat, cropBorders: Bool = false) async -> PlatformImage? {
         guard targetWidth > 0 else { return nil }
         let key = cacheKey(sourceURL: sourceURL, pageIndex: pageIndex, targetWidth: targetWidth, cropBorders: cropBorders)
         if let cached = cache.object(forKey: key) { return cached }
@@ -184,7 +188,7 @@ final class FixedLayoutEPUBRenderer {
             html: html,
             pageSize: pageSize,
             snapshotWidth: Self.contentDetectionWidth
-        ), let pixels = probe.cgImage else {
+        ), let pixels = probe.platformCGImage else {
             throw FixedLayoutEPUBPageProviderError.renderFailed(pageIndex)
         }
         let width = CGFloat(pixels.width)
@@ -200,8 +204,8 @@ final class FixedLayoutEPUBRenderer {
         "\(sourceURL.path)#\(pageIndex)@\(Int(targetWidth.rounded()))\(cropBorders ? "#crop" : "")" as NSString
     }
 
-    private static func byteCost(of image: UIImage) -> Int {
-        guard let cgImage = image.cgImage else { return 0 }
+    private static func byteCost(of image: PlatformImage) -> Int {
+        guard let cgImage = image.platformCGImage else { return 0 }
         return cgImage.bytesPerRow * cgImage.height
     }
 }
@@ -223,7 +227,7 @@ private final class FixedLayoutEPUBPageRasterizer: NSObject, WKNavigationDelegat
         let snapshotWidth: CGFloat
         /// Page proportions (top-left origin) to capture; nil captures the whole page.
         let contentRect: CGRect?
-        let continuation: CheckedContinuation<UIImage?, Never>
+        let continuation: CheckedContinuation<PlatformImage?, Never>
     }
 
     /// Upper bound on a single page's render. This is not a wait for state to
@@ -242,9 +246,10 @@ private final class FixedLayoutEPUBPageRasterizer: NSObject, WKNavigationDelegat
         let config = WKWebViewConfiguration()
         config.suppressesIncrementalRendering = true
         let webView = WKWebView(frame: .zero, configuration: config)
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
+        webView.drawsClearBackground()
+        #if os(iOS)
         webView.scrollView.isScrollEnabled = false
+        #endif
         self.webView = webView
         super.init()
         webView.navigationDelegate = self
@@ -255,7 +260,7 @@ private final class FixedLayoutEPUBPageRasterizer: NSObject, WKNavigationDelegat
         pageSize: CGSize,
         snapshotWidth: CGFloat,
         contentRect: CGRect? = nil
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         await withCheckedContinuation { continuation in
             queue.append(
                 Request(
@@ -326,7 +331,7 @@ private final class FixedLayoutEPUBPageRasterizer: NSObject, WKNavigationDelegat
         finish(image, for: request.id)
     }
 
-    private func finish(_ image: UIImage?, for id: UUID) {
+    private func finish(_ image: PlatformImage?, for id: UUID) {
         guard let request = active, request.id == id else { return }
         watchdog?.cancel()
         watchdog = nil

@@ -3,7 +3,11 @@ import Combine
 import CryptoKit
 import Foundation
 import os
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Diagnostic log for backup/restore. Watch on device via Console.app
 /// (filter subsystem `com.yuedu.app`, category `iCloudSync`).
@@ -1052,7 +1056,7 @@ final class ICloudSyncManager: ObservableObject {
             // This device's 預設 has never met the cloud's: if the cloud's takes its place, it
             // is kept as one of the reader's own.
             let defaultsNeverMerged = SyncShadowStore.load(Self.shadowHomeConfigurations)[HomeConfigurationID.defaults.rawValue] == nil
-            let deviceName = await MainActor.run { UIDevice.current.name }
+            let deviceName = await MainActor.run { PlatformApp.deviceName }
             let configurationMerge = try await mergeType(
                 recordName: Self.homeConfigurationsRecordName,
                 shadowKey: Self.shadowHomeConfigurations,
@@ -2494,7 +2498,7 @@ final class ICloudSyncManager: ObservableObject {
     }
 
     nonisolated private func makeManifest(date: Date) async -> ICloudSyncManifest {
-        let deviceName = await MainActor.run { UIDevice.current.name }
+        let deviceName = await MainActor.run { PlatformApp.deviceName }
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         return ICloudSyncManifest(
             deviceId: Self.deviceId,
@@ -2516,11 +2520,11 @@ final class ICloudSyncManager: ObservableObject {
 /// at its next step instead of being suspended in the middle of one.
 @MainActor
 private final class ICloudSyncBackgroundTimeLease {
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private var identifier: PlatformBackgroundTask.ID = .invalid
     var work: Task<Void, Never>?
 
     func begin() {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "iCloud sync") { [self] in
+        identifier = PlatformBackgroundTask.begin(withName: "iCloud sync") { [self] in
             MainActor.assumeIsolated {
                 AppLogger.sync("sync(background): background time ran out; cancelling it", level: .error)
                 work?.cancel()
@@ -2536,7 +2540,7 @@ private final class ICloudSyncBackgroundTimeLease {
 
     func end() {
         guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
+        PlatformBackgroundTask.end(identifier)
         identifier = .invalid
     }
 }

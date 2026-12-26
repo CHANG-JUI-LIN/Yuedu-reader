@@ -137,7 +137,7 @@ struct SourceImportConfirmList<Source: ImportableSource, ExtraOptions: View>: Vi
             .disabled(plan.selectedCount == 0)
         }
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             ToolbarItem(placement: .bottomBar) { selectAllButton }
             ToolbarSpacer(.flexible, placement: .bottomBar)
             // A count, not a control. Otherwise it sits in a glass capsule like a button, and
@@ -207,7 +207,7 @@ struct SourceImportConfirmList<Source: ImportableSource, ExtraOptions: View>: Vi
         } label: {
             HStack(spacing: DSSpacing.xs) {
                 Image(systemName: plan.isSelectingAll ? "checkmark.square.fill" : "square")
-                    .foregroundColor(plan.isSelectingAll ? DSColor.accent : Color(UIColor.systemGray3))
+                    .foregroundColor(plan.isSelectingAll ? DSColor.accent : Color(platformColor: PlatformColor.systemGray3))
                     .accessibilityHidden(true)
                 Text(localized(plan.isSelectingAll ? "取消全選" : "全選"))
                     .font(DSFont.subheadline)
@@ -262,7 +262,7 @@ private struct SourceImportRow: View {
                 Button(action: onToggle) {
                     HStack(spacing: DSSpacing.sm) {
                         Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                            .foregroundColor(isSelected ? DSColor.accent : Color(UIColor.systemGray3))
+                            .foregroundColor(isSelected ? DSColor.accent : Color(platformColor: PlatformColor.systemGray3))
                             .accessibilityHidden(true)
                         Text(name)
                             .font(DSFont.body)

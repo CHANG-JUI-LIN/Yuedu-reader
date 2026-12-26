@@ -1137,3 +1137,5 @@ final class EPUBPageRenderer: ObservableObject {
         }
     }
 }
+
+extension EPUBPageRenderer: ReaderChapterTextProviding {}
