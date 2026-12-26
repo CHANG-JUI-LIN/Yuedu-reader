@@ -103,6 +103,8 @@ struct WorkDetailView: View {
     /// loses its place when the path grows (guardrail 11 of
     /// Technotes/iOS17SearchWatchdogPostmortem.md).
     let readerStack: DetailReaderStack?
+    /// The path this page is the end of (`DetailReaderStack.push`).
+    @State private var pagePath: NavigationPath?
     @EnvironmentObject private var store: BookStore
     @Environment(\.appDependencies) private var dependencies
     @Environment(\.scenePhase) private var scenePhase
@@ -347,6 +349,7 @@ struct WorkDetailView: View {
                 BookDetailInfoSection(items: infoItems)
             }
         }
+        .onAppear { if pagePath == nil { pagePath = readerStack?.path.wrappedValue } }
         .onChange(of: pushed) { previous, current in
             guard current == nil, let previous else { return }
             offerToShelve(readCopyID(previous))
@@ -1267,7 +1270,7 @@ struct WorkDetailView: View {
                 return
             }
             if let readerStack {
-                readerStack.push(.aozora(work)) { offerToShelve(readCopyID(.aozoraReader(work))) }
+                readerStack.push(.aozora(work), from: pagePath) { offerToShelve(readCopyID(.aozoraReader(work))) }
             } else {
                 pushed = .aozoraReader(work)
             }
@@ -1322,7 +1325,7 @@ struct WorkDetailView: View {
 
     private func pushReader(_ id: UUID, at target: ReaderTOCTarget? = nil) {
         if let readerStack {
-            readerStack.push(.book(id, target)) { offerToShelve(id) }
+            readerStack.push(.book(id, target), from: pagePath) { offerToShelve(id) }
         } else {
             pushed = .reader(id, target)
         }

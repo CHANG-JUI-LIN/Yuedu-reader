@@ -12,26 +12,43 @@ import SwiftUI
 @MainActor
 struct DetailReaderStack {
     /// The reader opened, at which depth, and what its page does once it is left.
-    fileprivate final class OpenReader {
-        var reader: (depth: Int, onClose: () -> Void)?
+    final class OpenReader {
+        fileprivate var reader: (depth: Int, onClose: () -> Void)?
+        /// A page is above the reader, so taking both away does not make the reader disappear again.
+        fileprivate var isCovered = false
     }
 
-    fileprivate let path: Binding<NavigationPath>
-    fileprivate let open: OpenReader
+    let path: Binding<NavigationPath>
+    let open: OpenReader
 
-    func push(_ route: DetailReaderPathRoute, onClose: @escaping () -> Void) {
+    /// `page` is the path the asking page is the end of, read when it appeared. Opening waits for
+    /// the chapter's place or a download, and a page left meanwhile opens nothing.
+    func push(_ route: DetailReaderPathRoute, from page: NavigationPath?, onClose: @escaping () -> Void) {
         // A second tap while the first reader is on its way.
         if let reader = open.reader, path.wrappedValue.count >= reader.depth { return }
+        guard path.wrappedValue == page else { return }
         path.wrappedValue.append(route)
         open.reader = (path.wrappedValue.count, onClose)
+        open.isCovered = false
     }
+
+    func readerAppeared() { open.isCovered = false }
 
     /// The reader's page left the screen. A page opened above it does that too; only a reader
     /// gone from the path is closed.
-    fileprivate func readerDisappeared() {
-        guard let reader = open.reader, path.wrappedValue.count < reader.depth else { return }
+    func readerDisappeared() {
+        guard let reader = open.reader else { return }
+        guard path.wrappedValue.count < reader.depth else {
+            open.isCovered = true
+            return
+        }
         open.reader = nil
         reader.onClose()
+    }
+
+    /// Back past a covered reader (a long press on Back, a tap on the tab): it is closed too.
+    func pathChanged() {
+        if open.isCovered { readerDisappeared() }
     }
 }
 
@@ -65,7 +82,10 @@ private struct DetailReaderStackHost: ViewModifier {
     @State private var open = DetailReaderStack.OpenReader()
 
     func body(content: Content) -> some View {
-        content.environment(\.detailReaderStack, DetailReaderStack(path: path, open: open))
+        let stack = DetailReaderStack(path: path, open: open)
+        content
+            .environment(\.detailReaderStack, stack)
+            .onChange(of: path.wrappedValue.count) { stack.pathChanged() }
     }
 }
 
@@ -91,6 +111,7 @@ private struct DetailReaderPathPage: View {
         .environment(\.readerUsesParentNavigationStack, true)
         .navigationBarBackButtonHidden(true)
         .reservingNavigationBackSwipe()
+        .onAppear { stack?.readerAppeared() }
         .onDisappear { stack?.readerDisappeared() }
     }
 }

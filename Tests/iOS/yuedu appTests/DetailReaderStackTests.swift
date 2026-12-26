@@ -213,3 +213,58 @@ final class DetailReaderStackTests: XCTestCase {
         ((root as? UINavigationController).map { [$0] } ?? []) + root.children.flatMap { navigationControllers(in: $0) }
     }
 }
+
+@MainActor
+final class DetailReaderStackPathTests: XCTestCase {
+    private var path = NavigationPath(["detail"])
+    private var closed = 0
+
+    private func makeStack() -> DetailReaderStack {
+        DetailReaderStack(path: Binding(get: { self.path }, set: { self.path = $0 }), open: .init())
+    }
+
+    func testBackPastACoveredReaderClosesItAndTheNextOneOpens() {
+        let stack = makeStack()
+        let page = path
+        stack.push(.book(UUID()), from: page) { self.closed += 1 }
+        XCTAssertEqual(path.count, 2)
+        stack.readerDisappeared()
+        XCTAssertEqual(closed, 0, "covered, not closed")
+
+        path.removeLast()
+        stack.pathChanged()
+        XCTAssertEqual(closed, 1)
+
+        stack.push(.book(UUID()), from: page) { self.closed += 1 }
+        XCTAssertEqual(path.count, 2)
+    }
+
+    func testAReaderInSightClosesOnceItHasLeft() {
+        let stack = makeStack()
+        stack.push(.book(UUID()), from: path) { self.closed += 1 }
+        path.removeLast()
+        stack.pathChanged()
+        XCTAssertEqual(closed, 0)
+        stack.readerDisappeared()
+        XCTAssertEqual(closed, 1)
+    }
+
+    func testAPageLeftMeanwhileOpensNothing() {
+        let stack = makeStack()
+        let page = path
+        path = NavigationPath(["another detail"])
+        stack.push(.book(UUID()), from: page) {}
+        XCTAssertEqual(path, NavigationPath(["another detail"]))
+        path = NavigationPath()
+        stack.push(.book(UUID()), from: page) {}
+        XCTAssertTrue(path.isEmpty)
+    }
+
+    func testASecondTapOpensOneReader() {
+        let stack = makeStack()
+        let page = path
+        stack.push(.book(UUID()), from: page) {}
+        stack.push(.book(UUID()), from: page) {}
+        XCTAssertEqual(path.count, 2)
+    }
+}

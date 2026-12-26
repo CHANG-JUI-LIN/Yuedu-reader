@@ -49,6 +49,8 @@ struct OnlineBookView: View {
     @Environment(\.appDependencies) private var dependencies
     /// `WorkDetailView.readerStack`.
     private let readerStack: DetailReaderStack?
+    /// The path this page is the end of (`DetailReaderStack.push`).
+    @State private var pagePath: NavigationPath?
     @State private var pushed: OnlineBookDetailPush?
     @StateObject private var genres = SourceGenreLinks()
     /// 讀者評論: what a module's readers wrote about the book (`WorkReviews`).
@@ -461,6 +463,7 @@ struct OnlineBookView: View {
             )
         }
         .onAppear {
+            if pagePath == nil { pagePath = readerStack?.path.wrappedValue }
             checkAlreadyInShelf()
             if chapters.isEmpty { Task { await loadTOC() } }
         }
@@ -1169,7 +1172,7 @@ struct OnlineBookView: View {
                 return
             }
             if let readerStack {
-                readerStack.push(.book(targetBookId), onClose: readerDidClose)
+                readerStack.push(.book(targetBookId), from: pagePath, onClose: readerDidClose)
             } else {
                 pushed = .reader(targetBookId)
             }
