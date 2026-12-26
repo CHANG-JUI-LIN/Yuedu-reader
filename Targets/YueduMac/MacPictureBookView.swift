@@ -267,22 +267,24 @@ private struct MacPictureBookmarksPanel: View {
                 ContentUnavailableView(localized("沒有書籤"), systemImage: "bookmark",
                                        description: Text(localized("Mac.NoBookmarksHint")))
             } else {
-                List(marks) { mark in
-                    Button { book.open(mark) } label: {
-                        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                            Text(mark.chapterTitle).lineLimit(2)
-                            Text([mark.excerpt, mark.date.formatted(date: .abbreviated, time: .omitted)].joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                List {
+                    ForEach(marks) { mark in
+                        Button { book.open(mark) } label: {
+                            VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                                Text(mark.chapterTitle).lineLimit(2)
+                                Text([mark.excerpt, mark.date.formatted(date: .abbreviated, time: .omitted)].joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, DSSpacing.xs)
-                    .contextMenu {
-                        Button(localized("刪除"), role: .destructive) {
-                            library.removeBookmark(bookId: book.bookID, bookmarkId: mark.id)
+                        .buttonStyle(.plain)
+                        .padding(.vertical, DSSpacing.xs)
+                        .contextMenu {
+                            Button(localized("刪除"), role: .destructive) {
+                                library.removeBookmark(bookId: book.bookID, bookmarkId: mark.id)
+                            }
                         }
                     }
                 }

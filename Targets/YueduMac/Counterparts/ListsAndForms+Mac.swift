@@ -47,12 +47,7 @@ func List<Value: Hashable, Content: View>(selection: Binding<Set<Value>>, @ViewB
     SwiftUI.List(selection: selection) { content().macRows() }
 }
 
-@MainActor
-func List<Data: RandomAccessCollection, Row: View>(
-    _ data: Data, @ViewBuilder rowContent: @escaping (Data.Element) -> Row
-) -> some View where Data.Element: Identifiable {
-    SwiftUI.List { ForEach(data) { rowContent($0).macRows() } }
-}
+// There is none for `List(data) { … }`: beside SwiftUI's it is ambiguous. Such a list is written `List { ForEach(data) { … } }`.
 
 @MainActor
 func List<Data: RandomAccessCollection, ID: Hashable, Row: View>(

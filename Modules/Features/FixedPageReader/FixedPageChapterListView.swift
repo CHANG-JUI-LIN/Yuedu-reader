@@ -18,24 +18,26 @@ struct FixedPageChapterListView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                List(orderBinding.wrappedValue.arranged(state.chapterListItems)) { item in
-                    Button {
-                        state.onSelectChapter?(item.index)
-                    } label: {
-                        HStack {
-                            Text(item.title)
-                                .foregroundColor(.primary)
-                                .font(DSFont.subheadline)
-                            Spacer()
-                            if item.index == state.currentChapterIndex {
-                                Image(systemName: "checkmark")
-                                    .foregroundColor(.accentColor)
+                List {
+                    ForEach(orderBinding.wrappedValue.arranged(state.chapterListItems)) { item in
+                        Button {
+                            state.onSelectChapter?(item.index)
+                        } label: {
+                            HStack {
+                                Text(item.title)
+                                    .foregroundColor(.primary)
+                                    .font(DSFont.subheadline)
+                                Spacer()
+                                if item.index == state.currentChapterIndex {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(.accentColor)
+                                }
                             }
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 2)
+                        .interfaceSectionSurface()
+                        .id(item.index)
                     }
-                    .interfaceSectionSurface()
-                    .id(item.index)
                 }
                 .softScrollEdges()
                 // Rows need their own transparent surface too — `scrollContentBackground`

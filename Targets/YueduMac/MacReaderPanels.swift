@@ -88,10 +88,12 @@ struct MacContentsPanel: View {
             VStack(spacing: 0) {
                 if entries.count >= Self.searchedFrom { searchRow }
                 ScrollViewReader { proxy in
-                    List(ReaderTOCFilter.shown(entries, order: order, query: query)) { entry in
-                        Button { onPick(entry) } label: { row(entry) }
-                            .buttonStyle(.plain)
-                            .macPanelRow(isCurrent: entry.id == currentID)
+                    List {
+                        ForEach(ReaderTOCFilter.shown(entries, order: order, query: query)) { entry in
+                            Button { onPick(entry) } label: { row(entry) }
+                                .buttonStyle(.plain)
+                                .macPanelRow(isCurrent: entry.id == currentID)
+                        }
                     }
                     // The popover's own material shows its edge: the list's white has none over a
                     // white page.
