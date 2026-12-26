@@ -72,22 +72,14 @@ notarize() {
   [[ "$status" == "Accepted" ]]
 }
 
-# The app trusts updates signed with the key given, or else with one made here: that build is for
-# trying, and no release can update it. Leaves the key in UPDATE_PRIVATE_KEY for the feed.
-trust_update_key() {
-  local app="$1" public
-  if [[ -n "${UPDATE_PRIVATE_KEY:-}" ]]; then
-    public="$(swift scripts/mac_dmg/update_key.swift public <<< "$UPDATE_PRIVATE_KEY")"
-    if [[ "$(plist "$app" SUPublicEDKey 2>/dev/null)" != "$public" ]]; then
-      echo "!! SUPublicEDKey in Targets/YueduMac/Info.plist is not this update key's public half: $public"
-      exit 1
-    fi
-  else
-    UPDATE_PRIVATE_KEY="$(swift scripts/mac_dmg/update_key.swift make)"
-    public="$(swift scripts/mac_dmg/update_key.swift public <<< "$UPDATE_PRIVATE_KEY")"
-    plutil -replace SUPublicEDKey -string "$public" "$app/Contents/Info.plist"
-    echo "no update key given: this build trusts one made for it alone"
-  fi
+# The app trusts updates signed with a key made here: this build is for trying, and no release can
+# update it. Leaves the key in UPDATE_PRIVATE_KEY for the feed.
+trust_new_update_key() {
+  local public
+  UPDATE_PRIVATE_KEY="$(swift scripts/mac_dmg/update_key.swift make)"
+  public="$(swift scripts/mac_dmg/update_key.swift public <<< "$UPDATE_PRIVATE_KEY")"
+  plutil -replace SUPublicEDKey -string "$public" "$1/Contents/Info.plist"
+  echo "no update key given: this build trusts one made for it alone"
 }
 
 # Signs an app with the code nested in it, innermost first. `sign` and `entitlements` are pack's.
@@ -112,7 +104,7 @@ write_feed() {
   "$SPM_PACKAGES/artifacts/sparkle/Sparkle/bin/generate_appcast" --ed-key-file - \
     --download-url-prefix "$address/" --embed-release-notes --maximum-deltas 0 --link "$RELEASES" \
     "$folder" <<< "$UPDATE_PRIVATE_KEY"
-  # The tool can end well without a signature, which every installed app would refuse.
+  # The tool leaves the signature out when the key is not the one the app trusts, and ends well.
   grep -q 'sparkle:edSignature=' "$folder/appcast.xml" || { echo "!! the feed has no signature"; exit 1; }
   cat "$folder/appcast.xml"
 }
@@ -143,7 +135,7 @@ pack() {
     echo "$nested"
     exit 1
   fi
-  trust_update_key "$app"
+  [[ -n "${UPDATE_PRIVATE_KEY:-}" ]] || trust_new_update_key "$app"
   [[ -z "$identity" ]] || cp "$MAC_PROFILE" "$app/Contents/embedded.provisionprofile"
   sign_app "$app"
   local signature

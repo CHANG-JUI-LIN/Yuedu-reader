@@ -37,7 +37,7 @@ Mac 版在 Mac App Store 以外發行：一個用 Developer ID 簽章、經 Appl
 App 用 [Sparkle](https://sparkle-project.org) 更新自己（`Targets/YueduMac/MacUpdater.swift`）：每天檢查一次，有新版時顯示更新內容，使用者按「安裝更新項目」後下載、換掉 App 並重新打開。選單列的「閱讀 → 檢查更新…」可以隨時檢查。Debug 版不檢查，免得正在開發的 App 被發行版換掉。
 
 - **更新資訊**是標籤 [`mac-updates`](https://github.com/CHANG-JUI-LIN/Yuedu-reader/releases/tag/mac-updates) 下的 `appcast.xml`，只列最新一版，發行時自動換新。這個網址寫在每一份已安裝的 App 裡，標籤不能刪也不能改名。
-- **金鑰**：更新資訊和 DMG 都用 `MAC_UPDATE_PRIVATE_KEY` 簽名，App 用 `Targets/YueduMac/Info.plist` 的 `SUPublicEDKey` 核對，不符就不安裝。兩者不是一對時，打包會停下並印出正確的公鑰。沒有這個密鑰時，打包會臨時做一把，只夠測試，不能發行。
+- **金鑰**：更新資訊和 DMG 都用 `MAC_UPDATE_PRIVATE_KEY` 簽名，App 用 `Targets/YueduMac/Info.plist` 的 `SUPublicEDKey` 核對，不符就不安裝。兩者不是一對時，流程一開始就會停下並印出正確的公鑰。沒有這個密鑰時，打包會臨時做一把，只夠測試，不能發行。
 - **金鑰遺失或外洩**：[Sparkle 允許換金鑰](https://sparkle-project.org/documentation/#rotating-signing-keys)，條件是那一版的 DMG 仍用同一個 Developer ID 簽章並經過公證。不要同時換憑證和金鑰，否則已安裝的 App 再也更新不了。舊 App 要等更新資訊核對失敗滿 20 天才會接受新金鑰。
 
 產生金鑰（在自己的 Mac 上執行，會存進「鑰匙圈」並複製到剪貼簿，再貼進 GitHub）：
