@@ -15,7 +15,8 @@ import zlib
 
 folder = pathlib.Path(sys.argv[1])
 port = int(sys.argv[2]) if len(sys.argv) > 2 else 8123
-host = f"http://127.0.0.1:{port}"
+# Not 127.0.0.1: a source may not name a private address (`BookSourceFetcher`).
+host = f"http://localhost:{port}"
 
 
 def write(path, value):
