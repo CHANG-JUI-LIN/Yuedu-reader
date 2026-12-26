@@ -41,6 +41,7 @@
 		4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001D /* ReadiumStreamer */; };
 		4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C0000000000000000001F /* ReadiumZIPFoundation */; };
 		4D0C00000000000000000022 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000021 /* SwiftSoup */; };
+		4D0C00000000000000000025 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 4D0C00000000000000000024 /* Sparkle */; };
 		54FF42D0FA99075B5C91D59B /* ReadiumZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = 7F41A49C749809CDAB632913 /* ReadiumZIPFoundation */; };
 		54FF42D1FA99075B5C91D59B /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 54FF42D2FA99075B5C91D59B /* ReadiumShared */; };
 		54FF42D3FA99075B5C91D59B /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 54FF42D4FA99075B5C91D59B /* ReadiumStreamer */; };
@@ -117,6 +118,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		4D0C00000000000000000026 /* Exceptions for "Targets/YueduMac" folder in "Yuedu Mac" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 4D0C00000000000000000001 /* Yuedu Mac */;
+		};
 		AA11BB22CC33DD44EE55FF66AA11BB22 /* Exceptions for "Widget" folder in "Yuedu-Reader Widget" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -151,6 +159,9 @@
 		};
 		4D0C00000000000000000009 /* Targets/YueduMac */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				4D0C00000000000000000026 /* Exceptions for "Targets/YueduMac" folder in "Yuedu Mac" target */,
+			);
 			path = Targets/YueduMac;
 			sourceTree = "<group>";
 		};
@@ -240,6 +251,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D0C00000000000000000025 /* Sparkle in Frameworks */,
 				4D0C00000000000000000022 /* SwiftSoup in Frameworks */,
 				4D0C00000000000000000020 /* ReadiumZIPFoundation in Frameworks */,
 				4D0C0000000000000000001E /* ReadiumStreamer in Frameworks */,
@@ -461,6 +473,7 @@
 			);
 			name = "Yuedu Mac";
 			packageProductDependencies = (
+				4D0C00000000000000000024 /* Sparkle */,
 				4D0C00000000000000000021 /* SwiftSoup */,
 				4D0C0000000000000000001F /* ReadiumZIPFoundation */,
 				4D0C0000000000000000001D /* ReadiumStreamer */,
@@ -553,6 +566,7 @@
 				46A6AB5D2FCD4ED60071B397 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */,
 				4503FB56A177080D0D9E31E4 /* XCRemoteSwiftPackageReference "YueduCoreText" */,
+				4D0C00000000000000000023 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				D8654E038B484E472D6D37EA /* XCLocalSwiftPackageReference "Packages/CLexbor" */,
 				9E73816D0186A1DA34077B88 /* XCLocalSwiftPackageReference "Packages/SwiftSoup" */,
 				BBBB2222BBBB2222BBBB0003 /* XCLocalSwiftPackageReference "Packages/LNPopupUI" */,
@@ -1126,6 +1140,7 @@
 				ENABLE_PREVIEWS = YES;
 				EXECUTABLE_NAME = YueduReader;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Targets/YueduMac/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
@@ -1167,6 +1182,7 @@
 				ENABLE_PREVIEWS = YES;
 				EXECUTABLE_NAME = YueduReader;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Targets/YueduMac/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
@@ -1404,6 +1420,14 @@
 				minimumVersion = 12.14.0;
 			};
 		};
+		4D0C00000000000000000023 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.11.1;
+			};
+		};
 		4F766A6C466F0B91C61C6FB1 /* XCRemoteSwiftPackageReference "iosMath" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/kostub/iosMath.git";
@@ -1588,6 +1612,11 @@
 		4D0C00000000000000000021 /* SwiftSoup */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SwiftSoup;
+		};
+		4D0C00000000000000000024 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4D0C00000000000000000023 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 		54FF42D2FA99075B5C91D59B /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
