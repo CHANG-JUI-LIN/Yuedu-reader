@@ -117,7 +117,7 @@ struct TTSSettingsView: View {
         .navigationTitle(
             selectedSourceIds.isEmpty
                 ? localized("語音朗讀設定")
-                : String(format: localized("已選 %d 個"), selectedSourceIds.count))
+                : String(format: localized("已選 %d 個"), sourceCount(of: selectedSourceIds)))
         .toolbarTitleDisplayMode(.inline)
         .pageBackgroundToolbar(for: .settings)
         .searchable(
@@ -136,7 +136,7 @@ struct TTSSettingsView: View {
             Button(localized("取消"), role: .cancel) {}
             Button(localized("刪除"), role: .destructive) { deleteSources(pendingDeletion) }
         } message: {
-            Text(String(format: localized("確定要刪除 %d 個語音源嗎？"), pendingDeletion.count))
+            Text(String(format: localized("確定要刪除 %d 個語音源嗎？"), sourceCount(of: pendingDeletion)))
         }
         // Outside `.toolbar`, so it and the List share one binding.
         .environment(\.editMode, $editMode)
@@ -500,7 +500,7 @@ struct TTSSettingsView: View {
             copySourceJSON(source)
         }
         Button(localized("刪除"), role: .destructive) {
-            deleteSources([source.id])
+            deleteSource(source)
         }
     }
 
@@ -562,7 +562,7 @@ struct TTSSettingsView: View {
             Divider()
 
             Button(role: .destructive) {
-                deleteSources([source.id])
+                deleteSource(source)
             } label: {
                 Label(localized("刪除"), systemImage: "trash")
             }
@@ -810,6 +810,21 @@ struct TTSSettingsView: View {
             selectedSourceIds.subtract(filteredSourceIds)
         } else {
             selectedSourceIds.formUnion(filteredSourceIds)
+        }
+    }
+
+    /// Counts sources, not ids: a pack can give several one `id`, and they are selected and
+    /// deleted together.
+    private func sourceCount(of ids: Set<String>) -> Int {
+        gs.importedTTSSources.count { ids.contains($0.id) }
+    }
+
+    /// 刪除 on one row asks only when others go with it.
+    private func deleteSource(_ source: ImportedTTSSource) {
+        if sourceCount(of: [source.id]) > 1 {
+            confirmDeletion(of: [source.id])
+        } else {
+            deleteSources([source.id])
         }
     }
 

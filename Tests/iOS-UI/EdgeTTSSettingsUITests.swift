@@ -121,24 +121,43 @@ final class EdgeTTSSettingsUITests: XCTestCase {
         storeKitSession = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())
         let app = XCUIApplication()
         app.launchArguments += ["-no-official-modules", "-onboarding.completed", "YES", "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW"]
-        seedImportedVoices(app)
+        seedImportedVoices(app, json: #"[{"id":"shared","name":"共用識別甲","urlTemplate":"https://example.invalid/a","headers":{}},{"id":"shared","name":"共用識別乙","urlTemplate":"https://example.invalid/b","headers":{}},{"id":"other","name":"另一個","urlTemplate":"https://example.invalid/c","headers":{}}]"#)
         app.launch()
         openSettings(app)
 
         let more = app.navigationBars.buttons["更多"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10))
+        // Two of the three share an id and go together: selecting one says two.
+        let row = { (name: String) in
+            app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier BEGINSWITH 'tts_imported_' AND label == %@", name)).firstMatch
+        }
+        more.tap()
+        app.buttons["選取"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tts.selectAll"].waitForExistence(timeout: 5))
+        row("共用識別甲").tap()
+        XCTAssertTrue(app.navigationBars["已選 2 個"].waitForExistence(timeout: 5))
+        app.toolbars.buttons["刪除"].tap()
+        XCTAssertTrue(app.staticTexts["確定要刪除 2 個語音源嗎？"].waitForExistence(timeout: 5))
+        app.alerts.buttons["刪除"].tap()
+        XCTAssertTrue(row("共用識別甲").waitForNonExistence(timeout: 5))
+        XCTAssertFalse(row("共用識別乙").exists)
+        XCTAssertTrue(row("另一個").exists)
+        app.navigationBars.buttons["完成"].firstMatch.tap()
+
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
         more.tap()
         app.buttons["清除已匯入語音源"].firstMatch.tap()
         let confirm = app.alerts.buttons["刪除"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["確定要刪除 1 個語音源嗎？"].exists)
         attach("tts-clear-asks")
         confirm.tap()
         XCTAssertTrue(more.waitForNonExistence(timeout: 5))
     }
 
     @MainActor
-    private func seedImportedVoices(_ app: XCUIApplication) {
-        let json = #"[{"id":"fixture-account","name":"小米 MiMo TTS","urlTemplate":"@js:fixture-account","headers":{},"loginUi":"[]"},{"id":"fixture-simple","name":"納米 AI TTS","urlTemplate":"https://example.invalid/tts","headers":{}}]"#
+    private func seedImportedVoices(_ app: XCUIApplication, json: String = #"[{"id":"fixture-account","name":"小米 MiMo TTS","urlTemplate":"@js:fixture-account","headers":{},"loginUi":"[]"},{"id":"fixture-simple","name":"納米 AI TTS","urlTemplate":"https://example.invalid/tts","headers":{}}]"#) {
         let hex = Data(json.utf8).map { String(format: "%02x", $0) }.joined()
         app.launchArguments += ["-yd_imported_tts_sources", "<\(hex)>"]
     }
