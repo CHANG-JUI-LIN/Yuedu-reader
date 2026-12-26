@@ -53,7 +53,11 @@ YUEDU_MAC_PORT_MARKS_AND_SEARCH = "$(SRCROOT)/Modules/Core/AI/AISourceSnapshot.s
 // label, file by file: the rest of Features/Bookshelf is the iOS shelf's screens.
 YUEDU_MAC_PORT_SHELF = "$(SRCROOT)/Modules/Features/Bookshelf/BookshelfCategory.swift" "$(SRCROOT)/Modules/Features/Bookshelf/BookshelfScope.swift" "$(SRCROOT)/Modules/Features/Bookshelf/BookshelfSelection.swift" "$(SRCROOT)/Modules/Features/Bookshelf/BookshelfPinLabel.swift"
 
-YUEDU_MAC_PORTED_MODULES = $(YUEDU_MAC_PORT_PLATFORM) $(YUEDU_MAC_PORT_LOCALIZATION) $(YUEDU_MAC_PORT_DIAGNOSTICS) $(YUEDU_MAC_PORT_CONCURRENCY) $(YUEDU_MAC_PORT_BOOK_MODELS) $(YUEDU_MAC_PORT_EPUB) $(YUEDU_MAC_PORT_MOBI) $(YUEDU_MAC_PORT_BOOK_RECORDS) $(YUEDU_MAC_PORT_LIBRARY) $(YUEDU_MAC_PORT_PAGE_ENGINE) $(YUEDU_MAC_PORT_READER_SETTINGS) $(YUEDU_MAC_PORT_MARKS_AND_SEARCH) $(YUEDU_MAC_PORT_SHELF)
+// Whether the reader has Pro: the rules of what it opens, and the record of it the iOS app keeps in
+// iCloud. StoreKit, the 閱讀 account and the paywall stay in the iOS target.
+YUEDU_MAC_PORT_PRO = "$(SRCROOT)/Modules/Services/Subscription/ReaderPremiumVisibilityPolicy.swift" "$(SRCROOT)/Modules/Services/Subscription/SubscriptionAccessPolicy.swift" "$(SRCROOT)/Modules/Services/Subscription/SubscriptionEntitlementCache.swift" "$(SRCROOT)/Modules/Services/Subscription/SubscriptionICloudMirror.swift" "$(SRCROOT)/Modules/Services/iCloud/ICloudContainer.swift"
+
+YUEDU_MAC_PORTED_MODULES = $(YUEDU_MAC_PORT_PLATFORM) $(YUEDU_MAC_PORT_LOCALIZATION) $(YUEDU_MAC_PORT_DIAGNOSTICS) $(YUEDU_MAC_PORT_CONCURRENCY) $(YUEDU_MAC_PORT_BOOK_MODELS) $(YUEDU_MAC_PORT_EPUB) $(YUEDU_MAC_PORT_MOBI) $(YUEDU_MAC_PORT_BOOK_RECORDS) $(YUEDU_MAC_PORT_LIBRARY) $(YUEDU_MAC_PORT_PAGE_ENGINE) $(YUEDU_MAC_PORT_READER_SETTINGS) $(YUEDU_MAC_PORT_MARKS_AND_SEARCH) $(YUEDU_MAC_PORT_SHELF) $(YUEDU_MAC_PORT_PRO)
 
 // The app's strings come from Resources/: its five Localizable.strings and nothing else there
 // (the assets, entitlements and InfoPlist.strings are the iOS app's).
@@ -66,4 +70,16 @@ INCLUDED_SOURCE_FILE_NAMES = $(YUEDU_MAC_PORTED_MODULES) $(YUEDU_MAC_PORT_STRING
 // App Sandbox from the start: StorageLocations resolves Documents, Application Support and
 // Caches through FileManager, which outside a sandbox are the user's own ~/Documents and the
 // shared ~/Library folders. Inside it they are this app's container.
-CODE_SIGN_ENTITLEMENTS = Targets/YueduMac/YueduMac.entitlements
+//
+// The build given to readers is signed with YUEDU_MAC_ENTITLEMENTS set to
+// Targets/YueduMac/YueduMac-DeveloperID.entitlements, which adds iCloud: without it the app cannot
+// tell who has Pro. That file needs a Developer ID provisioning profile with the iCloud container;
+// an ad hoc signature that claims iCloud does not launch.
+YUEDU_MAC_ENTITLEMENTS = Targets/YueduMac/YueduMac.entitlements
+CODE_SIGN_ENTITLEMENTS = $(YUEDU_MAC_ENTITLEMENTS)
+
+// The app icon: Targets/YueduMac/AppIcon.icon, the iPhone icon's drawing as Icon Composer layers.
+// Xcode draws the pictures macOS 14 and 15 need from the same file. By default it leaves out the
+// ones above 256 px; `all` keeps them, for Finder's large previews and the disk image.
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR = all

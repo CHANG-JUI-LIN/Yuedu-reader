@@ -198,6 +198,22 @@ enum SubscriptionICloudMirrorPolicy {
     static func mayWrite(purchaseMode: SubscriptionPurchaseMode) -> Bool {
         purchaseMode == .ownEnvironment
     }
+
+    /// The entitlement to go by after a read, for a build whose only grant is the
+    /// mirror (the Mac app outside the App Store) and which keeps the last one it read.
+    ///
+    /// Offline, the kept one stands until it expires. An iCloud account without a
+    /// mirror, or none signed in, ends it: Pro there belongs to the iCloud account.
+    static func entitlement(
+        kept: CachedSubscriptionEntitlement?,
+        after reading: SubscriptionICloudReading
+    ) -> CachedSubscriptionEntitlement? {
+        switch reading {
+        case .entitlement(let entitlement): return entitlement
+        case .absent, .signedOut: return nil
+        case .unreadable: return kept
+        }
+    }
 }
 
 /// The environment this build itself runs in, as reported by Apple's

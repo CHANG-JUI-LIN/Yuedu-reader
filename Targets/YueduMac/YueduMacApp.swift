@@ -8,6 +8,7 @@
 //
 
 import AppKit
+import CloudKit
 import SwiftUI
 
 @main
@@ -32,6 +33,7 @@ struct YueduMacApp: App {
             MacBookWindow(target: target)
                 .environmentObject(appDelegate.library)
                 .environment(appDelegate.readerAppearance)
+                .environment(appDelegate.pro)
         }
         // Wide enough for two pages side by side; a window the reader resized keeps its size.
         .defaultSize(width: 1100, height: 760)
@@ -39,16 +41,26 @@ struct YueduMacApp: App {
     }
 }
 
-/// Owns the app's one library, so quitting can wait for it to be written, its 匯入書籍… and how
-/// every open book is drawn.
+/// Owns the app's one library, so quitting can wait for it to be written, its 匯入書籍…, how every
+/// open book is drawn and whether the reader has Pro.
 @MainActor
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     let library = BookStore()
     let bookImport = MacBookImport()
     let readerAppearance = MacReaderAppearance()
+    let pro = MacProStatus()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         readerAppearance.followDevice()
+        NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [pro] _ in
+            Task { await pro.check() }
+        }
+    }
+
+    /// Pro may have been bought, renewed or ended on the reader's iPhone since. Launching the app
+    /// ends here too.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await pro.check() }
     }
 
     /// Quits once the open books are closed and the shelf's pending save is on disk: the shelf

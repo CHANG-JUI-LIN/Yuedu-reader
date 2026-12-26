@@ -49,6 +49,8 @@ final class MacReaderSession {
     }
     /// The highlight whose note the reader asked to delete, until they say what goes with it.
     var annotationToDelete: Bookmark?
+    /// The reader asked to write a note, which needs Pro: what that takes is over the window.
+    var asksForPro = false
     /// The text the reader selected on the pages shown.
     var selection: MacReaderTextRange?
     /// The search result the pages show, washed in the search colour.
@@ -59,6 +61,8 @@ final class MacReaderSession {
     var turnsShowingReturn = 0
     /// The book's bookmarks, highlights and notes; nil for a file outside the library.
     let marks: MacReaderMarks?
+    /// Whether the reader has Pro, which writing notes needs.
+    let pro: MacProStatus
     /// 書內搜尋: the last search and its results, kept while the book is open.
     let search = ReaderBookSearchSession()
     /// The size the window last settled at.
@@ -112,11 +116,12 @@ final class MacReaderSession {
         var fontSize: CGFloat
     }
 
-    init(fileURL: URL, bookID: String, style: MacReaderStyle, from start: CoreTextReadingPosition = .chapterStart(0),
+    init(fileURL: URL, bookID: String, style: MacReaderStyle, pro: MacProStatus, from start: CoreTextReadingPosition = .chapterStart(0),
          record: MacReadingRecord? = nil) {
         self.fileURL = fileURL
         self.bookID = bookID
         self.style = style
+        self.pro = pro
         self.record = record
         marks = record.map { MacReaderMarks(library: $0.library, bookID: $0.bookID) }
         position = start

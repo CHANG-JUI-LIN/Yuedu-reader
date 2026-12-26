@@ -218,5 +218,5 @@ extension View {
 
 #Preview {
     MacReaderSearchPanel(reader: MacReaderSession(fileURL: URL(fileURLWithPath: "/preview.epub"), bookID: "preview",
-                                                  style: MacReaderAppearance().style))
+                                                  style: MacReaderAppearance().style, pro: MacProStatus()))
 }

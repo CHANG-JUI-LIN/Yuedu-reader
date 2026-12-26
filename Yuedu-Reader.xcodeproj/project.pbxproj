@@ -1124,6 +1124,7 @@
 				DEVELOPMENT_TEAM = 65DHH783G3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				EXECUTABLE_NAME = YueduReader;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -1136,7 +1137,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader.dev;
 				PRODUCT_MODULE_NAME = yuedu_app;
-				PRODUCT_NAME = YueduReader;
+				PRODUCT_NAME = "閱讀";
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1164,6 +1165,7 @@
 				DEVELOPMENT_TEAM = 65DHH783G3;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				EXECUTABLE_NAME = YueduReader;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "閱讀";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -1176,7 +1178,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.zhangruilin.yuedureader;
 				PRODUCT_MODULE_NAME = yuedu_app;
-				PRODUCT_NAME = YueduReader;
+				PRODUCT_NAME = "閱讀";
 				SDKROOT = macosx;
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1375,7 +1377,7 @@
 			repositoryURL = "https://github.com/CHANG-JUI-LIN/YueduCoreText";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.55.2;
+				minimumVersion = 0.55.3;
 			};
 		};
 		463C854A2FA4F38E008F9AD7 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
