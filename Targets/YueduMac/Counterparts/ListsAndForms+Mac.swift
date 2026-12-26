@@ -23,8 +23,20 @@ struct MacRowButtonStyle: ButtonStyle {
     }
 }
 
-private extension View {
-    func macRows() -> some View { buttonStyle(MacRowButtonStyle()).toggleStyle(.switch) }
+/// The small switch of a grouped form, wherever a row is.
+struct MacRowToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).controlSize(.mini)
+    }
+}
+
+extension View {
+    /// What the rows of a list, a form or a hosted list are drawn with. A menu in one is its label
+    /// alone: the label has its own sign where it wants one.
+    func macRows() -> some View {
+        buttonStyle(MacRowButtonStyle()).toggleStyle(MacRowToggleStyle())
+            .menuStyle(.button).menuIndicator(.hidden)
+    }
 }
 
 @MainActor

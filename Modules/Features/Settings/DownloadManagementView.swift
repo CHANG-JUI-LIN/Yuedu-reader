@@ -54,7 +54,7 @@ struct DownloadManagementView: View {
                         Button {
                             presentationMode.wrappedValue.dismiss()
                         } label: {
-                            Image(systemName: "xmark")
+                            BarButtonLabel(localized("關閉"), systemImage: "xmark")
                         }
                     }
                 }

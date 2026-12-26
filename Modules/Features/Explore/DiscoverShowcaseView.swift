@@ -150,7 +150,7 @@ private struct DiscoverControlsRow: View {
             .padding(.horizontal, DSSpacing.lg)
             .padding(.vertical, DSSpacing.xs)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
     }
 
     /// Each filter reads 「線路：<chosen line>」, its name and its value together; one
@@ -351,7 +351,7 @@ struct DiscoverSectionView: View {
             }
             .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollClipDisabled()
@@ -390,7 +390,7 @@ private struct DiscoverRankedSectionsCarousel: View {
             }
             .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .contentMargins(.leading, DSSpacing.lg, for: .scrollContent)
         .contentMargins(.trailing, DSSpacing.lg + DSLayout.discoverChartPeek, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
@@ -846,7 +846,7 @@ struct DiscoverListLayoutView: View {
             .padding(.horizontal, DSSpacing.lg)
             .padding(.vertical, DSSpacing.sm)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
     }
 }
 

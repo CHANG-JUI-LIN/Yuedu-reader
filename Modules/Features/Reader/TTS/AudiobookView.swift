@@ -613,7 +613,7 @@ struct AudiobookReaderView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { workDetail = nil } label: { Image(systemName: "xmark") }
+                    Button { workDetail = nil } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
             }
@@ -1224,7 +1224,7 @@ struct AudiobookChapterListView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
             }
@@ -1284,7 +1284,7 @@ struct AudiobookSkipCreditsView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1295,7 +1295,7 @@ struct AudiobookSkipCreditsView: View {
                         )
                         dismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("完成"))
                 }

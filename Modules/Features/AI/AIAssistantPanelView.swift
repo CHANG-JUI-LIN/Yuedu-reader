@@ -127,11 +127,11 @@ struct AIAssistantPanelView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button { dismiss() } label: { Image(systemName: "xmark") }
+            Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                 .accessibilityLabel(localized("關閉"))
         }
         ToolbarItem(placement: .primaryAction) {
-            Button { startNewConversation() } label: { Image(systemName: "square.and.pencil") }
+            Button { startNewConversation() } label: { BarButtonLabel(localized("新對話"), systemImage: "square.and.pencil") }
                 .accessibilityLabel(localized("新對話"))
         }
         ToolbarItem(placement: .primaryAction) {

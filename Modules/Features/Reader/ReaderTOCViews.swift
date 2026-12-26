@@ -348,7 +348,7 @@ struct ReaderTOCView: View {
                             Button {
                                 isPresented = false
                             } label: {
-                                Image(systemName: "checkmark")
+                                BarButtonLabel(localized("完成"), systemImage: "checkmark")
                             }
                             .accessibilityLabel(localized("完成"))
                         }

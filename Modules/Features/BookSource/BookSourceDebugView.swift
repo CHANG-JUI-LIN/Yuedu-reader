@@ -90,7 +90,7 @@ struct BookSourceDebugView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                             .accessibilityHidden(true)
                     }
                     .accessibilityLabel(localized("關閉"))

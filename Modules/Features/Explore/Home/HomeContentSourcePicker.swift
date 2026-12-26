@@ -510,7 +510,7 @@ struct HomeSourceChoices: View {
         // cancelled. Placed below the bar, the list moved down with it too and drew 54pt low
         // until the bar's animation ended, then jumped up (FB-303). At the bottom the card would
         // be cut off square above the home indicator.
-        .ignoresSafeArea(.container, edges: .vertical)
+        .hostedListRunsUnderBars()
         // The keyboard covers the list, which keeps its rows above it itself. Shortened by
         // SwiftUI's keyboard avoidance, its edge came down after the keyboard on iOS 27.2 and
         // left a blank band as search was cancelled (FB-303).

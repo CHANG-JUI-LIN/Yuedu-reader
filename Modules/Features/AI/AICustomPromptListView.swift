@@ -105,13 +105,13 @@ private struct AICustomPromptEditor: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("取消"), systemImage: "xmark") }
                         .accessibilityLabel(localized("取消"))
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         do { try save(prompt); dismiss() } catch { failure = error.localizedDescription }
-                    } label: { Image(systemName: "checkmark") }
+                    } label: { BarButtonLabel(localized("儲存"), systemImage: "checkmark") }
                         .accessibilityLabel(localized("儲存"))
                         .disabled(prompt.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

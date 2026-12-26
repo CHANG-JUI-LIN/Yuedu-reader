@@ -1129,7 +1129,7 @@ struct HomeView: View {
                         selectedBookIds = []
                     }
                 } label: {
-                    Image(systemName: "checkmark")
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         .font(DSFont.toolbarIcon)
                 }
             }

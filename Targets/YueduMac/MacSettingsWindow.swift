@@ -81,6 +81,21 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
     }
 }
 
+/// Nothing to see: with an item in it the title bar is as tall on a page without buttons as on the others.
+private struct MacSteadyToolbar: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            item.sharedBackgroundVisibility(.hidden)
+        } else {
+            item
+        }
+    }
+
+    private var item: some ToolbarContent {
+        ToolbarItem(placement: .automatic) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+    }
+}
+
 struct MacSettingsWindow: View {
     let updater: MacUpdater
     @Environment(MacMainModel.self) private var model
@@ -102,13 +117,14 @@ struct MacSettingsWindow: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: DSLayout.macSidebarMinWidth, ideal: DSLayout.macSidebarMinWidth)
             // The sidebar is the only way between the pages.
             .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(min: DSLayout.macSidebarMinWidth, ideal: DSLayout.macSidebarMinWidth)
         } detail: {
             // A page of its own: the last one's scroll place and pushed pages are not this one's.
             page(model.settingsPage)
                 .id(model.settingsPage)
+                .toolbar { MacSteadyToolbar() }
                 .modifier(ThemedSurfaceBackground(scope: .settings, isProActive: subscription.hasAccess(.readerThemePacks)))
         }
         .frame(minWidth: DSLayout.macSettingsWindowMinSize.width, minHeight: DSLayout.macSettingsWindowMinSize.height)

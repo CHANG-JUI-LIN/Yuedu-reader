@@ -435,7 +435,7 @@ struct BookSourceListView: View {
         }
         // Scroll under the navigation and search bars, and 選取's toolbar, like a `List` does;
         // the collection view insets its content by the safe area it now overlaps.
-        .ignoresSafeArea(.container, edges: .vertical)
+        .hostedListRunsUnderBars()
     }
 
     private var rowSelection: HostedCollectionListSelection<BookSourceManagementModel.Item> {
@@ -694,7 +694,7 @@ struct BookSourceListView: View {
                 Button {
                     model.endSelecting()
                 } label: {
-                    Image(systemName: "checkmark")
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         .font(DSFont.toolbarIcon)
                 }
                 .accessibilityLabel(localized("完成"))

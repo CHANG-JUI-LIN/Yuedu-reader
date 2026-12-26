@@ -148,7 +148,7 @@ struct AIChatAssistantMessage: View {
                 }
             }
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
     }
 
     /// Everything the reader should be able to check lives behind one control. When the
@@ -310,7 +310,7 @@ struct AIChatSuggestionBar: View {
             }
             .padding(.horizontal, DSSpacing.md)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         // The capsules' glass edge extends past their frames.
         .scrollClipDisabled()
     }

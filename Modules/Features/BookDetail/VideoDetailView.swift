@@ -479,7 +479,7 @@ struct VideoDetailView: View {
                 // Room for the ring around the resumed episode, which the scroll view would clip.
                 .padding(.vertical, DSLayout.videoEpisodeResumeRingOutset)
             }
-            .scrollIndicators(.hidden)
+            .sidewaysScroll()
             .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $leadingEpisode, anchor: .leading)

@@ -302,6 +302,8 @@ struct TTSPanelView: View {
             .accessibilityHint(localized("目錄"))
             .accessibilityIdentifier("tts_panel_chapters")
 
+            // A Mac shows this in a popover, which a click outside it closes.
+            #if os(iOS)
             Button {
                 dismiss()
             } label: {
@@ -312,6 +314,7 @@ struct TTSPanelView: View {
             }
             .ttsPanelDoneButtonStyle()
             .accessibilityLabel(localized("完成"))
+            #endif
         }
     }
 
@@ -505,7 +508,7 @@ struct TTSPanelView: View {
                     Button {
                         showChapterPicker = false
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }

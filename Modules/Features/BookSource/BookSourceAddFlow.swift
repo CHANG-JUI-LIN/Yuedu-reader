@@ -561,7 +561,7 @@ private struct BookSourceImportSheet: View {
                     Button {
                         flow.cancelImport()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -569,7 +569,7 @@ private struct BookSourceImportSheet: View {
                     Button {
                         flow.importText(flow.importJSON)
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(flow.importJSON.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -612,7 +612,7 @@ private struct BookSourceNetworkImportSheet: View {
                     Button {
                         flow.cancelNetworkImport()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -620,7 +620,7 @@ private struct BookSourceNetworkImportSheet: View {
                     Button {
                         flow.importFromNetwork()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(

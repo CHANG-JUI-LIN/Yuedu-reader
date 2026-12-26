@@ -105,7 +105,7 @@ struct BookSourceFormLoginView: View {
                     Button {
                         onDismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("取消"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("取消"))
                 }
@@ -117,7 +117,7 @@ struct BookSourceFormLoginView: View {
                             Button {
                                 doLogin()
                             } label: {
-                                Image(systemName: "checkmark")
+                                BarButtonLabel(localized("完成"), systemImage: "checkmark")
                             }
                             .accessibilityLabel(localized("完成"))
                         }
@@ -128,7 +128,7 @@ struct BookSourceFormLoginView: View {
                             persistCurrentFormValues()
                             onDismiss()
                         } label: {
-                            Image(systemName: "checkmark")
+                            BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         }
                         .accessibilityLabel(localized("完成"))
                     }

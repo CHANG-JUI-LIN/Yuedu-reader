@@ -130,14 +130,14 @@ struct ReaderSettingsView: View {
                     Button {
                         dismiss() // 點擊叉叉直接離開
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("完成"))
                 }

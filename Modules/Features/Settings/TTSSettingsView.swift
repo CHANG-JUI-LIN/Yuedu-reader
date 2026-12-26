@@ -230,7 +230,7 @@ struct TTSSettingsView: View {
                 Button {
                     endSelecting()
                 } label: {
-                    Image(systemName: "checkmark")
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         .font(DSFont.toolbarIcon)
                 }
                 .accessibilityLabel(localized("完成"))
@@ -251,7 +251,7 @@ struct TTSSettingsView: View {
             if !isPushed {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismissSettings() } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -609,7 +609,7 @@ struct TTSSettingsView: View {
                     Button {
                         showNetworkImport = false
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -617,7 +617,7 @@ struct TTSSettingsView: View {
                     Button {
                         Task { await importTTSSources() }
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("匯入"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("匯入"))
                     .disabled(sourceListURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isImportingSources)

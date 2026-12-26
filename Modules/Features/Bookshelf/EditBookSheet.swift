@@ -69,7 +69,7 @@ struct EditBookSheet: View {
                             Button {
                                 dismiss.wrappedValue.dismiss()
                             } label: {
-                                Image(systemName: "xmark")
+                                BarButtonLabel(localized("關閉"), systemImage: "xmark")
                             }
                             .accessibilityLabel(localized("關閉"))
                         }
@@ -92,7 +92,7 @@ struct EditBookSheet: View {
                 // `dismiss()` from a page a group's page pushed does nothing.
                 if presentation == .sheet { dismiss.wrappedValue.dismiss() }
             } label: {
-                Image(systemName: "checkmark")
+                BarButtonLabel(localized("完成"), systemImage: "checkmark")
             }
             .accessibilityLabel(localized("完成"))
             .disabled(titleInput.trimmingCharacters(in: .whitespaces).isEmpty)

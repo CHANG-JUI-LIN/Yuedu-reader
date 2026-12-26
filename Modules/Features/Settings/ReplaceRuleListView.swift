@@ -164,7 +164,7 @@ struct ReplaceRuleListView: View {
                 Button {
                     endSelection()
                 } label: {
-                    Image(systemName: "checkmark")
+                    BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         .font(DSFont.toolbarIcon)
                 }
                 .accessibilityLabel(localized("完成"))
@@ -199,7 +199,7 @@ struct ReplaceRuleListView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                     }
                 }
             }
@@ -405,7 +405,7 @@ struct ReplaceRuleEditView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -413,7 +413,7 @@ struct ReplaceRuleEditView: View {
                         onSave(rule)
                         dismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                     }
                     .disabled(rule.pattern.isEmpty)
                 }

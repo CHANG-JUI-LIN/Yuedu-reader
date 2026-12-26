@@ -103,7 +103,7 @@ struct ReaderDownloadOptionsView: View {
                     Button {
                         onClose()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                 }
                 if mode == .range {
@@ -111,7 +111,7 @@ struct ReaderDownloadOptionsView: View {
                         Button {
                             onStart(selectedStartIndex, Int(chapterCount.rounded()))
                         } label: {
-                            Image(systemName: "checkmark")
+                            BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         }
                         .disabled(totalChapters <= 0)
                     }

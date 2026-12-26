@@ -158,7 +158,7 @@ struct VideoEpisodeRangeBar: View {
                             }
                         }
                     }
-                    .scrollIndicators(.hidden)
+                    .sidewaysScroll()
                     .onChange(of: selected) { _, selected in
                         guard let selected else { return }
                         withAnimation(DSAnimation.standard) { proxy.scrollTo(selected, anchor: .center) }

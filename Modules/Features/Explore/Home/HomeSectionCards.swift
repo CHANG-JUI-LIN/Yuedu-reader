@@ -445,7 +445,7 @@ struct HomeSidewaysScroll: ViewModifier {
         content
             .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
-            .scrollIndicators(.hidden)
+            .sidewaysScroll()
             .scrollClipDisabled()
     }
 }

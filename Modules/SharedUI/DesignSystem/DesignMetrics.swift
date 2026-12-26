@@ -58,6 +58,8 @@ enum DSLayout {
     static let macShelfListCoverWidth: CGFloat = 28
     static let macShelfListCoverRadius: CGFloat = 2
     /// The Mac: how far a passing message sits above its window's foot, and how wide it grows.
+    /// The Mac: the round button at either end of a row that scrolls sideways.
+    static let macSidewaysButtonSize: CGFloat = 32
     static let macToastBottomMargin: CGFloat = 48
     static let macToastMaxWidth: CGFloat = 360
     /// Smallest comfortable hit target for any control (HIG default). Reach for

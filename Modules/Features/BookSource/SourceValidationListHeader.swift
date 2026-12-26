@@ -134,7 +134,7 @@ struct SourceFilterBar<Content: View>: View {
                 // Room for the glass edge inside the scroll view's clip.
                 .padding(.vertical, DSSpacing.xs)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 

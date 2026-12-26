@@ -6,6 +6,11 @@ struct HostedCollectionListScrollRequest<Item: Hashable & Sendable>: Equatable {
     let serial: Int
 }
 
+extension View {
+    /// Nothing to do: SwiftUI's scroll view runs under the bars by itself.
+    func hostedListRunsUnderBars() -> some View { self }
+}
+
 /// 選取 mode of a hosted list: a click on a row selects it. The owner's state is the selection, and its rows draw it.
 struct HostedCollectionListSelection<Item: Hashable & Sendable> {
     let canSelect: (Item) -> Bool
@@ -52,6 +57,7 @@ struct HostedCollectionList<Item: Hashable & Sendable, Row: View>: View {
                 .padding(.bottom, startsCard == nil ? 0 : DSSpacing.lg)
                 .animation(animatesItemChanges && !reduceMotion ? DSAnimation.standard : nil, value: items)
             }
+            .macRows()
             .onChange(of: scrollRequest) { _, request in
                 guard let request else { return }
                 if reduceMotion {

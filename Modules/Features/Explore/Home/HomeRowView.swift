@@ -291,7 +291,7 @@ struct HomeRowView: View {
             }
         }
         .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
     }
 }
 

@@ -402,7 +402,7 @@ struct PublicLibraryBookSheet: View {
         .defaultScrollAnchor(initialAnchor)
         .scrollPosition(id: $selectedID, anchor: .center)
         .scrollDisabled(scrolledID != nil)
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .environment(\.publicLibrarySheet, PublicLibrarySheetContext(
             artworkHeight: DSLayout.cardCarouselCoverHeight,
             openReader: { id in push(.reader(id)) },
@@ -715,7 +715,7 @@ private struct PublicLibraryExpandingCard<Content: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         // The widened card has to draw past the scroll view's own frame.
         .scrollClipDisabled()
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .scrollTargetBehavior(CardRestingTarget(inset: inset))
         .background {
             UnevenRoundedRectangle(topLeadingRadius: DSRadius.carouselCard, topTrailingRadius: DSRadius.carouselCard)

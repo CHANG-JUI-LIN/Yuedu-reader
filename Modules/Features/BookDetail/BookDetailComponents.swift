@@ -652,6 +652,13 @@ struct BookDetailHero<Cover: View>: View {
     @Environment(\.bookDetailOtherForm) private var otherForm
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Under a navigation bar; a Mac's sheet has none above it.
+    #if os(iOS)
+    private static let topPadding = DSSpacing.sm
+    #else
+    private static let topPadding = DSSpacing.xl
+    #endif
+
     /// The average colour of the cover on screen, as its view reports it; nil until then.
     @State private var coverColor: CoverTint.RGB?
 
@@ -679,7 +686,7 @@ struct BookDetailHero<Cover: View>: View {
         }
         .padding(.horizontal, DSSpacing.lg)
         // On a card the cover sits where Apple Books puts it, under the card's header.
-        .padding(.top, isCard ? DSLayout.cardCarouselCoverTop - DSSpacing.lg - DSLayout.minimumTapTarget : DSSpacing.sm)
+        .padding(.top, isCard ? DSLayout.cardCarouselCoverTop - DSSpacing.lg - DSLayout.minimumTapTarget : Self.topPadding)
         .padding(.bottom, isCard ? DSLayout.cardCarouselTopBottomPadding : DSSpacing.xl)
         // In a widening card the text keeps its width; only the block grows with it.
         .frame(maxWidth: embedding?.contentWidth ?? .infinity)

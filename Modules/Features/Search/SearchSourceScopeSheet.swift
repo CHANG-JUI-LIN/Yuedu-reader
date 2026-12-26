@@ -69,7 +69,7 @@ struct SearchSourceScopeSheet: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("取消"), systemImage: "xmark")
                             .accessibilityHidden(true)
                     }
                     .accessibilityLabel(localized("取消"))
@@ -78,7 +78,7 @@ struct SearchSourceScopeSheet: View {
                     Button {
                         saveAndDismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                             .accessibilityHidden(true)
                     }
                     .disabled(!canSave)

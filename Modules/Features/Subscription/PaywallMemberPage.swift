@@ -75,7 +75,7 @@ struct PaywallMemberPage: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button { dismiss() } label: { Image(systemName: "xmark") }
+                Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                     .accessibilityLabel(localized("關閉"))
             }
         }

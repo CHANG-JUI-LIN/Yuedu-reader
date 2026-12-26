@@ -221,6 +221,7 @@ struct LibraryTabRoot: View {
                 } label: {
                     LibrarySectionAccessoryLabel()
                 }
+                .buttonStyle(.borderless)
                 .accessibilityLabel(localized("管理遠端書庫"))
                 .accessibilityIdentifier("library.manageRemote")
             } content: { layout in
@@ -278,6 +279,7 @@ struct LibraryTabRoot: View {
                 NavigationLink(value: ExploreNavigationRoute.sourceManager) {
                     LibrarySectionAccessoryLabel()
                 }
+                .buttonStyle(.borderless)
                 .accessibilityLabel(localized("管理來源配置"))
                 .accessibilityIdentifier("library.sources")
             } content: { layout in

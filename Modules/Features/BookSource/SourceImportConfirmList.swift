@@ -122,7 +122,7 @@ struct SourceImportConfirmList<Source: ImportableSource, ExtraOptions: View>: Vi
             Button {
                 onCancel()
             } label: {
-                Image(systemName: "xmark")
+                BarButtonLabel(localized("取消"), systemImage: "xmark")
             }
             .accessibilityLabel(localized("取消"))
         }
@@ -131,7 +131,7 @@ struct SourceImportConfirmList<Source: ImportableSource, ExtraOptions: View>: Vi
             Button {
                 onConfirm()
             } label: {
-                Image(systemName: "checkmark")
+                BarButtonLabel(confirmTitle, systemImage: "checkmark")
             }
             .accessibilityLabel(confirmTitle)
             .disabled(plan.selectedCount == 0)

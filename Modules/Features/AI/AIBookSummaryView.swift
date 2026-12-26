@@ -215,7 +215,7 @@ struct AIBookSummaryView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { self.proposal = nil } label: { Image(systemName: "xmark") }
+                    Button { self.proposal = nil } label: { BarButtonLabel(localized("取消"), systemImage: "xmark") }
                         .accessibilityLabel(localized("取消"))
                 }
             }

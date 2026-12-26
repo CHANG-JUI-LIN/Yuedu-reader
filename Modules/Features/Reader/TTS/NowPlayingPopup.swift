@@ -492,7 +492,7 @@ private struct NowPlayingPopupPresenter: ViewModifier {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { actions.workDetail = nil } label: { Image(systemName: "xmark") }
+                    Button { actions.workDetail = nil } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
             }
