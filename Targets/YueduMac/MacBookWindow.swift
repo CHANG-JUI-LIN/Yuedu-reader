@@ -120,6 +120,8 @@ private struct MacShelfBookWindow: View {
         .task(id: tries) { await makeReady() }
         .onAppear { ReadingResourceUsage.shared.retain(bookID: bookID, ownerID: readerID) }
         .onDisappear(perform: closed)
+        // 換源 put another copy in the book's place: its window is open.
+        .onChange(of: reader?.source?.successor) { _, successor in if successor != nil { dismiss() } }
         .onReceive(dependencies.remoteLibrary.failurePublisher) { failure in
             remoteFailure.receive(failure, bookID: bookID, isReady: reader != nil)
         }

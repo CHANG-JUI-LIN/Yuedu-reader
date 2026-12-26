@@ -76,6 +76,26 @@ extension MacReaderSession {
         await reopen()
     }
 
+    /// Follows what the library does to the open book's chapters.
+    func followLibrary() {
+        guard let record, online != nil else { return }
+        // A refresh elsewhere moved chapters to other places in the list. The library has moved the
+        // saved place with them; the reader's own refresh opens the book again itself.
+        record.library.chapterRenumberings.sink { [weak self] renumbering in
+            Task { @MainActor in
+                guard let self, renumbering.bookId == self.record?.bookID, self.online?.isRefreshingContents == false else { return }
+                await self.contentsChanged()
+            }
+        }.store(in: &subscriptions)
+        // 移除下載, 清除快取.
+        NotificationCenter.default.publisher(for: .onlineChapterCacheDidClear).sink { [weak self] notification in
+            let book = notification.userInfo?["bookId"] as? UUID
+            Task { @MainActor in
+                if let self, book == self.record?.bookID { self.online?.cacheWasCleared() }
+            }
+        }.store(in: &subscriptions)
+    }
+
     /// A chapter of an online book arrived, or did not. A turn waiting for it goes on, and the page
     /// that stood for it is made again.
     func chapterOutcomeChanged() {

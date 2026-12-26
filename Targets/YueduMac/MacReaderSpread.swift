@@ -66,6 +66,8 @@ struct MacReaderSpread {
         /// The text the page holds, for the bookmarks and notes on it; nil without the book's text.
         let range: ReaderPageBookmarkRange?
         var links = LinkInteractionRegionSet.empty
+        /// The videos, sounds and web pages of its chapter.
+        var media: [Int: EPUBMediaAttachment] = [:]
     }
 
     /// Rises with every spread shown, for the view to tell a new one.

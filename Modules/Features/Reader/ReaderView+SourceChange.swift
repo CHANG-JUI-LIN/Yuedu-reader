@@ -46,7 +46,11 @@ extension ReaderView {
                 if !kept.isEmpty {
                     Section(localized("已知的閱讀來源")) {
                         ForEach(kept, id: \.id) { version in
-                            Button { switchToVersion(version.id) } label: { changeSourceVersionRow(version) }
+                            Button { switchToVersion(version.id) } label: {
+                                ChangeSourceVersionRow(
+                                    version: version,
+                                    isOpening: readerViewModel.changeSourcePendingVersion == .copy(version.id))
+                            }
                                 .disabled(readerViewModel.isSwitchingSource)
                         }
                     }
@@ -58,7 +62,11 @@ extension ReaderView {
                 if !chapterOnly, !versionFinder.found.isEmpty || versionFinder.isSearching {
                     Section(localized("書庫與模組")) {
                         ForEach(versionFinder.found) { version in
-                            Button { switchToLibraryVersion(version.route) } label: { changeSourceLibraryRow(version) }
+                            Button { switchToLibraryVersion(version.route) } label: {
+                                ChangeSourceVersionRow(
+                                    found: version,
+                                    isOpening: readerViewModel.changeSourcePendingVersion == version.id)
+                            }
                                 .disabled(readerViewModel.isSwitchingSource)
                         }
                         if versionFinder.isSearching {
@@ -224,66 +232,6 @@ extension ReaderView {
     /// Where the book is read from now, as the title capsule names it.
     var currentOriginName: String {
         book.map(BookOriginName.of) ?? localized("未知來源配置")
-    }
-
-    /// A kept version: where it is read from, and how far it was read.
-    @ViewBuilder
-    func changeSourceVersionRow(_ version: ReadingBook) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(BookOriginName.of(version))
-                    .foregroundStyle(DSColor.textPrimary)
-                Text(BookshelfAccessibility.readingStatus(for: version))
-                    .font(DSFont.caption)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-            if readerViewModel.changeSourcePendingVersion == .copy(version.id) {
-                HStack(spacing: 6) {
-                    ProgressView()
-                    Text(localized("正在載入目錄…"))
-                        .font(DSFont.caption)
-                        .foregroundStyle(DSColor.textSecondary)
-                }
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(DSFont.caption)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// A version in a library or a module: its place, and the book as that place names it.
-    @ViewBuilder
-    func changeSourceLibraryRow(_ version: ReaderVersionFinder.Found) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(version.place)
-                    .foregroundStyle(DSColor.textPrimary)
-                Text(([version.route.summary.title] + version.route.summary.authors).joined(separator: " · "))
-                    .font(DSFont.caption)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-            if readerViewModel.changeSourcePendingVersion == version.route.nodeKey {
-                HStack(spacing: 6) {
-                    ProgressView()
-                    Text(localized("正在載入目錄…"))
-                        .font(DSFont.caption)
-                        .foregroundStyle(DSColor.textSecondary)
-                }
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(DSFont.caption)
-                    .foregroundStyle(DSColor.textSecondary)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 
     /// The chapter on screen, as a place in the book: an EPUB's spine item, a TXT's or a

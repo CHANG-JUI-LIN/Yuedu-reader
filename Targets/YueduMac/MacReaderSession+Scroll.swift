@@ -103,6 +103,7 @@ extension MacReaderSession {
 extension MacReaderSession {
     /// Follows a link of the book: to its place, to the web, or, for a note, beside the link.
     func follow(_ link: LinkInteractionRegion, from anchor: CGRect) {
+        if openComments(link.href) { return }
         engine?.activateLink(link) { [weak self] note in
             self?.footnote = MacReaderFootnote(text: note, anchor: anchor)
         }

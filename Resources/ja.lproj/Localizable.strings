@@ -1671,8 +1671,12 @@
 "Mac.ResumeReading" = "読み上げを再開";
 "Mac.ReadFromHere" = "ここから読み上げ";
 "Mac.NarrationControls" = "読み上げ設定…";
-"Mac.TranslateChapters" = "章の翻訳…";
-"Mac.Assistant" = "AI アシスタント…";
+"Mac.TranslateChapters" = "章全体の翻訳…";
+"Mac.Assistant" = "AIアシスタント…";
+"Mac.ChangeSource" = "ソースを切り替える…";
+"Mac.WorkDetail" = "作品詳細…";
+"Mac.DownloadChapters" = "ダウンロード…";
+"Mac.SourceSignIn" = "ソースにサインイン…";
 "實際大小" = "実際のサイズ";
 "資料不一致，請點擊重試" = "データが一致しません。タップして再試行してください。";
 "部分完成" = "一部完了";

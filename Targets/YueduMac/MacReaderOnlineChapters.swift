@@ -24,6 +24,8 @@ final class MacReaderOnlineChapters {
     @ObservationIgnored private var replaced: Set<Int> = []
     /// Chapters fetched again once because they said ready with nothing to read.
     @ObservationIgnored private var recovered: Set<Int> = []
+    /// 更新目錄 is under way.
+    @ObservationIgnored private(set) var isRefreshingContents = false
     /// Chapters that failed since the contents list was last known good.
     @ObservationIgnored private var failedSinceContentsCheck: Set<Int> = []
     @ObservationIgnored private var observation: AnyCancellable?
@@ -108,6 +110,13 @@ final class MacReaderOnlineChapters {
         record.library.clearCachedChapter(bookId: record.bookID, chapterIndex: chapter)
         chapters.resetChapterState(for: chapter)
         failures[chapter] = nil
+        fetch(chapter, priority: .jump)
+    }
+
+    /// The chapter's text in the cache is another one now (只換本章, a new 淨化 rule): it is laid out again.
+    func textReplaced(in chapter: Int) {
+        replaced.insert(chapter)
+        chapters.resetChapterState(for: chapter)
         fetch(chapter, priority: .jump)
     }
 
@@ -217,6 +226,8 @@ final class MacReaderOnlineChapters {
     /// 更新目錄: the book's information and contents, from its source. The book is opened again on
     /// the new list, and fetches the reader's chapter from it.
     func refreshContents() async throws {
+        isRefreshingContents = true
+        defer { isRefreshingContents = false }
         _ = try await record.library.refreshOnlineBookMetadata(
             bookId: record.bookID, forceInfoRefresh: true, bookSourceFetcher: dependencies.bookSourceFetcher,
             offlineChapterStore: dependencies.offlineChapterStore, positionStore: dependencies.readingPositionStore

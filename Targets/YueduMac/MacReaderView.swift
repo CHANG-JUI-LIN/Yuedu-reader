@@ -31,12 +31,16 @@ struct MacReaderView: View {
                         }
                     }
                     .overlay(alignment: .bottomLeading) { returnButton }
+                    .overlay(alignment: .top) {
+                        if let source = reader.source { MacReaderSourceNotice(switching: source.switching, isDark: colors.isDark) }
+                    }
                     .overlay(alignment: .bottom) {
                         if let narrator = reader.narrator { MacReaderNarrationReturn(reader: reader, narrator: narrator) }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if reader.search.isNavigating { MacReaderSearchStepper(reader: reader) }
                     }
+                    .overlay { if let picture = reader.picture { MacReaderPictureView(picture: picture) { reader.picture = nil } } }
                     .ignoresSafeArea()
             }
         }
@@ -68,6 +72,12 @@ struct MacReaderView: View {
             isPresented: Binding(get: { reader.translationText != nil }, set: { if !$0 { reader.translationText = nil } }),
             text: reader.translationText ?? "")
         .sheet(item: Binding(get: { reader.sheet }, set: { reader.sheet = $0 })) { MacReaderSheetView(sheet: $0, reader: reader) }
+        .sheet(item: Binding(get: { reader.bookSheet }, set: { reader.bookSheet = $0 })) { MacReaderBookSheetView(sheet: $0, reader: reader) }
+        .alert(localized("段評"), isPresented: Binding(get: { reader.commentsError != nil }, set: { if !$0 { reader.commentsError = nil } })) {
+            Button(localized("好")) { reader.commentsError = nil }
+        } message: {
+            Text(reader.commentsError ?? "")
+        }
         // The toolbar and its popovers are drawn for the page under them, not for the Mac's
         // appearance: 黑色 worn in light mode still has light buttons.
         .preferredColorScheme(colors.isDark ? .dark : .light)

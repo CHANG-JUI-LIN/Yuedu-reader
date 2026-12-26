@@ -1677,6 +1677,10 @@
 "Mac.NarrationControls" = "Read Aloud Settings…";
 "Mac.TranslateChapters" = "Chapter Translation…";
 "Mac.Assistant" = "AI Assistant…";
+"Mac.ChangeSource" = "Switch Source…";
+"Mac.WorkDetail" = "Book Details…";
+"Mac.DownloadChapters" = "Download…";
+"Mac.SourceSignIn" = "Source Sign-In…";
 "實際大小" = "Actual Size";
 "資料不一致，請點擊重試" = "The data is inconsistent. Tap to try again.";
 "部分完成" = "Partially Downloaded";

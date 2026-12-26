@@ -1673,6 +1673,10 @@
 "Mac.NarrationControls" = "語音朗讀…";
 "Mac.TranslateChapters" = "整章翻譯…";
 "Mac.Assistant" = "AI 助手…";
+"Mac.ChangeSource" = "換源…";
+"Mac.WorkDetail" = "作品詳情…";
+"Mac.DownloadChapters" = "下載…";
+"Mac.SourceSignIn" = "來源配置登入…";
 "實際大小" = "實際大小";
 "資料不一致，請點擊重試" = "資料不一致，請點一下重試";
 "部分完成" = "部分完成";

@@ -75,6 +75,7 @@ final class MacReaderSurfaceView: MacReaderTextView {
             pages[index].show(page, in: newSpread)
         }
         placePages()
+        placeLiveViews()
         needsDisplay = true
         #if DEBUG
         // The pages in the window, not the ones a snapshot draws.
@@ -129,6 +130,7 @@ final class MacReaderSurfaceView: MacReaderTextView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         placePages()
+        placeLiveViews()
         if !inLiveResize { onSizeSettled?(newSize) }
     }
 

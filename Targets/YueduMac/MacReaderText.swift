@@ -56,6 +56,8 @@ struct MacReaderTextArea {
     let frame: CGRect
     let chapter: MacReaderChapterText
     let links: LinkInteractionRegionSet
+    /// The videos, sounds and web pages in it, by the picture each is drawn as.
+    let media: [Int: EPUBMediaAttachment]
 
     fileprivate func local(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x - frame.minX, y: point.y - frame.minY) }
 
@@ -122,6 +124,16 @@ extension [MacReaderTextArea] {
         first { $0.frame.contains(point) }.flatMap { $0.links.hitTest($0.local(point)) }
     }
 
+    /// The videos, sounds and web pages on screen, and where each is drawn.
+    var media: [(media: EPUBMediaAttachment, frame: CGRect)] {
+        flatMap { area in
+            area.list.items.compactMap { item in
+                guard case .image(let image) = item, !image.isBackgroundPaint, let media = area.media[image.nodeID] else { return nil }
+                return (media, image.rect.rawValue.offsetBy(dx: area.frame.minX, dy: area.frame.minY))
+            }
+        }
+    }
+
     /// The picture at `point`.
     func picture(at point: CGPoint) -> DisplayImageItem? {
         guard let area = first(where: { $0.frame.contains(point) }) else { return nil }
@@ -139,7 +151,7 @@ extension MacReaderSpread {
         return pages.indices.compactMap { index in
             guard case .page(let list, _) = pages[index].content else { return nil }
             return MacReaderTextArea(list: list, frame: arrangement.frame(ofPage: index, readsRightToLeft: readsRightToLeft),
-                                     chapter: chapter, links: pages[index].links)
+                                     chapter: chapter, links: pages[index].links, media: pages[index].media)
         }
     }
 }

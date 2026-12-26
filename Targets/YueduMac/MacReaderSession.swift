@@ -70,6 +70,12 @@ final class MacReaderSession {
     var annotationToDelete: Bookmark?
     /// What is over the window: 閱讀設定, or what something the reader asked for takes.
     var sheet: MacReaderSheet?
+    /// The same, for what is about the book itself or its source.
+    var bookSheet: MacReaderBookSheet?
+    /// A picture of the book, shown over the window by itself.
+    var picture: MacReaderPicture?
+    /// Why a paragraph's comments did not open.
+    var commentsError: String?
     /// The text the reader selected on the pages shown.
     var selection: MacReaderTextRange?
     /// The search result the pages show, washed in the search colour.
@@ -87,12 +93,16 @@ final class MacReaderSession {
     /// The size the window last settled at.
     private(set) var viewport: CGSize = .zero
 
+    /// The videos and web pages started in the text.
+    @ObservationIgnored var playing: [String: InlineLiveContent] = [:]
     /// The view that shows the text.
     @ObservationIgnored weak var textView: MacReaderTextView?
     /// Counts the strips asked for: one older than the last gives way to it.
     @ObservationIgnored private var stripsAsked = 0
     /// The place scrolled to is not saved yet.
     @ObservationIgnored private var scrolledPlaceIsUnsaved = false
+    /// Where the book is read from, and 換源; nil for a file outside the library.
+    @ObservationIgnored private(set) lazy var source = MacReaderSource(reader: self)
     /// The book's text for AI.
     @ObservationIgnored private(set) lazy var assistant = MacReaderAssistant(reader: self)
     /// 語音朗讀; nil for a file outside the library.
@@ -140,7 +150,7 @@ final class MacReaderSession {
     /// When more came, that turn is spent on them.
     @ObservationIgnored private var pagesSeenByWaitingTurn: Int?
     @ObservationIgnored let bookID: String
-    @ObservationIgnored private let source: Source
+    @ObservationIgnored private let opened: Opened
     @ObservationIgnored let record: MacReadingRecord?
     /// False when the book's saved place is there and cannot be read: this reading saves no place
     /// over it. A place kept from an earlier reading is still tried when it closes, and is
@@ -158,7 +168,8 @@ final class MacReaderSession {
     /// Every reader open in a window, for the app to close as it quits.
     @ObservationIgnored private static let openSessions = NSHashTable<MacReaderSession>.weakObjects()
 
-    private enum Source {
+    /// What the window was opened on.
+    private enum Opened {
         case shelf(ReadingBook)
         /// A file outside the library.
         case file(URL)
@@ -193,8 +204,8 @@ final class MacReaderSession {
         self.init(.file(fileURL), bookID: fileURL.lastPathComponent, appearance: appearance, pro: pro, record: nil)
     }
 
-    private init(_ source: Source, bookID: String, appearance: MacReaderAppearance, pro: MacProStatus, record: MacReadingRecord?) {
-        self.source = source
+    private init(_ opened: Opened, bookID: String, appearance: MacReaderAppearance, pro: MacProStatus, record: MacReadingRecord?) {
+        self.opened = opened
         self.bookID = bookID
         self.appearance = appearance
         self.pro = pro
@@ -235,6 +246,10 @@ final class MacReaderSession {
         // A note still open is written before the book lets go of its record.
         openNote = nil
         saveScrolledPlace()
+        tellSourcePlaceWasSaved(isPageTurn: false)
+        tellSource(.endRead)
+        source?.readerClosed()
+        stopPlaying()
         isClosed = true
         strip?.retire()
         search.stop()
@@ -461,6 +476,11 @@ final class MacReaderSession {
             self.engine = engine
             position = start
             followClock()
+            followLibrary()
+            if statistics == nil {
+                tellSource(.startRead)
+                source?.replaceMissingSource()
+            }
             beginStatistics(at: start)
             if layout.scrolls { await scroll(engine, to: start) } else { show(start) }
             guard !isClosed else { return }
@@ -486,7 +506,7 @@ final class MacReaderSession {
 
     /// Opens the book's file, or its chapters' list.
     private func loadContent() async throws -> MacReaderContent {
-        switch source {
+        switch opened {
         case .shelf(let book):
             guard let record else { throw MacReaderContentError.noChapters }
             let layout = wantedLayout
@@ -891,7 +911,8 @@ final class MacReaderSession {
                 }
                 return MacReaderSpread.Page(content: content, text: engine.spokenText(forPage: first + offset),
                                             index: first + offset, range: .page(startingAt: start, in: engine),
-                                            links: engine.interactionRegions(forGlobalPage: first + offset))
+                                            links: engine.interactionRegions(forGlobalPage: first + offset),
+                                            media: engine.mediaAttachments(inChapter: start.spineIndex))
             },
             colors: MacReaderSpread.Colors(of: contents, in: style), chapter: chapterText(of: contents, in: engine)
         )
@@ -921,6 +942,7 @@ final class MacReaderSession {
         let progress = engine.totalProgress(forSpine: position.spineIndex, charOffset: position.charOffset)
         guard record.places.write(position, arrival: arrival, progress: progress) else { return }
         noteSaved(progress, in: record)
+        tellSourcePlaceWasSaved(isPageTurn: arrival == .read)
     }
 
     /// The page a book drawn as fixed pages was left at: each page is a chapter of its own.

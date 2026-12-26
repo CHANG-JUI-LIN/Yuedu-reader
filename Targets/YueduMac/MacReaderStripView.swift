@@ -245,6 +245,7 @@ final class MacReaderStripView: MacReaderTextView {
             else { (band.origin.x, band.size.width) = (0, document.frame.width) }
             return .init(frame: band, background: background, image: chapter.pageBackgroundImage, page: strip.arrangement.frame.size)
         })
+        placeLiveViews()
     }
 
     // MARK: - The text on screen
@@ -263,7 +264,8 @@ final class MacReaderStripView: MacReaderTextView {
             return MacReaderTextArea(
                 list: list, frame: convert(rect(from: entry.start + from, length: to - from), from: document),
                 chapter: MacReaderChapterText(spineIndex: entry.spine, text: chapter.document.sourceText as NSString, paragraphs: chapter.paragraphRanges),
-                links: .build(from: list, spineIndex: entry.spine, anchors: chapter.document.linkAnchors))
+                links: .build(from: list, spineIndex: entry.spine, anchors: chapter.document.linkAnchors),
+                media: chapter.mediaAttachments)
         }
         areas = made
         return made

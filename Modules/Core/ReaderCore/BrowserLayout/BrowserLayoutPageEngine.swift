@@ -266,6 +266,11 @@ final class BrowserLayoutPageEngine {
         choices[spineIndex]
     }
 
+    /// The videos, sounds and web pages in the chapter's text, by the node each stands for.
+    func mediaAttachments(inChapter spineIndex: Int) -> [Int: EPUBMediaAttachment] {
+        browserChapters[spineIndex]?.mediaAttachments ?? [:]
+    }
+
     // MARK: - LayoutLifecycle
 
     func start(renderSize: CGSize, bookId: String) async {

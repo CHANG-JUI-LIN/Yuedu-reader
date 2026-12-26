@@ -34,6 +34,10 @@ protocol MacOpenBook: AnyObject {
     func openTranslation()
     /// AI 助手.
     func openAssistant()
+    /// 作品詳情.
+    func openWorkDetail()
+    /// An item of 書籍 (`MacReaderMenuState.bookActions`).
+    func perform(_ action: ReaderSecondaryAction.ID)
 }
 
 extension MacOpenBook {
@@ -44,6 +48,8 @@ extension MacOpenBook {
     func stopReadingAloud() {}
     func openTranslation() {}
     func openAssistant() {}
+    func openWorkDetail() {}
+    func perform(_ action: ReaderSecondaryAction.ID) {}
 }
 
 extension FocusedValues {
@@ -75,6 +81,9 @@ struct MacReaderMenuState: Equatable {
     var narration: TTSPlaybackState?
     /// The book has 整章翻譯 and AI 助手, which ask for Pro themselves.
     var hasAI = false
+    /// The book has 作品詳情, and what it and its source offer.
+    var hasWorkDetail = false
+    var bookActions: [MacBookAction] = []
 }
 
 extension MacReaderMenuState {
@@ -95,6 +104,8 @@ extension MacReaderMenuState {
         canShrink = appearance.canShrinkFont
         narration = reader.narrator?.state
         hasAI = reader.record != nil
+        hasWorkDetail = hasAI
+        bookActions = reader.bookActions
     }
 }
 

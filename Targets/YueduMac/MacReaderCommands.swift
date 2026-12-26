@@ -11,6 +11,7 @@ struct MacReaderCommands: Commands {
 
     var body: some Commands {
         CommandMenu(localized("Mac.ControlsMenu")) { controlItems }
+        CommandMenu(localized("書籍")) { bookItems }
         // A book is searched, not a text field: this takes the place of the text views' own items.
         CommandGroup(replacing: .textEditing) { findItems }
         CommandGroup(before: .sidebar) { viewItems }
@@ -49,14 +50,29 @@ struct MacReaderCommands: Commands {
         Button(localized("Mac.NarrationControls")) { book?.toggle(.narration) }
             .disabled(state?.narration == nil)
         Divider()
+        Button(localized(state?.isBookmarked == true ? "移除書籤" : "加入書籤")) { book?.toggleBookmark() }
+            .keyboardShortcut("d")
+            .disabled(state?.canBookmark != true)
+    }
+
+    /// 書籍: the book in front, and its source.
+    @ViewBuilder
+    private var bookItems: some View {
+        Button(localized("Mac.WorkDetail")) { book?.openWorkDetail() }
+            .keyboardShortcut("i")
+            .disabled(state?.hasWorkDetail != true)
+        Divider()
         Button(localized("Mac.TranslateChapters")) { book?.openTranslation() }
             .disabled(state?.hasAI != true)
         Button(localized("Mac.Assistant")) { book?.openAssistant() }
             .disabled(state?.hasAI != true)
-        Divider()
-        Button(localized(state?.isBookmarked == true ? "移除書籤" : "加入書籤")) { book?.toggleBookmark() }
-            .keyboardShortcut("d")
-            .disabled(state?.canBookmark != true)
+        if let actions = state?.bookActions, !actions.isEmpty {
+            Divider()
+            ForEach(actions, id: \.id) { action in
+                Button(action.title) { book?.perform(action.id) }
+                    .keyboardShortcut(action.id == .refresh ? KeyboardShortcut("r") : nil)
+            }
+        }
     }
 
     private var narrationTitle: String {

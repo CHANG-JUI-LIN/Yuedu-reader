@@ -95,8 +95,40 @@ class MacReaderTextView: NSView, NSMenuItemValidation {
     }
 
     /// The pages take no clicks of their own: they reach this view, which tells text from margin.
+    /// A video or a web page playing over them takes its own.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        guard let hit = super.hitTest(point) else { return nil }
+        return liveViews.holds(hit) ? hit : self
+    }
+
+    // MARK: - Videos and web pages
+
+    private lazy var liveViews = MacReaderLiveViews(in: self)
+
+    /// Puts what plays in the text where it is on screen now.
+    func placeLiveViews() {
+        liveViews.reconcile(textAreas.media.compactMap { item in
+            InlineLiveContent(media: item.media).map { ($0, item.frame.offsetBy(dx: areasOrigin.x, dy: areasOrigin.y)) }
+        })
+    }
+
+    /// A video and a web page start in their place; a sound opens its player.
+    private func start(_ media: EPUBMediaAttachment, at frame: CGRect) {
+        if let content = InlineLiveContent(media: media) {
+            liveViews.start(content, frame: frame.offsetBy(dx: areasOrigin.x, dy: areasOrigin.y))
+        } else {
+            reader?.bookSheet = .sound(media)
+        }
+    }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        textAreas.media.map { item in
+            let name = InlineLiveContent(media: item.media)?.accessibilityActionName ?? EPUBMediaPlayerView.playActionName(item.media)
+            return NSAccessibilityCustomAction(name: name) { [weak self] in
+                self?.start(item.media, at: item.frame)
+                return self != nil
+            }
+        }
     }
 
     // MARK: - Clicking and selecting
@@ -177,6 +209,10 @@ class MacReaderTextView: NSView, NSMenuItemValidation {
         } else if let highlight = highlight(at: point) {
             reader?.selection = highlight.textRange
             NSMenu.popUpContextMenu(selectionMenu(), with: event, for: self)
+        } else if let playing = textAreas.media.first(where: { $0.frame.contains(point) }) {
+            start(playing.media, at: playing.frame)
+        } else if let picture = textAreas.picture(at: point), let image = picture.image {
+            reader?.picture = MacReaderPicture(image: image, name: picture.alt)
         } else {
             clicked(at: here)
         }
@@ -257,6 +293,7 @@ class MacReaderTextView: NSView, NSMenuItemValidation {
             for action in actions { menu.addItem(MacActionMenuItem(action.title) { reader.ask(action) }) }
             menu.addItem(.separator())
         }
+        if reader.record != nil { menu.addItem(MacActionMenuItem(localized("替換")) { reader.replaceSelection() }) }
         menu.addItem(MacActionMenuItem(localized("搜尋書籍")) {
             guard let text = reader.selectedText else { return }
             reader.runSearch(text)
