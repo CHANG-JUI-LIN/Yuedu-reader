@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// A book open in its window (`MacBookWindow`): one page, or two side by side when 雙頁 is on and the
