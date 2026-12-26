@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 import YueduCoreText
 
-/// 閱讀設定's preview: a few paragraphs from the middle of the open book
-/// (`ReaderSettingsPassage`), laid out as a page of a TXT book (`ReaderStylePreview`)
+/// 閱讀設定's preview: the first paragraph of the page behind the sheet
+/// (`ReaderSettingsParagraph`), laid out as a page of a TXT book (`ReaderStylePreview`)
 /// under the settings of the page behind the sheet, at their real size and in the page's writing
-/// mode. What the panel has no room for is cut off at its edge.
+/// mode. What the panel has no room for fades out.
 ///
 /// The settings are the reader's own values: a book's stylesheet, which 套用書本間距 lets win on
 /// the page, is not read here.
@@ -14,18 +14,19 @@ struct ReaderSettingsPreviewPanel: View {
     let settings: ReaderRenderSettings
     /// 左右邊距 as set.
     let marginH: CGFloat
-    /// The paragraphs, before 繁簡; nil from a book that has no text to show, which gets the
-    /// app's own lines.
-    var loadPassage: () async -> String? = { nil }
+    /// The paragraph's words as the page shows them. Nil on a page of no words, which gets the
+    /// app's own lines, and while a setting is laying the chapter out again.
+    var paragraph: String?
 
     static let height: CGFloat = 220
     private static let topPadding: CGFloat = 26
     private static let bottomPadding: CGFloat = 22
+    private static let fadeLength: CGFloat = 44
 
     @State private var panelWidth: CGFloat = 0
     @State private var preview: ReaderStylePreview?
-    /// Empty until the book's paragraphs are read, so that no other text shows first.
-    @State private var text = ""
+    /// The last words `paragraph` gave: they stay while the chapter is laid out again.
+    @State private var lastParagraph: String?
 
     /// What the lines are laid out from: a change of anything in it lays them out again.
     private struct Key: Equatable {
@@ -34,11 +35,20 @@ struct ReaderSettingsPreviewPanel: View {
         let width: CGFloat
     }
 
+    private var text: String {
+        paragraph ?? lastParagraph ?? localized("ReaderSettings.Preview.Sample")
+    }
+
     private var isVertical: Bool { settings.writingMode.isVertical }
 
     var body: some View {
         Color(uiColor: settings.backgroundColor)
             .frame(height: Self.height)
+            // On the panel itself, under the lines: an element around them would be as large as all
+            // of them, over the settings below what the panel cuts off.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isStaticText)
             // Lines run down from the top, vertical columns leftwards from the right edge.
             .overlay(alignment: isVertical ? .topTrailing : .topLeading) {
                 if let preview {
@@ -46,27 +56,39 @@ struct ReaderSettingsPreviewPanel: View {
                         .frame(width: preview.width, height: preview.drawnHeight)
                         .padding(.horizontal, marginH)
                         .padding(.top, Self.topPadding - preview.inkAbove)
+                        .frame(width: panelWidth, height: Self.height, alignment: isVertical ? .topTrailing : .topLeading)
+                        .mask { fade(hidesRest: overflows(preview)) }
+                        .accessibilityHidden(true)
                 }
             }
             .clipped()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(text)
-            .accessibilityAddTraits(.isStaticText)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
-            .task(id: settings.textConversion) {
-                let passage = await loadPassage()
-                guard !Task.isCancelled else { return }
-                text = passage?.converted(to: settings.textConversion)
-                    ?? localized("ReaderSettings.Preview.Sample")
+            .onChange(of: paragraph, initial: true) { _, words in
+                if let words { lastParagraph = words }
             }
             .task(id: Key(settings: settings, text: text, width: panelWidth - marginH * 2)) {
                 await layOut(width: panelWidth - marginH * 2)
             }
     }
 
+    private func overflows(_ preview: ReaderStylePreview) -> Bool {
+        isVertical ? preview.width > panelWidth - marginH * 2
+            : preview.height > Self.height - Self.topPadding - Self.bottomPadding
+    }
+
+    /// Shows the panel down to its bottom padding — in vertical writing, leftwards to its margin —
+    /// and fades the last of that where there is more text than fits.
+    private func fade(hidesRest: Bool) -> some View {
+        let length = isVertical ? panelWidth : Self.height
+        let end = hidesRest && length > 0 ? 1 - (isVertical ? marginH : Self.bottomPadding) / length : 1
+        let start = hidesRest && length > 0 ? max(0, end - Self.fadeLength / length) : 1
+        return LinearGradient(stops: [.init(color: .black, location: start), .init(color: .clear, location: end)],
+                              startPoint: isVertical ? .trailing : .top, endPoint: isVertical ? .leading : .bottom)
+    }
+
     /// The last layout stays on screen until the next one lands.
     private func layOut(width: CGFloat) async {
-        guard width > 0, !text.isEmpty else { return }
+        guard width > 0 else { return }
         do {
             let laidOut = try await ReaderStylePreview.layout(
                 title: nil, text: text, settings: settings, width: width,
