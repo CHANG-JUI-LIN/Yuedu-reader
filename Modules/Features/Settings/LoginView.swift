@@ -80,7 +80,9 @@ struct LoginView: View {
                     } label: {
                         HStack {
                             if isLoading {
+                                // The regular size is taller than the title on a Mac, and the button would grow.
                                 ProgressView()
+                                    .controlSize(.small)
                                     .tint(.white)
                             }
                             Text(localized(emailMode.primaryButtonTitle))
