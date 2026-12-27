@@ -59,6 +59,11 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
     var onImageTap: ((DisplayImageItem) -> Void)?
     var onLongPress: (() -> Void)?
     private(set) var textInteraction: BrowserTextInteractionController?
+    /// The scroll host's selection, which this tile draws its part of. Set before the first
+    /// `configureTextInteraction`; without it the page selects on its own.
+    var sharedTextSelection: BrowserTextSelectionController?
+    /// The page's own recognizers that answer a touch on its text, links and pictures.
+    var textGestures: [UIGestureRecognizer] { [tapRecognizer, longPressRecognizer] }
 
     func configureTextInteraction(sourceText: String, spineIndex: Int, annotations: [CoreTextTextAnnotation], paragraphRanges: [NSRange] = []) {
         if let textInteraction {
@@ -70,13 +75,11 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
             return
         }
         let interaction = BrowserTextInteractionController(page: self, sourceText: sourceText,
-                                                          spineIndex: spineIndex, paragraphRanges: paragraphRanges)
-        interaction.onSearch = { text in
-            NotificationCenter.default.post(name: .coreTextSearchSelectionRequested, object: nil, userInfo: ["text": text])
-        }
-        interaction.onTranslate = { text in
-            NotificationCenter.default.post(name: .coreTextTranslateSelectionRequested, object: nil, userInfo: ["text": text])
-        }
+                                                          spineIndex: spineIndex, paragraphRanges: paragraphRanges,
+                                                          sharedSelection: sharedTextSelection)
+        // A finger that rests on a handle before it drags is not selecting another paragraph.
+        // The pan takes only touches on a handle, so no other long press waits for it.
+        longPressRecognizer.require(toFail: interaction.selectionController.handlePan)
         textInteraction = interaction
         interaction.annotations = annotations
         refreshAccessibility()

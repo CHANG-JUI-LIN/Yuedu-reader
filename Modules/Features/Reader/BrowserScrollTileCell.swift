@@ -183,10 +183,7 @@ final class BrowserScrollTileCell: UICollectionViewCell {
         if currentTile != nil, currentTile?.chapter !== tile.chapter {
             interactiveView.resetContinuousBinding()
         }
-        if !isSameBinding {
-            interactiveView.textInteraction?.clear()
-            interactiveView.cancelLinkPress()
-        }
+        if !isSameBinding { interactiveView.cancelLinkPress() }
         currentTile = tile
         renderingDocumentRect = renderingRect
         // UIView records draw commands on main; Core Animation executes the

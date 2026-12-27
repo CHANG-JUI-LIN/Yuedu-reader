@@ -8,15 +8,16 @@ import UIKit
 /// these tests ask the class exactly what `UIEditMenuInteraction` asks, so a witness that stops
 /// being exposed to Objective-C — the selection menu silently reverting to the system default —
 /// fails here instead of on a device. Paged and scroll text both select through
-/// `BrowserTextInteractionController`.
+/// `BrowserTextSelectionController`.
 @Suite("UIKit delegate witnesses")
 struct UIKitDelegateWitnessTests {
     @Test("the reader's edit-menu delegate methods are exposed to UIKit", arguments: [
         "editMenuInteraction:menuForConfiguration:suggestedActions:",
+        "editMenuInteraction:targetRectForConfiguration:",
         "editMenuInteraction:willPresentMenuForConfiguration:animator:",
         "editMenuInteraction:willDismissMenuForConfiguration:animator:",
     ])
     func readerEditMenu(selector: String) {
-        #expect(BrowserTextInteractionController.instancesRespond(to: NSSelectorFromString(selector)))
+        #expect(BrowserTextSelectionController.instancesRespond(to: NSSelectorFromString(selector)))
     }
 }

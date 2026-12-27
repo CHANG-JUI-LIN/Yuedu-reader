@@ -14,10 +14,10 @@ import UIKit
 /// `touchesBegan`, prevents nothing and nothing waits for it, so it cannot change what a touch
 /// does. A touch counts when it lands on the page (it collected one of the page's recognizers),
 /// or, without that, lands on the page in the band of the window where no reader bar sits.
-/// If the page's pan, tap or long press then never starts, one `⟐ pageTouch unanswered` line
+/// If the page's pan or tap, or a tile's tap or long press, then never starts, one `⟐ pageTouch unanswered` line
 /// goes to the log when the next touch begins or the page leaves the screen: the view chain
 /// under the finger, every recognizer the touch collected, any ancestor that switched the page
-/// off, the page's pan, tap and long press, and the page's own state. Nothing of the book's
+/// off, the page's pan and tap, and the page's own state. Nothing of the book's
 /// text is in it. The whole line reaches 診斷與回報's export; Console cuts os_log lines past
 /// about 1 KB, so read it there, not in Console.
 ///
@@ -35,34 +35,45 @@ final class ReaderPageTouchProbe: UIGestureRecognizer {
     }
 
     private weak var page: UIScrollView?
-    private let answering: [Answering]
+    private var answering: [Answering]
     private weak var owner: UIViewController?
+    private let isMenuShowing: @MainActor () -> Bool
     private let describePage: @MainActor () -> String
     private var ledger = ReaderPageTouchLedger()
 
     /// - Parameters:
     ///   - page: the scroll view whose touches are watched.
-    ///   - answering: the page's recognizers that answer a touch — its pan, its tap, its long
-    ///     press. A touch is answered when a continuous one begins or a discrete one is
-    ///     recognized.
+    ///   - answering: the page's recognizers that answer a touch — its pan, its tap, the pan of
+    ///     the selection's handles. A touch is answered when a continuous one begins or a
+    ///     discrete one is recognized.
     ///   - owner: the page's view controller; while it has something presented, touches are
     ///     that presentation's and do not count.
+    ///   - isMenuShowing: whether the selection's menu is up; it hangs over the page without being
+    ///     presented, and a touch on it is the menu's.
     ///   - describePage: the page's own state, for the log line.
     init(
         page: UIScrollView,
         answering: [UIGestureRecognizer],
         owner: UIViewController,
+        isMenuShowing: @escaping @MainActor () -> Bool,
         describePage: @escaping @MainActor () -> String
     ) {
         self.page = page
         self.answering = answering.map { Answering(recognizer: $0) }
         self.owner = owner
+        self.isMenuShowing = isMenuShowing
         self.describePage = describePage
         super.init(target: nil, action: nil)
         cancelsTouchesInView = false
         delaysTouchesBegan = false
         delaysTouchesEnded = false
-        for recognizer in answering {
+        countAnswers(of: answering)
+    }
+
+    /// Counts what `recognizers` take as answered too: each tile has its own for its text, links
+    /// and pictures, made as the tile is. The log line describes only the page's.
+    func countAnswers(of recognizers: [UIGestureRecognizer]) {
+        for recognizer in recognizers {
             recognizer.addTarget(self, action: #selector(answeringRecognizerChanged(_:)))
         }
     }
@@ -103,7 +114,7 @@ final class ReaderPageTouchProbe: UIGestureRecognizer {
         let reached = touch.gestureRecognizers?.contains { $0.view === page } ?? false
         let point = touch.location(in: window)
         if !reached {
-            guard Self.counts(unreachedAt: point, in: window.bounds.size),
+            guard Self.counts(unreachedAt: point, in: window.bounds.size, menuIsShowing: isMenuShowing()),
                   page.bounds.contains(touch.location(in: page)) else { return nil }
         }
         let others = (touch.gestureRecognizers ?? []).filter { $0 !== self }
@@ -116,9 +127,9 @@ final class ReaderPageTouchProbe: UIGestureRecognizer {
     }
 
     /// Whether a touch that never reached the page still counts: it landed where no reader bar
-    /// sits, so the page was the only thing there to answer it.
-    static func counts(unreachedAt point: CGPoint, in windowSize: CGSize) -> Bool {
-        guard windowSize.height > 0 else { return false }
+    /// sits and no menu of the page's own was up, so the page was the only thing there to answer it.
+    static func counts(unreachedAt point: CGPoint, in windowSize: CGSize, menuIsShowing: Bool) -> Bool {
+        guard windowSize.height > 0, !menuIsShowing else { return false }
         return barFreeBand.contains(point.y / windowSize.height)
     }
 

@@ -60,7 +60,7 @@ struct BrowserTextInteractionTests {
             capture.request = $0.userInfo?["request"] as? CoreTextUnderlineSelectionRequest
         }
         defer { NotificationCenter.default.removeObserver(observer) }
-        interaction.requestAnnotation(style: .highlight, color: .green)
+        interaction.selectionController.requestAnnotation(style: .highlight, color: .green)
         let request = try #require(capture.request)
         #expect(request.position.spineIndex == 2)
         #expect(request.position.charOffset == 0)
@@ -69,6 +69,17 @@ struct BrowserTextInteractionTests {
         #expect(request.style == .highlight)
         #expect(request.color == .green)
         #expect(!page.hasActiveSelection)
+    }
+
+    @Test func theMenuKeepsClearOfThePagesSelection() throws {
+        let (page, _) = fixture()
+        let interaction = try #require(page.textInteraction)
+        interaction.begin(at: CGPoint(x: 30, y: 90))
+        let menu = try #require(page.interactions.compactMap { $0 as? UIEditMenuInteraction }.first)
+        let target = interaction.selectionController.editMenuInteraction(
+            menu, targetRectFor: UIEditMenuConfiguration(identifier: nil, sourcePoint: .zero))
+        let painted = try #require(BrowserTextGeometry.rects(in: page.displayList, range: page.pageSourceRange).first)
+        #expect(target == painted)
     }
 
     @Test func annotationLayersAndNoteMarkerAppearAndClear() throws {

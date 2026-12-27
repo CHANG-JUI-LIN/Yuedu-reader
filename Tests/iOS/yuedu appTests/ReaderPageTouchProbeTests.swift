@@ -56,10 +56,17 @@ struct ReaderPageTouchProbeTests {
     @MainActor
     @Test func anUnreachedTouchCountsOnlyBetweenTheBars() {
         let window = CGSize(width: 402, height: 874)
-        #expect(ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 437), in: window))
-        #expect(ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 200), in: window))
-        #expect(!ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 130, y: 806), in: window))
-        #expect(!ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 60), in: window))
-        #expect(!ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 437), in: .zero))
+        #expect(ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 437), in: window, menuIsShowing: false))
+        #expect(ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 200), in: window, menuIsShowing: false))
+        #expect(!ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 130, y: 806), in: window, menuIsShowing: false))
+        #expect(!ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 60), in: window, menuIsShowing: false))
+        #expect(!ReaderPageTouchProbe.counts(unreachedAt: CGPoint(x: 201, y: 437), in: .zero, menuIsShowing: false))
+    }
+
+    /// The selection's menu hangs over the page in the same window: a touch on it is the menu's.
+    @MainActor
+    @Test func aTouchOnTheSelectionsMenuDoesNotCount() {
+        #expect(!ReaderPageTouchProbe.counts(
+            unreachedAt: CGPoint(x: 201, y: 437), in: CGSize(width: 402, height: 874), menuIsShowing: true))
     }
 }

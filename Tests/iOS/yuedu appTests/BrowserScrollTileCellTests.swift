@@ -34,14 +34,15 @@ struct BrowserScrollTileCellTests {
     @Test func oldMenuDismissalCannotChangeReboundMenuState() throws {
         let cell = BrowserScrollTileCell(frame: CGRect(x: 0, y: 0, width: 200, height: 90))
         cell.configure(tile: secondTile(chapter()), horizontalInset: 0, leadingSpacing: 0)
-        let controller = try #require(cell.interactiveView.textInteraction)
+        let page = try #require(cell.interactiveView.textInteraction)
+        let controller = try #require(page.selectionController)
         let menu = try #require(cell.interactiveView.interactions.compactMap { $0 as? UIEditMenuInteraction }.first)
         let old = UIEditMenuConfiguration(identifier: NSNumber(value: controller.bindingGeneration), sourcePoint: .zero)
         let animator = DeferredMenuAnimator()
         controller.editMenuInteraction(menu, willPresentMenuFor: old, animator: animator)
         cell.prepareForReuse()
         cell.configure(tile: secondTile(chapter(spineIndex: 9)), horizontalInset: 0, leadingSpacing: 0)
-        controller.begin(at: CGPoint(x: 30, y: 20))
+        page.begin(at: CGPoint(x: 30, y: 20))
         #expect(controller.selection.hasSelection)
         #expect(controller.editMenuInteraction(menu, menuFor: old, suggestedActions: []) == nil)
         // UIKit can deliver willDismiss after the source has already rebound.
@@ -163,7 +164,8 @@ struct BrowserScrollTileCellTests {
         let oldInteraction = try #require(oldView.textInteraction)
         oldInteraction.begin(at: CGPoint(x: 30, y: 20))
         #expect(oldView.hasActiveSelection)
-        let oldGeneration = oldInteraction.bindingGeneration
+        let oldSelection = try #require(oldInteraction.selectionController)
+        let oldGeneration = oldSelection.bindingGeneration
         let gestureCount = oldView.gestureRecognizers?.count
         let interactionCount = oldView.interactions.count
         cell.configure(tile: first, horizontalInset: 10, leadingSpacing: 0)
@@ -172,8 +174,8 @@ struct BrowserScrollTileCellTests {
         cell.configure(tile: secondTile(chapter(spineIndex: 9, source: "戊己庚辛")), horizontalInset: 0, leadingSpacing: 0)
         #expect(cell.interactiveView === oldView)
         #expect(cell.interactiveView.textInteraction === oldInteraction)
-        #expect(!oldInteraction.acceptsMenuAction(generation: oldGeneration), "old menu actions cannot affect a new chapter")
-        #expect(oldInteraction.acceptsMenuAction(generation: oldInteraction.bindingGeneration))
+        #expect(!oldSelection.acceptsMenuAction(generation: oldGeneration), "old menu actions cannot affect a new chapter")
+        #expect(oldSelection.acceptsMenuAction(generation: oldSelection.bindingGeneration))
         #expect(!oldView.hasActiveSelection)
         #expect(cell.interactiveView.textInteraction?.spineIndex == 9)
         #expect(cell.interactiveView.pageSourceText == "庚辛")
