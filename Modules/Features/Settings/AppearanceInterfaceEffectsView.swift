@@ -135,10 +135,10 @@ struct AppearanceInterfaceEffectsView: View {
     private var glowColorBinding: Binding<Color> {
         Binding(
             get: {
-                settings.interfaceGlowColor.map { Color(uiColor: AppearanceThemePreset.hex($0)) }
+                settings.interfaceGlowColor.map { Color(platformColor: AppearanceThemePreset.hex($0)) }
                     ?? appThemes.glowAccent
             },
-            set: { settings.interfaceGlowColor = UIColor($0).rgbHex }
+            set: { settings.interfaceGlowColor = PlatformColor($0).rgbHex }
         )
     }
 

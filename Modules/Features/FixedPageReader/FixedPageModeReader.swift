@@ -1,4 +1,4 @@
-import UIKit
+import Foundation
 
 // MARK: - Reader protocols
 //
@@ -7,7 +7,7 @@ import UIKit
 // `FixedPageReaderContainer`.
 
 @MainActor
-protocol FixedPageModeReader: UIViewController {
+protocol FixedPageModeReader: PlatformViewController {
     var container: FixedPageReaderContainer? { get set }
     /// Replace the displayed chapter's pages and jump to `startPage`.
     func setPages(_ pages: [FixedPage], startPage: Int)

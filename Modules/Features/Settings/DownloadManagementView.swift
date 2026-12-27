@@ -3,6 +3,7 @@ import SwiftUI
 struct DownloadManagementView: View {
     @EnvironmentObject var store: BookStore
     @Environment(\.presentationMode) private var presentationMode
+    @Environment(\.showsPageCloseButton) private var showsPageCloseButton
     @Environment(\.appDependencies) private var dependencies
     @StateObject private var viewModel = DownloadManagementViewModel()
     @State private var bookPendingRemoval: ReadingBook?
@@ -48,11 +49,13 @@ struct DownloadManagementView: View {
             .toolbarTitleDisplayMode(.inline)
             .themedAppSurface(for: .settings)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        presentationMode.wrappedValue.dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+                if showsPageCloseButton {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            presentationMode.wrappedValue.dismiss()
+                        } label: {
+                            BarButtonLabel(localized("關閉"), systemImage: "xmark")
+                        }
                     }
                 }
             }
@@ -217,7 +220,7 @@ struct DownloadManagementView: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    .swipeActions(edge: .trailing) {
+                    .rowActions {
                         Button(role: .destructive) {
                             bookPendingRemoval = book
                         } label: {
@@ -270,7 +273,7 @@ struct DownloadManagementView: View {
                         .tint(DSColor.destructive)
                     }
                     .padding(.vertical, 2)
-                    .swipeActions(edge: .trailing) {
+                    .rowActions {
                         Button(role: .destructive) {
                             bookPendingRemoval = book
                         } label: {

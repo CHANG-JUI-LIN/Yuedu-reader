@@ -4,7 +4,9 @@ import SwiftUI
 /// screenshot offers a shortcut here. The diagnostic log viewer (診斷紀錄) lives here too —
 /// it is what a report carries.
 struct FeedbackCenterView: View {
+    #if os(iOS)
     @AppStorage(FeedbackScreenshotPrompt.enabledKey) private var screenshotPromptEnabled = true
+    #endif
     @State private var unreadCount = 0
 
     var body: some View {
@@ -47,9 +49,12 @@ struct FeedbackCenterView: View {
                 }
                 .accessibilityIdentifier("feedback_center_list")
 
+                // A Mac app is not told of screenshots.
+                #if os(iOS)
                 Toggle(isOn: $screenshotPromptEnabled) {
                     SettingsRowLabel(localized("截圖後顯示意見回饋入口"), systemImage: "camera.viewfinder")
                 }
+                #endif
             }
             .interfaceSectionSurface()
 

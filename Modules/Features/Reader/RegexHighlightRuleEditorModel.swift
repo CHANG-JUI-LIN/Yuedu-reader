@@ -1,6 +1,11 @@
 import Combine
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 @MainActor
 final class RegexHighlightRuleEditorModel: ObservableObject {
@@ -116,15 +121,15 @@ final class RegexHighlightRuleEditorModel: ObservableObject {
     static func previewSettings(
         configuration: RegexHighlightConfiguration,
         appearance: ReaderStyleAppearance,
-        textColor: UIColor,
-        backgroundColor: UIColor,
+        textColor: PlatformColor,
+        backgroundColor: PlatformColor,
         displayScale: CGFloat
     ) -> ReaderRenderSettings {
         ReaderRenderSettings(
             theme: "regex-highlight-preview",
             textColor: textColor,
             backgroundColor: backgroundColor,
-            fontSize: UIFont.preferredFont(forTextStyle: .body).pointSize,
+            fontSize: PlatformFont.preferredFont(forTextStyle: .body).pointSize,
             lineHeightMultiple: 0,
             lineSpacing: 0,
             paragraphSpacing: 0,

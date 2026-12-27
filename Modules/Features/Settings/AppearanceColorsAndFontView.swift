@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 外觀主題 › 顏色與字體: the theme's interface colours and the global font, grouped as
 /// the reference the user handed over (2026-09-29) — 強調色, 文字顏色, 背景, 全局字體.
@@ -206,10 +210,10 @@ struct AppearanceColorsAndFontView: View {
         _ keyPath: WritableKeyPath<AppearanceCustomTheme, UInt32>
     ) -> Binding<Color> {
         Binding(
-            get: { Color(uiColor: AppearanceThemePreset.hex(theme.wrappedValue[keyPath: keyPath])) },
+            get: { Color(platformColor: AppearanceThemePreset.hex(theme.wrappedValue[keyPath: keyPath])) },
             set: { value in
                 var copy = theme.wrappedValue
-                copy[keyPath: keyPath] = UIColor(value).rgbHex ?? copy[keyPath: keyPath]
+                copy[keyPath: keyPath] = PlatformColor(value).rgbHex ?? copy[keyPath: keyPath]
                 // 默認 keeps the system's backgrounds until 背景 itself is changed.
                 if keyPath == \AppearanceCustomTheme.backgroundHex {
                     copy.hasEditedBackground = true
@@ -229,12 +233,12 @@ struct AppearanceColorsAndFontView: View {
         Binding(
             get: {
                 let colors = theme.wrappedValue.dark ?? Self.derivedDarkColors(of: theme.wrappedValue)
-                return Color(uiColor: AppearanceThemePreset.hex(colors[keyPath: keyPath]))
+                return Color(platformColor: AppearanceThemePreset.hex(colors[keyPath: keyPath]))
             },
             set: { value in
                 var copy = theme.wrappedValue
                 var colors = copy.dark ?? Self.derivedDarkColors(of: copy)
-                colors[keyPath: keyPath] = UIColor(value).rgbHex ?? colors[keyPath: keyPath]
+                colors[keyPath: keyPath] = PlatformColor(value).rgbHex ?? colors[keyPath: keyPath]
                 copy.dark = colors
                 if keyPath == \AppearanceCustomThemeDarkColors.backgroundHex {
                     copy.hasEditedDarkBackground = true
@@ -284,10 +288,10 @@ struct AppearanceColorsAndFontView: View {
         Binding(
             get: {
                 let stored = theme.wrappedValue[keyPath: level.keyPath(dark: dark)]
-                return Color(uiColor: AppearanceThemePreset.hex(stored ?? level.systemHex(dark: dark)))
+                return Color(platformColor: AppearanceThemePreset.hex(stored ?? level.systemHex(dark: dark)))
             },
             set: { value in
-                guard let hex = UIColor(value).rgbHex else { return }
+                guard let hex = PlatformColor(value).rgbHex else { return }
                 var copy = theme.wrappedValue
                 for other in TextLevel.allCases where copy[keyPath: other.keyPath(dark: dark)] == nil {
                     copy[keyPath: other.keyPath(dark: dark)] = other.systemHex(dark: dark)
@@ -326,15 +330,15 @@ private enum TextLevel: CaseIterable, Identifiable {
     /// What the interface draws this level in when the theme names none: the system
     /// label colour, flattened onto the page it sits on — white in light, black in dark.
     func systemHex(dark: Bool) -> UInt32 {
-        let label: UIColor
+        let label: PlatformColor
         switch self {
         case .primary: label = .label
         case .secondary: label = .secondaryLabel
         case .tertiary: label = .tertiaryLabel
         }
-        let resolved = label.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+        let resolved = label.resolvedColor(with: PlatformTraits(userInterfaceStyle: dark ? .dark : .light))
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        resolved.readRGBA(&red, green: &green, blue: &blue, alpha: &alpha)
         let page: CGFloat = dark ? 0 : 1
         func channel(_ value: CGFloat) -> UInt32 {
             UInt32(min(max((page + (value - page) * alpha) * 255, 0), 255).rounded())

@@ -1,6 +1,10 @@
 import CoreText
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Choices
 
@@ -74,8 +78,9 @@ enum ReaderFontDisplayName {
         // A system face a reading style named: its family in the interface language
         // (宋體-繁, Georgia), not the PostScript name. One not on the device yet — still
         // being fetched, or from another device — has only that name to show.
-        guard let font = UIFont(name: postScriptName, size: 17) else { return postScriptName }
-        return CTFontCopyLocalizedName(font as CTFont, kCTFontFamilyNameKey, nil) as String? ?? font.familyName
+        guard let font = PlatformFont(name: postScriptName, size: 17) else { return postScriptName }
+        return CTFontCopyLocalizedName(font as CTFont, kCTFontFamilyNameKey, nil) as String?
+            ?? font.familyName as String? ?? postScriptName
     }
 }
 
@@ -318,7 +323,7 @@ struct ReadingStylesView: View {
         Section {
             ForEach(ReadingStyleActions.mine) { style in
                 styleRow(style)
-                .swipeActions(edge: .trailing) {
+                .rowActions {
                     Button(role: .destructive) {
                         settings.deleteCustomReadingStyle(id: style.id)
                     } label: {

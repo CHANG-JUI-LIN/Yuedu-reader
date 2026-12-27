@@ -1,5 +1,10 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+import YueduCoreTextTypography
 
 /// The reader's 查字典 sheet (FB-307), after Legado's `DictDialog`: one tab per enabled
 /// 字典規則 in list order, each looked up when its tab is first shown, with the system
@@ -33,7 +38,7 @@ struct ReaderDictionarySheet: View {
                 .background(DSColor.background)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button { dismiss() } label: { Image(systemName: "xmark") }
+                        Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                             .accessibilityLabel(localized("關閉"))
                     }
                     ToolbarItem(placement: .primaryAction) {
@@ -213,7 +218,7 @@ enum DictionaryResultText {
             } else if let text = attributes[.link] as? String, let url = URL(string: text) {
                 run.link = url
             }
-            if let font = attributes[.font] as? UIFont, font.fontDescriptor.symbolicTraits.contains(.traitBold) {
+            if let font = attributes[.font] as? PlatformFont, font.fontDescriptor.symbolicTraits.contains(.traitBold) {
                 run.inlinePresentationIntent = .stronglyEmphasized
             }
             output += run

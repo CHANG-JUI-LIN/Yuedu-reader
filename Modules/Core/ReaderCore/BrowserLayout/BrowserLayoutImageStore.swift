@@ -39,11 +39,7 @@ extension DisplayList {
     var pictureAlternatives: [String: String] {
         var alternatives: [String: String] = [:]
         for case .image(let item) in items where item.source.hasPrefix(BrowserExternalRenderRequest.sourcePrefix) {
-            #if canImport(UIKit)
             let label = item.image?.accessibilityLabel
-            #else
-            let label = item.image?.accessibilityDescription
-            #endif
             if let label, !label.isEmpty { alternatives[item.source] = label }
         }
         return alternatives

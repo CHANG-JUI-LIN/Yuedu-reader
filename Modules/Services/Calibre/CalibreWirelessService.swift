@@ -1,7 +1,11 @@
 import Combine
 import Foundation
 @preconcurrency import Network
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct CalibreDiscoveredServer: Identifiable, Sendable {
     let id: String
@@ -206,13 +210,13 @@ final class CalibreWirelessService: ObservableObject {
             libraryName = String((arguments["currentLibraryName"]?.string ?? "Calibre").prefix(500))
             // Calibre's persisted drive name already includes its localized
             // device prefix. The handshake must send the raw iOS identity.
-            let name = UIDevice.current.name
+            let name = PlatformApp.deviceName
             try await transport.send(CalibreWirelessHandshake.response(to: arguments, password: password, deviceName: name))
             initialized = true
         case 3: // GET_DEVICE_INFORMATION establishes a successful handshake.
             state = .connected(libraryName)
             AppLogger.info("[CalibreWireless] authenticated device session")
-            try await transport.send(CalibreFrame(0, ["device_info": .object(registry.deviceInfo), "device_version": .string(UIDevice.current.systemVersion), "version": .string("1.0")]))
+            try await transport.send(CalibreFrame(0, ["device_info": .object(registry.deviceInfo), "device_version": .string(PlatformApp.systemVersion), "version": .string("1.0")]))
         case 1:
             registry.deviceInfo = arguments
             try registry.save(to: registryURL)

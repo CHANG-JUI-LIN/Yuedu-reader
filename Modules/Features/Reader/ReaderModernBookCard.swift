@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Content of the popover 現代 hangs off the cover thumbnail in its toolbar: the book's
 /// identity on top (tap it to open the detail page) and the actions underneath —
@@ -18,7 +22,7 @@ import UIKit
 /// either assuming an opaque fill. Local books have no detail page, so `onOpenDetail`
 /// is nil for them and the identity block isn't tappable.
 struct ReaderModernBookCard: View {
-    let coverImage: UIImage?
+    let coverImage: PlatformImage?
     let bookTitle: String
     let author: String
     let formatText: String
@@ -104,7 +108,7 @@ struct ReaderModernBookCard: View {
     private var cover: some View {
         Group {
             if let coverImage {
-                Image(uiImage: coverImage)
+                Image(platformImage: coverImage)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -261,7 +265,7 @@ struct ReaderModernBookCard: View {
     @ViewBuilder
     private func actionGlyph(for cell: ActionCell) -> some View {
         if let item = cell.item, let custom = settings.readerChromeIconImage(for: item) {
-            Image(uiImage: custom)
+            Image(platformImage: custom)
                 .renderingMode(.original)
                 .resizable()
                 .scaledToFit()

@@ -1,7 +1,11 @@
 import AVKit
 import MediaPlayer
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - The player page's pieces
 //
@@ -17,7 +21,7 @@ struct AudiobookPlayerPalette: Equatable {
     var top: CoverTint.RGB
     var bottom: CoverTint.RGB
 
-    init(cover: UIImage?) {
+    init(cover: PlatformImage?) {
         let whole = cover.flatMap { CoverTint.average(of: $0) } ?? CoverTint.placeholder
         let foot = cover.flatMap { CoverTint.average(of: $0, bottomFraction: 0.5) } ?? whole
         let contrast = DSLayout.audiobookPlayerBackgroundContrast
@@ -51,7 +55,7 @@ private struct AudiobookPopoverBackground: View {
 
     var body: some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             Rectangle()
                 .fill(.clear)
                 .glassEffect(.regular.tint(tone.color.opacity(DSLayout.audiobookPlayerPopoverTint)), in: .rect)
@@ -198,7 +202,7 @@ struct AudiobookSpeedPicker: View {
     @State private var dragStart: (tick: Int, x: CGFloat)?
     /// A tick under the finger for every tenth it crosses and every preset tapped, played the
     /// moment the speed changes rather than when the player has published it back.
-    @State private var haptics = UISelectionFeedbackGenerator()
+    @State private var haptics = PlatformSelectionHaptics()
 
     private var tick: Int { AudiobookPlaybackRate.tick(of: rate) }
 
@@ -422,6 +426,7 @@ struct AudiobookCustomSleepTimer: View {
         .frame(width: DSLayout.audiobookSleepPopoverWidth)
     }
 
+    #if os(iOS)
     /// `UIDatePicker`'s `.countDownTimer`: the wheel Apple Books shows, its 小時 and 分鐘 in
     /// the system's words. SwiftUI's `DatePicker` has no count-down mode.
     private struct CountDownPicker: UIViewRepresentable {
@@ -450,10 +455,30 @@ struct AudiobookCustomSleepTimer: View {
             init(duration: Binding<TimeInterval>) { self.duration = duration }
         }
     }
+    #else
+    /// The hours and the minutes, each picked from a menu.
+    private struct CountDownPicker: View {
+        @Binding var duration: TimeInterval
+
+        private var minutes: Int { Int(duration) / 60 }
+
+        var body: some View {
+            HStack {
+                Picker(localized("小時"), selection: Binding(
+                    get: { minutes / 60 }, set: { duration = TimeInterval(($0 * 60 + minutes % 60) * 60) }
+                )) { ForEach(0..<24, id: \.self) { Text($0, format: .number) } }
+                Picker(localized("分鐘"), selection: Binding(
+                    get: { minutes % 60 }, set: { duration = TimeInterval((minutes / 60 * 60 + $0) * 60) }
+                )) { ForEach(0..<60, id: \.self) { Text($0, format: .number) } }
+            }
+        }
+    }
+    #endif
 }
 
 // MARK: Volume and AirPlay
 
+#if os(iOS)
 /// The system volume, drawn as the timeline above it is: `MPVolumeView`, the only control that
 /// sets the device's volume, with its slider made thumbless.
 struct AudiobookVolumeSlider: UIViewRepresentable {
@@ -473,9 +498,9 @@ struct AudiobookVolumeSlider: UIViewRepresentable {
             guard let slider = subviews.lazy.compactMap({ $0 as? UISlider }).first else { return }
             guard !isStyled else { return }
             isStyled = true
-            ScrubSlider.makeThumbless(slider, dot: UIColor(DSColor.audiobookPlayerTrackFill))
-            slider.minimumTrackTintColor = UIColor(DSColor.audiobookPlayerTrackFill)
-            slider.maximumTrackTintColor = UIColor(DSColor.audiobookPlayerTrack)
+            ScrubSlider.makeThumbless(slider, dot: PlatformColor(DSColor.audiobookPlayerTrackFill))
+            slider.minimumTrackTintColor = PlatformColor(DSColor.audiobookPlayerTrackFill)
+            slider.maximumTrackTintColor = PlatformColor(DSColor.audiobookPlayerTrack)
         }
 
         /// The slider's middle on ours. UIKit draws the track in the slider's middle; the row
@@ -491,13 +516,34 @@ struct AudiobookVolumeSlider: UIViewRepresentable {
     }
 }
 
+#else
+/// The player's own volume: a Mac's is set by its keyboard and its menu bar.
+struct AudiobookVolumeSlider: View {
+    @ObservedObject private var player = AudiobookPlayer.shared
+
+    var body: some View {
+        Slider(value: $player.volume, in: 0...1)
+            .controlSize(.small)
+            .tint(DSColor.audiobookPlayerTrackFill)
+            .accessibilityLabel(localized("音量"))
+            .accessibilityValue(player.volume.formatted(.percent.precision(.fractionLength(0))))
+    }
+}
+#endif
+
 /// AirPlay's own button, which shows the system's route list.
-struct AudiobookRoutePicker: UIViewRepresentable {
+struct AudiobookRoutePicker: PlatformViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
-        picker.tintColor = UIColor(DSColor.audiobookPlayerControl)
-        picker.activeTintColor = UIColor(DSColor.audiobookPlayerPrimary)
+        #if os(iOS)
+        picker.tintColor = PlatformColor(DSColor.audiobookPlayerControl)
+        picker.activeTintColor = PlatformColor(DSColor.audiobookPlayerPrimary)
         picker.prioritizesVideoDevices = false
+        #else
+        picker.isRoutePickerButtonBordered = false
+        picker.setRoutePickerButtonColor(PlatformColor(DSColor.audiobookPlayerControl), for: .normal)
+        picker.setRoutePickerButtonColor(PlatformColor(DSColor.audiobookPlayerPrimary), for: .active)
+        #endif
         return picker
     }
 

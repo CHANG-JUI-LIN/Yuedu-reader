@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 // MARK: - Rich introduction (`<usehtml>` / `<useweb>`)
@@ -11,7 +15,7 @@ import WebKit
 /// A fragment's `<button>名稱@onclick:腳本</button>` and `url,{"click":…}` images run
 /// their scripts through `onAction`, as legado-E and MD3 do on `<usehtml>` only: a
 /// `<useweb>` page is shown as written.
-struct BookIntroWebView: UIViewRepresentable {
+struct BookIntroWebView: PlatformViewRepresentable {
     enum Mode {
         case fragment
         case page
@@ -40,18 +44,18 @@ struct BookIntroWebView: UIViewRepresentable {
             ))
         }
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.backgroundColor = .clear
+        webView.drawsClearBackground()
+        #if os(iOS)
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        #endif
         webView.navigationDelegate = context.coordinator
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onAction = onAction
-        let document = documentHTML(traits: webView.traitCollection, coordinator: context.coordinator)
+        let document = documentHTML(traits: webView.platformTraits, coordinator: context.coordinator)
         guard context.coordinator.loadedDocument != document else { return }
         context.coordinator.loadedDocument = document
         webView.loadHTMLString(document, baseURL: baseURL)
@@ -65,22 +69,24 @@ struct BookIntroWebView: UIViewRepresentable {
 
     /// A `<usehtml>` fragment inherits the page's text style, as MD3 wraps it; a
     /// `<useweb>` page that brings its own document is loaded as written.
-    private func documentHTML(traits: UITraitCollection, coordinator: Coordinator) -> String {
+    private func documentHTML(traits: PlatformTraits, coordinator: Coordinator) -> String {
         if mode == .page, markup.range(of: "<html", options: .caseInsensitive) != nil {
             return markup
         }
         let body = mode == .fragment ? coordinator.interactiveFragment(for: markup).html : markup
-        let resolvedTraits = traits.modifyingTraits {
-            $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light
-        }
+        let resolvedTraits = traits.with(colorScheme == .dark ? .dark : .light)
         let textColor = DSUIColor.textPrimary.resolvedColor(with: resolvedTraits).cssHex
         // The accent of the page around it, from the environment in the web view's traits —
         // why there is no `DSUIColor.accent`.
-        let accent = UIColor(DSColor.accent).resolvedColor(with: resolvedTraits)
+        let accent = PlatformColor(DSColor.accent).resolvedColor(with: resolvedTraits)
         let linkColor = accent.cssHex
         // The buttons are filled with `linkColor`, so their text answers that colour.
-        let buttonTextColor = (DSColor.prefersDarkText(onAccent: accent.rgb) ? UIColor.black : UIColor.white).cssHex
-        let fontSize = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
+        let buttonTextColor = (DSColor.prefersDarkText(onAccent: accent.rgb) ? PlatformColor.black : PlatformColor.white).cssHex
+        #if canImport(UIKit)
+        let fontSize = PlatformFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
+        #else
+        let fontSize = PlatformFont.preferredFont(forTextStyle: .body).pointSize
+        #endif
         return """
         <!doctype html><html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -202,7 +208,7 @@ struct BookIntroWebView: UIViewRepresentable {
                   let url = navigationAction.request.url else {
                 return .allow
             }
-            await UIApplication.shared.open(url)
+            PlatformApp.open(url)
             return .cancel
         }
     }
@@ -255,7 +261,7 @@ struct BookIntroLayout: Equatable {
     }
 }
 
-private extension UIColor {
+private extension PlatformColor {
     var rgb: CoverTint.RGB {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         getRed(&red, green: &green, blue: &blue, alpha: &alpha)

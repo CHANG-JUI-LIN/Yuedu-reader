@@ -4,7 +4,11 @@ import OSLog
 import os
 import SwiftSoup
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WidgetKit
 import ReadiumShared
 import YueduCoreText

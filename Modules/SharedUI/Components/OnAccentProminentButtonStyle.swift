@@ -38,7 +38,7 @@ struct OnAccentProminentButtonStyle: PrimitiveButtonStyle {
 #if compiler(>=6.2)
 /// `.glassProminent` with its label in `DSColor.textOnAccent`: white on F5F5F5 measured 1.00 in
 /// light appearance and 1.17 in dark, the glass lightening the fill further.
-@available(iOS 26.0, *)
+@available(iOS 26.0, macOS 26.0, *)
 struct OnAccentGlassProminentButtonStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button(role: configuration.role, action: configuration.trigger) {
@@ -61,7 +61,7 @@ extension PrimitiveButtonStyle where Self == OnAccentProminentButtonStyle {
 }
 
 #if compiler(>=6.2)
-@available(iOS 26.0, *)
+@available(iOS 26.0, macOS 26.0, *)
 extension PrimitiveButtonStyle where Self == OnAccentGlassProminentButtonStyle {
     /// `.glassProminent`, its label black where the accent is too light for white.
     static var onAccentGlassProminent: OnAccentGlassProminentButtonStyle { OnAccentGlassProminentButtonStyle() }

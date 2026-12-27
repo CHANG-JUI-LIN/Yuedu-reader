@@ -4,7 +4,11 @@ import OSLog
 import os
 import SwiftSoup
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WidgetKit
 import ReadiumShared
 import YueduCoreText
@@ -140,7 +144,7 @@ extension BookStore {
                 : info.author
 
             if let cover = await LocalMangaArchive.coverImageData(from: destURL),
-               UIImage(data: cover.data) != nil {
+               PlatformImage(data: cover.data) != nil {
                 let coverExt = cover.fileExtension.isEmpty ? "jpg" : cover.fileExtension
                 let candidate = "\(uuid)_cover.\(coverExt)"
                 try cover.data.write(to: StorageLocations.coverFile(candidate))
@@ -299,7 +303,7 @@ extension BookStore {
             }
 
             if let data = info.coverImageData,
-               let image = UIImage(data: data),
+               let image = PlatformImage(data: data),
                let jpeg = image.jpegData(compressionQuality: 0.88) {
                 let candidate = "\(uuid)_cover.jpg"
                 try jpeg.write(to: StorageLocations.coverFile(candidate))

@@ -1,7 +1,16 @@
 import CoreGraphics
 import CoreText
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+protocol ScrollFragmentMeasuring {
+    var chapterIndex: Int { get }
+    var charRange: CFRange { get }
+}
 
 /// One chapter's scroll items as fragments: the character range each covers and its extent
 /// along the scroll axis (`Technotes/ViewportScrollArchitecture.md` §4).

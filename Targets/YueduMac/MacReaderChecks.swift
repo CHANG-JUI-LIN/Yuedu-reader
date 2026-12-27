@@ -12,7 +12,7 @@ import AppKit
 /// settled from the one before:
 /// - `turn`, `back`: a page forward or back. `spine:<n>`: opens that chapter.
 ///   `spine-turn:<n>`: opens it and turns a page forward before it is laid out.
-/// - `theme:<ReaderTheme>`, `two:YES|NO`, `size:<points>`: changes 閱讀背景, 雙頁 or 字體大小.
+/// - `scroll:YES|NO`: 捲動 or 翻頁. `theme:<ReaderTheme>`, `two:YES|NO`, `size:<points>`: changes 閱讀背景, 雙頁 or 字體大小.
 /// - `key:<character>`: presses ⌘ and the character, for the window and then the menu bar (`key:shift+`
 ///   with ⇧). SwiftUI brings the menu bar's items up to date for a key from the keyboard, and not for
 ///   this one, which finds them as they were: `type` is what a reader's key does.
@@ -21,6 +21,8 @@ import AppKit
 /// - `pointer:top`, `pointer:page`: tells the pages the pointer is there, without moving it.
 /// - `contents`, `bookmarks`, `notes`, `appearance`, `search`, `close`: opens a popover, or closes the
 ///   one open, a note included.
+/// - `sheet:<name>`: opens settings, translation, assistant, detail or an item of 書籍
+///   (`ReaderSecondaryAction.ID`'s raw value). `narration`: opens 語音朗讀.
 /// - `drag:<text>`: selects the text's first appearance on the pages with the mouse's own events.
 ///   `click:<text>`: clicks its middle. `point:<x>x<y>`: clicks the button there in a picture of the
 ///   screen, in points from its top left. None of them moves the pointer.
@@ -49,7 +51,7 @@ enum MacReaderChecks {
     /// When the step after a `shot`, a `type` or an `app` runs.
     private static var resumes = Date.distantPast
 
-    static func pageShown(in surface: MacReaderSurfaceView) {
+    static func pageShown(in surface: MacReaderTextView) {
         guard checksCommands else { return }
         checksCommands = false
         // Out of the SwiftUI update that set the page.
@@ -61,7 +63,7 @@ enum MacReaderChecks {
         guard !steps.isEmpty, timer == nil else { return }
         let checks = Timer(timeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated {
-                guard Date.now >= resumes, let surface = surface(), reader.isSettled(in: surface.bounds.size, style: appearance.style),
+                guard Date.now >= resumes, let surface = surface(), reader.isSettled(in: surface.bounds.size),
                       reader.search.phase != .searching else { return }
                 guard !steps.isEmpty else {
                     timer?.invalidate()
@@ -77,8 +79,8 @@ enum MacReaderChecks {
         timer = checks
     }
 
-    private static func surface() -> MacReaderSurfaceView? {
-        NSApp.windows.lazy.compactMap { $0.contentView.flatMap { find(MacReaderSurfaceView.self, in: $0) } }.first
+    private static func surface() -> MacReaderTextView? {
+        NSApp.windows.lazy.compactMap { $0.contentView.flatMap { find(MacReaderTextView.self, in: $0) } }.first
     }
 
     private static func find<View: NSView>(_ type: View.Type, in view: NSView, where isWanted: (View) -> Bool = { _ in true }) -> View? {
@@ -93,22 +95,29 @@ enum MacReaderChecks {
 
     /// The first line of `text`'s first appearance on the pages shown.
     private static func line(of text: String, _ reader: MacReaderSession) -> CGRect? {
-        guard let spread = reader.spread, let chapter = spread.chapter,
-              let start = spread.pages.first?.range?.startOffset else { return nil }
-        let range = chapter.text.range(of: text, range: NSRange(location: start, length: chapter.text.length - start))
-        let line = range.location == NSNotFound ? nil : spread.rects(of: range).first
+        guard let areas = reader.textView?.textAreas else { return nil }
+        let line = areas.lazy.compactMap { area -> CGRect? in
+            var from = 0
+            while from < area.chapter.text.length {
+                let range = area.chapter.text.range(of: text, range: NSRange(location: from, length: area.chapter.text.length - from))
+                guard range.location != NSNotFound else { return nil }
+                if let line = [area].rects(of: MacReaderTextRange(spineIndex: area.chapter.spineIndex, range: range)).first { return line }
+                from = NSMaxRange(range)
+            }
+            return nil
+        }.first
         if line == nil { AppLogger.error("[MacCheck] \(text) is not on the pages") }
         return line
     }
 
-    private static func event(_ type: NSEvent.EventType, at point: CGPoint, _ surface: MacReaderSurfaceView) -> NSEvent? {
+    private static func event(_ type: NSEvent.EventType, at point: CGPoint, _ surface: MacReaderTextView) -> NSEvent? {
         guard let window = surface.window else { return nil }
         return NSEvent.mouseEvent(with: type, location: surface.convert(point, to: nil), modifierFlags: [],
                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
     }
 
-    private static func mouse(_ type: NSEvent.EventType, at point: CGPoint, _ surface: MacReaderSurfaceView) {
+    private static func mouse(_ type: NSEvent.EventType, at point: CGPoint, _ surface: MacReaderTextView) {
         if let event = event(type, at: point, surface) { surface.window?.sendEvent(event) }
     }
 
@@ -133,7 +142,7 @@ enum MacReaderChecks {
     }
 
     private static func perform(_ step: String, _ reader: MacReaderSession, _ appearance: MacReaderAppearance,
-                                _ surface: MacReaderSurfaceView) {
+                                _ surface: MacReaderTextView) {
         guard let window = surface.window else { return }
         let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
         let value = parts.count > 1 ? parts[1] : ""
@@ -146,7 +155,8 @@ enum MacReaderChecks {
             Task { await reader.open(.chapterStart(Int(value) ?? 0)) }
             // Runs once the one above waits for the chapter.
             Task { reader.turn(by: 1) }
-        case "theme": ReaderTheme(rawValue: value).map(appearance.pick)
+        case "theme": if let theme = ReaderTheme(rawValue: value) { appearance.pick(theme) }
+        case "scroll": GlobalSettings.shared.scrollMode = value == "YES"
         case "two": appearance.allowsTwoPages = value == "YES"
         case "size": appearance.stepFontSize(by: CGFloat(Double(value) ?? 18) - appearance.fontSize)
         case "key": press(value, in: window)
@@ -169,7 +179,16 @@ enum MacReaderChecks {
         case "notes": reader.openPanel = .notes
         case "appearance": reader.openPanel = .appearance
         case "search": reader.openPanel = .search
-        case "close": (reader.openPanel, reader.openNote) = (nil, nil)
+        case "close": (reader.openPanel, reader.openNote, reader.sheet, reader.bookSheet, reader.picture) = (nil, nil, nil, nil, nil)
+        case "sheet":
+            switch value {
+            case "settings": reader.sheet = .settings
+            case "translation": reader.openTranslation()
+            case "assistant": reader.openAssistant()
+            case "detail": reader.openWorkDetail()
+            default: ReaderSecondaryAction.ID(rawValue: value).map(reader.perform)
+            }
+        case "narration": reader.openPanel = .narration
         case "drag":
             guard let line = line(of: value, reader) else { return }
             // From just inside its first character to just inside its last one's far side.
@@ -229,7 +248,7 @@ enum MacReaderChecks {
             let button = window.attachedSheet?.contentView.flatMap { find(NSButton.self, in: $0) { $0.title == value } }
             AppLogger.info("[MacCheck] alert button \(value) found=\(button != nil)")
             button?.performClick(nil)
-        case "shot", "type", "app": resumes = .now + 3
+        case "shot", "type", "app", "press", "double", "labels", "text": resumes = .now + 3
         case "quit": NSApp.terminate(nil)
         case "log":
             log(surface, window)
@@ -256,7 +275,7 @@ enum MacReaderChecks {
         let taken = event.map {
             window.performKeyEquivalent(with: $0) || NSApp.mainMenu?.performKeyEquivalent(with: $0) == true
         } ?? false
-        AppLogger.info("[MacCheck] ⌘\(key) taken=\(taken) active=\(NSApp.isActive) size=\(ReaderFontSizeSetting.stored)")
+        AppLogger.info("[MacCheck] ⌘\(key) taken=\(taken) active=\(NSApp.isActive) size=\(ReaderConfig.shared.fontSize)")
     }
 
     /// Clicks what the window in front shows at `point` of the screen's picture. A button reads the
@@ -278,7 +297,7 @@ enum MacReaderChecks {
         }
     }
 
-    private static func log(_ surface: MacReaderSurfaceView, _ window: NSWindow) {
+    private static func log(_ surface: MacReaderTextView, _ window: NSWindow) {
         let children = (surface.accessibilityChildren() ?? []).compactMap { $0 as? NSView }
         for child in children {
             let text = (child.accessibilityValue() as? String ?? "").replacingOccurrences(of: "\n", with: "⏎")
@@ -292,7 +311,7 @@ enum MacReaderChecks {
         let marks = reader.marks
         let notes = (marks?.highlights ?? []).map { "\($0.kind.rawValue)/\($0.annotationColor?.rawValue ?? "")/\($0.excerpt.prefix(12))/\($0.note)" }
         AppLogger.info("[MacCheck] place=\(reader.position.spineIndex)-\(reader.position.charOffset) bookmarked=\(reader.isBookmarked) bookmarks=\((marks?.bookmarks ?? []).map { "\($0.position.spineIndex)-\($0.position.charOffset)/\($0.excerpt.prefix(12))" }) highlights=\(notes)")
-        AppLogger.info("[MacCheck] selected=\(reader.selectedText ?? "none") panel=\(reader.openPanel.map { "\($0)" } ?? "none") note=\(reader.openNote.map { "\($0.text)/editable=\($0.isEditable)" } ?? "none") asks=\(reader.annotationToDelete != nil) asksForPro=\(reader.asksForPro) pro=\(reader.pro.isProActive) copied=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
+        AppLogger.info("[MacCheck] selected=\(reader.selectedText ?? "none") panel=\(reader.openPanel.map { "\($0)" } ?? "none") note=\(reader.openNote.map { "\($0.text)/editable=\($0.isEditable)" } ?? "none") asks=\(reader.annotationToDelete != nil) sheet=\(reader.sheet.map { "\($0)" } ?? "none") pro=\(reader.pro.isProActive) copied=\(NSPasteboard.general.string(forType: .string)?.prefix(40) ?? "")")
         AppLogger.info("[MacCheck] hits=\(reader.search.hits.count) at=\(reader.search.currentHitIndex.map(String.init) ?? "none") washed=\(reader.searchHit.map { "\($0.spineIndex)-\($0.range)" } ?? "none") returns=\(reader.returnPlaces.count) chip=\(reader.turnsShowingReturn)")
     }
 
@@ -311,7 +330,7 @@ enum MacReaderChecks {
         }
     }
 
-    private static func checkCommands(_ surface: MacReaderSurfaceView) {
+    private static func checkCommands(_ surface: MacReaderTextView) {
         guard let page = surface.accessibilityChildren()?.first as? MacReaderPageView else { return }
         let value = (page.accessibilityValue() as? String) ?? ""
         let actions = (page.accessibilityCustomActions() ?? []).map(\.name)

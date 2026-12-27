@@ -67,7 +67,7 @@ extension View {
 private var systemMinimizesBar: Bool {
     // The `#if compiler` guard keeps the iOS 27 API out of older toolchains, as the
     // iOS 26 ones are kept out with `compiler(>=6.2)`: Swift 6.4 is the iOS 27 SDK's.
-    #if compiler(>=6.4)
+    #if compiler(>=6.4) && os(iOS)
     if #available(iOS 27.0, *) { return true }
     #endif
     return false
@@ -159,6 +159,10 @@ private struct RootTabTitleModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        // A Mac window's title is in its title bar and stays there.
+        content.navigationTitle(title)
+        #else
         content
             .environment(\.rootTabTitleFade, fade)
             .navigationTitle(title)
@@ -166,7 +170,7 @@ private struct RootTabTitleModifier: ViewModifier {
             .modifier(BarTitleHidden())
             .toolbar {
                 #if compiler(>=6.2)
-                if #available(iOS 26.0, *) {
+                if #available(iOS 26.0, macOS 26.0, *) {
                     // Otherwise the title sits in a glass capsule, like a button.
                     ToolbarItem(placement: .topBarLeading) { RootTabTitleText(title: title, fade: fade) }
                         .sharedBackgroundVisibility(.hidden)
@@ -178,9 +182,11 @@ private struct RootTabTitleModifier: ViewModifier {
                 #endif
             }
             .modifier(BarMinimization(minimizes: behavior == .minimizesBar))
+        #endif
     }
 }
 
+#if os(iOS)
 /// iOS 27's bar minimization: the bar slides away as the page scrolls down and comes back
 /// as it scrolls up, its search field rising to the top meanwhile (iOS 27 simulator).
 /// `.automatic` is the system's default, what a bar that stays had before.
@@ -189,7 +195,7 @@ private struct BarMinimization: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.4)
-        if #available(iOS 27.0, *) {
+        if #available(iOS 27.0, macOS 27.0, *) {
             content.toolbarMinimizationBehavior(minimizes ? .onScrollDown : .automatic, for: .navigationBar)
         } else {
             content
@@ -199,6 +205,8 @@ private struct BarMinimization: ViewModifier {
         #endif
     }
 }
+
+#endif
 
 private struct RootTabSearchScrollEdges: ViewModifier {
     func body(content: Content) -> some View {
@@ -213,7 +221,7 @@ private struct RootTabSearchScrollEdges: ViewModifier {
 /// Hides the bar's own title and keeps it set.
 private struct BarTitleHidden: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             content.toolbar(removing: .title)
         } else {
             // iOS 17 has no `toolbar(removing: .title)`: an empty principal item takes

@@ -79,7 +79,7 @@ struct VideoEpisodeCard: View {
         let shape = RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
         return ZStack {
             if let image = still?.image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
                     .transition(.opacity)
@@ -158,7 +158,7 @@ struct VideoEpisodeRangeBar: View {
                             }
                         }
                     }
-                    .scrollIndicators(.hidden)
+                    .sidewaysScroll()
                     .onChange(of: selected) { _, selected in
                         guard let selected else { return }
                         withAnimation(DSAnimation.standard) { proxy.scrollTo(selected, anchor: .center) }

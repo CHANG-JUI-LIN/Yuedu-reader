@@ -1,6 +1,11 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// What a settings page previews a style on (`ReaderStylePreview.layout`): the lines and the
 /// settings they are laid out under.
@@ -71,7 +76,7 @@ extension ReaderStylePreviewBox where Empty == EmptyView {
     }
 }
 
-struct ReaderStylePreviewCanvas: UIViewRepresentable {
+struct ReaderStylePreviewCanvas: PlatformViewRepresentable {
     let preview: ReaderStylePreview
     let contentInset: CGFloat
 
@@ -87,27 +92,16 @@ struct ReaderStylePreviewCanvas: UIViewRepresentable {
 
 /// Draws a `ReaderStylePreview` as a page draws its display list (`ReaderDisplayListDrawer`):
 /// the package's text, CSS boxes and pictures, then the reader's own decorations.
-final class ReaderStylePreviewView: UIView {
+final class ReaderStylePreviewView: PlatformCanvasView {
     var preview: ReaderStylePreview? {
-        didSet { setNeedsDisplay() }
+        didSet { redraw() }
     }
     var contentInset: CGFloat = 0 {
-        didSet { if contentInset != oldValue { setNeedsDisplay() } }
+        didSet { if contentInset != oldValue { redraw() } }
     }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        // A custom-drawn view scrolled out of a List and back is redrawn, not stretched.
-        contentMode = .redraw
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    override func draw(_ rect: CGRect) {
-        guard let preview, let context = UIGraphicsGetCurrentContext() else { return }
+    override func drawContent(in context: CGContext) {
+        guard let preview else { return }
         context.saveGState()
         context.translateBy(x: contentInset, y: contentInset + preview.inkAbove)
         ReaderDisplayListDrawer.draw(preview.displayList, in: context, skipAuthoredBackgroundPaint: true)

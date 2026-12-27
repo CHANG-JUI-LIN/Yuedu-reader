@@ -1,14 +1,19 @@
 import Combine
-import UIKit
 import Nuke
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Fixed page reader container
 //
 // Owns the active mode reader (paged or webtoon), drives chapter fetching through
 // the normal `ChapterFetchManager` pipeline, persists position, and bridges
-// state/actions to the SwiftUI overlay via `FixedPageReaderState`.
+// state/actions to the SwiftUI overlay via `FixedPageReaderState`. The Mac runs this same
+// controller around mode readers of its own (`Targets/YueduMac/MacFixedPage…`).
 
-final class FixedPageReaderViewController: UIViewController, FixedPageReaderContainer {
+final class FixedPageReaderViewController: PlatformViewController, FixedPageReaderContainer {
 
     /// Replaced once by the shelf's record when an online book opens without its table of
     /// contents and the reader fetches it (`loadTableOfContents`).
@@ -110,12 +115,31 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         }
     }
 
+    #if os(macOS)
+    override func loadView() {
+        view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = .black
+    }
+    #endif
+
+    /// Pixels per point where the pages are drawn.
+    private var displayScale: CGFloat {
+        #if os(iOS)
+        traitCollection.displayScale
+        #else
+        view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        #endif
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if os(iOS)
         view.backgroundColor = .black
+        #endif
         NotificationCenter.default.addObserver(
             self, selector: #selector(saveBeforeResigningActive),
-            name: UIApplication.willResignActiveNotification, object: nil)
+            name: .platformAppWillResignActive, object: nil)
 
         state.onJumpToPage = { [weak self] page in self?.showPage(page) }
         state.onSelectChapter = { [weak self] index in self?.selectTableOfContentsEntry(at: index) }
@@ -228,6 +252,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         FixedPageReadableChapters(chapters: chapters, isOnline: book.isOnline)
     }
 
+    #if os(iOS)
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         layOutReader()
@@ -260,12 +285,20 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
             right: max(0, windowSafeArea.right - windowSafeArea.left)
         )
     }
+    #else
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        layOutReader()
+    }
+    #endif
 
     private func layOutReader() {
         var frame = view.bounds
+        #if os(iOS)
         if keepsClearOfStatusBar, let window = view.window {
             frame = frame.inset(by: Self.statusBarInsets(windowSafeArea: window.safeAreaInsets))
         }
+        #endif
         if let readerView = reader?.view, readerView.frame != frame { readerView.frame = frame }
         // The width follows the view: it is not the width at install time (often zero then), and
         // not the screen's. Unchanged widths skip the write.
@@ -274,6 +307,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         }
     }
 
+    #if os(iOS)
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         backLegacyReaderBars()
@@ -282,6 +316,16 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         restoreLegacyReaderToolbar()
+        saveOnLeaving()
+    }
+    #else
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        saveOnLeaving()
+    }
+    #endif
+
+    private func saveOnLeaving() {
         saveTask?.cancel()
         // Written now: a page turned inside a chapter waits for the 60-second ceiling
         // (`BookStore.shouldPersistPositionUpdate`), and a backup made right after closing
@@ -304,6 +348,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         )
     }
 
+    #if os(iOS)
     // MARK: Native reader bars (iOS 17)
 
     private weak var backedToolbar: UIToolbar?
@@ -364,15 +409,19 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         savedToolbarAppearances = nil
         backedToolbar = nil
     }
+    #endif
 
     // MARK: Reader installation
 
     private func installReader() {
         reader?.stopAutoScroll()
+        #if os(iOS)
         reader?.willMove(toParent: nil)
+        #endif
         reader?.view.removeFromSuperview()
         reader?.removeFromParent()
 
+        #if os(iOS)
         let newReader: any FixedPageModeReader = fixedPageReaderConfiguration.layout == .paged
             ? FixedPagePagedViewController(
                 fixedPageReaderConfiguration: fixedPageReaderConfiguration,
@@ -382,11 +431,26 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
                 fixedPageReaderConfiguration: fixedPageReaderConfiguration,
                 targetWidth: targetWidthSource
             )
+        #else
+        let newReader: any FixedPageModeReader = fixedPageReaderConfiguration.layout == .paged
+            ? MacFixedPagePagedViewController(
+                fixedPageReaderConfiguration: fixedPageReaderConfiguration,
+                targetWidth: targetWidthSource
+            )
+            : MacFixedPageStripViewController(
+                fixedPageReaderConfiguration: fixedPageReaderConfiguration,
+                targetWidth: targetWidthSource
+            )
+        #endif
         newReader.container = self
         newReader.setControlsShown(state.showControls)
         addChild(newReader)
+        #if os(iOS)
         view.insertSubview(newReader.view, at: 0)
         newReader.didMove(toParent: self)
+        #else
+        view.addSubview(newReader.view)
+        #endif
         reader = newReader
         layOutReader()
     }
@@ -700,6 +764,33 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
         reader?.goToPage(held, animated: false)
     }
 
+    /// Goes to page `page` of chapter `index`, which loads when it is not the one being read.
+    func openPage(_ page: Int, inChapter index: Int) {
+        if index == chapterIndex, heldChapters.heldPage(forPage: page, inChapter: index) != nil {
+            showPage(page)
+        } else {
+            loadChapter(at: index, startPage: page)
+        }
+    }
+
+    /// Whether there is a chapter after this one (`offset` 1) or before it (-1).
+    func hasChapter(by offset: Int) -> Bool {
+        if isSingleChapterDocumentBook {
+            guard let current = currentDocumentSectionIndex else { return false }
+            return documentSections.indices.contains(current + offset)
+        }
+        return (offset > 0 ? readableChapters.next(after: chapterIndex)
+            : readableChapters.previous(before: chapterIndex)) != nil
+    }
+
+    /// The page on screen as a bookmark keeps it: these books have no characters to count, so the
+    /// page's number is its place, and a page takes one of them. Nil before a page shows.
+    var bookmarkRange: ReaderPageBookmarkRange? {
+        guard hasShownChapter, chapters.indices.contains(chapterIndex) else { return nil }
+        let page = currentChapterPage
+        return ReaderPageBookmarkRange(spineIndex: chapterIndex, startOffset: page, endOffset: page + 1)
+    }
+
     func readerRequestsNextChapter() { loadNextChapter() }
     func readerRequestsPreviousChapter() { loadPreviousChapter() }
     func readerToggleControls() { state.showControls.toggle() }
@@ -707,16 +798,13 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
     func readerHideControlsForPageTurn() -> Bool {
         // Turning the page puts the controls away, as in every reader. Under
         // VoiceOver they stay: nothing else here can be focused (FixedPageReaderState).
-        guard state.showControls, !UIAccessibility.isVoiceOverRunning else { return false }
+        guard state.showControls, !PlatformAccessibility.isVoiceOverRunning else { return false }
         state.showControls = false
         return true
     }
     func readerToggleBookmark() {
-        guard chapters.indices.contains(chapterIndex) else { return }
-        let page = currentChapterPage
         // 一頁一個書籤：這些書沒有字元位移，頁序號就是位置，一頁佔一格。
-        let range = ReaderPageBookmarkRange(
-            spineIndex: chapterIndex, startOffset: page, endOffset: page + 1)
+        guard let range = bookmarkRange else { return }
         let title = isSingleChapterDocumentBook
             ? (currentDocumentSectionIndex.map { documentSections[$0].title } ?? chapters[chapterIndex].title)
             : chapters[chapterIndex].title
@@ -725,7 +813,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
             chapterIndex: chapterIndex,
             chapterTitle: title,
             range: range,
-            excerpt: String(format: localized("第 %d 頁"), page + 1)
+            excerpt: String(format: localized("第 %d 頁"), range.startOffset + 1)
         )
     }
     func readerAutoScrollStateChanged(_ isActive: Bool) { state.isAutoScrolling = isActive }
@@ -858,7 +946,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
             FixedPageImageLoader.prefetch(
                 indices.map { pages[$0] },
                 targetWidth: targetWidth,
-                renderScale: traitCollection.displayScale,
+                renderScale: displayScale,
                 cropBorders: fixedPageReaderConfiguration.cropBorders,
                 using: imagePrefetcher)
         }
@@ -908,7 +996,7 @@ final class FixedPageReaderViewController: UIViewController, FixedPageReaderCont
                 FixedPageImageLoader.prefetch(
                     Array(pages.prefix(prefetchCount)),
                     targetWidth: self.targetWidth,
-                    renderScale: self.traitCollection.displayScale,
+                    renderScale: self.displayScale,
                     cropBorders: self.fixedPageReaderConfiguration.cropBorders,
                     using: self.imagePrefetcher)
             }

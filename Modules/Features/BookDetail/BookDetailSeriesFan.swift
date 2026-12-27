@@ -50,10 +50,10 @@ struct SeriesFan {
     /// volume whose artwork does not load gives its place to the next nearest. Empty when
     /// none loads.
     @MainActor
-    func artwork(pipeline: CoverImagePipeline, source: (Volume) -> SeriesFanArtwork?) async -> [Volume.ID: UIImage] {
+    func artwork(pipeline: CoverImagePipeline, source: (Volume) -> SeriesFanArtwork?) async -> [Volume.ID: PlatformImage] {
         let sources = Dictionary(volumes.compactMap { volume in source(volume).map { (volume.id, $0) } },
                                  uniquingKeysWith: { first, _ in first })
-        var images: [Volume.ID: UIImage] = [:]
+        var images: [Volume.ID: PlatformImage] = [:]
         var failed: Set<Volume.ID> = []
         while !Task.isCancelled {
             let chosen = sides { sources[$0.id] != nil && !failed.contains($0.id) }
@@ -61,7 +61,7 @@ struct SeriesFan {
                 images[volume.id] == nil ? sources[volume.id].map { (volume.id, $0) } : nil
             }
             guard !pending.isEmpty else { return images }
-            await withTaskGroup(of: (Volume.ID, UIImage?).self) { group in
+            await withTaskGroup(of: (Volume.ID, PlatformImage?).self) { group in
                 for (id, source) in pending {
                     group.addTask { (id, await source.image(pipeline: pipeline)) }
                 }
@@ -102,7 +102,7 @@ struct SeriesFanArtwork: Sendable {
 
     /// The artwork, or nil when it cannot be read or fetched. A file known to be unusable
     /// falls through to the address, as the shelf's cover does; a load cut short does not.
-    func image(pipeline: CoverImagePipeline) async -> UIImage? {
+    func image(pipeline: CoverImagePipeline) async -> PlatformImage? {
         if let file {
             switch await pipeline.image(for: file) {
             case .image(let image): return image
@@ -157,11 +157,11 @@ struct SeriesCoverFan: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.coverImagePipeline) private var pipeline
-    @State private var artwork: [SeriesFan.Volume.ID: UIImage] = [:]
+    @State private var artwork: [SeriesFan.Volume.ID: PlatformImage] = [:]
 
     private struct Slot: Identifiable {
         let id: SeriesFan.Volume.ID
-        let image: UIImage
+        let image: PlatformImage
         /// 0 next to the cover, 1 behind that.
         let depth: Int
         /// -1 leading, 1 trailing.
@@ -202,7 +202,7 @@ struct SeriesCoverFan: View {
 /// One volume's cover in the fan. It opens out from behind the page's cover when it appears;
 /// with Reduce Motion it is simply there.
 private struct SeriesFanCover: View {
-    let image: UIImage
+    let image: PlatformImage
     let depth: Int
     let side: CGFloat
     /// The hero's cover.
@@ -215,7 +215,7 @@ private struct SeriesFanCover: View {
         let scale = DSLayout.bookDetailSeriesFanScales[depth]
         let isOpen = isOpen || reduceMotion
         let shape = RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
-        Image(uiImage: image)
+        Image(platformImage: image)
             .resizable()
             .scaledToFill()
             .frame(width: size.width * scale, height: size.height * scale)

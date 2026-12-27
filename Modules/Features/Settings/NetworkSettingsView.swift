@@ -5,6 +5,7 @@ struct NetworkSettingsView: View {
     /// 封面並發數, 探索設定's until 5d-1b; a network setting since decision 31, same key.
     @AppStorage(BookCoverLoader.downloadLimitKey) private var coverDownloadLimit = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showsPageCloseButton) private var showsPageCloseButton
     @EnvironmentObject private var store: BookStore
 
     var body: some View {
@@ -98,11 +99,13 @@ struct NetworkSettingsView: View {
             .navigationTitle(localized("網路設定"))
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+                if showsPageCloseButton {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            BarButtonLabel(localized("關閉"), systemImage: "xmark")
+                        }
                     }
                 }
             }

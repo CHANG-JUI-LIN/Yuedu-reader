@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 /// The `WKUIDelegate` every source-login web view needs.
@@ -62,9 +66,9 @@ final class SourceWebUIDelegate: NSObject, WKUIDelegate {
         guard let presenter = Self.presenter(for: webView) else {
             completionHandler(); return
         }
-        let alert = UIAlertController(
+        let alert = PlatformAlertController(
             title: nil, message: Self.bounded(message), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: localized("好"), style: .default) { _ in
+        alert.addAction(PlatformAlertAction(title: localized("好"), style: .default) { _ in
             completionHandler()
         })
         presenter.present(alert, animated: true)
@@ -79,12 +83,12 @@ final class SourceWebUIDelegate: NSObject, WKUIDelegate {
         guard let presenter = Self.presenter(for: webView) else {
             completionHandler(false); return
         }
-        let alert = UIAlertController(
+        let alert = PlatformAlertController(
             title: nil, message: Self.bounded(message), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: localized("取消"), style: .cancel) { _ in
+        alert.addAction(PlatformAlertAction(title: localized("取消"), style: .cancel) { _ in
             completionHandler(false)
         })
-        alert.addAction(UIAlertAction(title: localized("好"), style: .default) { _ in
+        alert.addAction(PlatformAlertAction(title: localized("好"), style: .default) { _ in
             completionHandler(true)
         })
         presenter.present(alert, animated: true)
@@ -108,13 +112,13 @@ final class SourceWebUIDelegate: NSObject, WKUIDelegate {
         guard let presenter = Self.presenter(for: webView) else {
             completionHandler(nil); return
         }
-        let alert = UIAlertController(
+        let alert = PlatformAlertController(
             title: nil, message: Self.bounded(prompt), preferredStyle: .alert)
         alert.addTextField { $0.text = defaultText }
-        alert.addAction(UIAlertAction(title: localized("取消"), style: .cancel) { _ in
+        alert.addAction(PlatformAlertAction(title: localized("取消"), style: .cancel) { _ in
             completionHandler(nil)
         })
-        alert.addAction(UIAlertAction(title: localized("好"), style: .default) { [weak alert] _ in
+        alert.addAction(PlatformAlertAction(title: localized("好"), style: .default) { [weak alert] _ in
             completionHandler(alert?.textFields?.first?.text)
         })
         presenter.present(alert, animated: true)
@@ -125,10 +129,11 @@ final class SourceWebUIDelegate: NSObject, WKUIDelegate {
     /// Nearest view controller above the web view, then its topmost presented one —
     /// found through the responder chain so this stays independent of whichever
     /// screen is hosting the web view.
-    private static func presenter(for webView: WKWebView) -> UIViewController? {
+    private static func presenter(for webView: WKWebView) -> PlatformViewController? {
+        #if os(iOS)
         var responder: UIResponder? = webView
         while let current = responder {
-            if let controller = current as? UIViewController {
+            if let controller = current as? PlatformViewController {
                 var top = controller
                 while let presented = top.presentedViewController { top = presented }
                 return top
@@ -136,6 +141,9 @@ final class SourceWebUIDelegate: NSObject, WKUIDelegate {
             responder = current.next
         }
         return nil
+        #else
+        return PlatformViewController.frontmost()
+        #endif
     }
 
     /// Page-controlled text, bounded before it reaches UIKit layout.

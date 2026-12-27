@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// One tap a detail page hands its book source (`SourceCallBackService.tap`), and what the page
 /// does itself when the source's script does not take it — legado's own action for that tap.
@@ -80,12 +84,18 @@ struct BookDetailSourceCallBacks {
     /// the request can arrive from a menu that is still dismissing.
     fileprivate static func share(_ text: String) {
         guard !text.isEmpty, let presenter = BookSourceFormLoginView.topViewController() else { return }
+        #if os(iOS)
         let controller = UIActivityViewController(activityItems: [text], applicationActivities: nil)
         controller.popoverPresentationController?.sourceView = presenter.view
         controller.popoverPresentationController?.sourceRect = CGRect(
             x: presenter.view.bounds.midX, y: presenter.view.bounds.minY + 44, width: 1, height: 1
         )
         presenter.present(controller, animated: true)
+        #else
+        guard let view = presenter.view.window?.contentView else { return }
+        let top = CGRect(x: view.bounds.midX, y: view.isFlipped ? view.bounds.minY : view.bounds.maxY, width: 1, height: 1)
+        NSSharingServicePicker(items: [text]).show(relativeTo: top, of: view, preferredEdge: view.isFlipped ? .maxY : .minY)
+        #endif
     }
 }
 

@@ -758,12 +758,11 @@ final class EPUBPageRenderer: ObservableObject {
         contentProvider: any BookContentProvider, chapterSourceHrefs: [String?],
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
     ) async -> (legacy: LegacyText, engineText: String)? {
-        guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         // Its own adapter, without a module's comments: they own no character of the chapter in
         // either engine (`OnlineBrowserLayoutResourceAdapter.legacyText`).
         let adapter = OnlineBrowserLayoutResourceAdapter(provider: contentProvider, chapterSourceHrefs: chapterSourceHrefs)
-        return await legacyChapterApart(
-            resource: adapter, rebuilder: adapter, renderSize: renderSize, settings: settings, spine: spine
+        return await LegacyChapterText.rebuilt(
+            resource: adapter, renderSize: renderSize, settings: settings, spine: spine
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
     }
 
@@ -773,10 +772,9 @@ final class EPUBPageRenderer: ObservableObject {
         chapters: TXTBookChapters,
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
     ) async -> (legacy: LegacyText, engineText: String)? {
-        guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         let adapter = TXTBrowserLayoutResourceAdapter(chapters: chapters)
-        return await legacyChapterApart(
-            resource: adapter, rebuilder: adapter, renderSize: renderSize, settings: settings, spine: spine
+        return await LegacyChapterText.rebuilt(
+            resource: adapter, renderSize: renderSize, settings: settings, spine: spine
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
     }
 
@@ -786,29 +784,10 @@ final class EPUBPageRenderer: ObservableObject {
         sections: [MarkdownSection],
         renderSize: CGSize, settings: ReaderRenderSettings, spine: Int
     ) async -> (legacy: LegacyText, engineText: String)? {
-        guard renderSize.width > 0, renderSize.height > 0 else { return nil }
         let adapter = MarkdownBrowserLayoutResourceAdapter(sections: sections)
-        return await legacyChapterApart(
-            resource: adapter, rebuilder: adapter, renderSize: renderSize, settings: settings, spine: spine
+        return await LegacyChapterText.rebuilt(
+            resource: adapter, renderSize: renderSize, settings: settings, spine: spine
         ) { engine in adapter.settings = { [weak engine] in engine?.renderSettings } }
-    }
-
-    /// Chapter `spine` laid out by a browser engine of its own on `resource`, and the legacy
-    /// string `rebuilder` makes over it. Lays out, publishes and keeps nothing.
-    private func legacyChapterApart(
-        resource: any BrowserLayoutResourceProviding, rebuilder: any LegacyTextRebuilding, renderSize: CGSize,
-        settings: ReaderRenderSettings, spine: Int, bindSettings: (BrowserLayoutPageEngine) -> Void
-    ) async -> (legacy: LegacyText, engineText: String)? {
-        let engine = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
-        bindSettings(engine)
-        defer { engine.cancelPendingWork() }
-        guard let source = await engine.chapterSource(forSpine: spine, renderSize: renderSize) else { return nil }
-        do {
-            return try rebuilder.legacyText(forChapter: spine, engineText: source.text).map { ($0, source.text) }
-        } catch {
-            AppLogger.render("[LegacyText] legacy string not rebuilt", context: ["spine": spine, "error": "\(error)"])
-            return nil
-        }
     }
 
     /// One chapter's text straight from the source — the epub archive, the mapped txt file,
@@ -1137,3 +1116,5 @@ final class EPUBPageRenderer: ObservableObject {
         }
     }
 }
+
+extension EPUBPageRenderer: ReaderChapterTextProviding {}

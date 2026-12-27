@@ -39,7 +39,7 @@ struct SearchSourceScopeSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 Section(localized("搜索範圍")) {
                     Picker(localized("搜索範圍"), selection: $mode) {
                         Text(localized("全部來源配置")).tag(SearchSourceScope.Mode.all)
@@ -69,7 +69,7 @@ struct SearchSourceScopeSheet: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("取消"), systemImage: "xmark")
                             .accessibilityHidden(true)
                     }
                     .accessibilityLabel(localized("取消"))
@@ -78,7 +78,7 @@ struct SearchSourceScopeSheet: View {
                     Button {
                         saveAndDismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                             .accessibilityHidden(true)
                     }
                     .disabled(!canSave)

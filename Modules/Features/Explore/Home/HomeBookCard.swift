@@ -366,7 +366,7 @@ private struct HomeFileCover: View {
     let size: CGSize
     @Environment(\.displayScale) private var displayScale
     @Environment(\.coverImagePipeline) private var pipeline
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     /// The request that was read and gave no image.
     @State private var failed: CoverImageRequest?
 
@@ -378,7 +378,7 @@ private struct HomeFileCover: View {
     var body: some View {
         Group {
             if let image = image ?? request.flatMap(pipeline.cachedImage(for:)) {
-                Image(uiImage: image).resizable().scaledToFill().reportsCoverImage(image)
+                Image(platformImage: image).resizable().scaledToFill().reportsCoverImage(image)
             } else if let request, failed != request {
                 Rectangle().fill(DSColor.neutralControlFill)
             } else {

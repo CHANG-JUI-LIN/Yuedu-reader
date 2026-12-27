@@ -47,7 +47,7 @@ struct SourceLoginWebView: View {
                     Button {
                         onDismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("取消"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("取消"))
                     .disabled(isSyncing)
@@ -81,7 +81,7 @@ struct SourceLoginWebView: View {
                                 onDismiss()
                             }
                         } label: {
-                            Image(systemName: "checkmark")
+                            BarButtonLabel(localized("完成"), systemImage: "checkmark")
                         }
                         .accessibilityLabel(localized("完成"))
                     }
@@ -115,7 +115,7 @@ final class LoginWebBridge: @MainActor ObservableObject {
 
 // MARK: - UIViewRepresentable
 
-struct SourceLoginWebViewRepresentable: UIViewRepresentable {
+struct SourceLoginWebViewRepresentable: PlatformViewRepresentable {
     let login: SourceWebLogin
     let usesDesktopSite: Bool
     let bridge: LoginWebBridge

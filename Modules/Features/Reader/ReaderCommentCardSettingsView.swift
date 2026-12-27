@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 氣泡設定 › 本章說 / 作者說 / 神評論: the template one kind of review card is redrawn from.
 struct ReaderCommentCardSettingsView: View {
@@ -219,7 +223,7 @@ struct CommentCardStyleEditorView: View {
                     .frame(minHeight: DSLayout.readerSVGEditorHeight)
                     .accessibilityLabel(localized("SVG 模板"))
                 Button {
-                    if let pasted = UIPasteboard.general.string { svg = pasted }
+                    if let pasted = PlatformPasteboard.string { svg = pasted }
                 } label: {
                     SettingsRowLabel(localized("從剪貼簿貼上 SVG"), systemImage: "doc.on.clipboard", role: .action)
                 }

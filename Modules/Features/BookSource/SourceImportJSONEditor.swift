@@ -66,7 +66,7 @@ struct SourceImportJSONEditor: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("取消"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("取消"))
                 }
@@ -78,7 +78,7 @@ struct SourceImportJSONEditor: View {
                             showsParseError = true
                         }
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("完成"))
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

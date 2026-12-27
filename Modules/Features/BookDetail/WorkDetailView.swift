@@ -107,6 +107,7 @@ struct WorkDetailView: View {
     @State private var readerPage: DetailReaderPage?
     @EnvironmentObject private var store: BookStore
     @Environment(\.appDependencies) private var dependencies
+    @Environment(\.openBookWindow) private var openBookWindow
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var connections = RemoteLibraryConnectionStore.shared
     @ObservedObject private var aozora = AozoraCatalogStore.shared
@@ -253,7 +254,7 @@ struct WorkDetailView: View {
                 guard let key = WorkSourceFinder.shownOnFinding(listed: listed, found: found, chosen: chosen) else { return }
                 chosen = key
                 // The whole page changed under VoiceOver's cursor.
-                UIAccessibility.post(notification: .screenChanged, argument: nil)
+                PlatformAccessibility.screenChanged()
             }
             .onChange(of: finder.state) { _, state in
                 // The search ran on its own; say how it ended, as the row now does. Not a book
@@ -261,7 +262,7 @@ struct WorkDetailView: View {
                 guard finder.keepsVersions else { return }
                 switch state {
                 case .done, .failed, .noSources:
-                    UIAccessibility.post(notification: .announcement, argument: searchStatus)
+                    PlatformAccessibility.announce(searchStatus)
                 case .idle, .searching:
                     break
                 }
@@ -1269,7 +1270,13 @@ struct WorkDetailView: View {
                 openCopy(book.id)
                 return
             }
-            if let readerStack {
+            if openBookWindow != nil {
+                // The window opens on a copy already made; the page waits for it, as for a module's book.
+                actions.begin(.read) { [dependencies, store] in
+                    openCopy(try await dependencies.aozoraLibrary.readingCopy(work: work, store: store).id)
+                    return nil
+                }
+            } else if let readerStack {
                 readerStack.push(.aozora(work), from: readerPage) { offerToShelve(readCopyID(.aozoraReader(work))) }
             } else {
                 pushed = .aozoraReader(work)
@@ -1324,7 +1331,9 @@ struct WorkDetailView: View {
     }
 
     private func pushReader(_ id: UUID, at target: ReaderTOCTarget? = nil) {
-        if let readerStack {
+        if let openBookWindow {
+            openBookWindow(id, at: target) { offerToShelve(id) }
+        } else if let readerStack {
             readerStack.push(.book(id, target), from: readerPage) { offerToShelve(id) }
         } else {
             pushed = .reader(id, target)

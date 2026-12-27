@@ -13,7 +13,7 @@ import SwiftUI
 /// until there is artwork: a generated cover drawn across the width would print the title twice.
 struct VideoDetailHero<Cover: View, Actions: View, Intro: View>: View {
     /// The source's artwork, once it has loaded; nil while it loads and when there is none.
-    let poster: UIImage?
+    let poster: PlatformImage?
     let title: String
     /// The maker, the episode count and the genres: one line under the title, a dot between
     /// each, as VidHub lists a series' first air date, country and episodes.
@@ -134,13 +134,13 @@ struct VideoDetailHero<Cover: View, Actions: View, Intro: View>: View {
 /// foot, where the page's own colour shows through. Pulled down past the top of the page, it
 /// grows from its bottom edge into the gap.
 private struct VideoPosterBackdrop: View {
-    let image: UIImage
+    let image: PlatformImage
     let fadesEarly: Bool
 
     var body: some View {
         Color.clear
             .overlay {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             }

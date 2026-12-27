@@ -52,7 +52,7 @@ struct HomeArticleCards: View {
         }
         .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .scrollClipDisabled()
     }
 

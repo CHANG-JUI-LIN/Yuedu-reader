@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Idle content
 
@@ -168,10 +172,12 @@ private struct SearchRecentsList: View {
     /// Runs a search as the keyboard's own search key does: the field keeps the words
     /// and stays active, the keyboard goes.
     private func searchAgain(_ text: String) {
+        #if os(iOS)
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
+        #endif
         onSearch(text)
     }
 }

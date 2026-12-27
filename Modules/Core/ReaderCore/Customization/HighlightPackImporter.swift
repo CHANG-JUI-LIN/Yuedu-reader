@@ -1,7 +1,11 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 enum HighlightPackImportError: LocalizedError, Equatable {
     case unreadable
@@ -258,7 +262,7 @@ enum HighlightPackImporter {
             }
             var font: String?
             if let family = rule.fontFamily?.trimmedNonEmpty {
-                if UIFont(name: family, size: 12) != nil {
+                if PlatformFont(name: family, size: 12) != nil {
                     font = family
                 } else {
                     missingFonts.insert(family)

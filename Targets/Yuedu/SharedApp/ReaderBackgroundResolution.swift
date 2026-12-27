@@ -71,6 +71,13 @@ extension GlobalSettings {
         )
     }
 
+    /// The palette `resolution` paints over its built-in background: a saved background's, or the
+    /// appearance theme's. Nil for the built-in one as it is.
+    func readerPreset(for resolution: ReaderBackgroundResolution, isProActive: Bool) -> AppearanceThemePreset? {
+        if let background = resolution.customBackground { return readerBackgroundPreset(for: background) }
+        return resolution.paintsWithAppearanceTheme ? appearanceTheme(for: readerMode, isProActive: isProActive) : nil
+    }
+
     // MARK: - The reader's mode
 
     /// The mode as set by hand: the 深色／白天 button, a background picked in the reader.

@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Pure math for the paged reader's pull-down-to-bookmark gesture. The whole page
 /// is pulled down on a rubber band, a hint appears in the gap it leaves above

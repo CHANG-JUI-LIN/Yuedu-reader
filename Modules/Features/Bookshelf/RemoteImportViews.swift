@@ -32,7 +32,7 @@ struct WebDAVDirectoryView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             if let loadError {
                 Section {
                     Label(loadError, systemImage: "exclamationmark.triangle")

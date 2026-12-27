@@ -12,12 +12,19 @@ enum ReaderSpreadMode: String, CaseIterable, Codable, Equatable, Hashable {
         self == .auto ? .singlePage : self
     }
 
+    /// 頁面顯示 until the reader picks one: one page on iOS, two on the Mac, whose windows are made
+    /// as wide as the reader wants them (Technotes/MacLayout-2026-12-16.md §4.4).
+    #if os(macOS)
+    static let platformDefault = ReaderSpreadMode.doublePage
+    #else
+    static let platformDefault = ReaderSpreadMode.singlePage
+    #endif
+
     /// Where 頁面顯示 is stored.
     static let defaultsKey = "yd_reader_spread_mode"
 
-    /// 頁面顯示 as stored, or `fallback` when none is: one page on iOS, two on the Mac, whose
-    /// windows are made as wide as the reader wants them (Technotes/MacLayout-2026-12-16.md §4.4).
-    static func stored(default fallback: ReaderSpreadMode) -> ReaderSpreadMode {
+    /// 頁面顯示 as stored, or `fallback` when none is.
+    static func stored(default fallback: ReaderSpreadMode = platformDefault) -> ReaderSpreadMode {
         let raw = UserDefaults.standard.string(forKey: defaultsKey) ?? ""
         return ReaderSpreadMode(rawValue: raw)?.normalizedForUserSelection ?? fallback
     }

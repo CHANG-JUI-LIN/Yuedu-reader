@@ -1,6 +1,10 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Fixed page split processor
 //
@@ -10,14 +14,14 @@ import UIKit
 enum FixedPageSplitProcessor {
 
     /// Whether an image has a landscape aspect ratio typical of a 2-page manga spread.
-    static func isWideImage(_ image: UIImage) -> Bool {
+    static func isWideImage(_ image: PlatformImage) -> Bool {
         guard image.size.height > 0 else { return false }
         return (image.size.width / image.size.height) >= 1.15
     }
 
     /// Crops the requested sub-page half from a wide image.
-    static func cropHalf(from image: UIImage, side: FixedPage.SubPageSide) -> UIImage {
-        guard let cgImage = image.cgImage else { return image }
+    static func cropHalf(from image: PlatformImage, side: FixedPage.SubPageSide) -> PlatformImage {
+        guard let cgImage = image.platformCGImage else { return image }
         let totalW = CGFloat(cgImage.width)
         let totalH = CGFloat(cgImage.height)
         let halfW = floor(totalW / 2)
@@ -31,11 +35,11 @@ enum FixedPageSplitProcessor {
         }
 
         guard let croppedCG = cgImage.cropping(to: cropRect) else { return image }
-        return UIImage(cgImage: croppedCG, scale: image.scale, orientation: image.imageOrientation)
+        return PlatformImage(cgImage: croppedCG, scale: image.scale, orientation: image.imageOrientation)
     }
 
     /// Splits a wide image into left and right half images.
-    static func split(image: UIImage) -> (left: UIImage, right: UIImage)? {
+    static func split(image: PlatformImage) -> (left: PlatformImage, right: PlatformImage)? {
         guard isWideImage(image) else { return nil }
         return (
             left: cropHalf(from: image, side: .left),

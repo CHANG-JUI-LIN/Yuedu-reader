@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 氣泡設定: what the reader draws for a source's review marks — the 段評 count bubble and
 /// the 本章說 / 作者說 / 神評論 cards, each on its own page with its own styles.

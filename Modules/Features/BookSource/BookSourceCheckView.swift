@@ -71,7 +71,7 @@ struct BookSourceCheckView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -146,7 +146,7 @@ struct BookSourceCheckView: View {
         }
         // Under the bars and down to the sheet's edge, like a `List`: placed above the home
         // indicator, the cards were cut off square there.
-        .ignoresSafeArea(.container, edges: .vertical)
+        .hostedListRunsUnderBars()
     }
 
     private var progressCard: some View {

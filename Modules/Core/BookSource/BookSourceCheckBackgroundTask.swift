@@ -1,6 +1,8 @@
+#if os(iOS)
 import BackgroundTasks
-import Foundation
 import UIKit
+#endif
+import Foundation
 
 /// Keeps a 書源檢查 going once the app leaves the foreground, and ends it cleanly when it
 /// cannot go on.
@@ -15,6 +17,9 @@ import UIKit
 /// the ones in flight write nothing. The alternative is worse: a suspended app's in-flight
 /// sources would sit frozen and, the moment it came back, fail their timeout, so a 校验超时
 /// would be written onto every source that happened to be in flight.
+///
+/// A Mac app is not suspended: there the background task only keeps the system from ending the app
+/// while the run goes on, and nothing expires.
 @MainActor
 final class BookSourceCheckBackgroundTask {
     static let shared = BookSourceCheckBackgroundTask()
@@ -22,12 +27,13 @@ final class BookSourceCheckBackgroundTask {
     /// `BGTaskSchedulerPermittedIdentifiers` holds the wildcard form, `<bundle id>.sourceCheck.*`.
     private static let identifierPrefix = Bundle.main.bundleIdentifier.map { $0 + ".sourceCheck" }
 
-    private var assertion: UIBackgroundTaskIdentifier = .invalid
+    private var assertion: PlatformBackgroundTask.ID = .invalid
     private var onExpire: (@MainActor () -> Void)?
     /// Observes the app leaving the foreground while a run is in progress.
     private var backgroundObserver: NSObjectProtocol?
     private var total = 0
     private var finished = 0
+    #if os(iOS)
     /// The continued-processing request submitted for the run in progress.
     private var requestIdentifier: String?
     /// That request's `BGContinuedProcessingTask`, once the system started it.
@@ -35,6 +41,7 @@ final class BookSourceCheckBackgroundTask {
     private var lastSubtitleUpdate: TimeInterval = 0
     private var registrationAttempted = false
     private var isRegistered = false
+    #endif
 
     private init() {}
 
@@ -52,29 +59,33 @@ final class BookSourceCheckBackgroundTask {
         finished = 0
         self.onExpire = onExpire
         backgroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification,
+            forName: .platformAppDidEnterBackground,
             object: nil,
             queue: .main
         ) { _ in
             MainActor.assumeIsolated { onBackground() }
         }
-        assertion = UIApplication.shared.beginBackgroundTask(withName: "Source Check") { [weak self] in
+        assertion = PlatformBackgroundTask.begin(withName: "Source Check") { [weak self] in
             self?.assertionExpired()
         }
-        if #available(iOS 26.0, *) {
+        #if os(iOS)
+        if #available(iOS 26.0, macOS 26.0, *) {
             submitContinuedProcessing()
         }
+        #endif
     }
 
     func progress(finished: Int) {
         self.finished = finished
-        guard #available(iOS 26.0, *),
+        #if os(iOS)
+        guard #available(iOS 26.0, macOS 26.0, *),
               let task = continuedTask as? BGContinuedProcessingTask else { return }
         task.progress.completedUnitCount = Int64(finished)
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastSubtitleUpdate >= 1 || finished == total else { return }
         lastSubtitleUpdate = now
         task.updateTitle(task.title, subtitle: subtitle)
+        #endif
     }
 
     /// The run finished or was stopped. Safe to call more than once.
@@ -85,9 +96,10 @@ final class BookSourceCheckBackgroundTask {
             backgroundObserver = nil
         }
         if assertion != .invalid {
-            UIApplication.shared.endBackgroundTask(assertion)
+            PlatformBackgroundTask.end(assertion)
             assertion = .invalid
         }
+        #if os(iOS)
         if let task = continuedTask {
             continuedTask = nil
             task.setTaskCompleted(success: true)
@@ -96,16 +108,24 @@ final class BookSourceCheckBackgroundTask {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         requestIdentifier = nil
+        #endif
     }
 
+    #if os(iOS)
     private var subtitle: String {
         String(format: localized("已驗證 %1$d／%2$d"), finished, total)
     }
+    #endif
 
     private func assertionExpired() {
         let identifier = assertion
         assertion = .invalid
-        if continuedTask != nil {
+        #if os(iOS)
+        let carriesOn = continuedTask != nil
+        #else
+        let carriesOn = false
+        #endif
+        if carriesOn {
             AppLogger.network("source check: background grace ended; continued processing carries the run")
         } else {
             AppLogger.network("source check: background time expired; stopping", context: [
@@ -114,7 +134,7 @@ final class BookSourceCheckBackgroundTask {
             expire()
         }   
         if identifier != .invalid {
-            UIApplication.shared.endBackgroundTask(identifier)
+            PlatformBackgroundTask.end(identifier)
         }
     }
 
@@ -124,9 +144,10 @@ final class BookSourceCheckBackgroundTask {
         handler?()
     }
 
+    #if os(iOS)
     // MARK: - iOS 26 continued processing
 
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     private func submitContinuedProcessing() {
         guard registerIfNeeded(), let prefix = Self.identifierPrefix else { return }
         let identifier = prefix + "." + UUID().uuidString
@@ -142,7 +163,7 @@ final class BookSourceCheckBackgroundTask {
             // Start now or not at all: a request queued behind others would start after the
             // user is long back, and the background task's grace covers the gap either way.
             request.strategy = .fail
-            if #available(iOS 27.0, *) {
+            if #available(iOS 27.0, macOS 27.0, *) {
                 BGTaskScheduler.shared.submitTaskRequest(request) { error in
                     guard let error else { return }
                     Task { @MainActor in self.submissionFailed(identifier, error) }
@@ -158,7 +179,7 @@ final class BookSourceCheckBackgroundTask {
     }
 
     /// Once per process: a second registration of the identifier ends the app.
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     private func registerIfNeeded() -> Bool {
         if registrationAttempted { return isRegistered }
         registrationAttempted = true
@@ -181,7 +202,7 @@ final class BookSourceCheckBackgroundTask {
         return isRegistered
     }
 
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, macOS 26.0, *)
     private func continuedTaskStarted(_ task: BGTask) {
         guard let task = task as? BGContinuedProcessingTask, task.identifier == requestIdentifier else {
             // Its run ended before the system started it.
@@ -200,7 +221,7 @@ final class BookSourceCheckBackgroundTask {
         guard let task = continuedTask else { return }
         continuedTask = nil
         requestIdentifier = nil
-        if UIApplication.shared.applicationState == .active {
+        if PlatformApp.isActive {
             // Back in front: the run needs no background time.
             AppLogger.network("source check: continued processing ended while in the foreground")
         } else {
@@ -222,4 +243,5 @@ final class BookSourceCheckBackgroundTask {
             requestIdentifier = nil
         }
     }
+    #endif
 }

@@ -1,7 +1,11 @@
 import Foundation
 import Combine
 import os
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Pin State
 
@@ -308,14 +312,14 @@ class BookSourceStore: @MainActor ObservableObject {
                 gatherPinned()
             }
         } else if recoverySignals.isEmpty {
-            for signal in [UIApplication.protectedDataDidBecomeAvailableNotification,
-                           UIApplication.didBecomeActiveNotification] {
+            for signal in [Notification.Name.platformProtectedDataDidBecomeAvailable,
+                           .platformAppDidBecomeActive] {
                 NotificationCenter.default.publisher(for: signal)
                     .sink { [weak self] _ in self?.readAgain() }
                     .store(in: &recoverySignals)
             }
             // An unlock between the failed read and the lines above was heard by nobody.
-            if UIApplication.shared.isProtectedDataAvailable { readsAgain = true }
+            if PlatformApp.isProtectedDataAvailable { readsAgain = true }
         }
         if readsAgain { startReading() }
         // Who waits for the library is told what that read finds.

@@ -17,5 +17,9 @@ extension NSImage {
         draw(in: rect, from: .zero, operation: .sourceOver, fraction: alpha,
              respectFlipped: true, hints: nil)
     }
+
+    func draw(at point: CGPoint) {
+        draw(in: CGRect(origin: point, size: size), blendMode: .normal, alpha: 1)
+    }
 }
 #endif

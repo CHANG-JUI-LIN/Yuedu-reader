@@ -1,7 +1,11 @@
 import CoreGraphics
 import Foundation
 import PDFKit
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - PDF page rasterizer
 //
@@ -23,8 +27,8 @@ actor PDFPageRasterizer {
     /// Cost is the image's byte size. A full-screen page on a 3x device is ~7 MB,
     /// so the limits below hold roughly the current page plus its neighbours; the
     /// reader only prefetches 2 pages ahead for the same reason.
-    private let cache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
+    private let cache: NSCache<NSString, PlatformImage> = {
+        let cache = NSCache<NSString, PlatformImage>()
         cache.countLimit = 8
         cache.totalCostLimit = 48 * 1024 * 1024
         return cache
@@ -60,7 +64,7 @@ actor PDFPageRasterizer {
         targetWidth: CGFloat,
         scale: CGFloat,
         cropBorders: Bool = false
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         guard targetWidth > 0, scale > 0 else { return nil }
         let key = cacheKey(
             fileURL: fileURL,
@@ -118,7 +122,7 @@ actor PDFPageRasterizer {
         // A page that cannot render here cannot render for the caller either; the caller's
         // own render reports that failure, so nothing is recorded or logged twice.
         guard let probe = Self.renderPage(page, targetWidth: Self.contentDetectionWidth, scale: 1),
-              let pixels = probe.cgImage else { return nil }
+              let pixels = probe.platformCGImage else { return nil }
         let width = CGFloat(pixels.width)
         let height = CGFloat(pixels.height)
         let detected = FixedPageCropBordersProcessor().contentRect(in: probe).map {
@@ -138,8 +142,8 @@ actor PDFPageRasterizer {
         "\(fileURL.path)#\(pageIndex)@\(Int(targetWidth.rounded()))x\(scale)\(cropBorders ? "#crop" : "")" as NSString
     }
 
-    private static func byteCost(of image: UIImage) -> Int {
-        guard let cgImage = image.cgImage else { return 0 }
+    private static func byteCost(of image: PlatformImage) -> Int {
+        guard let cgImage = image.platformCGImage else { return 0 }
         return cgImage.bytesPerRow * cgImage.height
     }
 
@@ -152,7 +156,7 @@ actor PDFPageRasterizer {
         targetWidth: CGFloat,
         scale: CGFloat,
         contentRect: CGRect? = nil
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         guard let pageRef = page.pageRef else { return nil }
 
         let box = pageRef.getBoxRect(.cropBox)
@@ -180,16 +184,11 @@ actor PDFPageRasterizer {
         // or below the page's own width this is 1 and the drawing is exactly the old one.
         let upscale = max(1, pageSize.width / displayWidth)
 
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = true
-
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+        return PlatformImageRenderer.image(size: size, scale: scale, opaque: true) { cgContext in
             // PDFs have no background of their own; paper is white.
-            UIColor.white.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
+            PlatformColor.white.setFill()
+            cgContext.fill(CGRect(origin: .zero, size: size))
 
-            let cgContext = context.cgContext
             if let contentRect {
                 cgContext.translateBy(
                     x: -contentRect.minX * pageSize.width,

@@ -1,11 +1,10 @@
 import YueduCoreText
 import CoreText
+#if canImport(UIKit)
 import UIKit
-
-protocol ScrollFragmentMeasuring {
-    var chapterIndex: Int { get }
-    var charRange: CFRange { get }
-}
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A row of the scroll host: a paint tile of a laid-out chapter, or a chapter's placeholder.
 enum ReaderScrollItem: ScrollFragmentMeasuring {

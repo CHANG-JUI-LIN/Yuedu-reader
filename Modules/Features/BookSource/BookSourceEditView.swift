@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Book Source Editor (Legado / MD3 6-tab layout)
 
@@ -332,7 +336,7 @@ struct BookSourceEditView: View {
     // MARK: - 粘貼源 / 複製源
 
     private func pasteFromClipboard() {
-        guard let text = UIPasteboard.general.string,
+        guard let text = PlatformPasteboard.string,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             pasteFeedback = localized("剪貼簿為空")
             return
@@ -373,7 +377,7 @@ struct BookSourceEditView: View {
     private func copySourceJSON() {
         guard let data = try? JSONEncoder().encode(source),
               let str = String(data: data, encoding: .utf8) else { return }
-        UIPasteboard.general.string = str
+        PlatformPasteboard.string = str
         pasteFeedback = localized("已複製來源配置 JSON")
     }
 }

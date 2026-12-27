@@ -1,6 +1,10 @@
 import CryptoKit
 import os
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 /// The one way a source review card (本章說 / 作者說 / 神評論) becomes an image, whichever
@@ -12,12 +16,13 @@ import WebKit
 /// its canvas widened so its text matches the prose (`ReviewCardSVGMetrics`).
 enum ReviewCardRaster {
     /// The reading text a card sits among, and the page under it.
-    struct Reader: Sendable {
-        let font: UIFont
-        let textColor: UIColor
+    /// Unchecked: a font never changes, which AppKit does not declare of its own.
+    struct Reader: @unchecked Sendable {
+        let font: PlatformFont
+        let textColor: PlatformColor
         /// The reading background. It, not the text colour, says whether the card is drawn
         /// for night (FB-230: dimmed text on 黑色 flipped the cards to their day look).
-        let pageBackground: UIColor
+        let pageBackground: PlatformColor
 
         var isNight: Bool { CommentBubbleSVGRecognizer.isNightPage(background: pageBackground) }
     }
@@ -37,7 +42,7 @@ enum ReviewCardRaster {
         isAuthorSized: Bool = false,
         baseURL: URL? = nil,
         path: String
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         if !isAuthorSized, let reader,
            let templated = templatedSVG(svg, columnWidth: columnWidth, reader: reader, path: path) {
             return await SVGWebViewRasterizer.shared.renderCard(
@@ -76,7 +81,7 @@ enum ReviewCardRaster {
         reader: Reader,
         theme: ReaderTheme,
         width: CGFloat
-    ) async throws -> UIImage? {
+    ) async throws -> PlatformImage? {
         let template = try ReviewCardTemplate(source: templateSource)
         let appearance = appearance(for: reader, theme: theme)
         let filled = template.filled(
@@ -95,7 +100,7 @@ enum ReviewCardRaster {
     /// A card drawn from its content alone: a module's 熱評, 本章說 or 作者說, which has no card of
     /// a source's to redraw. In the template its kind wears, else the built-in one.
     @MainActor
-    static func image(card: ReviewCardContent, columnWidth: CGFloat, reader: Reader) async -> UIImage? {
+    static func image(card: ReviewCardContent, columnWidth: CGFloat, reader: Reader) async -> PlatformImage? {
         let isNight = reader.isNight
         var source = ReviewCardTemplate.builtinSource(for: card.kind)
         var customColor: String?
@@ -215,15 +220,15 @@ struct ReviewCardGlassPanel: Equatable, Sendable {
 /// A card drawn from a template with glass panels: its text on a clear background, and where
 /// the reader puts the system's glass behind it. Glass samples what lies behind it live, so it
 /// cannot be part of a bitmap; the panels travel with the image instead.
-final class ReviewCardImage: UIImage, @unchecked Sendable {
+final class ReviewCardImage: PlatformImage, @unchecked Sendable {
     /// Set once, by the initializer, as is `isNight`.
-    private(set) var glassPanels: [ReviewCardGlassPanel] = []
+    nonisolated(unsafe) private(set) var glassPanels: [ReviewCardGlassPanel] = []
     /// The theme the card was filled for. Its text colour was picked for that theme, so its
     /// glass takes the matching dark or light look.
-    private(set) var isNight = false
+    nonisolated(unsafe) private(set) var isNight = false
 
-    convenience init?(image: UIImage, glassPanels: [ReviewCardGlassPanel], isNight: Bool) {
-        guard let cgImage = image.cgImage else { return nil }
+    convenience init?(image: PlatformImage, glassPanels: [ReviewCardGlassPanel], isNight: Bool) {
+        guard let cgImage = image.platformCGImage else { return nil }
         self.init(cgImage: cgImage, scale: image.scale, orientation: image.imageOrientation)
         self.glassPanels = glassPanels
         self.isNight = isNight
@@ -240,11 +245,11 @@ enum ReviewCardFonts {
     private static let servedFamily = "yd-reader-font"
     private static let files = OSAllocatedUnfairLock<[String: URL]>(initialState: [:])
 
-    static func css(for font: UIFont) -> (family: String, fontFace: String) {
+    static func css(for font: PlatformFont) -> (family: String, fontFace: String) {
         let fallback = "-apple-system, sans-serif"
         // The system font's family is private (".SFUI…"); WebKit names it -apple-system.
-        guard !font.familyName.hasPrefix(".") else { return (fallback, "") }
-        let family = "\"\(font.familyName.replacingOccurrences(of: "\"", with: ""))\", \(fallback)"
+        guard let name = font.familyName as String?, !name.hasPrefix(".") else { return (fallback, "") }
+        let family = "\"\(name.replacingOccurrences(of: "\"", with: ""))\", \(fallback)"
         guard let url = CTFontCopyAttribute(font as CTFont, kCTFontURLAttribute) as? URL,
               !url.path.contains("/System/Library/") else {
             return (family, "")

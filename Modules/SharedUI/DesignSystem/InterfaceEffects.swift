@@ -171,7 +171,7 @@ private struct AppearanceCardArtwork: View {
         ZStack {
             ZStack {
                 if let fillHex = layer.fillHex {
-                    Color(uiColor: AppearanceThemePreset.hex(fillHex))
+                    Color(platformColor: AppearanceThemePreset.hex(fillHex))
                         .opacity(layer.fillOpacity)
                 }
                 if let image = artworkImage {
@@ -183,7 +183,7 @@ private struct AppearanceCardArtwork: View {
             if let borderHex = layer.borderHex, layer.borderWidth > 0 {
                 Rectangle()
                     .strokeBorder(
-                        Color(uiColor: AppearanceThemePreset.hex(borderHex))
+                        Color(platformColor: AppearanceThemePreset.hex(borderHex))
                             .opacity(layer.borderOpacity),
                         lineWidth: layer.borderWidth
                     )
@@ -191,20 +191,20 @@ private struct AppearanceCardArtwork: View {
         }
     }
 
-    private var artworkImage: UIImage? {
+    private var artworkImage: PlatformImage? {
         guard let name = layer.imageFileName, !name.isEmpty else { return nil }
         return AppearanceCardBackgroundImageStore.shared.image(fileName: name)
     }
 
     @ViewBuilder
-    private func imageView(_ image: UIImage) -> some View {
+    private func imageView(_ image: PlatformImage) -> some View {
         switch layer.mode {
         case .stretch:
-            Image(uiImage: image).resizable()
+            Image(platformImage: image).resizable()
         case .nineSlice:
             // Cap insets are stored as fractions of the image, so they survive the
             // store's downsampling; SwiftUI wants them in the image's own points.
-            Image(uiImage: image).resizable(
+            Image(platformImage: image).resizable(
                 capInsets: EdgeInsets(
                     top: image.size.height * layer.sliceTop,
                     leading: image.size.width * layer.sliceLeft,
@@ -301,7 +301,7 @@ private struct FrostedGlassBackground<SurfaceShape: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             if verticalBleed > 0 {
                 // The glass needs a view taller than the content: it never draws past
                 // its own view's frame, however far its shape's path reaches.
@@ -328,7 +328,7 @@ extension ActiveAppThemes {
     var glowAccent: Color {
         guard isActive else { return DSColor.accent }
         let themes = self
-        return Color(uiColor: UIColor { traits in
+        return Color(platformColor: PlatformColor { traits in
             themes.theme(for: traits.userInterfaceStyle)?.accent ?? .tintColor
         })
     }
@@ -351,7 +351,7 @@ private struct InterfaceGlowModifier<SurfaceShape: Shape>: ViewModifier {
     private var resolvedTint: Color {
         if let tint { return tint }
         if let picked = settings.interfaceGlowColor {
-            return Color(uiColor: AppearanceThemePreset.hex(picked))
+            return Color(platformColor: AppearanceThemePreset.hex(picked))
         }
         return appThemes.glowAccent
     }

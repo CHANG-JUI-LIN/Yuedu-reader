@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 預設封面 — what a book without its own cover shows.
 ///
@@ -163,7 +167,7 @@ struct DefaultCoverSettingsView: View {
         ZStack(alignment: .topTrailing) {
             Group {
                 if let image {
-                    Image(uiImage: image)
+                    Image(platformImage: image)
                         .resizable()
                         .scaledToFill()
                 } else {

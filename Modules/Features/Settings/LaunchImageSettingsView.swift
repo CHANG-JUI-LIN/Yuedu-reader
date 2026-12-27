@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Pro settings page for the custom app launch splash: a master switch plus a
 /// light / dark image slot. Reached from 外觀主題 (gated at that entry point), so
@@ -69,7 +73,7 @@ struct LaunchImageSettingsView: View {
 
         if let image {
             HStack(spacing: DSSpacing.md) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
                     .frame(width: 60, height: 96)
@@ -107,10 +111,10 @@ struct LaunchImageSettingsView: View {
         }
     }
 
-    private func thumbnail(for scheme: LaunchImageScheme) -> UIImage? {
+    private func thumbnail(for scheme: LaunchImageScheme) -> PlatformImage? {
         guard let name = settings.launchImageFileName(for: scheme),
               let url = try? LaunchImageStorageManager.shared.fileURL(fileName: name),
-              let image = UIImage(contentsOfFile: url.path) else {
+              let image = PlatformImage(contentsOfFile: url.path) else {
             return nil
         }
         return image

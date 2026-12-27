@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// What a bar shows that changes from page to page.
 struct ReaderPageBarsPageContent: Equatable {
@@ -17,7 +21,7 @@ struct ReaderPageBarsEnvironment: Equatable {
     var layout: ReaderBarLayout
     var headerEnabled: Bool
     var footerEnabled: Bool
-    var readerTextColor: UIColor
+    var readerTextColor: PlatformColor
     var headerHorizontalPadding: CGFloat
     var footerHorizontalPadding: CGFloat
     /// Page top edge → header band top edge, and page bottom edge → footer band
@@ -30,7 +34,7 @@ struct ReaderPageBarsEnvironment: Equatable {
     var batteryLevel: Double?
     var isCharging: Bool
     var readingDuration: TimeInterval
-    var userInterfaceStyle: UIUserInterfaceStyle
+    var userInterfaceStyle: PlatformInterfaceStyle
     var displayScale: CGFloat
     /// The reading font, for bars set to 跟隨正文 (FB-126); nil is the system font. Part
     /// of the environment so changing the reading font rebuilds the bars on screen.

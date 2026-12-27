@@ -34,8 +34,7 @@ final class ClockBatteryModel: ObservableObject {
     }
 
     private var clockTimer: Timer?
-    private var batteryLevelCancellable: AnyCancellable?
-    private var batteryStateCancellable: AnyCancellable?
+    private var batteryCancellable: AnyCancellable?
     private let formatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = .autoupdatingCurrent
@@ -47,16 +46,10 @@ final class ClockBatteryModel: ObservableObject {
     }()
 
     init() {
-        UIDevice.current.isBatteryMonitoringEnabled = true
         refreshTime()
         refreshBattery()
         scheduleClockTimer()
-        batteryLevelCancellable = NotificationCenter.default
-            .publisher(for: UIDevice.batteryLevelDidChangeNotification)
-            .sink { [weak self] _ in self?.refreshBattery() }
-        batteryStateCancellable = NotificationCenter.default
-            .publisher(for: UIDevice.batteryStateDidChangeNotification)
-            .sink { [weak self] _ in self?.refreshBattery() }
+        batteryCancellable = PlatformBattery.changes.sink { [weak self] in self?.refreshBattery() }
     }
 
     isolated deinit {
@@ -84,11 +77,8 @@ final class ClockBatteryModel: ObservableObject {
     }
 
     private func refreshBattery() {
-        let state = UIDevice.current.batteryState
-        let value = ReaderBatteryValueResolver.resolve(
-            rawLevel: Double(UIDevice.current.batteryLevel),
-            isCharging: state == .charging || state == .full
-        )
+        let battery = PlatformBattery.reading
+        let value = ReaderBatteryValueResolver.resolve(rawLevel: battery.level, isCharging: battery.isCharging)
         batteryLevel = value.level
         isCharging = value.isCharging
         didUpdate.send(snapshot)

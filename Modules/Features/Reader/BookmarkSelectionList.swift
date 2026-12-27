@@ -59,7 +59,7 @@ struct BookmarkSelectionList: View {
                                 .fill(DSColor.surface)
                                 .padding(.vertical, DSSpacing.xs)
                         )
-                        .swipeActions(edge: .trailing) {
+                        .rowActions {
                             Button(role: .destructive) {
                                 onDelete(bm)
                             } label: {

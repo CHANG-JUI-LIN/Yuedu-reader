@@ -1,6 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct ReaderBatterySVGImportView: View {
     @Environment(\.dismiss) private var dismiss
@@ -37,7 +41,7 @@ struct ReaderBatterySVGImportView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedList {
                 if let issue {
                     Section {
                         Label(localized(issue.messageKey), systemImage: "exclamationmark.triangle")
@@ -83,7 +87,7 @@ struct ReaderBatterySVGImportView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -186,7 +190,7 @@ struct ReaderBatterySVGImportView: View {
                     onShare: { pendingShare = $0 },
                     onError: { issue = $0 }
                 )
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                .rowActions(allowsFullSwipe: false) {
                     Button(role: .destructive) {
                         assetPendingDeletion = asset
                     } label: {
@@ -305,7 +309,7 @@ private struct ReaderBatterySVGAssetRow: View {
     let onShare: (PendingShareExport<URL>) -> Void
     let onError: (ReaderBatterySVGImportIssue) -> Void
 
-    @State private var previewImage: UIImage?
+    @State private var previewImage: PlatformImage?
     @State private var exportURL: URL?
     @State private var usesFallbackPreview = false
 
@@ -399,7 +403,7 @@ private struct ReaderBatterySVGAssetRow: View {
     @ViewBuilder
     private var preview: some View {
         if let previewImage {
-            Image(uiImage: previewImage)
+            Image(platformImage: previewImage)
                 .resizable()
                 .scaledToFit()
                 .frame(
@@ -475,9 +479,9 @@ struct ReaderBatterySVGStatePreviewStrip: View {
 
     let assetID: UUID
     let store: ReaderOverlaySVGAssetStore
-    let color: UIColor
+    let color: PlatformColor
 
-    @State private var images: [ReaderBatterySVGPreviewState: UIImage] = [:]
+    @State private var images: [ReaderBatterySVGPreviewState: PlatformImage] = [:]
     @State private var isLoading = true
     @State private var didFail = false
 
@@ -515,7 +519,7 @@ struct ReaderBatterySVGStatePreviewStrip: View {
     private func preview(for state: ReaderBatterySVGPreviewState) -> some View {
         ZStack {
             if let image = images[state] {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
             } else {
@@ -574,7 +578,7 @@ struct ReaderBatterySVGStatePreviewStrip: View {
                 width: DSLayout.readerBatterySVGPreviewWidth * displayScale,
                 height: DSLayout.readerBatterySVGPreviewHeight * displayScale
             )
-            var rendered: [ReaderBatterySVGPreviewState: UIImage] = [:]
+            var rendered: [ReaderBatterySVGPreviewState: PlatformImage] = [:]
             for state in ReaderBatterySVGPreviewState.allCases {
                 try Task.checkCancellation()
                 guard let image = try await SVGWebViewRasterizer.shared.renderBattery(
@@ -661,11 +665,11 @@ private enum ReaderBatterySVGPreviewError: Error {
     case unresolvedColor
 }
 
-private extension UIColor {
+private extension PlatformColor {
     /// `themes` because a themed colour reads them from the traits it resolves with
     /// (`AppThemesTrait`); traits made from the scheme alone would give the system colour.
     func rgbaHex(for colorScheme: ColorScheme, themes: ActiveAppThemes) throws -> String {
-        let resolved = resolvedColor(with: UITraitCollection { traits in
+        let resolved = resolvedColor(with: PlatformTraits { traits in
             traits.userInterfaceStyle = colorScheme == .dark ? .dark : .light
             traits[AppThemesTrait.self] = themes
         })
@@ -673,7 +677,7 @@ private extension UIColor {
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        guard resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+        guard resolved.readRGBA(&red, green: &green, blue: &blue, alpha: &alpha) else {
             throw ReaderBatterySVGPreviewError.unresolvedColor
         }
         return String(
@@ -701,7 +705,7 @@ private extension UIColor {
 struct ReaderBatteryGlyphView: View {
     let level: Double?
     let isCharging: Bool
-    let color: UIColor
+    let color: PlatformColor
 
     var body: some View {
         Canvas { context, size in

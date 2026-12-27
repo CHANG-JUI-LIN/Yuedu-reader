@@ -147,7 +147,7 @@ struct ChangeChapterSourcePage: View {
                                   context: ["source": origin.sourceName, "chapter": ref.title])
                 let message = String(format: localized("換章節失敗：%@"), error.localizedDescription)
                 pickError = message
-                UIAccessibility.post(notification: .announcement, argument: message)
+                PlatformAccessibility.announce(message)
             }
         }
     }

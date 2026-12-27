@@ -7,7 +7,7 @@ struct SourceCaptchaView: View {
     let request: SourceCaptchaRequest
     let onFinish: (_ code: String?) -> Void
 
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var loadState = LoadState.loading
     @State private var code = ""
     @State private var confirmsDelete = false
@@ -87,7 +87,7 @@ struct SourceCaptchaView: View {
                 .frame(maxWidth: .infinity, minHeight: DSLayout.minimumTapTarget * 2)
         case .loaded:
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: DSLayout.minimumTapTarget * 3)

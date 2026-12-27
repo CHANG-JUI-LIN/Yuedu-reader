@@ -37,7 +37,7 @@ private struct PageSearchModifier: ViewModifier {
 
     @ViewBuilder
     private func searchable(_ content: Content) -> some View {
-        #if compiler(>=6.2)
+        #if compiler(>=6.2) && os(iOS)
         if #available(iOS 26.0, *) {
             content
                 .searchable(text: $text, isPresented: $isPresented, placement: .toolbar, prompt: prompt)

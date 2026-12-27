@@ -25,6 +25,7 @@ struct AICustomPromptListView: View {
             } else {
                 ForEach(store.prompts) { prompt in
                     Button { editing = prompt } label: { row(prompt) }
+                        .rowDeletion { update { $0.removeAll { $0.id == prompt.id } } }
                 }
                 .onDelete { indices in update { $0.remove(atOffsets: indices) } }
                 .onMove { source, destination in update { $0.move(fromOffsets: source, toOffset: destination) } }
@@ -104,13 +105,13 @@ private struct AICustomPromptEditor: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("取消"), systemImage: "xmark") }
                         .accessibilityLabel(localized("取消"))
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         do { try save(prompt); dismiss() } catch { failure = error.localizedDescription }
-                    } label: { Image(systemName: "checkmark") }
+                    } label: { BarButtonLabel(localized("儲存"), systemImage: "checkmark") }
                         .accessibilityLabel(localized("儲存"))
                         .disabled(prompt.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

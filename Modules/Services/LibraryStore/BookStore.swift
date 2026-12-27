@@ -110,9 +110,6 @@ class BookStore: @MainActor ObservableObject {
         return derived
     }
 
-    // Copies in remote libraries, which the Mac app does not have yet
-    // (Technotes/MacAppPlan-2026-12-14.md).
-    #if os(iOS)
     /// `CopyLookup` (unified library 2c), memoized like `derivedShelf`: per `mutationRevision`
     /// and the remote library connections it was keyed with.
     private struct CopyLookupDerivation {
@@ -131,7 +128,6 @@ class BookStore: @MainActor ObservableObject {
         copyLookupDerivation.withLock { $0 = CopyLookupDerivation(revision: revision, connections: connections, lookup: lookup) }
         return lookup
     }
-    #endif
 
     /// Only explicit shelf members are exposed to shelf, widget and sync clients.
     var books: [ReadingBook] {
@@ -269,9 +265,6 @@ class BookStore: @MainActor ObservableObject {
     /// Unified library 5c-4: the one work index of this shelf, `Works/index.json`, refreshed
     /// when a reader of it asks (`WorkIndexService.current()`). Here, beside the stores it is
     /// built from, so Explore's home and the bookshelf's 作品詳情 (5f) share it.
-    // The work index and the metadata filler read book sources and remote libraries, which
-    // the Mac app does not have yet (Technotes/MacAppPlan-2026-12-14.md).
-    #if os(iOS)
     @MainActor lazy var workIndex = WorkIndexService(
         store: self,
         directory: metadataFileURL.deletingLastPathComponent().appendingPathComponent("Works", isDirectory: true)
@@ -289,7 +282,6 @@ class BookStore: @MainActor ObservableObject {
     @MainActor lazy var filledCovers = FilledCoverIndex()
     /// Phase 3d: when the filler runs. Idle until the app marks it active.
     @MainActor lazy var metadataFill = MetadataFillCoordinator(store: self)
-    #endif
     /// Whether the last load read both the shelf and the reading records. Only then may a
     /// book missing from `records` be taken as gone, and its list and settings removed.
     private(set) var recordsLoadedCompletely = false
@@ -340,14 +332,10 @@ class BookStore: @MainActor ObservableObject {
         // One book per work (feedback #16): the app's own shelf — its file, and the store that
         // takes its off-shelf records — merges copies of one work once per launch. A store on
         // any other shelf (every test's) never does.
-        #if os(iOS)
-        // Not on the Mac yet: merging copies of one work reads the work index
-        // (Technotes/MacAppPlan-2026-12-14.md).
         if shelfLoaded && readingRecordsLoaded, metadataFileURL == Self.booksMetaFileURL,
            offShelfReadRecordsDefaults != nil {
             ShelfWorkLaunchMerge.schedule(store: self)
         }
-        #endif
         if let legacyReaderSettingsDefaults {
             readerSettings.migrateLegacyFixedPageReadingModes(
                 from: legacyReaderSettingsDefaults,
@@ -1063,15 +1051,12 @@ class BookStore: @MainActor ObservableObject {
             for version in versions[id] ?? [] where doomed.insert(version).inserted { unvisited.append(version) }
         }
         let doomedIds = doomed
-        #if os(iOS)
-        // The AI and 朗讀 features keep data per book; the Mac app has neither yet.
         Task { @MainActor in
             for id in doomedIds {
                 do { try await AICharacterMemoryService.shared.clear(book: id) }
                 catch { AppLogger.error("Character memory cleanup failed") }
             }
         }
-        #endif
         // A version before the book it belongs to, so the book's own read is the one kept.
         let books = records.filter { doomedIds.contains($0.id) }
         let isVersion = { (book: ReadingBook) in book.versionOf.map(doomedIds.contains) ?? false }
@@ -1091,7 +1076,6 @@ class BookStore: @MainActor ObservableObject {
             importedMetadata.remove(copyID: book.id)
         }
         readerSettings.removeSettings(for: removedIds)
-        #if os(iOS)
         // The 多角色朗讀 cast is keyed by book id and would otherwise outlive the book.
         let globalSettings = GlobalSettings.shared
         if !globalSettings.ttsRoleVoices.isEmpty {
@@ -1107,14 +1091,12 @@ class BookStore: @MainActor ObservableObject {
             for id in removedIds { await AIDialogueCastService.shared.clear(book: id) }
         }
         // Nothing draws these books' covers any more: release their bitmaps. The
-        // files themselves stay where deletion has always left them. The Mac app does
-        // not draw covers through this pipeline yet (Technotes/MacAppPlan-2026-12-14.md).
+        // files themselves stay where deletion has always left them.
         let coverSources = removed.flatMap { [$0.coverImagePath, $0.originalCoverImagePath] }
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .map { CoverImageSource.bookCover(filename: $0) }
         CoverImagePipeline.shared.invalidate(Set(coverSources))
-        #endif
         records = records.compactMap { record in
             if removedIds.contains(record.id) { return nil }
             guard unshelved.contains(record.id) else { return record }
@@ -1154,14 +1136,11 @@ class BookStore: @MainActor ObservableObject {
                 AppLogger.cache("Failed to remove the converted book's original \(original): \(error)")
             }
         }
-        #if os(iOS)
-        // Manga and TXT books are not on the Mac yet.
         if book.resolvedPipelineKind == .manga || book.resolvedPipelineKind == .fixedPage {
             // Pages extracted at import by builds up to 2.0.7, if this book has any.
             LocalMangaArchive.removeLegacyExtractedPages(bookId: book.id)
         }
         TXTChapterParser.deleteCachedIndexes(bookId: book.id)
-        #endif
         // Also delete EPUB font resource directory
         if book.isLegacyParsedEPUB {
             let assetsDir = book.contentFilename.replacingOccurrences(
@@ -1206,12 +1185,7 @@ class BookStore: @MainActor ObservableObject {
                     reads.append(covers)
                     continue
                 }
-                #if os(iOS)
                 group.addTask { await self.downloadCover(bookId: covers.id, coverUrl: url, sourceId: sourceId) }
-                #else
-                // A downloaded cover comes from a book source, which the Mac app does not read yet.
-                _ = (url, sourceId)
-                #endif
             }
             // One book file at a time: opening one is memory-heavy, and there is no network to wait on.
             group.addTask { [reads] in
@@ -1296,9 +1270,6 @@ class BookStore: @MainActor ObservableObject {
 
     // MARK: - Custom cover (封面搜索 / 相簿 / 手動網址)
 
-    #if os(iOS)
-    // Picking a cover is not on the Mac yet: the decode shares the network cover loader
-    // (Technotes/MacAppPlan-2026-12-14.md).
     /// Make a locally picked image (相簿 / 檔案) this book's cover. Downsampled on
     /// the way in, like every network cover, so a 12MP photo does not become a
     /// full-size decode in each shelf row.
@@ -1315,7 +1286,6 @@ class BookStore: @MainActor ObservableObject {
             customCoverUrl: ReadingBook.localCustomCoverMarker
         )
     }
-    #endif
 
     /// Writes the chosen image to the custom-cover directory and points the book
     /// at it.
@@ -1386,14 +1356,11 @@ class BookStore: @MainActor ObservableObject {
         records[idx].coverImagePath = nil
         if let customPath { removeCoverFile(customPath) }
         saveMetaImmediately()
-        #if os(iOS)
-        // Book sources are not on the Mac yet (Technotes/MacAppPlan-2026-12-14.md).
         downloadCoverIfNeeded(
             bookId: bookId,
             coverUrl: records[idx].coverUrl ?? "",
             sourceId: records[idx].bookSourceId
         )
-        #endif
     }
 
     private func removeCoverFile(_ filename: String) {
@@ -1550,8 +1517,6 @@ class BookStore: @MainActor ObservableObject {
         }
     }
 
-    #if os(iOS)
-    // TXT books are not on the Mac yet (Technotes/MacAppPlan-2026-12-14.md).
     /// Reindexing changes the meaning of chapter numbers. Publish bookmark changes
     /// only after their full metadata snapshot is durably written, and reject edits
     /// made while the migration was measuring source/rendered correspondence.
@@ -1611,7 +1576,6 @@ class BookStore: @MainActor ObservableObject {
         if isShelf { markMetadataPersisted(data, records: output, queueKnows: true); syncWidgetData() }
         else { notePersistedReadingData(data, queueKnows: true) }
     }
-    #endif
 
     private func persistPositionUpdateIfNeeded(
         bookId: UUID,
@@ -1892,7 +1856,7 @@ class BookStore: @MainActor ObservableObject {
     private static let widgetDataKey = "widget_last_book"
 
     private func syncWidgetData() {
-        guard let defaults = UserDefaults(suiteName: Self.widgetAppGroupID) else { return }
+        guard let defaults = PlatformAppGroup.defaults(Self.widgetAppGroupID) else { return }
         guard let lastBook = books
             .sorted(by: { ($0.lastOpenedDate ?? $0.addedDate) > ($1.lastOpenedDate ?? $1.addedDate) })
             .first
@@ -1958,13 +1922,9 @@ class BookStore: @MainActor ObservableObject {
             importedMetadata.remove(notIn: bookIDs)
         }
         if didRepair || chapterStore.hasUnwrittenChanges { saveMetaImmediately() }
-        #if os(iOS)
-        // The metadata filler and TXT books are not on the Mac yet
-        // (Technotes/MacAppPlan-2026-12-14.md).
         // Phase 3a-2: the covers the filler gave copies with none, for the shelf.
         Task { @MainActor [weak self] in await self?.refreshFilledCovers() }
         Task { @MainActor [weak self] in await self?.rereadTXTHeaders() }
-        #endif
     }
 
     nonisolated static let txtHeadersReadKey = "yd_txt_headers_read"

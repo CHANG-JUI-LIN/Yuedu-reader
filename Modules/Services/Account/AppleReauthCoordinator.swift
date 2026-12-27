@@ -1,5 +1,9 @@
 import AuthenticationServices
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Drives a native "Sign in with Apple" prompt purely to obtain a fresh credential
 /// for `user.reauthenticate(...)` (required before deleting the account).
@@ -60,9 +64,13 @@ extension AppleReauthCoordinator: ASAuthorizationControllerDelegate {
 
 extension AppleReauthCoordinator: ASAuthorizationControllerPresentationContextProviding {
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        #if os(iOS)
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
             .first { $0.isKeyWindow } ?? ASPresentationAnchor()
+        #else
+        NSApp.keyWindow ?? ASPresentationAnchor()
+        #endif
     }
 }

@@ -1,3 +1,8 @@
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import SwiftUI
 
 // MARK: - 資源庫's sections and cards
@@ -238,8 +243,18 @@ private final class DisplayFrame: NSObject {
     static func next() async {
         await withCheckedContinuation { continuation in
             // The link holds its target until it is invalidated.
+            #if os(iOS)
             CADisplayLink(target: DisplayFrame(continuation), selector: #selector(fire))
                 .add(to: .main, forMode: .common)
+            #else
+            guard let screen = NSScreen.main else {
+                // No display, so no frame to wait for.
+                continuation.resume()
+                return
+            }
+            screen.displayLink(target: DisplayFrame(continuation), selector: #selector(fire))
+                .add(to: .main, forMode: .common)
+            #endif
         }
     }
 
@@ -312,7 +327,7 @@ struct LibrarySourceEntry: View {
                         pinFailure = error.localizedDescription
                         return
                     }
-                    UIAccessibility.post(notification: .announcement, argument: localized("已置頂"))
+                    PlatformAccessibility.announce(localized("已置頂"))
                 },
                 onLogin: { sheet = .login(source) },
                 onSearch: onSearch,

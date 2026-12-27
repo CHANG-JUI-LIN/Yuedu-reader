@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// One backup, as named files: the single format the WebDAV backup and the local one-tap
 /// backup share (feedback #158, #217). WebDAV puts each file under `/yuedu/<name>`; a local
@@ -101,7 +105,7 @@ enum BackupPayload {
 
     /// The manifest a backup carries: which device made it and when (WebDAV's conflict check).
     static func manifest() async -> SyncManifest {
-        let deviceName = await MainActor.run { UIDevice.current.name }
+        let deviceName = await MainActor.run { PlatformApp.deviceName }
         return SyncManifest(
             deviceId: deviceId,
             deviceName: deviceName,

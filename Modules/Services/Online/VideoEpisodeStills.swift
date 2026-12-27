@@ -1,10 +1,14 @@
 import ImageIO
 import os
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// An episode's still for 選集, and how long the episode runs when the stream said.
 struct VideoEpisodeStill: Sendable {
-    let image: UIImage
+    let image: PlatformImage
     let duration: TimeInterval?
 }
 
@@ -166,14 +170,14 @@ final class VideoEpisodeStills {
         _ jpeg: Data,
         forKey key: String,
         in durations: OSAllocatedUnfairLock<[String: TimeInterval]>
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         guard let source = CGImageSourceCreateWithData(jpeg as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         else { return nil }
         if let duration = VideoStillCoding.duration(in: jpeg) {
             durations.withLock { $0[key] = duration }
         }
-        return UIImage(cgImage: image)
+        return PlatformImage(cgImage: image)
     }
 }
 

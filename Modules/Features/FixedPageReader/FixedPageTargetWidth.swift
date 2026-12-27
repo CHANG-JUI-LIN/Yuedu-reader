@@ -1,4 +1,4 @@
-import UIKit
+import CoreGraphics
 
 /// The width fixed-page images are decoded for: the reader's own view, kept current by
 /// `FixedPageReaderViewController` as that view resizes (a Stage Manager or Split View window,

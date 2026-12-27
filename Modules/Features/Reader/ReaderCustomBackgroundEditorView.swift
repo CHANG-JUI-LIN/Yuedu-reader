@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Making or editing one saved reading background: its name, a colour or a picture, and
 /// its text colour. Pushed inside the reader's quick panel — a page in the panel's own
@@ -42,14 +46,14 @@ struct ReaderCustomBackgroundEditorView: View {
         self.onRequestPaywall = onRequestPaywall
         _name = State(initialValue: original?.name ?? "")
         _kind = State(initialValue: original?.isImage == true ? .picture : .color)
-        _color = State(initialValue: Color(uiColor: AppearanceThemePreset.hex(original?.colorHex ?? 0xF4F5F7)))
+        _color = State(initialValue: Color(platformColor: AppearanceThemePreset.hex(original?.colorHex ?? 0xF4F5F7)))
         _picture = State(initialValue: original.flatMap { background in
             background.imageFileName.map {
                 ReaderBackgroundPicture(fileName: $0, averageColorHex: background.colorHex, isDark: background.isDark)
             }
         })
         _automaticTextColor = State(initialValue: original?.textColorHex == nil)
-        _textColor = State(initialValue: Color(uiColor: AppearanceThemePreset.hex(
+        _textColor = State(initialValue: Color(platformColor: AppearanceThemePreset.hex(
             original?.resolvedTextColorHex ?? ReaderCustomBackground.darkTextHex
         )))
     }
@@ -177,13 +181,13 @@ struct ReaderCustomBackgroundEditorView: View {
             if kind == .picture,
                let fileName = picture?.fileName,
                let image = ReaderCustomBackgroundStorageManager.shared.thumbnail(fileName: fileName) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             }
             Text(localized("這是閱讀時文字的樣子。"))
                 .font(DSFont.body)
-                .foregroundStyle(Color(uiColor: AppearanceThemePreset.hex(previewTextHex)))
+                .foregroundStyle(Color(platformColor: AppearanceThemePreset.hex(previewTextHex)))
                 .padding(DSSpacing.lg)
         }
         .frame(maxWidth: .infinity)
@@ -227,7 +231,7 @@ struct ReaderCustomBackgroundEditorView: View {
     }
 
     private var colorHex: UInt32 {
-        UIColor(color).rgbHex ?? 0xF4F5F7
+        PlatformColor(color).rgbHex ?? 0xF4F5F7
     }
 
     private var isDark: Bool {
@@ -239,11 +243,11 @@ struct ReaderCustomBackgroundEditorView: View {
 
     private var previewPageColor: Color {
         let hex = kind == .picture ? (picture?.averageColorHex ?? 0xF4F5F7) : colorHex
-        return Color(uiColor: AppearanceThemePreset.hex(hex))
+        return Color(platformColor: AppearanceThemePreset.hex(hex))
     }
 
     private var previewTextHex: UInt32 {
-        if !automaticTextColor, let custom = UIColor(textColor).rgbHex { return custom }
+        if !automaticTextColor, let custom = PlatformColor(textColor).rgbHex { return custom }
         return isDark ? ReaderCustomBackground.lightTextHex : ReaderCustomBackground.darkTextHex
     }
 
@@ -280,7 +284,7 @@ struct ReaderCustomBackgroundEditorView: View {
             name: trimmed.isEmpty ? defaultName : trimmed,
             colorHex: usesPicture ? (picture?.averageColorHex ?? colorHex) : colorHex,
             imageFileName: usesPicture ? picture?.fileName : nil,
-            textColorHex: automaticTextColor ? nil : UIColor(textColor).rgbHex,
+            textColorHex: automaticTextColor ? nil : PlatformColor(textColor).rgbHex,
             isDark: isDark
         ))
         onSave(saved)

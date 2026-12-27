@@ -1,5 +1,10 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
+import YueduCoreTextTypography
 
 /// A few lines laid out as the reader lays out a chapter of its own, for the settings pages that
 /// preview a style on them: 章節標題樣式, 對話氣泡, 正規表示式高亮 and 閱讀設定's own. The lines are written as a
@@ -48,7 +53,7 @@ struct ReaderStylePreview {
         settings.writingMode = writingMode
         settings.bookID = nil
         var titleHTML = ""
-        var images: [String: UIImage] = [:]
+        var images: [String: PlatformImage] = [:]
         if let title {
             let heading = try await TXTChapterHTML.title(title, settings: settings)
             titleHTML = heading.html

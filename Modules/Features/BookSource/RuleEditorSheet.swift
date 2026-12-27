@@ -1,6 +1,10 @@
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Rule Editor Bottom Sheet
 
@@ -38,7 +42,7 @@ struct RuleEditorSheet: View {
             VStack(spacing: 0) {
                 chipBar
                 Divider()
-                RuleTextView(text: $text, font: UIFont.monospacedSystemFont(ofSize: 14, weight: .regular), bridge: bridge)
+                RuleTextView(text: $text, font: PlatformFont.monospacedSystemFont(ofSize: 14, weight: .regular), bridge: bridge)
                     .padding(.horizontal, 10)
                     .padding(.top, 10)
                 if let help = spec.helpText {
@@ -79,7 +83,11 @@ struct RuleEditorSheet: View {
                 }
             }
             .onAppear {
+                #if canImport(UIKit)
                 bridge.textView?.becomeFirstResponder()
+                #else
+                if let textView = bridge.textView { textView.window?.makeFirstResponder(textView) }
+                #endif
             }
         }
     }
@@ -134,13 +142,18 @@ final class RuleTextViewBridge: @preconcurrency ObservableObject {
     /// No `@Published` properties, so the default publisher is not synthesized —
     /// provide it explicitly.
     let objectWillChange = ObservableObjectPublisher()
+    #if canImport(UIKit)
     weak var textView: UITextView?
+    #else
+    weak var textView: NSTextView?
+    #endif
 }
+#if canImport(UIKit)
 /// Monospaced `UITextView` that syncs `text` both ways and exposes the view to
 /// `RuleTextViewBridge` for cursor-position inserts.
-private struct RuleTextView: UIViewRepresentable {
+private struct RuleTextView: PlatformViewRepresentable {
     @Binding var text: String
-    let font: UIFont
+    let font: PlatformFont
     let bridge: RuleTextViewBridge
 
     func makeUIView(context: Context) -> UITextView {
@@ -183,3 +196,49 @@ private struct RuleTextView: UIViewRepresentable {
         }
     }
 }
+#else
+/// Monospaced `NSTextView` that syncs `text` both ways and exposes the view to
+/// `RuleTextViewBridge` for cursor-position inserts.
+private struct RuleTextView: NSViewRepresentable {
+    @Binding var text: String
+    let font: PlatformFont
+    let bridge: RuleTextViewBridge
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSTextView.scrollableTextView()
+        scrollView.drawsBackground = false
+        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        textView.font = font
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.string = text
+        textView.delegate = context.coordinator
+        bridge.textView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        bridge.textView = textView
+        if textView.string != text { textView.string = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: RuleTextView
+
+        init(_ parent: RuleTextView) { self.parent = parent }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            parent.text = textView.string
+        }
+    }
+}
+#endif

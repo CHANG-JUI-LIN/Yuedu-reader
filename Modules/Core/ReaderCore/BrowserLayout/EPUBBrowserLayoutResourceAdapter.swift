@@ -155,7 +155,6 @@ final class EPUBBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
         // a hard timeout, and it rasterizes SVG data URIs through the shared
         // WebView rasterizer. Reused rather than re-implemented so the reader
         // keeps ONE remote/inline image path.
-        #if os(iOS)
         if OnlineImageLoader.canLoad(src) {
             let image = await OnlineImageLoader.load(src: src, renderWidth: renderWidth)
             if image == nil {
@@ -163,17 +162,6 @@ final class EPUBBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding {
             }
             return image
         }
-        #else
-        // macOS gap, not a second image path: `OnlineImageLoader` (SVG through the WebView
-        // rasterizer, 段評 bubbles) is not in the Mac target yet, so a `data:` or `http(s)`
-        // image in an EPUB draws as missing on the Mac. Delete this branch when the loader
-        // joins the Mac target (Technotes/MacAppPlan-2026-12-14.md).
-        let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let scheme = ["data:", "http://", "https://"].first(where: { trimmed.hasPrefix($0) }) {
-            AppLogger.render("[BrowserLayout] loadImage: inline or remote image not on macOS yet spine=\(index) scheme=\(scheme)")
-            return nil
-        }
-        #endif
         guard let url = requestURL(forSource: src, chapterHref: chapterHref) else {
             AppLogger.render("[BrowserLayout] loadImage: unresolvable source spine=\(index) prefix=\(src.prefix(60))")
             return nil

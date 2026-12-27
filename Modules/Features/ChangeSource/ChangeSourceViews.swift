@@ -505,9 +505,8 @@ struct ChangeSourceSearchButton: View {
             if !search.isSearching { onRefresh() }
             search.toggleSearch()
         } label: {
-            Label(localized(search.isSearching ? "停止" : "重新搜尋"),
-                  systemImage: search.isSearching ? "stop.circle" : "arrow.clockwise")
-                .labelStyle(.iconOnly)
+            BarButtonLabel(localized(search.isSearching ? "停止" : "重新搜尋"),
+                           systemImage: search.isSearching ? "stop.circle" : "arrow.clockwise")
         }
         .accessibilityLabel(localized(search.isSearching ? "停止" : "重新搜尋"))
     }

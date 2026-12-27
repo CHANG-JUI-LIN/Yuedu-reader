@@ -44,9 +44,10 @@ struct VideoDetailView: View {
     // A stable binding while a page is pushed above this one, as on the other detail pages.
     @Environment(\.presentationMode) private var presentationMode
     @Environment(\.appDependencies) private var dependencies
+    @Environment(\.openBookWindow) private var openBookWindow
     /// The artwork the poster card drew, for the hero's full-width poster; nil while it loads
     /// and when there is none. A cached poster is there from the first frame.
-    @State private var poster: UIImage?
+    @State private var poster: PlatformImage?
     /// The average colour of the poster's foot, which it fades into and the page is drawn in.
     @State private var posterFoot: CoverTint.RGB?
     @Environment(\.colorSchemeContrast) private var contrast
@@ -454,6 +455,7 @@ struct VideoDetailView: View {
             .frame(minHeight: DSLayout.minimumTapTarget)
             .contentShape(Rectangle())
         }
+        .inPageMenu()
         .buttonStyle(.plain)
         .accessibilityLabel(localized("線路"))
         .accessibilityValue(VideoEpisodeNaming.routeName(current))
@@ -478,7 +480,7 @@ struct VideoDetailView: View {
                 // Room for the ring around the resumed episode, which the scroll view would clip.
                 .padding(.vertical, DSLayout.videoEpisodeResumeRingOutset)
             }
-            .scrollIndicators(.hidden)
+            .sidewaysScroll()
             .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $leadingEpisode, anchor: .leading)
@@ -843,7 +845,7 @@ struct VideoDetailView: View {
             let time = saved?.audioChapterIndex == chapterIndex ? saved?.audioTimeSeconds ?? 0 : 0
             bookStore.updateAudioPosition(bookId: existing, chapter: chapterIndex, time: time,
                                           totalChapters: chapters.count, forceSave: true)
-            player = .shelf(existing)
+            if let openBookWindow { openBookWindow(existing, onClose: checkAlreadyInShelf) } else { player = .shelf(existing) }
         } else {
             var book = unshelvedBook(source: source)
             book.audioChapterIndex = chapterIndex

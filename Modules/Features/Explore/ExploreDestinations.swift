@@ -18,22 +18,23 @@ private struct ExploreRouteDestinations: ViewModifier {
     @Environment(\.detailReaderStack) private var detailReaderStack
     @ObservedObject private var sourceStore = BookSourceStore.shared
     @Environment(\.exploreZoom) private var zoom
+    private var pages = StackPageEnvironment()
 
     func body(content: Content) -> some View {
         content
             .navigationDestination(for: ExploreNavigationRoute.self) { route in
-                destination(route).exploreZoomDestination(route, zoom: zoom)
+                destination(route).exploreZoomDestination(route, zoom: zoom).stackPage(pages)
             }
             // 訂閱的最新文章's articles (5g): the RSS tab's own article page, which marks it read.
             .navigationDestination(for: SubscriptionArticleRoute.self) { route in
-                RSSArticleReaderView(articleID: route.articleID)
+                RSSArticleReaderView(articleID: route.articleID).stackPage(pages)
             }
             .navigationDestination(for: HomeListRoute.self) { route in
-                HomeListPage(route: route).exploreZoomDestination(route, zoom: zoom)
+                HomeListPage(route: route).exploreZoomDestination(route, zoom: zoom).stackPage(pages)
             }
             // A list's series (趨勢's): its page before the work's own.
             .navigationDestination(for: ListedSeriesRoute.self) { route in
-                ListedSeriesPage(route: route).environmentObject(store)
+                ListedSeriesPage(route: route).environmentObject(store).stackPage(pages)
             }
     }
 
@@ -175,12 +176,15 @@ enum ExplorePush: Hashable {
 
     /// Opens the route on `path`. A shelf audiobook is the exception: its player grows out of
     /// the app root's now-playing bar (`NowPlayingHub.openIfAudiobook`), as Apple Books opens
-    /// one, instead of being pushed into this tab under its tab bar.
+    /// one, instead of being pushed into this tab under its tab bar. Where books have windows,
+    /// a reader opens in its own (`BookWindowOpener`).
     @MainActor
-    func open(in path: inout NavigationPath, store: BookStore) {
-        if case .reader(let route) = self, let book = store.readingBook(id: route.bookID),
-           NowPlayingHub.shared.openIfAudiobook(book, store: store) {
-            return
+    func open(in path: inout NavigationPath, store: BookStore, bookWindow: BookWindowOpener? = nil) {
+        if case .reader(let route) = self {
+            if let book = store.readingBook(id: route.bookID), NowPlayingHub.shared.openIfAudiobook(book, store: store) {
+                return
+            }
+            if let bookWindow { return bookWindow(route.bookID) }
         }
         append(to: &path)
     }
@@ -213,7 +217,7 @@ extension EnvironmentValues {
 struct ExplorePushAction {
     private enum Destination {
         /// A tab root's stack: 探索's or 資源庫's path (`ExplorePush.open`).
-        case path(Binding<NavigationPath>, BookStore)
+        case path(Binding<NavigationPath>, BookStore, BookWindowOpener?)
         /// A page that shows the push itself, through `navigationDestination(item:)`.
         case item(Binding<ExplorePush?>)
     }
@@ -221,8 +225,8 @@ struct ExplorePushAction {
     private let destination: Destination
 
     /// Opens each push on `path`, as a tab root does.
-    static func onto(_ path: Binding<NavigationPath>, store: BookStore) -> Self {
-        Self(destination: .path(path, store))
+    static func onto(_ path: Binding<NavigationPath>, store: BookStore, bookWindow: BookWindowOpener? = nil) -> Self {
+        Self(destination: .path(path, store, bookWindow))
     }
 
     /// Hands each push to `item`.
@@ -232,7 +236,8 @@ struct ExplorePushAction {
 
     @MainActor func callAsFunction(_ push: ExplorePush) {
         switch destination {
-        case .path(let path, let store): push.open(in: &path.wrappedValue, store: store)
+        case .path(let path, let store, let bookWindow):
+            push.open(in: &path.wrappedValue, store: store, bookWindow: bookWindow)
         case .item(let item): item.wrappedValue = push
         }
     }

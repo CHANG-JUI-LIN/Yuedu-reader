@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Recolorable surfaces
 
@@ -253,7 +257,7 @@ final class ReaderChromeIconStorage: Sendable {
         originalFileName: String,
         itemID: String
     ) throws -> ReaderChromeIconAsset {
-        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
+        guard let image = PlatformImage(data: data), image.size.width > 0, image.size.height > 0 else {
             throw ReaderChromeIconStorageError.cannotReadImage
         }
         guard let output = ImportedImageNormalizer.normalize(
@@ -330,7 +334,7 @@ struct ReaderChromePalette {
     init(theme: ReaderTheme, settings: GlobalSettings) {
         func picked(_ slot: ReaderChromeSlot) -> Color? {
             settings.readerChromeColor(slot: slot)
-                .map { Color(uiColor: AppearanceThemePreset.hex($0)) }
+                .map { Color(platformColor: AppearanceThemePreset.hex($0)) }
         }
 
         topIcon = picked(.topIcon) ?? theme.textColor
@@ -494,10 +498,10 @@ extension GlobalSettings {
         try? ReaderChromeIconStorage.shared.fileURL(for: asset)
     }
 
-    func readerChromeIconImage(for item: some ReaderChromeIconItem) -> UIImage? {
+    func readerChromeIconImage(for item: some ReaderChromeIconItem) -> PlatformImage? {
         guard let asset = readerChromeIcon(for: item),
               let url = readerChromeIconURL(for: asset) else { return nil }
-        return UIImage(contentsOfFile: url.path)
+        return PlatformImage(contentsOfFile: url.path)
     }
 
     @discardableResult

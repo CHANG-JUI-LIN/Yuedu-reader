@@ -1,6 +1,10 @@
 import Foundation
 import ReadiumZIPFoundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct LocalMangaComicInfo: Equatable {
     var title: String?

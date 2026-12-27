@@ -1,7 +1,11 @@
 import YueduCoreText
 import AVFoundation
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - System TTS Engine (offline, on-device AVSpeechSynthesizer)
 
@@ -49,7 +53,7 @@ final class SystemTTSEngine: NSObject, TTSPlayable {
     private var lastRate: Float = 0.5
     private var playbackToken = UUID()
     private var activeUtterance: IdentifiedUtterance?
-    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundTask: PlatformBackgroundTask.ID = .invalid
     /// `didCancel` does not include an error. Only a preceding media-services-reset notification
     /// authorizes recovery; an unqualified cancellation is treated as a system voice failure so
     /// iOS 17's broken voice provider cannot trigger an endless retry loop.
@@ -681,7 +685,7 @@ final class SystemTTSEngine: NSObject, TTSPlayable {
 
     private func beginBackgroundTask() {
         guard backgroundTask == .invalid else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "System TTS Playback") { [weak self] in
+        backgroundTask = PlatformBackgroundTask.begin(withName: "System TTS Playback") { [weak self] in
             ttsLog("[TTS][SystemEngine] background task expired")
             AppLogger.error("[TTS] 背景執行時間用完", level: .warning)
             self?.endBackgroundTask()
@@ -691,7 +695,7 @@ final class SystemTTSEngine: NSObject, TTSPlayable {
 
     private func endBackgroundTask() {
         guard backgroundTask != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTask)
+        PlatformBackgroundTask.end(backgroundTask)
         ttsLog("[TTS][SystemEngine] background task ended id=\(backgroundTask.rawValue)")
         backgroundTask = .invalid
     }

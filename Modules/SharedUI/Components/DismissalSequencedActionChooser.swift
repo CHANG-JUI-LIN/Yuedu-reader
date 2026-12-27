@@ -42,29 +42,30 @@ struct DismissalSequencedActionChooser<Route: Hashable>: View {
 
     var body: some View {
         NavigationStack {
-            List(actions) { action in
-                Button(role: action.isDestructive ? .destructive : nil) {
-                    onSelect(action.route)
-                    dismiss()
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(action.title)
-                            if let subtitle = action.subtitle {
-                                Text(subtitle)
-                                    .font(DSFont.caption)
-                                    .foregroundStyle(DSColor.textSecondary)
+            List {
+                ForEach(actions) { action in
+                    Button(role: action.isDestructive ? .destructive : nil) {
+                        onSelect(action.route)
+                        dismiss()
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(action.title)
+                                if let subtitle = action.subtitle {
+                                    Text(subtitle)
+                                        .font(DSFont.caption)
+                                        .foregroundStyle(DSColor.textSecondary)
+                                }
                             }
+                        } icon: {
+                            Image(systemName: action.systemImage)
                         }
-                    } icon: {
-                        Image(systemName: action.systemImage)
+                        .foregroundStyle(
+                            action.isDestructive ? DSColor.destructive : DSColor.textPrimary
+                        )
                     }
-                    .foregroundStyle(
-                        !action.isEnabled ? DSColor.textTertiary
-                            : action.isDestructive ? DSColor.destructive : DSColor.textPrimary
-                    )
+                    .disabled(!action.isEnabled)
                 }
-                .disabled(!action.isEnabled)
             }
             .softScrollEdges()
             .navigationTitle(title)

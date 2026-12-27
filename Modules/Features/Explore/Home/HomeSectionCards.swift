@@ -377,7 +377,8 @@ struct HomeSectionCards: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The width the page gives, not the covers': covers sized for a wider page would hold it there.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
         .padding(.horizontal, DSSpacing.lg)
     }
@@ -445,7 +446,7 @@ struct HomeSidewaysScroll: ViewModifier {
         content
             .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
-            .scrollIndicators(.hidden)
+            .sidewaysScroll()
             .scrollClipDisabled()
     }
 }
@@ -720,6 +721,7 @@ struct HomeCardMenuButton: View {
                 .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
                 .contentShape(Rectangle())
         }
+        .inPageMenu()
         .homeRowControl()
         .accessibilityLabel(localized("更多"))
         .accessibilityIdentifier("home.card.more.\(card.id.instance.type.rawValue).\(card.id.item)")

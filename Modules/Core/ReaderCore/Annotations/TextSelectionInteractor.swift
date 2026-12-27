@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// Shared text selection interaction logic for both paged and scroll reading modes.
@@ -17,8 +21,8 @@ final class TextSelectionInteractor {
 
     // MARK: - Color configuration (matches paged mode's yellow theme)
 
-    var selectionFillColor: UIColor = UIColor.systemYellow.withAlphaComponent(0.30)
-    var handleColor: UIColor = UIColor(red: 0.63, green: 0.40, blue: 0.00, alpha: 1.0)
+    var selectionFillColor: PlatformColor = PlatformColor.systemYellow.withAlphaComponent(0.30)
+    var handleColor: PlatformColor = PlatformColor(red: 0.63, green: 0.40, blue: 0.00, alpha: 1.0)
 
     // MARK: - Annotation context
 
