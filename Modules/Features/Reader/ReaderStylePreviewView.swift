@@ -75,12 +75,28 @@ struct ReaderStylePreviewCanvas: UIViewRepresentable {
     let preview: ReaderStylePreview
     let contentInset: CGFloat
 
+    /// 文字底線 is drawn over the layout, not part of it, and drawing observes no setting
+    /// (`GlobalSettingsSnapshot`): the owner's body reads it here, so that a change draws again.
+    private let underline: ReaderTextUnderline?
+
+    init(preview: ReaderStylePreview, contentInset: CGFloat) {
+        self.preview = preview
+        self.contentInset = contentInset
+        let settings = GlobalSettings.shared
+        underline = settings.readerTextUnderlineDecorationEnabled ? ReaderTextUnderline(
+            colorHex: settings.readerTextUnderlineDecorationColorHex,
+            thickness: CGFloat(settings.readerTextUnderlineThickness),
+            offset: CGFloat(settings.readerTextUnderlineOffset),
+            style: settings.readerTextUnderlineStyle) : nil
+    }
+
     func makeUIView(context: Context) -> ReaderStylePreviewView {
         ReaderStylePreviewView()
     }
 
     func updateUIView(_ view: ReaderStylePreviewView, context: Context) {
         view.contentInset = contentInset
+        view.underline = underline
         view.preview = preview
     }
 }
@@ -93,6 +109,10 @@ final class ReaderStylePreviewView: UIView {
     }
     var contentInset: CGFloat = 0 {
         didSet { if contentInset != oldValue { setNeedsDisplay() } }
+    }
+
+    var underline: ReaderTextUnderline? {
+        didSet { if underline != oldValue { setNeedsDisplay() } }
     }
 
     override init(frame: CGRect) {
@@ -110,7 +130,8 @@ final class ReaderStylePreviewView: UIView {
         guard let preview, let context = UIGraphicsGetCurrentContext() else { return }
         context.saveGState()
         context.translateBy(x: contentInset, y: contentInset + preview.inkAbove)
-        ReaderDisplayListDrawer.draw(preview.displayList, in: context, skipAuthoredBackgroundPaint: true)
+        ReaderDisplayListDrawer.draw(preview.displayList, in: context, skipAuthoredBackgroundPaint: true,
+                                     underlines: ReaderTextUnderlineLines(preview.displayList.items, style: underline))
         context.restoreGState()
     }
 }

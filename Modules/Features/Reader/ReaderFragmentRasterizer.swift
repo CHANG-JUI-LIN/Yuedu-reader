@@ -42,6 +42,8 @@ final class ReaderFragmentRasterizer: @unchecked Sendable {
         let spine: Int
         /// Highlight line boxes in document space; the fragment holds only part of a line.
         let highlightSpans: HighlightLineSpans
+        /// 文字底線's lines in document space, for the same reason.
+        let underlines: ReaderTextUnderlineLines
     }
 
     struct Job {
@@ -118,6 +120,7 @@ final class ReaderFragmentRasterizer: @unchecked Sendable {
                 skipAuthoredBackgroundPaint: browser.skipBackground,
                 textPaintPhase: browser.fragment.textPaintPhase,
                 highlightSpans: browser.highlightSpans,
+                underlines: browser.underlines,
                 origin: browser.fragment.renderingRect.origin,
                 // The tile over this bitmap holds the card's glass and its text
                 // (`BrowserLayoutPageView.syncReviewCardGlass`).

@@ -37,6 +37,8 @@ final class ReaderViewportFragmentHost: UIView {
         var fragments: [BrowserPaintFragment] = []
         /// Highlight line boxes around `query`, in document space.
         var highlightSpans = HighlightLineSpans([DisplayItem]())
+        /// 文字底線's lines around `query`, in document space, under the setting they were made for.
+        var underlines = ReaderTextUnderlineLines([DisplayItem](), style: nil)
         init(_ owner: BrowserScrollChapter) {
             self.owner = owner
             view.isUserInteractionEnabled = false
@@ -61,6 +63,8 @@ final class ReaderViewportFragmentHost: UIView {
         /// The surface compares display lists (`configure`).
         let revision: UInt64
         let scale: CGFloat
+        /// 文字底線 as the bitmap draws it; nil in one that draws glyphs, pictures or boxes.
+        let underline: ReaderTextUnderline?
     }
     private let rasterizer = ReaderFragmentRasterizer()
     private var rasterFormat: (scale: CGFloat, format: UIGraphicsImageRendererFormat)?
@@ -163,6 +167,7 @@ final class ReaderViewportFragmentHost: UIView {
         let prepaintWindow = CGRect(x: paintWindow.minX,
             y: prepaintDirection > 0 ? paintWindow.minY : paintWindow.minY - prepaintLead,
             width: paintWindow.width, height: paintWindow.height + prepaintLead)
+        let underline = ReaderTextUnderline.current
         var wanted = Set<Key>()
         var late = 0
         var prepaintCandidates: [(global: CGRect, cost: Int, admit: () -> Void)] = []
@@ -239,20 +244,31 @@ final class ReaderViewportFragmentHost: UIView {
             }
             // Fragments cover everything this update may paint, the lead included.
             let demand = prepaintWindow.offsetBy(dx: -input.origin.x, dy: -input.origin.y)
-            if state.revision != input.chapter.layoutRevision || state.scale != scale || !state.query.contains(demand) {
+            if state.revision != input.chapter.layoutRevision || state.scale != scale
+                || state.underlines.style != underline || !state.query.contains(demand) {
                 let prepare = Self.signposter.beginInterval("viewport.paintPrepare",
                     "backend=browser spine=\(input.chapter.spineIndex) revision=\(input.chapter.layoutRevision)")
                 state.query = demand.insetBy(dx: 0, dy: -viewport.height * 0.5)
-                state.fragments = input.chapter.document.paintFragments(in: state.query, scale: scale,
-                    textDecorationBounds: Self.decorationBounds)
                 // A line's pieces can land in different fragments, each painted alone; the
                 // spans see every item of every line those fragments draw. The margin takes
                 // in a line that only grazes the query.
                 let lines = state.query.insetBy(dx: 0, dy: -viewport.height)
-                state.highlightSpans = HighlightLineSpans(input.chapter.document.displayList.items.lazy.filter { item in
-                    guard case .text(let text) = item else { return false }
-                    return text.rect.rawValue.maxY >= lines.minY && text.rect.rawValue.minY <= lines.maxY
-                })
+                let lineItems = input.chapter.document.displayList.items.lazy.filter { item in
+                    let rect: CGRect
+                    switch item {
+                    case .text(let text): rect = text.rect.rawValue
+                    case .image(let image): rect = image.rect.rawValue
+                    case .fill: return false
+                    }
+                    return rect.maxY >= lines.minY && rect.minY <= lines.maxY
+                }
+                state.highlightSpans = HighlightLineSpans(lineItems)
+                let underlines = ReaderTextUnderlineLines(lineItems, style: underline)
+                state.underlines = underlines
+                state.fragments = input.chapter.document.paintFragments(in: state.query, scale: scale,
+                    textDecorationBounds: { line, text in
+                        Self.highlightBounds(line, text).union(underlines.paintBounds(line: line, text: text))
+                    })
                 Self.signposter.endInterval("viewport.paintPrepare", prepare,
                     "fragments=\(state.fragments.count)")
                 state.revision = input.chapter.layoutRevision
@@ -272,10 +288,11 @@ final class ReaderViewportFragmentHost: UIView {
                     let order = CGFloat(fragment.paintOrder)
                     if entry.surface.layer.zPosition != order { entry.surface.layer.zPosition = order }
                     want(entry, key: key,
-                         identity: RasterIdentity(revision: entry.contentRevision, scale: scale),
+                         identity: RasterIdentity(revision: entry.contentRevision, scale: scale,
+                                                  underline: fragment.textPaintPhase == .decorations ? underline : nil),
                          renderingRect: fragment.renderingRect, global: global) {
                         .init(fragment: fragment, skipBackground: skipBackground, spine: spine,
-                              highlightSpans: state.highlightSpans)
+                              highlightSpans: state.highlightSpans, underlines: state.underlines)
                     }
                 }
             }
@@ -411,7 +428,7 @@ final class ReaderViewportFragmentHost: UIView {
             await withCheckedContinuation { rasterIdleWaiters.append($0) }
         }
     }
-    private static func decorationBounds(_ line: CTLine, _ text: NSAttributedString) -> CGRect {
+    private static func highlightBounds(_ line: CTLine, _ text: NSAttributedString) -> CGRect {
         RegexHighlightDecorationRenderer.horizontalFragments(line: line, origin: .zero,
             attributedString: text, range: NSRange(location: 0, length: text.length)).reduce(.null) { result, fragment in
                 let spread = fragment.decoration.style.shadows.map {

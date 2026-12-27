@@ -51,23 +51,30 @@ enum ReaderDisplayListDrawer {
     ///     `list` is offset from by `origin`. A list that holds whole lines (a page, a
     ///     tile) finds its own; a paint fragment holds part of a line, so its host passes
     ///     the spans of the document around it.
-    ///   - origin: Where `list`'s own origin sits in `highlightSpans`' space.
+    ///   - underlines: 文字底線's lines, found and passed as `highlightSpans` are: a paint
+    ///     fragment's host passes those of the document around it, under the setting its bitmap
+    ///     is kept for.
+    ///   - origin: Where `list`'s own origin sits in the space of `highlightSpans` and `underlines`.
     ///   - glassCards: How a comment card with glass panels is drawn (`ReviewCardGlassDrawing`).
     ///     A bitmap draws a still stand-in for the glass; a page on screen that puts a
     ///     `ReviewCardGlassView` over the card leaves the card to it.
     static func draw(_ list: DisplayList, in context: CGContext, skipAuthoredBackgroundPaint: Bool = false,
                      textPaintPhase: TextPaintPhase = .all,
-                     highlightSpans: HighlightLineSpans? = nil, origin: CGPoint = .zero,
+                     highlightSpans: HighlightLineSpans? = nil,
+                     underlines: ReaderTextUnderlineLines? = nil, origin: CGPoint = .zero,
                      glassCards: ReviewCardGlassDrawing = .baked) {
         let spans = highlightSpans ?? HighlightLineSpans(list.items)
+        let underlines = underlines ?? ReaderTextUnderlineLines(list.items, style: .current)
         let base = context.ctm
         func paint(_ part: DisplayList) {
             part.draw(in: context, skipAuthoredBackgroundPaint: skipAuthoredBackgroundPaint,
                       textPaintPhase: textPaintPhase, textDecoration: { line, text, context in
                 let fragments = RegexHighlightDecorationRenderer.horizontalFragments(line: line, origin: .zero,
                     attributedString: text, range: NSRange(location: 0, length: text.length))
-                guard !fragments.isEmpty else { return }
-                spans.paint(fragments, local: context.ctm, base: base, origin: origin, context: context)
+                if !fragments.isEmpty {
+                    spans.paint(fragments, local: context.ctm, base: base, origin: origin, context: context)
+                }
+                underlines.paint(line, base: base, origin: origin, context: context)
             }, hostDecoration: { fill, context in
                 #if os(iOS)
                 guard let bubble = fill.hostDecoration?.value as? ReaderDialogueBubblePaint else { return }
