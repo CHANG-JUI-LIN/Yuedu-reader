@@ -38,6 +38,12 @@ enum DSLayout {
     /// The Mac: the least a page shown as a sheet takes. SwiftUI asks for next to nothing for
     /// one that holds a list.
     static let macSheetSize = CGSize(width: 540, height: 560)
+    /// The sign-in form's column: a Mac sheet is as wide as what is in it, an iPhone's fills the screen.
+    #if os(macOS)
+    static let loginFormWidth: CGFloat? = 380
+    #else
+    static let loginFormWidth: CGFloat? = nil
+    #endif
     /// The Mac's 訂閱: the widths the feeds and the articles can be dragged to, what the open article
     /// always keeps, and how much around the line between two of them takes the pointer.
     static let macFeedsWidths: ClosedRange<CGFloat> = 170...360

@@ -19,6 +19,15 @@ import AppKit
 final class FirebaseAuthManager: ObservableObject {
     static let shared = FirebaseAuthManager()
 
+    /// Apple gives the Sign in with Apple entitlement to App Store apps only, and the Mac app is
+    /// signed with a Developer ID: there every request fails before anything is shown
+    /// (Technotes/MacRelease.md).
+    #if os(macOS)
+    static let offersAppleSignIn = false
+    #else
+    static let offersAppleSignIn = true
+    #endif
+
     /// Route-neutral account. Non-nil == signed in, on either route.
     @Published private(set) var accountUser: AccountUser?
     /// SDK user, populated only while the direct route is active. Kept for the
@@ -759,7 +768,7 @@ final class FirebaseAuthManager: ObservableObject {
 
     private func requestGoogleIDTokens(presenting presenter: PlatformViewController) async throws -> GoogleIDTokens {
         #if os(macOS)
-        guard let window = presenter.view.window else { throw AuthFlowError.missingPresenter }
+        guard let window = presenter.presentationWindow else { throw AuthFlowError.missingPresenter }
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: window)
         #else
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)

@@ -1659,6 +1659,7 @@
 "Mac.LanguageHint" = "시스템 언어를 따릅니다. 이 앱만 따로 설정하려면 ‘시스템 설정 → 일반 → 언어 및 지역 → 응용 프로그램’을 여세요.";
 "Mac.Settings" = "설정…";
 "Mac.Account" = "내 계정…";
+"Mac.AppleSignInHint" = "Mac 앱에서는 Apple로 로그인을 사용할 수 없습니다. Apple로 만든 계정이라면 먼저 iPhone 또는 iPad의 프로필에서 Google 또는 이메일을 연결한 다음, 그 방법으로 여기에서 로그인하세요.";
 "Mac.ReaderSettings" = "읽기 설정…";
 "Mac.ReadAloud" = "읽어 주기";
 "Mac.PauseReading" = "읽어 주기 일시 정지";

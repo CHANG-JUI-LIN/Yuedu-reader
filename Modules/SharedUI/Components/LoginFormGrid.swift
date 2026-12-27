@@ -161,6 +161,8 @@ private struct LoginTextFieldCell: View {
                         .textInputAutocapitalization(.never)
                 }
             }
+            // The cell draws the field's surface; a Mac's own bezel would sit inside it.
+            .textFieldStyle(.plain)
             .font(DSFont.body)
             .foregroundStyle(DSColor.textPrimary)
             .multilineTextAlignment(alignment.textAlignment)

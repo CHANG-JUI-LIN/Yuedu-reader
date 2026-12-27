@@ -1659,6 +1659,7 @@
 "Mac.LanguageHint" = "跟隨系統語言。要單獨設定，請到「系統設定 → 一般 → 語言與地區 → 應用程式」。";
 "Mac.Settings" = "設定…";
 "Mac.Account" = "我的帳號…";
+"Mac.AppleSignInHint" = "Mac 版無法使用 Apple 登入。如果你的帳號是用 Apple 建立的，請先在 iPhone 或 iPad 的「個人資料」連結 Google 或電子郵件，再用它登入這裡。";
 "Mac.ReaderSettings" = "閱讀設定…";
 "Mac.ReadAloud" = "朗讀";
 "Mac.PauseReading" = "暫停朗讀";

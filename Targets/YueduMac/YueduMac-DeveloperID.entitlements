@@ -24,6 +24,10 @@
 	<true/>
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>65DHH783G3.com.zhangruilin.yuedureader</string>
+	</array>
 	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
 	<array>
 		<string>com.zhangruilin.yuedureader-spks</string>
