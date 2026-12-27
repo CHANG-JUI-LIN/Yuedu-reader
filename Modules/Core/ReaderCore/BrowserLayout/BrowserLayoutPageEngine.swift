@@ -516,8 +516,9 @@ final class BrowserLayoutPageEngine {
             // The colours the chapter's text is laid out in, for a theme change to replace: one
             // that comes before its first page is published has not touched them.
             var laidOutTextColor = themeTextColor, laidOutBackgroundColor = themeBackgroundColor
-            let evaluation = try await chapterEvaluation(for: spineIndex, input: input, writingMode: writingMode,
-                                                         admitted: admitted) { bodyInlineStyle in
+            let illustrated = illustratedInput(forChapter: spineIndex, input: input, store: store)
+            let evaluation = try await chapterEvaluation(for: spineIndex, input: illustrated ?? input, writingMode: writingMode,
+                                                         admitted: illustrated == nil ? admitted : nil) { bodyInlineStyle in
                 (laidOutTextColor, laidOutBackgroundColor) = (themeTextColor, themeBackgroundColor)
                 return browserConfigInputs(html: html, bodyInlineStyle: bodyInlineStyle, writingMode: writingMode)
             }
@@ -796,6 +797,15 @@ final class BrowserLayoutPageEngine {
     private func styleInput(forChapter spineIndex: Int, html: String) async -> CSSFrontendInput {
         let input = await resource.cssFrontendInput(forChapter: spineIndex, html: html)
         return ReaderStyleSheet.applying(to: input, settings: settings, readerChapters: resource.preparesChapterText)
+    }
+
+    /// `input` with the chapter's illustrations out of its lines of text, now that its pictures'
+    /// sizes are known; nil when it has none. Admission reads the chapter before they are, so
+    /// its evaluation does not serve a chapter that has one.
+    private func illustratedInput(forChapter spineIndex: Int, input: CSSFrontendInput,
+                                  store: BrowserLayoutImageStore) -> CSSFrontendInput? {
+        ReaderStyleSheet.settingIllustrations(resource.picturesInText(forChapter: spineIndex), in: input,
+                                              settings: settings) { store.image(for: $0) }
     }
 
     private func chapterEvaluation(
@@ -2055,8 +2065,9 @@ extension BrowserLayoutPageEngine {
         try Task.checkCancellation()
         let store = BrowserLayoutImageStore(await resource.prefetchImages(
             forChapter: spine, html: html, renderWidth: contentSize.width))
-        let evaluation = try await chapterEvaluation(for: spine, input: input, writingMode: settings.writingMode,
-                                                     admitted: admitted) { bodyInlineStyle in
+        let illustrated = illustratedInput(forChapter: spine, input: input, store: store)
+        let evaluation = try await chapterEvaluation(for: spine, input: illustrated ?? input, writingMode: settings.writingMode,
+                                                     admitted: illustrated == nil ? admitted : nil) { bodyInlineStyle in
             var inputs = browserConfigInputs(html: html, bodyInlineStyle: bodyInlineStyle,
                                              writingMode: settings.writingMode,
                                              scrollSettings: settings, scrollSize: contentSize)

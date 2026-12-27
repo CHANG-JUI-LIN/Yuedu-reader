@@ -41,6 +41,7 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
     func drawsInThemeColors(forChapter index: Int) -> Bool {
         pictures[index]?.isEmpty == false || base.drawsInThemeColors(forChapter: index)
     }
+    func picturesInText(forChapter index: Int) -> [String: String] { base.picturesInText(forChapter: index) }
     func chapterTitle(at index: Int) -> String { base.chapterTitle(at: index) }
     func chapterSourceHref(at index: Int) -> String? { base.chapterSourceHref(at: index) }
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment {
@@ -124,11 +125,11 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
 
             var pictures: [String: Picture] = [:]
             var cardCount = 0
-            func card(_ card: ReaderCommentPlacements.Card) -> String {
+            func card(_ card: ReaderCommentPlacements.Card, attached: Bool = false) -> String {
                 cardCount += 1
                 let name = "\(Picture.scheme):card/\(spine)/\(cardCount)"
                 pictures[name] = .card(card.content)
-                return Picture.cardMarkup(name: name, href: card.href)
+                return Picture.cardMarkup(name: name, href: card.href, attached: attached)
             }
             for (position, bubble) in placements.bubbles where paragraphs.indices.contains(position) {
                 let count = String(bubble.count)
@@ -137,10 +138,11 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
                 try paragraphs[position].append(Picture.bubbleMarkup(name: name, href: bubble.href))
             }
             for (position, cards) in placements.cards where paragraphs.indices.contains(position) {
-                try paragraphs[position].after(cards.map(card).joined())
+                // The first hangs from the paragraph, the others follow it.
+                try paragraphs[position].after(cards.enumerated().map { card($1, attached: $0 == 0) }.joined())
             }
             if !placements.chapterEnd.isEmpty {
-                try body.append(placements.chapterEnd.map(card).joined())
+                try body.append(placements.chapterEnd.map { card($0) }.joined())
             }
             return (try document.outerHtml(), pictures)
         } catch {

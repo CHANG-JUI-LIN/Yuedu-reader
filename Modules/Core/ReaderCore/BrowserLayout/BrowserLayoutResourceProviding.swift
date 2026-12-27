@@ -83,6 +83,10 @@ protocol BrowserLayoutResourceProviding: AnyObject {
     /// (a 段評 bubble, a review card): a theme change lays the chapter out again, where other
     /// pictures keep the colours they were drawn in.
     func drawsInThemeColors(forChapter index: Int) -> Bool
+    /// The pictures that share a paragraph with text in the chapter's HTML, each one's source by
+    /// the class that names it (`OnlineChapterHTML.Prepared.picturesInText`). Empty for a
+    /// publication's own chapters, whose pictures stand where the book sets them.
+    func picturesInText(forChapter index: Int) -> [String: String]
     /// How the book's reading progress is counted (`BookReadingProgress`). No default: a
     /// resource that wraps another passes its answer on, or the progress of a book counted by
     /// chapter would be counted by sizes it never reads.
@@ -97,6 +101,7 @@ extension BrowserLayoutResourceProviding {
     var preparesChapterText: Bool { false }
     var honorsPageBreaks: Bool { false }
     func drawsInThemeColors(forChapter index: Int) -> Bool { false }
+    func picturesInText(forChapter index: Int) -> [String: String] { [:] }
     func resolveMediaAttachment(forChapter index: Int, media: EPUBMediaAttachment) -> EPUBMediaAttachment { media }
     /// Providers without embedded fonts have no asynchronous resources to prepare.
     func prepareFonts(requests: Set<BrowserFontRequest>) async {}

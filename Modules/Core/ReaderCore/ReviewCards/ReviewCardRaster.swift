@@ -44,7 +44,7 @@ enum ReviewCardRaster {
                 svgString: templated,
                 width: columnWidth,
                 isNight: reader.isNight
-            )
+            ).map(withoutBlankEdges)
         }
         let drawn: String
         if !isAuthorSized, let reader {
@@ -63,7 +63,23 @@ enum ReviewCardRaster {
             svgString: drawn,
             renderWidth: columnWidth
         )
-        return await SVGWebViewRasterizer.shared.render(svgString: drawn, size: size, baseURL: baseURL)
+        let image = await SVGWebViewRasterizer.shared.render(svgString: drawn, size: size, baseURL: baseURL)
+        // Any other SVG, an illustration say, keeps its canvas as its author drew it.
+        return !isAuthorSized && ReviewCardContent.extract(from: svg) != nil ? image.map(withoutBlankEdges) : image
+    }
+
+    /// `card` without the blank rows over and under what it draws: a template's `margin: 8px 0`
+    /// is drawn into its picture, and stood between a 熱評 and the line it hangs from on top of
+    /// what the page puts there. The page alone spaces a card (`ReaderStyleSheet.cardClass`).
+    @MainActor
+    static func withoutBlankEdges(_ card: UIImage) -> UIImage {
+        let panels = (card as? ReviewCardImage)?.glassPanels ?? []
+        guard let rows = BrowserAddedPicture.shownRows(of: card, keeping: panels.map(\.rect)) else { return card }
+        let cut = BrowserAddedPicture.withoutBlankRows(card, keeping: panels.map(\.rect))
+        guard let glass = card as? ReviewCardImage else { return cut }
+        let top = CGFloat(rows.lowerBound) / card.scale
+        let moved = panels.map { ReviewCardGlassPanel(rect: $0.rect.offsetBy(dx: 0, dy: -top), cornerRadius: $0.cornerRadius) }
+        return ReviewCardImage(image: cut, glassPanels: moved, isNight: glass.isNight) ?? card
     }
 
     /// A template drawn over sample content, for 氣泡設定's previews, on `theme` — the
@@ -108,6 +124,7 @@ enum ReviewCardRaster {
             let filled = try ReviewCardTemplate(source: source).filled(
                 with: card, appearance: appearance, width: columnWidth, colorHex: customColor ?? appearance.textColorHex)
             return await SVGWebViewRasterizer.shared.renderCard(svgString: filled, width: columnWidth, isNight: isNight)
+                .map(withoutBlankEdges)
         } catch {
             AppLogger.error("comment card template unreadable; the card is not drawn", error: error, context: [
                 "kind": card.kind.rawValue, "path": "module",

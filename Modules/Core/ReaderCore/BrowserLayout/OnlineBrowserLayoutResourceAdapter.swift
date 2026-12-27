@@ -59,6 +59,7 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
         /// Every picture an HTML of this chapter has named: names come from what a picture
         /// draws, so one HTML's names stay good while another is being laid out.
         var pictures: [String: BrowserAddedPicture]
+        let picturesInText: [String: String]
     }
 
     /// What a prepared chapter depends on: a change to any of them prepares it again.
@@ -148,7 +149,8 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
         )
         testPreparationCounts[index, default: 0] += 1
         let pictures = (prepared[index]?.pictures ?? [:]).merging(result.pictures) { _, new in new }
-        prepared[index] = PreparedChapter(inputs: inputs, rules: rules, html: result.html, pictures: pictures)
+        prepared[index] = PreparedChapter(inputs: inputs, rules: rules, html: result.html, pictures: pictures,
+                                          picturesInText: result.picturesInText)
         remember(index)
         return result.html
     }
@@ -199,6 +201,8 @@ final class OnlineBrowserLayoutResourceAdapter: BrowserLayoutResourceProviding, 
         return !chapter.pictures.isEmpty || chapter.html.contains(OnlineChapterHTML.reviewImageClass)
             || chapter.inputs.titleArt != nil
     }
+
+    func picturesInText(forChapter index: Int) -> [String: String] { prepared[index]?.picturesInText ?? [:] }
 
     // MARK: - CSS and fonts
 

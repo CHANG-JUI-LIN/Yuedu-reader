@@ -299,6 +299,105 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect(inline.minX > 12 + 34, "a picture in a line of text stays in it: \(inline)")
     }
 
+    /// 起點's 第95章: the paragraph's last line was spread across the column, the illustration
+    /// after it wrapped and stood right under it (`正文。<img></div>`).
+    @Test("an illustration in a paragraph's text stands on its own, and the text before it ends as a paragraph does", arguments: [
+        "<div>末段的最後一行文字比一整行還要長一些。IMG</div>",
+        "<p>末段的最後一行文字比一整行還要長一些。IMG圖後的文字。</p>",
+        "<p>末段的最後一行文字比一整行還要長一些。<span><b>IMG</b></span></p>",
+        "<p><span>末段的最後一行文字比一整行還要長一些。IMG</span></p>",
+        #"<p>末段的最後一行文字比一整行還要長一些。<a href="https://example.com/">IMG</a></p>"#,
+    ], [CGFloat(0), 6])
+    func illustrationInTextStandsAlone(shape: String, spacing: CGFloat) async throws {
+        AdapterImageURLProtocol.reset(body: Self.pngData(CGSize(width: 600, height: 200)))
+        func layout(_ picture: String) async throws -> (lines: [CGRect], image: CGRect?, after: CGRect, text: String) {
+            let html = Self.cached(shape.replacingOccurrences(of: "IMG", with: picture) + "<p>下一段。</p>", title: "第1章")
+            let engine = await makeEngine(
+                OnlineBrowserLayoutResourceAdapter(
+                    provider: StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL),
+                    imageSession: AdapterImageURLProtocol.session, rules: { _ in [] }),
+                settings: Self.settings(paragraphSpacing: spacing))
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            let text = layout.sourceText as NSString
+            func rects(_ words: String) -> [CGRect] {
+                BrowserLayoutTestSupport.allTextFragments(layout.pages)
+                    .filter { NSIntersectionRange($0.sourceRange, text.range(of: words)).length > 0 }.map(\.rect.rawValue)
+            }
+            return (rects("末段的最後一行文字比一整行還要長一些。"),
+                    BrowserLayoutTestSupport.allImageFragments(layout.pages).first?.rect.rawValue,
+                    try #require(rects(shape.contains("圖後") ? "圖後的文字" : "下一段").first), layout.sourceText)
+        }
+        let plain = try await layout("")
+        let illustrated = try await layout(#"<img src="https://\#(Self.host)/plates/wide.png">"#)
+        let image = try #require(illustrated.image)
+        let last = try #require(illustrated.lines.last), plainLast = try #require(plain.lines.last)
+        #expect(plain.lines.count == illustrated.lines.count && illustrated.lines.count > 1)
+        if !shape.contains("圖後") {
+            #expect(abs(last.width - plainLast.width) < 1, "not spread: \(last) \(plainLast)")
+        }
+        #expect(last.width < 200, "not spread across the 276pt column: \(last)")
+        #expect(abs(image.minX - 12) < 0.5 && abs(image.width - 276) < 0.5, "\(image)")
+        #expect(abs(image.minY - last.maxY - spacing) < 0.6, "段距 over it: \(last) \(image)")
+        #expect(abs(illustrated.after.minY - image.maxY - spacing) < 0.6, "段距 under it: \(image) \(illustrated.after)")
+        // A picture is one character wherever it stands: no saved position moves.
+        #expect(illustrated.text.filter { $0 == "\u{FFFC}" }.count == 1, "\(illustrated.text)")
+    }
+
+    /// Scrolling lays a chapter out on a path of its own; vertical writing on another still.
+    @Test("an illustration in a paragraph's text stands on its own when scrolling", arguments: [
+        ReaderWritingMode.horizontal, .verticalRTL,
+    ])
+    func illustrationInTextStandsAloneScrolling(writingMode: ReaderWritingMode) async throws {
+        AdapterImageURLProtocol.reset(body: Self.pngData(CGSize(width: 600, height: 200)))
+        let html = Self.cached(#"<p>末段的最後一行文字比一整行還要長一些。<img src="https://\#(Self.host)/plates/wide.png"></p><p>下一段。</p>"#,
+                               title: "第1章")
+        var settings = Self.settings()
+        settings.writingMode = writingMode
+        let adapter = OnlineBrowserLayoutResourceAdapter(
+            provider: StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL),
+            imageSession: AdapterImageURLProtocol.session, rules: { _ in [] })
+        adapter.settings = { settings }
+        let size = CGSize(width: 276, height: 276) // two lines either way
+        let (_, engine) = await ScrollTestSupport.engines(adapter, settings: settings, renderSize: size)
+        defer { engine.cancelPendingWork() }
+        let chapter = try await engine.makeScrollChapter(at: 0, settings: settings, contentSize: size)
+        let text = chapter.document.sourceText as NSString
+        let paragraph = text.range(of: "末段的最後一行文字比一整行還要長一些。")
+        var lines: [CGRect] = [], picture: CGRect?
+        for item in chapter.document.items(in: CGRect(x: -4000, y: -4000, width: 8000, height: 8000)).items {
+            switch item {
+            case .text(let line) where NSIntersectionRange(line.sourceRange, paragraph).length > 0:
+                lines.append(line.rect.rawValue)
+            case .image(let item): picture = item.rect.rawValue
+            default: break
+            }
+        }
+        let image = try #require(picture)
+        let vertical = writingMode.isVertical
+        let last = try #require(vertical ? lines.min { $0.minX < $1.minX } : lines.max { $0.minY < $1.minY })
+        #expect((vertical ? last.height : last.width) < 200, "not spread: \(last)")
+        #expect((vertical ? last.minX - image.maxX : image.minY - last.maxY) > 5.4, "段距 between them: \(last) \(image)")
+    }
+
+    @Test("a picture sized for the text stays in its line", arguments: [
+        (CGSize(width: 79, height: 79), ""), (CGSize(width: 600, height: 600), #" width="20" height="20""#),
+        (CGSize(width: 600, height: 600), #" style="width:1em""#),
+    ])
+    func smallPictureStaysInLine(size: CGSize, attributes: String) async throws {
+        AdapterImageURLProtocol.reset(body: Self.pngData(size))
+        let html = Self.cached(#"<p>字<img src="https://\#(Self.host)/plates/s.png"\#(attributes)>後。</p>"#, title: "第1章")
+        let engine = await makeEngine(OnlineBrowserLayoutResourceAdapter(
+            provider: StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL),
+            imageSession: AdapterImageURLProtocol.session, rules: { _ in [] }))
+        defer { engine.cancelPendingWork() }
+        let layout = try #require(engine.testLayout(for: 0))
+        let image = try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages).first).rect.rawValue
+        let after = try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+            .first { (layout.sourceText as NSString).substring(with: $0.sourceRange).contains("後") }).rect.rawValue
+        #expect(after.minX >= image.maxX - 1 && after.minY < image.maxY, "\(image) \(after)")
+    }
+
     /// 作者說 stood two characters in and ran off the page's right edge (3.0.4): the source's card
     /// opened nothing, or named no style, so the first-line indent moved a card as wide as the
     /// column.
@@ -330,6 +429,125 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         // As fetched now, and as chapters cached before the FULL mark was kept.
         for html in [html, html.replacingOccurrences(of: #" data-yd-imgstyle="full""#, with: "")] {
             try await expectCardsInColumn(html, count: parts.count { $0.hasPrefix("<img") })
+        }
+    }
+
+    /// How a comment card gets into a chapter: 起點 qimo's iOS and Android markup, a card that
+    /// opens nothing, a module's.
+    enum CardOrigin: String, CaseIterable { case sourceIOS, sourceAndroid, opensNothing, module }
+
+    private final class CardUnderSecondParagraph: ReaderChapterDecorationSource {
+        func placements(forSpine spineIndex: Int, title: String, paragraphs: [String]) -> ReaderCommentPlacements? {
+            guard let position = paragraphs.firstIndex(where: { $0.contains("乙段") }) else { return nil }
+            var placements = ReaderCommentPlacements()
+            placements.cards[position] = [.init(content: ReviewCardContent.sample(for: .hotComment), href: "ydreview://r?d=hot")]
+            return placements
+        }
+    }
+
+    /// 起點 hangs a 熱評 from the line it comments on, its tail touching the line, 段距 under it
+    /// (maintainer's screenshot, 2026-12-27). It stood 段距 and half an em under the paragraph.
+    @Test("a 熱評 hangs from its paragraph's last line, 段距 over the next paragraph", arguments: CardOrigin.allCases)
+    func hotCommentHangsFromItsParagraph(_ origin: CardOrigin) async throws {
+        let svg = ##"<svg width="1000" height="140" viewBox="0 0 1000 140" xmlns="http://www.w3.org/2000/svg"><rect width="1000" height="140" fill="gray"/><text x="102" y="84" font-size="32">神评论</text><text x="196" y="84" font-size="40">哈哈哈</text></svg>"##
+        let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+        let raw = switch origin {
+        case .sourceIOS:
+            "<div rs-native>乙段。\n<img src=\"\(source)\" onClick=\"java.startBrowser('https://example.com/r','起点段评')\"/></div>\n<div rs-native>丙段。</div>\n<div rs-native>丁段。</div>"
+        case .sourceAndroid:
+            "乙段。\n<img src=\"\(source),{\"style\":\"FULL\",\"type\":\"god\",\"click\":\"showQdCmt('1','2','3','4')\"}\">\n丙段。\n丁段。"
+        case .opensNothing:
+            "乙段。\n<img src=\"\(source),{\"style\":\"FULL\",\"type\":\"qd\"}\">\n丙段。\n丁段。"
+        case .module:
+            "乙段。\n丙段。\n丁段。"
+        }
+        let html = await ChapterFetcher.shared.buildRenderableNormalizedHTML(
+            title: "第1章", plainTextContent: "乙段。\n丙段。\n丁段。", rawHTMLContent: raw,
+            reviewContext: ReaderHTMLUtilities.LegadoReviewContext(sourceName: "起点", sourceURL: "https://m.qidian.com"))
+
+        /// From the card to the baselines around it, and between two paragraphs with no card.
+        func gaps(_ spacing: CGFloat) async throws -> (above: CGFloat, below: CGFloat, paragraphs: CGFloat) {
+            let engine = await makeEngine(
+                OnlineBrowserLayoutResourceAdapter(provider: StubOnlineChapters(["第1章": html]), rules: { _ in [] }),
+                settings: Self.settings(paragraphSpacing: spacing),
+                comments: origin == .module ? CardUnderSecondParagraph() : nil)
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            let baselines = try ["乙段", "丙段", "丁段"].map { text in
+                let range = (layout.sourceText as NSString).range(of: text)
+                return try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+                    .first { NSIntersectionRange($0.sourceRange, range).length > 0 }).baselineY
+            }
+            let card = try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages).first).rect.rawValue
+            return (card.minY - baselines[0], baselines[1] - card.maxY, baselines[2] - baselines[1])
+        }
+        let none = try await gaps(0), six = try await gaps(6)
+        #expect(abs(none.above + none.below - none.paragraphs) < 0.1, "no 段距, no gap: \(none)")
+        #expect(abs(six.above - none.above) < 0.1, "no 段距 over the card: \(none) \(six)")
+        #expect(abs(six.below - none.below - 6) < 0.1, "段距 under the card: \(none) \(six)")
+    }
+
+    /// A template's `margin: 8px 0` is drawn into the card's picture: 8pt more over the card's tail.
+    @Test("a card's picture has no blank rows over or under it, its glass moved with it")
+    func cardPictureHasNoBlankEdges() throws {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 2
+        let card = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 60), format: format).image { context in
+            UIColor.gray.setFill()
+            context.fill(CGRect(x: 0, y: 8, width: 100, height: 40))
+        }
+        let cut = ReviewCardRaster.withoutBlankEdges(card)
+        #expect(cut.size == CGSize(width: 100, height: 40) && cut.scale == 2, "\(cut.size)")
+
+        let panel = ReviewCardGlassPanel(rect: CGRect(x: 0, y: 6, width: 100, height: 48), cornerRadius: 10)
+        let glass = try #require(ReviewCardImage(image: card, glassPanels: [panel], isNight: true))
+        let cutGlass = try #require(ReviewCardRaster.withoutBlankEdges(glass) as? ReviewCardImage)
+        #expect(cutGlass.size.height == 48 && cutGlass.isNight)
+        #expect(cutGlass.glassPanels == [ReviewCardGlassPanel(rect: CGRect(x: 0, y: 0, width: 100, height: 48), cornerRadius: 10)])
+    }
+
+    /// Every place on a page: a card that starts a page starts at its top, never over it.
+    @Test("a 熱評 that a page break parts from its paragraph stays on the page")
+    func hotCommentAfterPageBreak() async throws {
+        let svg = ##"<svg width="1000" height="300" viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg"><rect width="1000" height="300" fill="gray"/><text x="102" y="84" font-size="32">神评论</text><text x="196" y="84" font-size="40">哈哈哈</text></svg>"##
+        let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+        var startedPages = 0
+        for lines in 4...14 {
+            let fill = (0..<lines).map { "<p>第\($0)段。</p>" }.joined()
+            let html = Self.cached(fill + #"<div>乙段。<a href="ydreview://r?d=b" class="yd-review-image" data-yd-review-style="full"><img src="\#(source)"></a></div><p>丙段。</p>"#, title: "第1章")
+            let engine = await makeEngine(
+                OnlineBrowserLayoutResourceAdapter(provider: StubOnlineChapters(["第1章": html]), rules: { _ in [] }),
+                settings: Self.settings(paragraphSpacing: 14))
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            let page = try #require(layout.pages.first { !BrowserLayoutTestSupport.allImageFragments([$0]).isEmpty })
+            let card = try #require(BrowserLayoutTestSupport.allImageFragments([page]).first).rect.rawValue
+            #expect(card.minY >= 11.9 && card.maxY <= 388.1, "\(lines) paragraphs: \(card)")
+            let above = BrowserLayoutTestSupport.allTextFragments([page]).map(\.rect.rawValue).filter { $0.minY < card.minY }
+            if let last = above.map(\.maxY).max() {
+                #expect(abs(card.minY - last) < 0.6, "\(lines) paragraphs: under its line: \(last) \(card)")
+            } else {
+                startedPages += 1
+            }
+        }
+        #expect(startedPages > 0, "no page break fell before the card")
+    }
+
+    /// 本章說 is the chapter's, though Android's source writes it into the last paragraph.
+    @Test("a card about the chapter keeps 段距 from the last paragraph")
+    func chapterCardKeepsParagraphSpacing() async throws {
+        let svg = ##"<svg width="1000" height="300" viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg"><rect width="1000" height="300" fill="gray"/><text x="40" y="60" font-size="40">本章说</text><text x="40" y="140" font-size="32" font-weight="bold">書友</text><text x="40" y="200" font-size="36">哈哈哈</text></svg>"##
+        let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+        let card = #"<a href="ydreview://r?d=b" class="yd-review-image" data-yd-review-style="full"><img src="\#(source)"></a>"#
+        for shape in ["<p>乙段。\(card)</p>", "<p>乙段。</p><p>\(card)</p>", "<p>乙段。</p>\(card)"] {
+            let engine = await makeEngine(
+                OnlineBrowserLayoutResourceAdapter(
+                    provider: StubOnlineChapters(["第1章": Self.cached(shape, title: "第1章")]), rules: { _ in [] }))
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            let image = try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages).first).rect.rawValue
+            let line = try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages).map(\.rect.rawValue.maxY).max())
+            #expect(abs(image.minY - line - 6) < 0.6, "\(shape.prefix(20)): \(line) \(image)")
         }
     }
 

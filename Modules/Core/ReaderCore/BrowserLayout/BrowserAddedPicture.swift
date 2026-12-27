@@ -57,11 +57,14 @@ enum BrowserAddedPicture: Equatable {
         return "<a href=\"\(escaped(href))\">\(image)</a>"
     }
 
-    /// A card on a block of its own, as wide as the column, its height following the picture's shape.
-    nonisolated static func cardMarkup(name: String, href: String?) -> String {
+    /// A card on a block of its own, as wide as the column, its height following the picture's
+    /// shape. `attached`: it comments on the paragraph just above it, and hangs from it
+    /// (`ReaderStyleSheet.attachedCardClass`).
+    nonisolated static func cardMarkup(name: String, href: String?, attached: Bool = false) -> String {
         let image = "<img src=\"\(escaped(name))\" \(BrowserAddedContent.attributeName) style=\"display:block;width:100%\">"
-        guard let href else { return "<div style=\"margin:0.5em 0\">\(image)</div>" }
-        return "<a href=\"\(escaped(href))\" style=\"display:block;margin:0.5em 0\">\(image)</a>"
+        let cardClass = ReaderStyleSheet.cardClass + (attached ? " " + ReaderStyleSheet.attachedCardClass : "")
+        guard let href else { return "<div class=\"\(cardClass)\">\(image)</div>" }
+        return "<a href=\"\(escaped(href))\" class=\"\(cardClass)\" style=\"display:block\">\(image)</a>"
     }
 
     nonisolated static func escaped(_ value: String) -> String {
@@ -153,8 +156,18 @@ enum BrowserAddedPicture: Equatable {
     /// `image` cut to the rows something is drawn in, at its full width: a source's bubble may
     /// leave a blank band on one side, which would move it off the text's middle and make its
     /// line taller. As it is when nothing is drawn or it has no bitmap.
-    private static func withoutBlankRows(_ image: UIImage) -> UIImage {
-        guard let bitmap = image.cgImage, image.imageOrientation == .up else { return image }
+    /// `keeping`: where something is drawn over the image later (a card's glass), in its points.
+    static func withoutBlankRows(_ image: UIImage, keeping: [CGRect] = []) -> UIImage {
+        guard let bitmap = image.cgImage, let rows = shownRows(of: image, keeping: keeping), rows.count < bitmap.height,
+              let cut = bitmap.cropping(to: CGRect(x: 0, y: rows.lowerBound, width: bitmap.width, height: rows.count))
+        else { return image }
+        return UIImage(cgImage: cut, scale: image.scale, orientation: .up)
+    }
+
+    /// The pixel rows from the first to the last that show anything of `image`, or that `keeping`
+    /// covers. Nil when there are none, or `image` has no upright bitmap.
+    static func shownRows(of image: UIImage, keeping: [CGRect] = []) -> Range<Int>? {
+        guard let bitmap = image.cgImage, image.imageOrientation == .up else { return nil }
         let width = bitmap.width, height = bitmap.height
         var alpha = [UInt8](repeating: 0, count: width * height)
         let drawn = alpha.withUnsafeMutableBytes { buffer in
@@ -164,11 +177,12 @@ enum BrowserAddedPicture: Equatable {
             context.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        func shows(_ row: Int) -> Bool { alpha[(row * width)..<((row + 1) * width)].contains { $0 > 0 } }
-        guard drawn, let top = (0..<height).first(where: shows), let bottom = (0..<height).last(where: shows),
-              bottom - top + 1 < height,
-              let cut = bitmap.cropping(to: CGRect(x: 0, y: top, width: width, height: bottom - top + 1)) else { return image }
-        return UIImage(cgImage: cut, scale: image.scale, orientation: .up)
+        let kept = keeping.map { Int(($0.minY * image.scale).rounded(.down))..<Int(($0.maxY * image.scale).rounded(.up)) }
+        func shows(_ row: Int) -> Bool {
+            kept.contains { $0.contains(row) } || alpha[(row * width)..<((row + 1) * width)].contains { $0 > 0 }
+        }
+        guard drawn, let top = (0..<height).first(where: shows), let bottom = (0..<height).last(where: shows) else { return nil }
+        return top..<(bottom + 1)
     }
 
     /// A bubble's width in ems: a full-width character's, by the reader's 氣泡大小, as in a

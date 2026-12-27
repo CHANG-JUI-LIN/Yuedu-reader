@@ -29,6 +29,9 @@ enum OnlineChapterHTML {
     struct Prepared: Equatable, Sendable {
         let html: String
         let pictures: [String: BrowserAddedPicture]
+        /// The pictures standing in a paragraph's text, each one's source by the class that names
+        /// it: an illustration once its size is known (`ReaderStyleSheet.settingIllustrations`).
+        var picturesInText: [String: String] = [:]
     }
 
     /// `body` with `title`, `conversion` and `rules` applied, as the HTML the package reads.
@@ -68,7 +71,8 @@ enum OnlineChapterHTML {
             pictures[BrowserAddedPicture.chapterTitleName] = .chapterTitle(trimmedTitle)
         }
         try markStandalonePictures(under: root)
-        return Prepared(html: try document.outerHtml(), pictures: pictures)
+        let picturesInText = try markPicturesInText(under: root)
+        return Prepared(html: try document.outerHtml(), pictures: pictures, picturesInText: picturesInText)
     }
 
     // MARK: - Pictures on their own
@@ -111,6 +115,57 @@ enum OnlineChapterHTML {
                 held = parent
             }
         }
+    }
+
+    /// Names each picture of the chapter's own that shares its paragraph with text by a class of
+    /// its own, on the picture and the inline elements around it, and returns their sources. One
+    /// whose source gave it a style or a small size, or that stands in a heading, stays in its
+    /// line; so does one in an inline element that holds only part of the paragraph's text.
+    private static func markPicturesInText(under root: Element) throws -> [String: String] {
+        var sources: [String: String] = [:]
+        for image in try root.select("img").array() {
+            let source = try image.attr("src")
+            guard !source.isEmpty, !image.hasAttr(BrowserAddedContent.attributeName),
+                  !image.hasAttr("data-yd-imgstyle"), !image.hasClass(standalonePictureClass),
+                  try !isSizedOrPlaced(image), reviewAnchor(around: image) == nil,
+                  let wrappers = try inlineWrappers(around: image) else { continue }
+            let name = "\(ReaderStyleSheet.pictureInTextClass)-\(sources.count)"
+            sources[name] = source
+            for element in [image] + wrappers { try element.addClass(name) }
+        }
+        return sources
+    }
+
+    /// The inline elements from `image` up to its paragraph, when making each a block moves no
+    /// other text off its line. Nil when it would, or the paragraph is a heading or holds only
+    /// the picture (`markStandalonePictures`).
+    private static func inlineWrappers(around image: Element) throws -> [Element]? {
+        var wrappers: [Element] = []
+        var held = image
+        var sharesText = false
+        while let parent = held.parent() {
+            let alone = try holdsOnly(held, parent)
+            // `held` has text of its own beside the picture, and there is more text beside it.
+            if sharesText, !alone { return nil }
+            if !alone { sharesText = true }
+            let tag = parent.tagName().lowercased()
+            if blockTags.contains(tag) { return sharesText && !headingTags.contains(tag) ? wrappers : nil }
+            guard plainInlineTags.contains(tag) else { return nil }
+            wrappers.append(parent)
+            held = parent
+        }
+        return nil
+    }
+
+    /// True for a picture its source sizes for a line of text, or styles itself.
+    private static func isSizedOrPlaced(_ image: Element) throws -> Bool {
+        for side in ["width", "height"] {
+            let value = try image.attr(side).trimmingCharacters(in: .whitespaces).lowercased()
+            let digits = value.hasSuffix("px") ? String(value.dropLast(2)) : value
+            if let size = Double(digits), size < Double(ReaderStyleSheet.illustrationMinimumPixels) { return true }
+        }
+        let style = try image.attr("style").lowercased()
+        return ["width", "height", "display", "float", "position"].contains { style.contains($0) }
     }
 
     /// True when `parent` shows `element` and no text: its other children are blank or invisible
@@ -173,7 +228,11 @@ enum OnlineChapterHTML {
             // at the size the image loader draws it to (`OnlineImageLoader`, `ReviewCardRaster`).
             let isCard = try isCard(anchor)
             if isCard {
-                try anchor.attr("style", "display:block;margin:0.5em 0;text-indent:0")
+                try anchor.addClass(ReaderStyleSheet.cardClass)
+                if try commentsOnParagraphAbove(anchor, root: root) {
+                    try anchor.addClass(ReaderStyleSheet.attachedCardClass)
+                }
+                try anchor.attr("style", "display:block;text-indent:0")
                 try makeInlineWrappersBlocks(around: anchor)
             }
             for image in try anchor.select("img").array() {
@@ -194,6 +253,10 @@ enum OnlineChapterHTML {
                 // draws (起點's 作家說): on a line of its own whatever its paragraph holds and
                 // however that is indented, as Legado sets it.
                 try image.attr("data-yd-imgstyle", "full")
+                try image.addClass(ReaderStyleSheet.cardClass)
+                if try commentsOnParagraphAbove(image, root: root) {
+                    try image.addClass(ReaderStyleSheet.attachedCardClass)
+                }
                 try image.attr("style", blockPictureStyle)
                 try makeInlineWrappersBlocks(around: image)
             } else if !style.isEmpty {
@@ -201,6 +264,37 @@ enum OnlineChapterHTML {
             }
         }
         return pictures
+    }
+
+    /// True for a card that is a comment on the text right above it: a 熱評, or a card the reader
+    /// cannot read that its source wrote into the paragraph itself. 本章說 and 作者說 are the
+    /// chapter's, wherever their source put them.
+    private static func commentsOnParagraphAbove(_ card: Element, root: Element) throws -> Bool {
+        let kind = try card.select("img").first().flatMap { image -> ReaderCommentCardKind? in
+            guard let svg = CommentBubbleSVGRecognizer.svgString(src: try image.attr("src"), svgContent: nil) else { return nil }
+            return ReviewCardContent.extract(from: svg)?.kind
+        }
+        guard kind == nil || kind == .hotComment else { return false }
+        var node: Node = card
+        while true {
+            var previous = node.previousSibling()
+            while let sibling = previous, showsNothing(sibling) { previous = sibling.previousSibling() }
+            if let previous { return try endsInText(previous) }
+            guard let parent = node.parent() as? Element, parent !== root else { return false }
+            // Leaving its paragraph: only a card known to be a 熱評 belongs to the one before.
+            if kind == nil, blockTags.contains(parent.tagName().lowercased()) { return false }
+            node = parent
+        }
+    }
+
+    /// True when the last thing `node` shows is text or a 段評 bubble in it: a paragraph's last
+    /// line, not a title, a card or a picture.
+    private static func endsInText(_ node: Node) throws -> Bool {
+        guard let element = node as? Element else { return !showsNothing(node) }
+        if headingTags.contains(element.tagName().lowercased()) || element.hasClass(ReaderStyleSheet.cardClass) { return false }
+        if element.tagName().lowercased() == "img" { return element.hasAttr(BrowserAddedContent.attributeName) }
+        guard let last = element.getChildNodes().last(where: { !showsNothing($0) }) else { return false }
+        return try endsInText(last)
     }
 
     /// A picture on a block of its own, centred, no wider than the column.
