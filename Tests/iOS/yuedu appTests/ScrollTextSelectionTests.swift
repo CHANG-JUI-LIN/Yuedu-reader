@@ -121,7 +121,13 @@ struct ScrollTextSelectionTests {
         let last = try #require(reader.cells.last)
         try reader.selectParagraph(above: 200, seamOf: last)
         let pan = try reader.takeEndHandle(of: last)
-        pan.point = CGPoint(x: reader.collection.bounds.midX, y: reader.collection.bounds.maxY - 8)
+        // Under the end of the last line, which is as long as the screen's width leaves it.
+        let line = try #require(last.interactiveView.displayList.items.compactMap { item -> CGRect? in
+            if case .text(let text) = item, text.sourceRange.length > 0 { return text.rect.rawValue }
+            return nil
+        }.max { $0.maxY < $1.maxY })
+        pan.point = CGPoint(x: reader.collection.convert(CGPoint(x: line.maxX, y: line.maxY), from: last.interactiveView).x,
+                            y: reader.collection.bounds.maxY - 8)
         pan.send(.changed, to: reader.controller.textSelection)
         let before = reader.collection.contentOffset.y
         reader.controller.scrollForSelection(seconds: 0.5)

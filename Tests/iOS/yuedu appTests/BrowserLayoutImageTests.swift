@@ -120,23 +120,19 @@ struct BrowserLayoutImageTests {
         let (pages, _) = try await BrowserLayoutTestSupport.layout(html, imageLoader: loader(["tall.png": img]))
         let images = BrowserLayoutTestSupport.allImageFragments(pages)
         #expect(images.count == 3)
-        // Each 400pt image owns a full 400pt page, and page 0 holds only the
-        // document's leading margin: this fixture never resets `body`, so the
-        // default 8pt `margin-top` applies, and page 0 is the FLOW START — not
-        // a break — so CSS Fragmentation §4.2 retains that margin. 400pt of
-        // image cannot fit the remaining 392pt, so the first image takes page 1.
-        // (This asserted 3 before, which only held because a `minY < 0` clamp
-        // was silently relocating the image to y=0 while the flow believed it
-        // sat 106.9pt lower.)
-        #expect(pages.count == 4)
+        // Each image owns a page. The first starts the chapter 8pt down, under the default
+        // `margin-top` of `body`, which a flow's start keeps: no page breaks before the first
+        // content (CSS Fragmentation §4.4), so it is scaled into the 392pt left there, not moved
+        // past a blank page.
+        #expect(pages.count == 3)
         #expect(BrowserLayoutTestSupport.allTextFragments([pages[0]]).isEmpty)
-        for image in images {
+        for (image, height) in zip(images, [392.0, 400, 400]) {
             // No top strip cut: the whole image sits inside its page.
             #expect(image.rect.minY >= 0)
             #expect(image.rect.maxY <= 400.01)
             // Scaled to fit the page (627 > 400 → 400 tall, aspect kept).
-            #expect(abs(image.rect.height - 400) < 0.1)
-            #expect(abs(image.rect.width - 224.561) < 0.1)
+            #expect(abs(image.rect.height - height) < 0.1)
+            #expect(abs(image.rect.width - height * 352 / 627) < 0.1)
         }
     }
 
