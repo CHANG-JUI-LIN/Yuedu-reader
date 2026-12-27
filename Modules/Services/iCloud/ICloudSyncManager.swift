@@ -3,7 +3,11 @@ import Combine
 import CryptoKit
 import Foundation
 import os
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Diagnostic log for backup/restore. Watch on device via Console.app
 /// (filter subsystem `com.yuedu.app`, category `iCloudSync`).
@@ -340,8 +344,15 @@ final class ICloudSyncManager: ObservableObject {
         static let updatedAt = "updatedAt"
     }
 
-    private let container: CKContainer
-    private let database: CKDatabase
+    /// Nil in a build not signed for CloudKit: its account counts as unavailable, and every sync
+    /// stops there (`ensureAccountAvailable`).
+    private let container: CKContainer?
+    nonisolated private var database: CKDatabase {
+        get throws {
+            guard let container else { throw ICloudSyncError.accountUnavailable(.couldNotDetermine) }
+            return container.privateCloudDatabase
+        }
+    }
     nonisolated private let uploadThrottle = ICloudUploadThrottle.shared
 
     nonisolated private static var deviceId: String {
@@ -351,9 +362,8 @@ final class ICloudSyncManager: ObservableObject {
         return id
     }
 
-    private init(container: CKContainer = CKContainer(identifier: ICloudContainer.identifier)) {
-        self.container = container
-        database = container.privateCloudDatabase
+    private init() {
+        container = ICloudContainer.isSignedFor ? CKContainer(identifier: ICloudContainer.identifier) : nil
         lastSyncDate = UserDefaults.standard.object(forKey: Self.lastSyncKey) as? Date
     }
 
@@ -1052,7 +1062,7 @@ final class ICloudSyncManager: ObservableObject {
             // This device's 預設 has never met the cloud's: if the cloud's takes its place, it
             // is kept as one of the reader's own.
             let defaultsNeverMerged = SyncShadowStore.load(Self.shadowHomeConfigurations)[HomeConfigurationID.defaults.rawValue] == nil
-            let deviceName = await MainActor.run { UIDevice.current.name }
+            let deviceName = await MainActor.run { PlatformApp.deviceName }
             let configurationMerge = try await mergeType(
                 recordName: Self.homeConfigurationsRecordName,
                 shadowKey: Self.shadowHomeConfigurations,
@@ -2000,7 +2010,8 @@ final class ICloudSyncManager: ObservableObject {
     }
 
     nonisolated private func fetchAccountStatus() async -> CKAccountStatus {
-        await withCheckedContinuation { continuation in
+        guard let container else { return .couldNotDetermine }
+        return await withCheckedContinuation { continuation in
             container.accountStatus { status, _ in
                 continuation.resume(returning: status)
             }
@@ -2374,7 +2385,8 @@ final class ICloudSyncManager: ObservableObject {
     }
 
     nonisolated private func fetchRecord(_ recordID: CKRecord.ID) async throws -> CKRecord {
-        try await withCheckedThrowingContinuation { continuation in
+        let database = try database
+        return try await withCheckedThrowingContinuation { continuation in
             database.fetch(withRecordID: recordID) { record, error in
                 if let error {
                     continuation.resume(throwing: error)
@@ -2410,7 +2422,8 @@ final class ICloudSyncManager: ObservableObject {
 
     /// A record with its change tag and none of its fields; nil when there is no such record.
     nonisolated private func fetchRecordWithoutFields(_ recordID: CKRecord.ID) async throws -> CKRecord? {
-        try await withCheckedThrowingContinuation { continuation in
+        let database = try database
+        return try await withCheckedThrowingContinuation { continuation in
             let operation = CKFetchRecordsOperation(recordIDs: [recordID])
             operation.desiredKeys = []
             // Both blocks run on the operation's own serial queue: the record's result
@@ -2447,6 +2460,7 @@ final class ICloudSyncManager: ObservableObject {
     }
 
     nonisolated private func deleteRecord(_ recordID: CKRecord.ID) async throws {
+        let database = try database
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             database.delete(withRecordID: recordID) { _, error in
                 if let error {
@@ -2461,6 +2475,7 @@ final class ICloudSyncManager: ObservableObject {
     /// Every save the sync makes: through `uploadThrottle`, which refuses it while CloudKit
     /// has said to hold uploads (a full iCloud, a retry time) and learns from its outcome.
     nonisolated private func saveRecord(_ record: CKRecord) async throws {
+        let database = try database
         try await uploadThrottle.send {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 database.save(record) { _, error in
@@ -2494,7 +2509,7 @@ final class ICloudSyncManager: ObservableObject {
     }
 
     nonisolated private func makeManifest(date: Date) async -> ICloudSyncManifest {
-        let deviceName = await MainActor.run { UIDevice.current.name }
+        let deviceName = await MainActor.run { PlatformApp.deviceName }
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         return ICloudSyncManifest(
             deviceId: Self.deviceId,
@@ -2516,11 +2531,11 @@ final class ICloudSyncManager: ObservableObject {
 /// at its next step instead of being suspended in the middle of one.
 @MainActor
 private final class ICloudSyncBackgroundTimeLease {
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private var identifier: PlatformBackgroundTask.ID = .invalid
     var work: Task<Void, Never>?
 
     func begin() {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "iCloud sync") { [self] in
+        identifier = PlatformBackgroundTask.begin(withName: "iCloud sync") { [self] in
             MainActor.assumeIsolated {
                 AppLogger.sync("sync(background): background time ran out; cancelling it", level: .error)
                 work?.cancel()
@@ -2536,7 +2551,7 @@ private final class ICloudSyncBackgroundTimeLease {
 
     func end() {
         guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
+        PlatformBackgroundTask.end(identifier)
         identifier = .invalid
     }
 }

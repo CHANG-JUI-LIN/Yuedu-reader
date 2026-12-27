@@ -134,7 +134,7 @@ struct SourceFilterBar<Content: View>: View {
                 // Room for the glass edge inside the scroll view's clip.
                 .padding(.vertical, DSSpacing.xs)
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
@@ -143,7 +143,7 @@ struct SourceFilterBar<Content: View>: View {
     @ViewBuilder
     private var glassGroup: some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             GlassEffectContainer(spacing: DSSpacing.sm) { row }
         } else {
             row
@@ -186,7 +186,7 @@ private extension View {
     @ViewBuilder
     func sourceFilterButtonStyle(selected: Bool) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             if selected {
                 buttonStyle(.onAccentGlassProminent).buttonBorderShape(.capsule).tint(DSColor.accent)
             } else {

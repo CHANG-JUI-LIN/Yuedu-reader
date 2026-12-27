@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Opens what source JS asks the reader for — a page (`java.startBrowser` /
 /// `java.startBrowserAwait`) or an image captcha (`java.getVerificationCode`) — from wherever
@@ -56,23 +60,30 @@ enum SourceBrowserPresenter {
     /// `java.openVideoPlayer`: the app's video player, full screen, playing at once — legado-E's
     /// `VideoPlayerActivity`. Not queued with the sheets: nothing waits on it.
     static func presentVideo(_ request: URLRequest, title: String) {
-        guard let url = request.url, let topVC = BookSourceFormLoginView.topViewController(),
-              let scene = topVC.view.window?.windowScene else {
+        guard let url = request.url, let topVC = BookSourceFormLoginView.topViewController() else {
             AppLogger.parse("⟐ openVideoPlayer: nowhere to present", context: [:])
             return
         }
+        #if os(iOS)
+        guard let scene = topVC.view.window?.windowScene else {
+            AppLogger.parse("⟐ openVideoPlayer: nowhere to present", context: [:])
+            return
+        }
+        #endif
         let stream = VideoStream(url: url, headers: request.allHTTPHeaderFields ?? [:])
         // Hosted outside the app's view tree, so without its `BookStore`: the one-link player
         // reads none, and a change that makes it read one must hand it over here. Nor its
         // `scenePhase`, which the player saves its place by on leaving the app.
-        final class HostBox { weak var host: UIViewController? }
+        final class HostBox { weak var host: PlatformViewController? }
         let box = HostBox()
-        let host = UIHostingController(rootView:
-            VideoPlayerView(content: .link(stream, title: title)) { box.host?.dismiss(animated: true) }
-                .followsScenePhase(of: scene)
-        )
-        box.host = host
+        let player = VideoPlayerView(content: .link(stream, title: title)) { box.host?.dismiss(animated: true) }
+        #if os(iOS)
+        let host = UIHostingController(rootView: player.followsScenePhase(of: scene))
         host.coversFullScreen()
+        #else
+        let host = NSHostingController(rootView: player)
+        #endif
+        box.host = host
         topVC.present(host, animated: true)
     }
 
@@ -123,7 +134,7 @@ enum SourceBrowserPresenter {
     private static var isShowingSheet = false
     /// The sheet on screen, for `withdraw`. Weak: its going away is what answers the script.
     private static var showingID: UUID?
-    private static weak var showingHost: UIViewController?
+    private static weak var showingHost: PlatformViewController?
 
     private static func presentNextIfIdle() {
         guard !isShowingSheet, !waiting.isEmpty else { return }
@@ -153,11 +164,11 @@ enum SourceBrowserPresenter {
                 awaitBox.finish(answer)
             }
         }
-        let hostVC: UIViewController
+        let hostVC: PlatformViewController
         switch pending.content {
         case .page(let request):
             let userAgent = request.urlRequest?.value(forHTTPHeaderField: "User-Agent")
-            hostVC = UIHostingController(
+            hostVC = PlatformHostingController(
                 rootView: JsBridgeBrowserView(
                     // The request's URL, not the source's string: `url,{options}` is not a URL.
                     urlString: request.urlRequest?.url?.absoluteString ?? request.url,
@@ -171,14 +182,18 @@ enum SourceBrowserPresenter {
             )
             // Phone-oriented login pages need the whole of a wide window (iPad, an unfolded
             // iPhone Duo); a nested form sheet can clip the submit controls below its fixed height.
+            #if os(iOS)
             if topVC.traitCollection.horizontalSizeClass == .regular {
                 hostVC.coversFullScreen()
             }
+            #endif
         case .captcha(let request):
-            hostVC = UIHostingController(
+            hostVC = PlatformHostingController(
                 rootView: SourceCaptchaView(request: request, onFinish: finish)
             )
+            #if os(iOS)
             hostVC.sheetPresentationController?.detents = [.medium(), .large()]
+            #endif
         case .openURL(let request):
             // An alert dismisses itself when a button is tapped, so its actions finish the box
             // directly; `finish` would dismiss `topVC`'s next presentation.
@@ -191,16 +206,16 @@ enum SourceBrowserPresenter {
 
     private static func openURLAlert(
         _ request: SourceOpenURLRequest, done: @escaping () -> Void
-    ) -> UIAlertController {
+    ) -> PlatformAlertController {
         let title = request.sourceName.isEmpty
             ? localized("要開啟這個連結嗎？")
             : String(format: localized("「%@」要開啟連結"), request.sourceName)
-        let alert = UIAlertController(
+        let alert = PlatformAlertController(
             title: title, message: request.url.absoluteString, preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: localized("取消"), style: .cancel) { _ in done() })
-        alert.addAction(UIAlertAction(title: localized("動作：開啟"), style: .default) { _ in
-            UIApplication.shared.open(request.url) { opened in
+        alert.addAction(PlatformAlertAction(title: localized("取消"), style: .cancel) { _ in done() })
+        alert.addAction(PlatformAlertAction(title: localized("動作：開啟"), style: .default) { _ in
+            PlatformApp.open(request.url) { opened in
                 if !opened {
                     AppLogger.parse("⟐ openUrl: no app opened the link", context: [
                         "scheme": request.url.scheme ?? "",

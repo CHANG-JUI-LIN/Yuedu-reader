@@ -1,7 +1,11 @@
 import Combine
 import CryptoKit
 import ImageIO
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The photo the reader picks for a 首頁配置 (maintainer, 2026-10-22, after Rex's 管理配置): one
 /// square JPEG per configuration. 預設 can have one too.
@@ -22,7 +26,7 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
         case unreadable
     }
 
-    @Published private(set) var images: [ID: UIImage] = [:]
+    @Published private(set) var images: [ID: PlatformImage] = [:]
 
     /// A photo's size in pixels: the picked image's middle cut to this shape, made no larger.
     let pixelSize: CGSize
@@ -47,10 +51,10 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
             AppLogger.cache("⟐ home photos could not be listed", error: error, context: ["folder": directory.path])
             return
         }
-        var images: [ID: UIImage] = [:]
+        var images: [ID: PlatformImage] = [:]
         for file in files where file.pathExtension == "jpg" {
             guard let id = ID(rawValue: file.deletingPathExtension().lastPathComponent) else { continue }
-            if let image = UIImage(contentsOfFile: file.path) {
+            if let image = PlatformImage(contentsOfFile: file.path) {
                 images[id] = image
             } else {
                 AppLogger.cache("⟐ home photo could not be read", context: ["file": file.lastPathComponent])
@@ -66,7 +70,7 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
         let directory = directory
         let pixelSize = pixelSize
         let image = try await Task.detached(priority: .userInitiated) {
-            guard let jpeg = Self.croppedJPEG(from: data, size: pixelSize), let image = UIImage(data: jpeg) else {
+            guard let jpeg = Self.croppedJPEG(from: data, size: pixelSize), let image = PlatformImage(data: jpeg) else {
                 throw PhotoError.unreadable
             }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -229,7 +233,7 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
                           y: ((CGFloat(thumbnail.height) - fitWidth / aspect) / 2).rounded(.down),
                           width: fitWidth.rounded(), height: (fitWidth / aspect).rounded())
         guard let cropped = thumbnail.cropping(to: crop) else { return nil }
-        return UIImage(cgImage: cropped).jpegData(compressionQuality: 0.85)
+        return PlatformImage(cgImage: cropped).jpegData(compressionQuality: 0.85)
     }
 }
 

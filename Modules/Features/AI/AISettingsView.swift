@@ -42,7 +42,7 @@ struct AIServiceEditorView: View {
                     Button {
                         if save() { onSaved() }
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("儲存"), systemImage: "checkmark")
                             .accessibilityHidden(true)
                     }
                     .accessibilityLabel(localized("儲存"))
@@ -326,7 +326,7 @@ struct AISettingsView: View {
     }
 
     private var settingsContent: some View {
-            List {
+            GroupedList {
                 Section {
                     ForEach(profiles) { profile in
                         serviceRow(profile)
@@ -365,7 +365,7 @@ struct AISettingsView: View {
             .toolbar {
                 if !embedded {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
                 }

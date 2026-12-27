@@ -11,7 +11,7 @@ struct AggregationSettingsView: View {
     @ObservedObject private var store = AggregationSettingsStore.shared
 
     var body: some View {
-        List {
+        GroupedList {
             AggregationDataSourcesSection()
             metadataLanguageSection
 

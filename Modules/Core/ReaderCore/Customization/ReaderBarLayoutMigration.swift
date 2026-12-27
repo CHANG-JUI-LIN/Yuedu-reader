@@ -37,6 +37,21 @@ enum ReaderBarLayoutMigration {
     /// The same visual default the free-position layout shipped — chapter title
     /// top-left; page, progress bottom-left; time, battery bottom-right — restated
     /// as slots. Someone who never customised anything sees no change at all.
+    ///
+    /// A Mac's window names the book over the page and the menu bar has the clock and the battery:
+    /// its page says only where it is, in the middle of the bottom margin.
+    #if os(macOS)
+    static let defaultLayout = ReaderBarLayout(
+        version: ReaderBarLayout.currentVersion,
+        fields: [
+            ReaderBarField(kind: .chapterPage, slot: .footerCenter),
+            ReaderBarField(kind: .totalProgressText, slot: .footerCenter)
+        ] + ReaderOverlayComponentKind.allCases
+            .filter { $0 != .chapterPage && $0 != .totalProgressText }
+            .map { ReaderBarField(kind: $0, slot: .hidden) },
+        hidesHeaderOnChapterOpening: true
+    )
+    #else
     static let defaultLayout = ReaderBarLayout(
         version: ReaderBarLayout.currentVersion,
         fields: [
@@ -59,6 +74,7 @@ enum ReaderBarLayoutMigration {
         ],
         hidesHeaderOnChapterOpening: true
     )
+    #endif
 
     // MARK: - Snapping free positions onto slots
 
@@ -266,6 +282,11 @@ enum ReaderBarLayoutMigration {
 
     private static func migrateLegacy(_ legacyLayout: ReaderOverlayLayout?) -> ReaderBarLayout {
         guard let legacyLayout else { return defaultLayout }
+        #if os(macOS)
+        // The Mac never offered the free-position layout: the one it finds is that layout's default,
+        // unless iCloud or a theme brought another.
+        if legacyLayout == ReaderOverlayLayoutMigration.defaultLayout { return defaultLayout }
+        #endif
         return snap(legacyLayout)
     }
 }

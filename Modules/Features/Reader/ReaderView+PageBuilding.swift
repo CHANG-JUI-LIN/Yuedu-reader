@@ -19,26 +19,7 @@ extension ReaderView {
     }
 
     var readerDocumentStyleFingerprint: ReaderDocumentStyleFingerprint {
-        let anyCommentCardTemplateWorn = ReaderCommentCardKind.allCases.contains {
-            settings.wornCommentCardTemplate(for: $0) != nil
-        }
-        return ReaderDocumentStyleFingerprint(
-            commentBubbleFollowsSourceSVG: settings.commentBubbleFollowsSourceSVG,
-            commentBubblePresetMode: settings.commentBubblePresetMode,
-            commentBubbleCustomStyles: settings.commentBubbleCustomStyles,
-            commentBubbleSelectedCustomStyleID: settings.commentBubbleSelectedCustomStyleID,
-            commentBubbleScale: settings.commentBubbleScale,
-            commentBubbleMaxCount: settings.commentBubbleMaxCount,
-            commentCardChoices: settings.commentCardChoices,
-            commentCardCustomStyles: settings.commentCardCustomStyles,
-            commentCardTextColorHex: anyCommentCardTemplateWorn ? readerTheme.uiTextColor.rgbHex : nil,
-            commentCardAccentHex: anyCommentCardTemplateWorn ? readerTheme.commentCardAccent.rgbHex : nil,
-            readerTextUnderlineDecorationEnabled: settings.readerTextUnderlineDecorationEnabled,
-            readerTextUnderlineDecorationColorHex: settings.readerTextUnderlineDecorationColorHex,
-            readerTextUnderlineStyle: settings.readerTextUnderlineStyle,
-            readerTextUnderlineThickness: settings.readerTextUnderlineThickness,
-            readerTextUnderlineOffset: settings.readerTextUnderlineOffset
-        )
+        ReaderDocumentStyleFingerprint(settings: settings, theme: readerTheme)
     }
 
     /// 整章翻譯's translations for this book, handed to the renderer before any chapter of
@@ -73,28 +54,11 @@ extension ReaderView {
         ) { bookStore.readerSettings.setReadingOverride($0, for: id) }
     }
 
-    /// The book's 排版基準: the one its first open worked out, kept with the book so every
-    /// later open sets it the same way, turned to the way it is being read now.
+    /// The book's 排版基準, turned to the way it is being read now.
     var bookReadingBaseline: ReadingBaseline? {
         guard let book else { return nil }
-        let isVertical = bookDirection.principalMode.isVertical
-        if let kept = store.readerSettings.readingBaseline(for: bookId) {
-            return kept.oriented(vertical: isVertical)
-        }
-        let resolved = resolvedReadingBaseline(of: book, isVertical: isVertical)
-        store.readerSettings.setReadingBaseline(resolved, for: bookId)
-        return resolved
-    }
-
-    private func resolvedReadingBaseline(of book: ReadingBook, isVertical: Bool) -> ReadingBaseline {
-        // Text that shows the book's language without reading a chapter: its title and
-        // its chapters' titles. What its chapters already decided this session wins.
-        let titles = book.onlineChapters?.prefix(40).map(\.title) ?? spineChapters.prefix(40).map(\.title)
-        let sample = ([book.title, book.author] + titles).joined(separator: "\n")
-        let decided = book.aozora != nil
-            ? CJKTypographyStyle.japanese
-            : CJKTypographyStyleResolver.shared.decidedStyle(book: bookId, conversion: settings.textConversion)
-        return ReadingBaseline.resolve(sample: sample, decided: decided, isVertical: isVertical)
+        return store.readingBaseline(of: book, chapterTitles: spineChapters.map(\.title),
+                                     isVertical: bookDirection.principalMode.isVertical, conversion: settings.textConversion)
     }
 
     func readerRenderSettings(for mode: ReaderDisplayMode) -> ReaderRenderSettings {
@@ -495,30 +459,7 @@ extension ReaderView {
         }
         allPages = []
 
-        // Per-source content-image decryptor (Legado `ruleContent.imageDecode`):
-        // only sources declaring the rule pay anything; the closure runs the
-        // source's JS over downloaded image bytes.
-        let bookSource = book.bookSourceId.flatMap { sourceId in
-            BookSourceStore.shared.source(id: sourceId)
-        }
-        var imageDecode: (@Sendable (Data, String) async -> Data?)? = nil
-        if let source = bookSource,
-           !source.ruleContent.imageDecode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let ruleJs = source.ruleContent.imageDecode
-            imageDecode = { data, src in
-                await SourceImageDecoder.decode(data, src: src, ruleJs: ruleJs, source: source)
-            }
-        }
-        // In-chapter illustrations belong to the source's own CDN, which gates on the source's
-        // headers exactly like its cover art does — same header map the cover and comic-page
-        // loaders build, so an online book has one answer for "how do I fetch this source's
-        // images". Without it 幻梦轻小说's 插图 chapters came back 403 and rendered blank.
-        let imageHeaders = bookSource.map { source in
-            BookCoverLoader.headers(
-                sourceBaseURL: source.bookSourceUrl,
-                sourceHeaders: source.parsedHeaders
-            )
-        } ?? [:]
+        let images = OnlineChapterImageAccess(book: book)
 
         attachTranslationSource()
         epubRenderer.loadWithProvider(
@@ -528,11 +469,9 @@ extension ReaderView {
             renderSize: currentReaderRenderSize,
             settings: settings,
             continuousScrolling: effectiveScrollMode,
-            imageDecode: imageDecode,
-            imageHeaders: imageHeaders,
-            // Illustrations offline download already fetched. Keyed by book id, not by the
-            // provider's bookIdentifier, because that is what the downloader writes under.
-            imageCacheDirectory: OfflineStorageRoots.live.textImagesDirectory(bookId: book.id),
+            imageDecode: images.decode,
+            imageHeaders: images.headers,
+            imageCacheDirectory: images.cacheDirectory,
             movesLegacyText: legacyChapterTextMover()
         )
 

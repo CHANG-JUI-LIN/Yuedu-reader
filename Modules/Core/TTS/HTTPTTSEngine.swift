@@ -1,7 +1,11 @@
 import YueduCoreText
 import AVFoundation
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - HTTP TTS Engine (chunked download + preload + rate-shifted chunk playback)
 
@@ -84,7 +88,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
     /// is a recording and plays exactly as served.
     private var trimsSilence = true
     private var pendingPlaybackIndex: Int?
-    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundTask: PlatformBackgroundTask.ID = .invalid
     /// Playback offset (seconds into the current chunk) captured at `pause`, so a resume that
     /// has to reload cached bytes can seek back instead of replaying the whole sentence.
     private var resumePlaybackTime: TimeInterval = 0
@@ -1143,7 +1147,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
 
     private func beginBackgroundTask() {
         guard backgroundTask == .invalid else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "HTTP TTS Playback") { [weak self] in
+        backgroundTask = PlatformBackgroundTask.begin(withName: "HTTP TTS Playback") { [weak self] in
             ttsLog("[TTS][HTTPEngine] background task expired")
             self?.endBackgroundTask()
         }
@@ -1152,7 +1156,7 @@ final class HTTPTTSEngine: NSObject, TTSPlayable {
 
     private func endBackgroundTask() {
         guard backgroundTask != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTask)
+        PlatformBackgroundTask.end(backgroundTask)
         ttsLog("[TTS][HTTPEngine] background task ended id=\(backgroundTask.rawValue)")
         backgroundTask = .invalid
     }

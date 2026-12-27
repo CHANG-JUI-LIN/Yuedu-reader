@@ -7,6 +7,7 @@ struct ReadingStatsView: View {
     @ObservedObject private var store = ReadingStatsStore.shared
     @Bindable private var gs = GlobalSettings.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.showsPageCloseButton) private var showsPageCloseButton
 
     @State private var selectedPeriod: Period = .today
 
@@ -65,15 +66,17 @@ struct ReadingStatsView: View {
             .navigationTitle(localized("閱讀統計"))
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(DSFont.fixed(size: 15, weight: .semibold))
-                            .foregroundColor(DSColor.textSecondary)
+                if showsPageCloseButton {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(DSFont.fixed(size: 15, weight: .semibold))
+                                .foregroundColor(DSColor.textSecondary)
+                        }
+                        .accessibilityLabel(localized("關閉"))
                     }
-                    .accessibilityLabel(localized("關閉"))
                 }
             }
         }

@@ -1,6 +1,11 @@
+#if canImport(UIKit)
 import UIKit
+#else
+import Foundation
+#endif
 
-/// The one writer of `UIApplication.isIdleTimerDisabled`.
+/// The one writer of `UIApplication.isIdleTimerDisabled`, and on the Mac of the activity that
+/// keeps the display awake.
 ///
 /// Three things keep the screen on — 自動閱讀, 朗讀 with 朗讀時保持螢幕開啟, and an open
 /// reader with 閱讀時螢幕常亮 — and each used to write the idle timer itself, so whichever
@@ -34,12 +39,25 @@ final class ScreenAwakeController {
 
     /// `applyIdleTimerDisabled` is the only seam: tests pass a recorder instead of the app.
     init(
-        applyIdleTimerDisabled: @escaping @MainActor (Bool) -> Void = {
-            UIApplication.shared.isIdleTimerDisabled = $0
-        }
+        applyIdleTimerDisabled: @escaping @MainActor (Bool) -> Void = ScreenAwakeController.keepDisplayAwake
     ) {
         self.applyIdleTimerDisabled = applyIdleTimerDisabled
     }
+
+    #if canImport(UIKit)
+    private static func keepDisplayAwake(_ awake: Bool) {
+        UIApplication.shared.isIdleTimerDisabled = awake
+    }
+    #else
+    private static var displayActivity: (any NSObjectProtocol)?
+
+    private static func keepDisplayAwake(_ awake: Bool) {
+        if let displayActivity { ProcessInfo.processInfo.endActivity(displayActivity) }
+        displayActivity = awake
+            ? ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: "Reading")
+            : nil
+    }
+    #endif
 
     /// A key for a holder that is not an object itself: a SwiftUI view keeps one in
     /// `@State` for as long as it lives.

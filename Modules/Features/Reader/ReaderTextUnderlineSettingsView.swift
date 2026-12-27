@@ -65,11 +65,11 @@ struct ReaderTextUnderlineSettingsView: View {
     private var colorBinding: Binding<Color> {
         Binding(
             get: {
-                Color(uiColor: UIColor(rgbHex: settings.readerTextUnderlineDecorationColorHex))
+                Color(platformColor: PlatformColor(rgbHex: settings.readerTextUnderlineDecorationColorHex))
             },
             set: {
                 settings.readerTextUnderlineDecorationColorHex =
-                    UIColor($0).rgbHex ?? GlobalSettings.defaultReaderUnderlineColorHex
+                    PlatformColor($0).rgbHex ?? GlobalSettings.defaultReaderUnderlineColorHex
             }
         )
     }

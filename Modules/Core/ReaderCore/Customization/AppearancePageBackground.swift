@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Scope
 
@@ -198,7 +202,7 @@ struct AppearancePageBackgroundSlice: Hashable {
     var gradientColors: [Color]? {
         let hexes = [primaryHex, secondaryHex].compactMap { $0 }
         guard !hexes.isEmpty else { return nil }
-        let colors = hexes.map { Color(uiColor: AppearanceThemePreset.hex($0)) }
+        let colors = hexes.map { Color(platformColor: AppearanceThemePreset.hex($0)) }
         return colors.count == 1 ? [colors[0], colors[0]] : colors
     }
 
@@ -236,7 +240,7 @@ final class AppearancePageBackgroundImageStore: Sendable {
 
     private var fileManager: FileManager { .default }
     private let allowedExtensions: Set<String> = ["webp", "jpg", "jpeg", "png"]
-    private let imageCache = ConcurrentCache<UIImage>(countLimit: 12)
+    private let imageCache = ConcurrentCache<PlatformImage>(countLimit: 12)
 
     private init() {}
 
@@ -263,12 +267,12 @@ final class AppearancePageBackgroundImageStore: Sendable {
         try imagesDirectoryURL().appendingPathComponent(fileName)
     }
 
-    func image(fileName: String) -> UIImage? {
+    func image(fileName: String) -> PlatformImage? {
         if let cached = imageCache.object(forKey: fileName) {
             return cached
         }
         guard let url = try? fileURL(fileName: fileName),
-              let image = UIImage(contentsOfFile: url.path) else {
+              let image = PlatformImage(contentsOfFile: url.path) else {
             return nil
         }
         imageCache.setObject(image, forKey: fileName)
@@ -292,7 +296,7 @@ final class AppearancePageBackgroundImageStore: Sendable {
     /// handling is shared with the other image stores (see
     /// `ImportedImageNormalizer`); only the downsample step is specific here.
     private func store(data: Data, fallbackExtension: String) throws -> String {
-        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
+        guard let image = PlatformImage(data: data), image.size.width > 0, image.size.height > 0 else {
             throw AppearancePageBackgroundImageError.cannotReadImage
         }
 
@@ -325,15 +329,13 @@ final class AppearancePageBackgroundImageStore: Sendable {
         return fileName
     }
 
-    private func downsample(_ image: UIImage, maxPixelSize: CGFloat) -> UIImage {
+    private func downsample(_ image: PlatformImage, maxPixelSize: CGFloat) -> PlatformImage {
         let pixelWidth = image.size.width * image.scale
         let pixelHeight = image.size.height * image.scale
         let ratio = maxPixelSize / max(pixelWidth, pixelHeight)
         guard ratio < 1 else { return image }
         let targetSize = CGSize(width: pixelWidth * ratio, height: pixelHeight * ratio)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+        return PlatformImageRenderer.image(size: targetSize, scale: 1) { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
     }
@@ -570,7 +572,7 @@ struct AppearancePageBackgroundLayerView: View {
                 if let fileName = slice.imageFileName,
                    let image = AppearancePageBackgroundImageStore.shared.image(fileName: fileName) {
                     GeometryReader { proxy in
-                        Image(uiImage: image)
+                        Image(platformImage: image)
                             .resizable()
                             .scaledToFill()
                             .frame(width: proxy.size.width, height: proxy.size.height)

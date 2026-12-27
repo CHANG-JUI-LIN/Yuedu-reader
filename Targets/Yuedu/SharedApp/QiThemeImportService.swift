@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 extension AppearanceCustomizationBundle {
     /// Builds a bundle from already-translated parts rather than from a live snapshot.
@@ -474,7 +478,7 @@ enum QiThemeImportService {
         guard var style = theme.chapterTitleStyle, !style.followsBodyFont else { return }
         func isMissing(_ name: String?) -> Bool {
             guard let name, !name.isEmpty else { return false }
-            return UIFont(name: name, size: 12) == nil
+            return PlatformFont(name: name, size: 12) == nil
         }
 
         var missing: Set<String> = []

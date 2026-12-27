@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// A picture the reader adds to a chapter the browser engine lays out: a 段評 bubble or a
@@ -78,7 +82,7 @@ enum BrowserAddedPicture: Equatable {
     /// actor, as both resources that draw added pictures are.
     @MainActor
     func image(settings: ReaderRenderSettings, renderWidth: CGFloat,
-               load: (String) async -> UIImage?) async -> UIImage? {
+               load: (String) async -> PlatformImage?) async -> PlatformImage? {
         switch self {
         case .bubble(let count, let traits):
             // As the legacy engine drew a count marker: the text colour, faded.
@@ -86,13 +90,13 @@ enum BrowserAddedPicture: Equatable {
                                     textColor: settings.textColor.withAlphaComponent(0.55),
                                     pageBackground: settings.backgroundColor)
         case .card(let content):
-            let font = UIFont(name: UserReaderFontResolver.selectedPostScriptName ?? "", size: settings.fontSize)
+            let font = PlatformFont(name: UserReaderFontResolver.selectedPostScriptName ?? "", size: settings.fontSize)
                 ?? .systemFont(ofSize: settings.fontSize)
             return await ReviewCardRaster.image(card: content, columnWidth: max(1, renderWidth),
                                                 reader: .init(font: font, textColor: settings.textColor,
                                                               pageBackground: settings.backgroundColor))
         case .sourceBubble(let source, let widthEm):
-            let drawn: UIImage?
+            let drawn: PlatformImage?
             if let recognized = CommentBubbleSVGRecognizer.recognize(src: source, svgContent: nil) {
                 drawn = CommentBubbleSVGRecognizer.resolvedBubbleImage(
                     src: source, svgContent: nil, pointSize: settings.fontSize, themeTextColor: settings.textColor,
@@ -127,7 +131,7 @@ enum BrowserAddedPicture: Equatable {
     /// The app's own bubble with `count` in it, on a canvas that sets it on the line as a
     /// chapter document does.
     static func bubbleImage(count: String, traits: CommentBubbleTraits = .plain, pointSize: CGFloat,
-                            textColor: UIColor, pageBackground: UIColor) -> UIImage? {
+                            textColor: PlatformColor, pageBackground: PlatformColor) -> PlatformImage? {
         guard let bubble = CommentBubbleSVGRecognizer.commentBadgeImage(
             count: count, traits: traits, pointSize: pointSize, themeTextColor: textColor,
             pageBackground: pageBackground) else { return nil }
@@ -139,7 +143,7 @@ enum BrowserAddedPicture: Equatable {
     /// baseline unless the image says how much of it is below (`withBaselineOffset(fromBottom:)`):
     /// a bubble that reaches under the baseline says so, and one that stands clear of it has the
     /// room under it in the picture.
-    static func centredOnText(_ bubble: UIImage, widthEm: CGFloat) -> UIImage? {
+    static func centredOnText(_ bubble: PlatformImage, widthEm: CGFloat) -> PlatformImage? {
         guard bubble.size.width > 0, bubble.size.height > 0, widthEm > 0 else { return nil }
         let bubble = withoutBlankRows(bubble)
         // The picture is drawn `widthEm` wide, so one em is this many of its points.
@@ -147,27 +151,24 @@ enum BrowserAddedPicture: Equatable {
         let below = bubble.size.height / 2 - textMiddle * em
         if below >= 0 { return bubble.withBaselineOffset(fromBottom: below) }
         let canvas = CGSize(width: bubble.size.width, height: bubble.size.height - below)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = bubble.scale
-        format.opaque = false
-        return UIGraphicsImageRenderer(size: canvas, format: format).image { _ in bubble.draw(at: .zero) }
+        return PlatformImageRenderer.image(size: canvas, scale: bubble.scale) { _ in bubble.draw(at: .zero) }
     }
 
     /// `image` cut to the rows something is drawn in, at its full width: a source's bubble may
     /// leave a blank band on one side, which would move it off the text's middle and make its
     /// line taller. As it is when nothing is drawn or it has no bitmap.
     /// `keeping`: where something is drawn over the image later (a card's glass), in its points.
-    static func withoutBlankRows(_ image: UIImage, keeping: [CGRect] = []) -> UIImage {
-        guard let bitmap = image.cgImage, let rows = shownRows(of: image, keeping: keeping), rows.count < bitmap.height,
+    static func withoutBlankRows(_ image: PlatformImage, keeping: [CGRect] = []) -> PlatformImage {
+        guard let bitmap = image.platformCGImage, let rows = shownRows(of: image, keeping: keeping), rows.count < bitmap.height,
               let cut = bitmap.cropping(to: CGRect(x: 0, y: rows.lowerBound, width: bitmap.width, height: rows.count))
         else { return image }
-        return UIImage(cgImage: cut, scale: image.scale, orientation: .up)
+        return PlatformImage(cgImage: cut, scale: image.scale, orientation: .up)
     }
 
     /// The pixel rows from the first to the last that show anything of `image`, or that `keeping`
     /// covers. Nil when there are none, or `image` has no upright bitmap.
-    static func shownRows(of image: UIImage, keeping: [CGRect] = []) -> Range<Int>? {
-        guard let bitmap = image.cgImage, image.imageOrientation == .up else { return nil }
+    static func shownRows(of image: PlatformImage, keeping: [CGRect] = []) -> Range<Int>? {
+        guard let bitmap = image.platformCGImage, image.imageOrientation == .up else { return nil }
         let width = bitmap.width, height = bitmap.height
         var alpha = [UInt8](repeating: 0, count: width * height)
         let drawn = alpha.withUnsafeMutableBytes { buffer in

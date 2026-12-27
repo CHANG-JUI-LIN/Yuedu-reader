@@ -29,7 +29,7 @@ struct ReaderBookmarkToastView: View {
         } icon: {
             Image(systemName: toast.systemImage)
                 .foregroundStyle(
-                    toast.isAdded ? Color(uiColor: ReaderBookmarkRibbon.color) : Color.secondary
+                    toast.isAdded ? Color(platformColor: ReaderBookmarkRibbon.color) : Color.secondary
                 )
         }
         .font(DSFont.subheadline.weight(.semibold))

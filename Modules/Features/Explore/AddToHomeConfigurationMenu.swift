@@ -13,10 +13,7 @@ struct AddToHomeConfigurationItems: View {
             let added = store.contains(reference, in: configuration.id)
             Button {
                 store.addCategory(reference, to: configuration.id)
-                UIAccessibility.post(
-                    notification: .announcement,
-                    argument: String(format: localized("已加入「%@」"), configuration.name)
-                )
+                PlatformAccessibility.announce(String(format: localized("已加入「%@」"), configuration.name))
             } label: {
                 if added {
                     Label(configuration.name, systemImage: "checkmark")

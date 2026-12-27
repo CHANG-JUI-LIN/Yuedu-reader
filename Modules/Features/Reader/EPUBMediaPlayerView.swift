@@ -1,20 +1,26 @@
 import YueduCoreText
 import AVKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct EPUBMediaPlayerView: View {
     let media: EPUBMediaAttachment
 
     /// The player in a contained sheet rather than full screen; AVKit's own expand control
     /// still enlarges a video on demand.
-    static func sheet(for media: EPUBMediaAttachment) -> UIViewController {
-        let controller = UIHostingController(rootView: EPUBMediaPlayerView(media: media))
+    static func sheet(for media: EPUBMediaAttachment) -> PlatformViewController {
+        let controller = PlatformHostingController(rootView: EPUBMediaPlayerView(media: media))
+        #if os(iOS)
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = media.kind == .video ? [.medium(), .large()] : [.medium()]
             sheet.prefersGrabberVisible = true
         }
+        #endif
         return controller
     }
 

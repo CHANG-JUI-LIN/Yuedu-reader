@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Holds one `UIApplication` background-task assertion for as long as any offline download is
 /// running, and gives the downloader a chance to stop cleanly when iOS reclaims it.
@@ -20,7 +24,7 @@ import UIKit
 final class OfflineDownloadBackgroundTask {
     static let shared = OfflineDownloadBackgroundTask()
 
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private var identifier: PlatformBackgroundTask.ID = .invalid
     private var holders = 0
 
     /// Invoked just before iOS reclaims the assertion. The downloader pauses its running
@@ -34,7 +38,7 @@ final class OfflineDownloadBackgroundTask {
     func acquire() {
         holders += 1
         guard identifier == .invalid else { return }
-        identifier = UIApplication.shared.beginBackgroundTask(
+        identifier = PlatformBackgroundTask.begin(
             withName: "Offline Book Download"
         ) { [weak self] in
             guard let self else { return }
@@ -55,7 +59,7 @@ final class OfflineDownloadBackgroundTask {
 
     private func endAssertion() {
         guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
+        PlatformBackgroundTask.end(identifier)
         AppLogger.cache("⟐ offline download background task ended", context: [
             "id": identifier.rawValue,
         ])

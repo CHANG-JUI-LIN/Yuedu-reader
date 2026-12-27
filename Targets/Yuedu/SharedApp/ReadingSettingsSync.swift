@@ -24,15 +24,21 @@ struct ReadingSettingSyncRecord: Codable, Equatable, Sendable {
 enum ReadingLayoutDeviceKind: String, CaseIterable, Sendable {
     case phone
     case pad
+    /// The Mac app.
+    case mac
 
     /// An iPad app running on a Mac is an iPad.
     @MainActor
     static var current: Self {
+        #if os(iOS)
         if ProcessInfo.processInfo.isiOSAppOnMac { return .pad }
         switch UIDevice.current.userInterfaceIdiom {
         case .pad, .mac: return .pad
         default: return .phone
         }
+        #else
+        return .mac
+        #endif
     }
 }
 

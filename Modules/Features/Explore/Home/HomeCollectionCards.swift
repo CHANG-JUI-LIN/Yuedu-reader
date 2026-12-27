@@ -490,7 +490,7 @@ struct HomeBannerCard: View {
         self.isThumbnail = isThumbnail
     }
 
-    private var photo: UIImage? {
+    private var photo: PlatformImage? {
         guard !redactionReasons.contains(.placeholder), let photoID else { return nil }
         return photos.images[photoID]
     }
@@ -510,7 +510,7 @@ struct HomeBannerCard: View {
         }
         .background {
             if let photo {
-                Image(uiImage: photo)
+                Image(platformImage: photo)
                     .resizable()
                     .scaledToFill()
                     .overlay {

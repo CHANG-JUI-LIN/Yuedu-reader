@@ -223,8 +223,8 @@ struct RootTabCustomizationView: View {
     private func tabIconPreview(tab: RootTabItem, slot: RootTabIconSlot) -> some View {
         if let asset = settings.rootTabIconAsset(for: tab, slot: slot),
            let url = settings.rootTabIconURL(for: asset),
-           let image = UIImage(contentsOfFile: url.path) {
-            Image(uiImage: image)
+           let image = PlatformImage(contentsOfFile: url.path) {
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 32, height: 32)

@@ -6,6 +6,9 @@ import YueduCoreText
 struct MacReaderPageMarks: Equatable {
     var selection: NSRange?
     var searchHit: NSRange?
+    /// The sentence being read aloud, and how it is washed.
+    var spoken: NSRange?
+    var spokenStyle: ReaderPlaybackHighlightStyle?
     var annotations: [CoreTextTextAnnotation] = []
     /// The pages with a bookmark, by their place in the spread.
     var bookmarkedPages: Set<Int> = []
@@ -47,20 +50,26 @@ final class MacReaderMarksView: NSView {
 
     /// Shows `marks` on the page at reading-order `index` of `spread`.
     func show(_ marks: MacReaderPageMarks, onPage index: Int, of spread: MacReaderSpread) {
-        needsDisplay = true
         let page = spread.pages[index]
-        guard case .page(let list, let start) = page.content, let range = page.range else {
+        guard case .page(let list, _) = page.content, let range = page.range else {
+            needsDisplay = true
             self.list = nil
             annotations = .init()
             ribbon.isHidden = true
             return
         }
+        show(marks, on: list, range: range, ink: spread.colors.text)
+        ribbon.isHidden = !marks.bookmarkedPages.contains(index)
+    }
+
+    /// Shows `marks` over `list`, which holds the text of `range`.
+    func show(_ marks: MacReaderPageMarks, on list: DisplayList, range: ReaderPageBookmarkRange, ink: NSColor) {
+        needsDisplay = true
         self.list = list
         self.marks = marks
-        ink = spread.colors.text
-        ribbon.isHidden = !marks.bookmarkedPages.contains(index)
-        annotations = AnnotationRenderer.marks(for: marks.annotations, spineIndex: start.spineIndex, in: list) { offset in
-            range.contains(CoreTextReadingPosition(spineIndex: start.spineIndex, charOffset: offset))
+        self.ink = ink
+        annotations = AnnotationRenderer.marks(for: marks.annotations, spineIndex: range.spineIndex, in: list) { offset in
+            range.contains(CoreTextReadingPosition(spineIndex: range.spineIndex, charOffset: offset))
         }
     }
 
@@ -83,6 +92,14 @@ final class MacReaderMarksView: NSView {
             case .underline:
                 AnnotationRenderer.underline(rects, color: AnnotationRenderer.underlineColor,
                                              isVertical: annotations.isVertical, context: context)
+            }
+        }
+        if let spoken = marks.spoken, let style = marks.spokenStyle {
+            let rects = BrowserTextGeometry.rects(in: list, range: spoken).map { $0.insetBy(dx: -1, dy: -1) }
+            if let box = style.box {
+                for rect in rects { ReaderHighlightBox.fill(rect: rect, baseColor: box.color, style: box.style, in: context) }
+            } else {
+                AnnotationRenderer.fill(rects, color: style.fillColor, context: context)
             }
         }
         if let selection = marks.selection {

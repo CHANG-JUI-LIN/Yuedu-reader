@@ -35,10 +35,48 @@ enum DSSpacing {
 // MARK: - Design System: Layout Tokens
 
 enum DSLayout {
+    /// The Mac: the least a page shown as a sheet takes. SwiftUI asks for next to nothing for
+    /// one that holds a list.
+    static let macSheetSize = CGSize(width: 540, height: 560)
+    /// The Mac's 訂閱: the widths the feeds and the articles can be dragged to, what the open article
+    /// always keeps, and how much around the line between two of them takes the pointer.
+    static let macFeedsWidths: ClosedRange<CGFloat> = 170...360
+    static let macArticlesWidths: ClosedRange<CGFloat> = 180...480
+    static let macArticleMinWidth: CGFloat = 220
+    static let macColumnDividerReach: CGFloat = 8
+    /// The Mac's main window: its least size, its sidebar's widths, and the round picture beside
+    /// the account's name at the sidebar's foot.
+    static let macMainWindowMinSize = CGSize(width: 820, height: 520)
+    static let macPlayerWindowSize = CGSize(width: 420, height: 720)
+    static let macSettingsWindowMinSize = CGSize(width: 760, height: 520)
+    static let macSidebarMinWidth: CGFloat = 200
+    static let macSidebarIdealWidth: CGFloat = 230
+    static let macSidebarAvatarSize: CGFloat = 26
+    /// The Mac's shelf of covers: the room around the books, between two columns, and a cover's
+    /// widths; the ring around a selected cover; the line that shows where dragged books go.
+    static let macShelfMargin: CGFloat = 28
+    static let macShelfColumnSpacing: CGFloat = 24
+    static let macShelfCoverMinWidth: CGFloat = 132
+    static let macShelfCoverMaxWidth: CGFloat = 168
+    static let macShelfSelectionWidth: CGFloat = 3
+    static let macShelfDropLineWidth: CGFloat = 3
+    /// The Mac's shelf as a list: a row's cover.
+    static let macShelfListCoverWidth: CGFloat = 28
+    static let macShelfListCoverRadius: CGFloat = 2
+    /// The Mac: the round button at either end of a row that scrolls sideways.
+    static let macSidewaysButtonSize: CGFloat = 32
+    /// The Mac: how far a passing message sits above its window's foot, and how wide it grows.
+    static let macToastBottomMargin: CGFloat = 48
+    static let macToastMaxWidth: CGFloat = 360
     /// Smallest comfortable hit target for any control (HIG default). Reach for
     /// it when a control's own content is shorter than a finger — a bare menu
     /// label, an icon button — rather than relying on the row's padding.
+    /// The Mac's is for a pointer.
+    #if os(macOS)
+    static let minimumTapTarget: CGFloat = 28
+    #else
     static let minimumTapTarget: CGFloat = 44
+    #endif
     /// 回饋中心: a picked attachment's square in the form and the composer.
     static let feedbackThumbnailSide: CGFloat = 72
     /// 回饋中心: an attachment's square inside a message bubble.

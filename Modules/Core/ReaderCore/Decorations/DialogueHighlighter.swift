@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Decorates quoted dialogue in a chapter's attributed string — the "對話文字高亮"
 /// (text tint) and "對話底色框" (background box) reading decorations.
@@ -36,7 +40,7 @@ enum DialogueHighlighter {
     ///
     /// Compatibility wrapper: Task 14 migrates the remaining render call sites
     /// to `RegexHighlightEngine.apply`, then this legacy entry point can be deleted.
-    static func apply(textColor: UIColor?, boxColor: UIColor?, to attr: NSMutableAttributedString) {
+    static func apply(textColor: PlatformColor?, boxColor: PlatformColor?, to attr: NSMutableAttributedString) {
         guard textColor != nil || boxColor != nil else { return }
 
         let fullRange = NSRange(location: 0, length: attr.length)
@@ -146,12 +150,12 @@ enum DialogueHighlighter {
         return ranges
     }
 
-    private static func rgbHex(_ color: UIColor) -> UInt32? {
+    private static func rgbHex(_ color: PlatformColor) -> UInt32? {
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
         var alpha: CGFloat = 0
-        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+        guard color.readRGBA(&red, green: &green, blue: &blue, alpha: &alpha) else {
             return nil
         }
         let byte: (CGFloat) -> UInt32 = {

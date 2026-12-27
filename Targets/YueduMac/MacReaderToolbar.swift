@@ -120,7 +120,7 @@ final class MacReaderToolbar {
     /// Whether `point` is in the band of the window the bar lies in.
     func isInTopBand(_ point: CGPoint) -> Bool {
         guard let content = window?.contentView else { return false }
-        return content.frame.contains(point) && point.y >= content.frame.maxY - MacPageArrangement.pageMargins.top
+        return content.frame.contains(point) && point.y >= content.frame.maxY - MacPageArrangement.toolbarHeight
     }
 
     private func update() {

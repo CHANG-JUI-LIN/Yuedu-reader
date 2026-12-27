@@ -1,5 +1,9 @@
 import CoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import YueduCoreText
 
 /// A scroll-mode chapter with no content to show: its title over 載入中…, or over 章節載入失敗.

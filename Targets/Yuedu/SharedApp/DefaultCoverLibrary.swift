@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Which appearance a default cover belongs to.
 enum DefaultCoverScheme: String, CaseIterable, Identifiable {
@@ -62,7 +66,7 @@ final class DefaultCoverStorageManager: Sendable {
         fallbackExtension: String,
         scheme: DefaultCoverScheme
     ) throws -> String {
-        guard let image = UIImage(data: data),
+        guard let image = PlatformImage(data: data),
               image.size.width > 0,
               image.size.height > 0 else {
             throw DefaultCoverStorageError.cannotReadImage
@@ -144,7 +148,7 @@ enum DefaultCoverLibrary {
     /// in which case the caller falls back to `GeneratedBookCover`, which is always
     /// available. Not for the shelf, which loads through `BookshelfCoverArtwork`.
     @MainActor
-    static func image(seed: String, colorScheme: ColorScheme) -> UIImage? {
+    static func image(seed: String, colorScheme: ColorScheme) -> PlatformImage? {
         guard let fileName = fileName(seed: seed, colorScheme: colorScheme) else { return nil }
         return image(fileName: fileName)
     }
@@ -158,7 +162,7 @@ enum DefaultCoverLibrary {
 
     /// One library image, **blocking**, at the size these have always been decoded
     /// to. For the 預設封面 settings grid, which shows a handful of them once.
-    static func image(fileName: String) -> UIImage? {
+    static func image(fileName: String) -> PlatformImage? {
         CoverImagePipeline.shared.loadImmediately(request(fileName: fileName)).image
     }
 
@@ -169,7 +173,7 @@ enum DefaultCoverLibrary {
         seed: String,
         colorScheme: ColorScheme,
         size: CoverPixelSize = .standard
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         guard let fileName = fileName(seed: seed, colorScheme: colorScheme) else { return nil }
         return CoverImagePipeline.shared.cachedImage(for: request(fileName: fileName, size: size))
     }

@@ -11,6 +11,7 @@ protocol TTSNarrationAudioSession {
     func deactivateNotifyingOthers()
 }
 
+#if os(iOS)
 struct SharedTTSNarrationAudioSession: TTSNarrationAudioSession {
     func activate() throws {
         let session = AVAudioSession.sharedInstance()
@@ -32,3 +33,10 @@ struct SharedTTSNarrationAudioSession: TTSNarrationAudioSession {
         }
     }
 }
+#else
+/// A Mac app has no audio session to activate.
+struct SharedTTSNarrationAudioSession: TTSNarrationAudioSession {
+    func activate() throws {}
+    func deactivateNotifyingOthers() {}
+}
+#endif

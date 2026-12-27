@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 評論列表's style, as a comment card wears it: the switches and sliders over the stylesheet
 /// over the App's own look (`CommentListStyle`). The one place the three meet — the card
@@ -60,7 +64,7 @@ struct CommentListLook: Equatable {
         let card = css(.card)
         let baseColor = card.color.map(Self.color)
 
-        func text(_ element: CommentListCSS.Element, size param: Double?, style: UIFont.TextStyle, font: Font,
+        func text(_ element: CommentListCSS.Element, size param: Double?, style: PlatformFont.TextStyle, font: Font,
                   weight defaultWeight: Font.Weight? = nil, color defaultColor: Color) -> TextLook {
             let declared = css(element)
             let weight = declared.fontWeight.map(Self.weight) ?? defaultWeight
@@ -69,7 +73,7 @@ struct CommentListLook: Equatable {
                 let scaled = CGFloat(size) * fontScale
                 return TextLook(font: .system(size: scaled, weight: weight ?? .regular), color: color, pointSize: scaled)
             }
-            let pointSize = UIFont.preferredFont(forTextStyle: style).pointSize
+            let pointSize = PlatformFont.preferredFont(forTextStyle: style).pointSize
             return TextLook(font: weight.map { font.weight($0) } ?? font, color: color, pointSize: pointSize)
         }
 

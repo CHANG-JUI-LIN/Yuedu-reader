@@ -1,6 +1,10 @@
 import Combine
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import WebKit
 
 // MARK: - Search Engines
@@ -702,7 +706,7 @@ private class BackgroundWebViewHandler: NSObject, WKNavigationDelegate {
 }
 
 // MARK: - WKWebView Wrapper
-struct WebViewRepresentable: UIViewRepresentable {
+struct WebViewRepresentable: PlatformViewRepresentable {
     let webView: WKWebView
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
@@ -744,6 +748,7 @@ struct BrowserPage: View {
     @ObservedObject var browser: BrowserState
     let entry: BrowserEntry
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openBookWindow) private var openBookWindow
     @Bindable private var gs = GlobalSettings.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var addressFocused: Bool
@@ -959,8 +964,12 @@ struct BrowserPage: View {
         // Sync browser login cookies to HTTPCookieStorage.shared so ChapterFetchManager
         // can carry the auth state when fetching chapters via URLSession / WebViewFetcher.
         browser.syncCookiesToURLSession {
-            readerPresentation = ReaderPresentation(id: book.id)
+            openReader(book.id)
         }
+    }
+
+    private func openReader(_ id: UUID) {
+        if let openBookWindow { openBookWindow(id) } else { readerPresentation = ReaderPresentation(id: id) }
     }
 
     // MARK: 轉碼閱讀
@@ -1004,7 +1013,7 @@ struct BrowserPage: View {
                         format: .plainText
                     )
                     isExtracting = false
-                    readerPresentation = ReaderPresentation(id: book.id)
+                    openReader(book.id)
                 } catch {
                     isExtracting = false
                     errorMsg = localized("儲存失敗：") + error.localizedDescription
@@ -1171,6 +1180,7 @@ struct BrowserPage: View {
                     .foregroundStyle(.tint)
                     .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
             }
+            .inPageMenu()
             .accessibilityLabel(localized("更多"))
         }
     }
@@ -1240,7 +1250,7 @@ struct WebTOCSheet: View {
                 .padding(.vertical, 12)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity)
-                .background(Color(UIColor.systemGroupedBackground))
+                .background(Color(platformColor: PlatformColor.systemGroupedBackground))
 
                 Divider()
 
@@ -1297,7 +1307,7 @@ struct WebTOCSheet: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-                .background(Color(UIColor.systemBackground))
+                .background(Color(platformColor: PlatformColor.systemBackground))
             }
             .navigationTitle(localized("偵測到章節目錄"))
             .toolbarTitleDisplayMode(.inline)

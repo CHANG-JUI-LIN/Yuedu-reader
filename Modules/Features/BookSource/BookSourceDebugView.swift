@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 書源除錯大師 — the HTTP exchanges behind one book source.
 ///
@@ -86,7 +90,7 @@ struct BookSourceDebugView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                             .accessibilityHidden(true)
                     }
                     .accessibilityLabel(localized("關閉"))
@@ -99,7 +103,7 @@ struct BookSourceDebugView: View {
                     // actions belong in this menu.
                     Menu {
                         Button {
-                            UIPasteboard.general.string = exportText
+                            PlatformPasteboard.string = exportText
                             showCopiedAlert = true
                         } label: {
                             Label(localized("複製全部"), systemImage: "doc.on.doc")

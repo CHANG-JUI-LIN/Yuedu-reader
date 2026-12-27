@@ -12,7 +12,7 @@ struct SoftScrollEdgeStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             content
                 .scrollEdgeEffectStyle(.soft, for: .all)
                 .scrollEdgeEffectHidden(hidesTopEdge, for: .top)
@@ -33,7 +33,7 @@ struct SoftScrollEdgeStyle: ViewModifier {
 struct HiddenScrollEdges: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             content.scrollEdgeEffectHidden(true, for: .all)
         } else {
             content
@@ -60,7 +60,7 @@ struct HiddenBottomScrollEdge: ViewModifier {
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26.0, *), appliesToPage {
+        if #available(iOS 26.0, macOS 26.0, *), appliesToPage {
             content.scrollEdgeEffectHidden(isHidden, for: .bottom)
         } else {
             content

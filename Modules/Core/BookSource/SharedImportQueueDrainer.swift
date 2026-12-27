@@ -297,7 +297,7 @@ final class SharedImportQueueDrainer: ObservableObject {
     private var isDraining = false
 
     init(
-        defaults: UserDefaults? = UserDefaults(suiteName: SharedImportQueueDrainer.appGroupID),
+        defaults: UserDefaults? = PlatformAppGroup.defaults(SharedImportQueueDrainer.appGroupID),
         payloadDirectoryURL: URL? = SharedImportQueueDrainer.defaultPayloadDirectoryURL(),
         openInInboxURL: URL = SharedImportQueueDrainer.defaultOpenInInboxURL(),
         importData: ((Data) throws -> Int)? = nil,
@@ -329,8 +329,7 @@ final class SharedImportQueueDrainer: ObservableObject {
     }
 
     nonisolated static func defaultPayloadDirectoryURL() -> URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: appGroupID)?
+        PlatformAppGroup.container(appGroupID)?
             .appendingPathComponent(payloadDirectoryName, isDirectory: true)
     }
 

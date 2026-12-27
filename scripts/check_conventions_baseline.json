@@ -9,7 +9,7 @@
     "Modules/Features/Settings/LanServerView.swift": 1,
     "Modules/Features/WebBrowser/BrowserView.swift": 2,
     "Modules/SharedUI/Components/Components.swift": 3,
-    "Modules/SharedUI/Components/CoverTint.swift": 2,
+    "Modules/SharedUI/Components/CoverTint.swift": 1,
     "Modules/SharedUI/Components/OnAccentProminentButtonStyle.swift": 1
   },
   "silent-read": {
@@ -64,7 +64,6 @@
     "Modules/Core/TXT/TXTTocRuleStore.swift": 1,
     "Modules/Features/BookSource/BookSourceFormLoginView.swift": 2,
     "Modules/Features/BookSource/JsBridgeBrowserView.swift": 4,
-    "Modules/Features/Bookshelf/HomeView.swift": 1,
     "Modules/Features/RSS/RSSFaviconView.swift": 5,
     "Modules/Features/Reader/ReaderChromeCustomization.swift": 2,
     "Modules/Features/Reader/ReaderSettingsImportService.swift": 1,

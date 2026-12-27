@@ -75,7 +75,7 @@ struct BookCoverImage: View {
 
     /// The fetched cover for the address this slot shows now; a slot reused for
     /// another address never shows the previous one's cover.
-    private var image: UIImage? { loaded?.image(for: cacheKey) }
+    private var image: PlatformImage? { loaded?.image(for: cacheKey) }
 
     /// Fetching the cover: an address, not forced to the 預設封面, nothing fetched for it yet and
     /// no failure. An empty address goes straight to the fallback.
@@ -86,14 +86,14 @@ struct BookCoverImage: View {
     var body: some View {
         ZStack {
             if let image, !forcesDefaultCover {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else if isLoading {
                 Rectangle()
                     .fill(DSColor.neutralControlFill)
             } else if let defaultCover = resolvedDefaultCover {
-                Image(uiImage: defaultCover)
+                Image(platformImage: defaultCover)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -117,7 +117,7 @@ struct BookCoverImage: View {
 
     private struct LoadedDefaultCover {
         let request: CoverImageRequest
-        let image: UIImage
+        let image: PlatformImage
     }
 
     /// 強制使用預設封面: the book's own artwork is ignored everywhere it is drawn,
@@ -139,7 +139,7 @@ struct BookCoverImage: View {
 
     /// The default cover this slot should show, from memory only. One not decoded
     /// yet is loaded by `load()`, never read here: this runs in `body`.
-    private var resolvedDefaultCover: UIImage? {
+    private var resolvedDefaultCover: PlatformImage? {
         guard let request = defaultCoverRequest else { return nil }
         if let loadedDefaultCover, loadedDefaultCover.request == request {
             return loadedDefaultCover.image
@@ -181,7 +181,7 @@ struct BookCoverImage: View {
     /// those given. Nil when it fails, or when the task is cancelled. 作品詳情's series fan
     /// loads its volumes' covers through this too, before it draws any of them.
     static func fetchCover(coverURL: String, sourceBaseURL: String?, sourceHeaders: [String: String],
-                           sourceID: UUID?, session: URLSession?) async -> UIImage? {
+                           sourceID: UUID?, session: URLSession?) async -> PlatformImage? {
         if let cached = BookCoverLoader.cachedImage(for: coverURL, session: session) { return cached }
         var baseURL = sourceBaseURL
         var sourceHeaders = sourceHeaders
@@ -198,7 +198,7 @@ struct BookCoverImage: View {
     /// it, and holds it while the slot is alive.
     private func loadDefaultCover() async {
         guard let request = defaultCoverRequest else { return }
-        let decoded: UIImage
+        let decoded: PlatformImage
         if let cached = CoverImagePipeline.shared.cachedImage(for: request) {
             decoded = cached
         } else {
@@ -215,9 +215,9 @@ struct BookCoverImage: View {
 /// A fetched remote cover and the cache key (address and session) it belongs to.
 struct HeldRemoteCover {
     let key: String
-    let image: UIImage
+    let image: PlatformImage
 
-    func image(for key: String) -> UIImage? {
+    func image(for key: String) -> PlatformImage? {
         self.key == key ? image : nil
     }
 }

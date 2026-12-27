@@ -282,6 +282,7 @@ struct BookDetailRelatedSection: View {
             .frame(minHeight: DSLayout.minimumTapTarget)
             .contentShape(Rectangle())
         }
+        .inPageMenu()
         .accessibilityLabel(localized("同題材分類"))
         .accessibilityValue(choices.current)
         .accessibilityIdentifier("detail.related.category")
@@ -328,7 +329,7 @@ struct BookDetailRelatedSection: View {
             }
             .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden)
+        .sidewaysScroll()
         .contentMargins(.horizontal, DSSpacing.lg, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)
         .scrollClipDisabled()

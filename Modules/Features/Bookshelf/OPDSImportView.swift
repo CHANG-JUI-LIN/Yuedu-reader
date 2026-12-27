@@ -11,6 +11,7 @@ extension View {
 private struct RemoteLibraryDestinations: ViewModifier {
     @Environment(\.exploreZoom) private var zoom
     @Environment(\.detailReaderStack) private var detailReaderStack
+    private var pages = StackPageEnvironment()
 
     func body(content: Content) -> some View {
         content
@@ -22,12 +23,13 @@ private struct RemoteLibraryDestinations: ViewModifier {
                     }
                 }
                 .exploreZoomDestination(route, zoom: zoom)
+                .stackPage(pages)
             }
             .navigationDestination(for: WebDAVDirectoryRoute.self) { route in
-                WebDAVDirectoryView(route: route).exploreZoomDestination(route, zoom: zoom)
+                WebDAVDirectoryView(route: route).exploreZoomDestination(route, zoom: zoom).stackPage(pages)
             }
             .navigationDestination(for: WorkDetailRoute.self) { route in
-                WorkDetailView(route: route, readerStack: detailReaderStack)
+                WorkDetailView(route: route, readerStack: detailReaderStack).stackPage(pages)
             }
     }
 }
@@ -189,7 +191,7 @@ struct RemoteLibraryConnectionEditor: View {
                 testResult = error.localizedDescription
             }
             isTesting = false
-            if let testResult { UIAccessibility.post(notification: .announcement, argument: testResult) }
+            if let testResult { PlatformAccessibility.announce(testResult) }
         }
     }
 }
@@ -220,7 +222,7 @@ struct OPDSFeedView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             if let loadError {
                 Section {
                     Label(loadError, systemImage: "exclamationmark.triangle").foregroundStyle(DSColor.textSecondary)
@@ -310,6 +312,7 @@ struct OPDSFeedView: View {
                         BookCoverImage(coverURL: thumbnail.absoluteString, title: entry.title, author: entry.author,
                                        session: connection.map { catalogStore.httpClient(for: $0).session })
                             .frame(width: DSLayout.searchResultCoverWidth, height: DSLayout.searchResultCoverHeight)
+                            .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm))
                             .accessibilityHidden(true)
                         Text(entry.title).foregroundStyle(DSColor.textPrimary)
                     }

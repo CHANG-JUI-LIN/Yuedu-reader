@@ -26,7 +26,8 @@ final class MacReaderMarks {
     /// Highlights and underlines, with or without a note.
     var highlights: [Bookmark] { all.filter { $0.kind != .bookmark } }
 
-    private func reload() {
+    /// Reads the book's marks again: they changed in the library.
+    func reload() {
         guard let book = library.shelfRecord(id: bookID) else {
             // Deleted while it was open: its window has nothing left to mark.
             all = []

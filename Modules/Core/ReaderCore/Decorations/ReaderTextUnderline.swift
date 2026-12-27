@@ -16,12 +16,7 @@ struct ReaderTextUnderline: Equatable, Sendable {
 
     /// The setting as last published, for drawing on any thread; nil while it is off.
     static var current: ReaderTextUnderline? {
-        #if os(iOS)
-        return ReaderTextUnderline(GlobalSettingsSnapshot.current)
-        #else
-        // The Mac app has no 文字底線 setting and publishes no snapshot.
-        return nil
-        #endif
+        ReaderTextUnderline(GlobalSettingsSnapshot.current)
     }
 
     init(colorHex: UInt32, thickness: CGFloat, offset: CGFloat, style: ReaderTextUnderlineStyle) {

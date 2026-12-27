@@ -96,7 +96,7 @@ struct SearchSourcesView: View {
     var body: some View {
         let places = SearchSourcePlaces.places(connections: connections.catalogs, librariesAvailable: availability.isAvailable,
                                                modules: SourceProviderRegistry.moduleProviders(in: modules))
-        List {
+        GroupedList {
             Section {
                 ForEach(places) { place in
                     Toggle(isOn: Binding(get: { store.isShownInSearch(place.key) },
@@ -137,7 +137,7 @@ struct LatestSourcesView: View {
     var body: some View {
         let libraries = LibraryListing.available(connections: connections.catalogs,
                                                  librariesAvailable: availability.isAvailable)
-        List {
+        GroupedList {
             if libraries.isEmpty {
                 ContentUnavailableView { UnavailableLabel(localized("沒有書庫"), systemImage: "building.columns") }
                     .listRowBackground(Color.clear)

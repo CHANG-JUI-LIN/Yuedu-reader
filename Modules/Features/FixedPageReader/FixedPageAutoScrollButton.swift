@@ -6,11 +6,6 @@ import SwiftUI
 // in the bottom corner chosen there, and dimmed while the page scrolls under it — the
 // way Aidoku offers its own.
 
-enum FixedPageAutoScrollButtonPosition: String, CaseIterable {
-    case left
-    case right
-}
-
 struct FixedPageAutoScrollButton: View {
     let isAutoScrolling: Bool
     /// The page is moving under the button: a finger, a glide, or auto-scroll itself.

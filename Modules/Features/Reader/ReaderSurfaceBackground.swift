@@ -15,8 +15,8 @@ struct ReaderSurfaceBackground: View {
         // already-constrained reader surface instead.
         theme.backgroundColor
             .overlay {
-                if let imageURL, let image = UIImage(contentsOfFile: imageURL.path) {
-                    Image(uiImage: image)
+                if let imageURL, let image = PlatformImage(contentsOfFile: imageURL.path) {
+                    Image(platformImage: image)
                         .resizable()
                         .scaledToFill()
                 }

@@ -51,7 +51,7 @@ struct BookshelfContinueReadingStrip: View {
             }
             .contentMargins(.horizontal, horizontalInset, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
-            .scrollIndicators(.hidden)
+            .sidewaysScroll()
             .scrollClipDisabled()
         }
         .padding(.vertical, DSSpacing.sm)

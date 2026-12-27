@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// The reading text 氣泡設定's previews are drawn in: the reader's font and size, on the
 /// reading theme it is set to by day, or the night theme.
@@ -31,7 +35,7 @@ struct CommentCardTemplatePreview: View {
     let colorHex: String?
     let isNight: Bool
 
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var failure: String?
 
     var body: some View {
@@ -42,7 +46,7 @@ struct CommentCardTemplatePreview: View {
             } else if let failure {
                 Text(failure)
                     .font(DSFont.caption)
-                    .foregroundStyle(Color(uiColor: context.theme.uiTextColor))
+                    .foregroundStyle(Color(platformColor: context.theme.uiTextColor))
                     .padding(DSSpacing.sm)
             } else {
                 ProgressView()
@@ -51,7 +55,7 @@ struct CommentCardTemplatePreview: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, DSSpacing.sm)
-        .background(Color(uiColor: context.theme.uiBackgroundColor))
+        .background(Color(platformColor: context.theme.uiBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(localized(isNight ? "夜間預覽" : "白天預覽"))
@@ -91,11 +95,11 @@ struct CommentCardTemplatePreview: View {
 /// A drawn card with the system's glass behind its `data-yd-glass` panels, as the reader
 /// shows it: in the dark or light look of the theme the card was filled for.
 struct ReviewCardGlassPreview: View {
-    let image: UIImage
+    let image: PlatformImage
 
     var body: some View {
         let card = image as? ReviewCardImage
-        Image(uiImage: image)
+        Image(platformImage: image)
             .resizable()
             .scaledToFit()
             .background {
@@ -123,7 +127,7 @@ private struct ReviewCardGlassShape: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             Color.clear.glassEffect(.regular, in: shape)
         } else {
             shape.fill(.thinMaterial)
@@ -138,7 +142,7 @@ struct OptionalHexColorRows: View {
     let pickerTitle: String
     @Binding var hex: String?
     /// Where the picker starts when the switch is turned on.
-    let initialColor: UIColor
+    let initialColor: PlatformColor
 
     var body: some View {
         Toggle(toggleTitle, isOn: Binding(
@@ -152,8 +156,8 @@ struct OptionalHexColorRows: View {
             ColorPicker(
                 pickerTitle,
                 selection: Binding(
-                    get: { Color(uiColor: CommentStyleHex.color(from: current) ?? initialColor) },
-                    set: { hex = CommentStyleHex.string(from: UIColor($0)) }
+                    get: { Color(platformColor: CommentStyleHex.color(from: current) ?? initialColor) },
+                    set: { hex = CommentStyleHex.string(from: PlatformColor($0)) }
                 ),
                 supportsOpacity: false
             )
@@ -164,12 +168,12 @@ struct OptionalHexColorRows: View {
 
 /// `#RRGGBB` for the colours 氣泡設定 stores.
 enum CommentStyleHex {
-    static func string(from color: UIColor) -> String {
+    static func string(from color: PlatformColor) -> String {
         String(format: "#%06X", color.rgbHex ?? 0)
     }
 
     /// Reads `#RGB`, `#RRGGBB` and `#RRGGBBAA`.
-    static func color(from hex: String) -> UIColor? {
+    static func color(from hex: String) -> PlatformColor? {
         var digits = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if digits.hasPrefix("#") { digits.removeFirst() }
         if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
@@ -177,7 +181,7 @@ enum CommentStyleHex {
         let hasAlpha = digits.count == 8
         let rgb = hasAlpha ? value >> 8 : value
         let alpha = hasAlpha ? CGFloat(value & 0xFF) / 255 : 1
-        return UIColor(
+        return PlatformColor(
             red: CGFloat((rgb >> 16) & 0xFF) / 255,
             green: CGFloat((rgb >> 8) & 0xFF) / 255,
             blue: CGFloat(rgb & 0xFF) / 255,

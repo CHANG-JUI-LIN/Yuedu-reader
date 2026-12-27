@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Cover style
 
@@ -33,7 +37,7 @@ enum BookshelfCoverStyle {
     /// the artwork the card resolves to. Nil when that is the generated cover, a
     /// catalog cover, or a saved cover that has not been decoded yet. Never reads a file.
     @MainActor
-    static func image(for book: ReadingBook, colorScheme: ColorScheme, filledCover: String? = nil) -> UIImage? {
+    static func image(for book: ReadingBook, colorScheme: ColorScheme, filledCover: String? = nil) -> PlatformImage? {
         guard case .bitmap(let image, _) = cachedArtwork(for: .shelf(for: book, colorScheme: colorScheme, filledCover: filledCover)) else {
             return nil
         }
@@ -52,7 +56,7 @@ enum BookshelfCoverStyle {
         filledCover: String?,
         size: CGSize,
         scale: CGFloat
-    ) async -> UIImage? {
+    ) async -> PlatformImage? {
         let plan = BookshelfCoverPlan.shelf(for: book, colorScheme: colorScheme, filledCover: filledCover)
         guard let pixels = CoverPixelSize.fitting(pointSize: size, scale: scale) else { return nil }
         let pipeline = CoverImagePipeline.shared
@@ -97,10 +101,10 @@ enum BookshelfCoverStyle {
     static func snapshot(
         for book: ReadingBook,
         drawn: BookshelfDrawnCover?,
-        catalogImage: UIImage? = nil,
+        catalogImage: PlatformImage? = nil,
         colorScheme: ColorScheme,
         sourceSize: CGSize? = nil
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         switch drawn {
         case .bitmap(let image, let source):
             // The card's own bitmap is sized for the card; a larger decode of the same
@@ -135,7 +139,7 @@ enum BookshelfCoverStyle {
     /// Nil when the card is not drawing a pipeline bitmap: generated covers are
     /// rendered at transition size already, and catalog covers exist at one size only.
     @MainActor
-    static func snapshotUpgrade(for drawn: BookshelfDrawnCover?) -> (@MainActor () -> UIImage?)? {
+    static func snapshotUpgrade(for drawn: BookshelfDrawnCover?) -> (@MainActor () -> PlatformImage?)? {
         guard case .bitmap(_, let source) = drawn else { return nil }
         let pipeline = CoverImagePipeline.shared
         let request = CoverImageRequest(source: source, size: .largest)
@@ -151,7 +155,7 @@ enum BookshelfCoverStyle {
     }
 
     private enum CachedArtwork {
-        case bitmap(UIImage, CoverImageSource)
+        case bitmap(PlatformImage, CoverImageSource)
         /// A saved cover or 預設封面 not decoded yet: the card shows the placeholder.
         case pending
         case catalog(BookshelfCoverPlan.CatalogFallback)
@@ -180,7 +184,7 @@ enum BookshelfCoverStyle {
         for book: ReadingBook,
         colorScheme: ColorScheme,
         sourceSize: CGSize?
-    ) -> UIImage? {
+    ) -> PlatformImage? {
         let settings = GlobalSettings.shared
         // Opens without a visible shelf source have no thumbnail to match.
         // Keep their existing full-cover canvas; remove this default if every
@@ -209,7 +213,7 @@ enum BookshelfCoverStyle {
 enum BookshelfDrawnCover: Equatable {
     /// A decoded file: the bitmap the slot holds, and where it came from, for the
     /// sharper rendering the transition swaps in.
-    case bitmap(UIImage, CoverImageSource)
+    case bitmap(PlatformImage, CoverImageSource)
     /// The neutral slot shown while a file is read.
     case placeholder
     /// `BookCoverImage` draws it; the image it draws reaches the
@@ -248,13 +252,19 @@ extension EnvironmentValues {
 /// environment values, and a closure never compares equal, so every slot re-rendered on each
 /// write. The box is the card's `@State`; the report must not keep it alive.
 struct BookshelfCoverReport: CoverImageObserver {
+    #if os(iOS)
     weak var box: BookshelfCoverFrameBox?
 
     /// What the shelf's own slot (`BookshelfCoverArtwork`) draws.
     @MainActor func callAsFunction(_ drawn: BookshelfDrawnCover) { box?.drawnCover = drawn }
 
     /// The image a catalog cover (`BookCoverImage`) draws.
-    @MainActor func coverDrew(_ image: UIImage) { box?.catalogImage = image }
+    @MainActor func coverDrew(_ image: PlatformImage) { box?.catalogImage = image }
+    #else
+    // A book on the Mac opens in its own window, with nothing to lift.
+    @MainActor func callAsFunction(_ drawn: BookshelfDrawnCover) {}
+    @MainActor func coverDrew(_ image: PlatformImage) {}
+    #endif
 }
 
 // MARK: - Plan
@@ -401,7 +411,7 @@ struct BookshelfCoverArtwork: View {
     // MARK: Composition
 
     private enum Content {
-        case bitmap(UIImage, CoverImageSource)
+        case bitmap(PlatformImage, CoverImageSource)
         case placeholder
         case catalog(BookshelfCoverPlan.CatalogFallback)
         case generated
@@ -420,7 +430,7 @@ struct BookshelfCoverArtwork: View {
     private func artwork(for content: Content) -> some View {
         switch content {
         case .bitmap(let image, _):
-            Image(uiImage: image)
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFill()
                 .reportsCoverImage(image)
@@ -564,7 +574,7 @@ extension EnvironmentValues {
 private struct CoverSlotState: Equatable {
     enum Phase: Equatable {
         case pending
-        case image(UIImage)
+        case image(PlatformImage)
         case unavailable
     }
 

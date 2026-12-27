@@ -55,6 +55,8 @@ Technotes/Dependencies.md. Their licences:
            ReadiumZIPFoundation, ReadiumFuzi)
                            — BSD 3-Clause
   SwiftSoup                — MIT
+  Sparkle (Mac app)        — MIT; its LICENSE also lists bsdiff, sais-lite and
+                             ed25519, under BSD, MIT and zlib licences
   GoogleSignIn             — Apache License 2.0
   CryptoSwift              — zlib/libpng
   Zip                      — MIT

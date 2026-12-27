@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 頁首頁尾 editor: which info field sits in which of the six bar slots, how the
 /// two bars are drawn, and shared style with individual field colors.
@@ -31,7 +35,7 @@ struct ReaderBarLayoutEditorView: View {
     // MARK: - Body
 
     var body: some View {
-        List {
+        GroupedList {
             previewSection
             Section {
                 Picker(localized("頁面類型"), selection: $editsChapterOpening) {
@@ -69,7 +73,7 @@ struct ReaderBarLayoutEditorView: View {
     private var previewSection: some View {
         Section {
             ZStack {
-                Color(uiColor: theme.uiBackgroundColor)
+                Color(platformColor: theme.uiBackgroundColor)
                 VStack(spacing: 0) {
                     if visibility.showsHeader {
                         bar(.header)
@@ -77,7 +81,7 @@ struct ReaderBarLayoutEditorView: View {
                     Spacer(minLength: DSSpacing.sm)
                     Text(localized("正文預覽"))
                         .font(DSFont.callout)
-                        .foregroundStyle(Color(uiColor: theme.uiTextColor))
+                        .foregroundStyle(Color(platformColor: theme.uiTextColor))
                     Spacer(minLength: DSSpacing.sm)
                     if visibility.showsFooter {
                         bar(.footer)
@@ -122,7 +126,7 @@ struct ReaderBarLayoutEditorView: View {
     }
 
     private func slotEditor(_ slot: ReaderBarSlot) -> some View {
-        List {
+        GroupedList {
             Section {
                 ForEach(ReaderOverlayComponentKind.allCases, id: \.self) { kind in
                     Toggle(localized(ReaderBarFieldNaming.titleKey(for: kind)), isOn: Binding(
@@ -494,7 +498,7 @@ struct ReaderBarLayoutEditorView: View {
     }
 
     private func colorBinding(dark: Bool, field: ReaderOverlayComponentKind? = nil, slot: ReaderBarSlot? = nil) -> Binding<Color> {
-        let appearance: UIUserInterfaceStyle = dark ? .dark : .light
+        let appearance: PlatformInterfaceStyle = dark ? .dark : .light
         let previewTheme: ReaderTheme = dark ? .night : (theme == .night ? .white : theme)
         return Binding(
             get: {
@@ -502,7 +506,7 @@ struct ReaderBarLayoutEditorView: View {
                 if let field {
                     style.color = layout.fields.first { $0.kind == field && $0.slot == slot }?.color ?? style.color
                 }
-                return Color(uiColor: ReaderBarStyleResolver.resolve(
+                return Color(platformColor: ReaderBarStyleResolver.resolve(
                     style,
                     readerTextColor: previewTheme.uiTextColor,
                     userInterfaceStyle: appearance
@@ -510,7 +514,7 @@ struct ReaderBarLayoutEditorView: View {
             },
             set: { color in
                 guard let hex = ReaderOverlayPresentationResolver.rgbaHex(
-                    UIColor(color), userInterfaceStyle: appearance
+                    PlatformColor(color), userInterfaceStyle: appearance
                 ), let value = UInt32(hex.dropFirst(), radix: 16) else { return }
                 update { layout in
                     var reference = field.flatMap { kind in

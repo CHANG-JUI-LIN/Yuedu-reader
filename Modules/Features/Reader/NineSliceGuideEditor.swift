@@ -1,11 +1,15 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Four slice lines dragged over the frame image. Outside the lines are the corners,
 /// drawn as they are; between them the edges stretch along the text and the middle fills.
 /// Values stay fractions of the image, as `ReaderStyleImageSlices` stores them.
 struct NineSliceGuideEditor: View {
-    let image: UIImage
+    let image: PlatformImage
     @Binding var slices: ReaderStyleImageSlices
     /// Where each line sat when its drag began; the line then follows the finger's
     /// translation, so grabbing it off-centre does not make it jump.
@@ -15,7 +19,7 @@ struct NineSliceGuideEditor: View {
         GeometryReader { proxy in
             let frame = Self.fittedRect(for: image.size, in: proxy.size)
             ZStack(alignment: .topLeading) {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
@@ -184,10 +188,10 @@ enum NineSliceGuide: CaseIterable, Identifiable {
 
 #Preview {
     @Previewable @State var slices = NineSliceGuide.defaultSlices
-    let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 60)).image { context in
-        UIColor.systemTeal.setFill()
+    let image = PlatformImageRenderer.image(size: CGSize(width: 120, height: 60)) { context in
+        PlatformColor.systemTeal.setFill()
         context.fill(CGRect(x: 0, y: 0, width: 120, height: 60))
-        UIColor.systemIndigo.setFill()
+        PlatformColor.systemIndigo.setFill()
         context.fill(CGRect(x: 6, y: 6, width: 108, height: 48))
     }
     return Form {

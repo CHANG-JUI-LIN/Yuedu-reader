@@ -1,43 +1,71 @@
 import SwiftUI
 
-/// What writing a note opens without 閱讀Pro: where Pro is bought, how this Mac learns of it, and
-/// what the last look in iCloud found. It closes once Pro is there.
+/// The Mac's one Pro page, which every locked feature opens: what Pro adds, the feature asked for
+/// first; where it is bought and how this Mac learns of it; and what the last look in iCloud
+/// found. It closes once Pro is there; someone who has Pro already reads that they do.
 struct MacProSheet: View {
     let pro: MacProStatus
+    /// What the reader tapped to come here; nil for Pro as a whole.
+    var highlightedFeature: PremiumFeature?
 
     @Environment(\.dismiss) private var dismiss
 
-    private static let width: CGFloat = 360
-
     var body: some View {
-        VStack(spacing: DSSpacing.lg) {
-            Image(systemName: "lock.fill")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(localized("Mac.NotesNeedPro"))
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text(localized("Mac.GetProHint"))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            finding
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: DSSpacing.xl) {
+                    hero
+                    if !pro.isProActive { howToGetPro }
+                    PaywallPillarList(leading: highlightedFeature)
+                }
+                .padding(DSSpacing.xl)
+            }
+            Divider()
             HStack {
+                finding
+                Spacer(minLength: DSSpacing.md)
                 Button(localized("關閉")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(localized("Mac.CheckProAgain")) { Task { await pro.check() } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(pro.isChecking)
+                if !pro.isProActive {
+                    Button(localized("Mac.CheckProAgain")) { Task { await pro.check() } }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(pro.isChecking)
+                }
             }
+            .padding(DSSpacing.lg)
         }
-        .padding(DSSpacing.xl)
-        .frame(width: Self.width)
+        .frame(width: DSLayout.macSheetSize.width, height: DSLayout.macSheetSize.height)
         .onChange(of: pro.isProActive) { _, isActive in
             guard isActive else { return }
             AccessibilityNotification.Announcement(localized("已解鎖 閱讀Pro")).post()
             dismiss()
         }
+    }
+
+    private var hero: some View {
+        let pitch = PremiumPitch.pitch(for: highlightedFeature)
+        return VStack(spacing: DSSpacing.lg) {
+            PaywallShowcase(pillar: highlightedFeature.flatMap(PremiumPillar.pillar(for:)) ?? .understanding)
+            VStack(spacing: DSSpacing.sm) {
+                Text(localized(pitch.headlineKey))
+                    .font(DSFont.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(localized(pro.isProActive ? "所有 Pro 功能都已啟用" : pitch.pitchKey))
+                    .font(DSFont.subheadline)
+                    .foregroundStyle(DSColor.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+        }
+    }
+
+    private var howToGetPro: some View {
+        Label(localized("Mac.GetProHint"), systemImage: "iphone")
+            .font(DSFont.subheadline)
+            .foregroundStyle(DSColor.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(DSSpacing.lg)
+            .background(DSColor.surface, in: RoundedRectangle(cornerRadius: DSRadius.lg, style: .continuous))
     }
 
     @ViewBuilder
@@ -46,10 +74,10 @@ struct MacProSheet: View {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityLabel(localized("Mac.CheckingPro"))
-        } else if let problem {
+        } else if !pro.isProActive, let problem {
             Label(problem, systemImage: "exclamationmark.triangle")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(DSFont.subheadline)
+                .foregroundStyle(DSColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -68,5 +96,5 @@ struct MacProSheet: View {
 }
 
 #Preview {
-    MacProSheet(pro: MacProStatus())
+    MacProSheet(pro: MacProStatus(), highlightedFeature: .paragraphNote)
 }

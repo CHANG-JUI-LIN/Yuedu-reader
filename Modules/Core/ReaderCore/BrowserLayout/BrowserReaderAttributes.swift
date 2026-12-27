@@ -76,16 +76,11 @@ enum ReaderDisplayListDrawer {
                 }
                 underlines.paint(line, base: base, origin: origin, context: context)
             }, hostDecoration: { fill, context in
-                #if os(iOS)
                 guard let bubble = fill.hostDecoration?.value as? ReaderDialogueBubblePaint else { return }
                 ReaderDialogueBubbleRenderer.draw(bubble, borderBox: fill.rect.rawValue,
                                                   position: fill.fragmentPosition, context: context)
-                #endif
-                // The Mac app has no 對話氣泡 yet: its configuration splits no paragraph
-                // (`BrowserLayoutConfigInputs.makeConfiguration`).
             })
         }
-        #if os(iOS)
         guard list.items.contains(where: { $0.reviewCardGlass != nil }) else { return paint(list) }
         // The list paints in order and a picture ends the run of text before it, so painting
         // it in pieces around each card paints the same page.
@@ -102,15 +97,9 @@ enum ReaderDisplayListDrawer {
             run.append(item)
         }
         paint(DisplayList(items: run))
-        #else
-        // Comment cards come from online sources, which the Mac app does not have yet
-        // (Technotes/MacAppPlan-2026-12-14.md), so no list there holds one.
-        paint(list)
-        #endif
     }
 }
 
-#if os(iOS)
 extension DisplayItem {
     /// The card and where it is, when this item is a comment card with glass panels.
     var reviewCardGlass: (image: ReviewCardImage, rect: CGRect)? {
@@ -119,7 +108,6 @@ extension DisplayItem {
         return (card, item.rect.rawValue)
     }
 }
-#endif
 
 /// One decoration box per highlighted segment per visual line.
 ///

@@ -116,10 +116,12 @@ struct BookSourceRuleDebugView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List(engine.logs) { entry in
-                        DebugLogRow(entry: entry)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-                            .interfaceSectionSurface()
+                    List {
+                        ForEach(engine.logs) { entry in
+                            DebugLogRow(entry: entry)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                                .interfaceSectionSurface()
+                        }
                     }
                     .softScrollEdges()
                     .listStyle(.plain)
@@ -133,7 +135,7 @@ struct BookSourceRuleDebugView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        BarButtonLabel(localized("關閉"), systemImage: "xmark")
                     }
                     .accessibilityLabel(localized("關閉"))
                 }
@@ -141,7 +143,7 @@ struct BookSourceRuleDebugView: View {
                 // row is copied from its own context menu.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        UIPasteboard.general.string = DebugLogEntry.plainText(of: engine.logs)
+                        PlatformPasteboard.string = DebugLogEntry.plainText(of: engine.logs)
                         showCopiedAlert = true
                     } label: {
                         Image(systemName: "doc.on.doc")
@@ -217,7 +219,7 @@ private struct DebugLogRow: View {
         // not the row is expanded (FB-194).
         .contextMenu {
             Button {
-                UIPasteboard.general.string = entry.plainText
+                PlatformPasteboard.string = entry.plainText
             } label: {
                 Label(localized("複製"), systemImage: "doc.on.doc")
             }

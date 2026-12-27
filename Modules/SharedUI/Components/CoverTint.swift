@@ -1,6 +1,10 @@
 import CoreImage
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // A cover's main colour, for a surface drawn in it: the audiobook player's background, and
 // 精簡閱讀卡片 on Explore's home (unified library 5d-3c, decision 20). One average for both.
@@ -46,8 +50,8 @@ enum CoverTint {
     /// The image's average colour (`CIAreaAverage`), or nil when it has no bitmap. With a
     /// `bottomFraction` below 1, of that share of the image's height at its foot alone: the
     /// colour a picture faded out at its bottom edge runs into.
-    static func average(of image: UIImage, bottomFraction: Double = 1) -> RGB? {
-        guard let cg = image.cgImage else { return nil }
+    static func average(of image: PlatformImage, bottomFraction: Double = 1) -> RGB? {
+        guard let cg = image.platformCGImage else { return nil }
         let ciImage = CIImage(cgImage: cg)
         // Core Image's origin is the image's bottom-left corner.
         var extent = ciImage.extent
@@ -92,12 +96,12 @@ enum CoverTint {
     /// for 7:1 under it exists.
     static func lightTint(for rgb: RGB) -> RGB {
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-        UIColor(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
-            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        PlatformColor(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+            .readHSBA(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
-        UIColor(hue: hue, saturation: min(saturation, DSLayout.homeContinueTintSaturation),
+        PlatformColor(hue: hue, saturation: min(saturation, DSLayout.homeContinueTintSaturation),
                 brightness: DSLayout.homeContinueTintBrightness, alpha: 1)
-            .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+            .readRGBA(&red, green: &green, blue: &blue, alpha: &alpha)
         let tint = RGB(red: red, green: green, blue: blue)
         let floor = DSLayout.homeContinueTintMinimumLuminance
         guard luminance(tint) < floor else { return tint }
@@ -140,7 +144,7 @@ enum CoverTint {
 /// closure never compares equal, so every view reading the key re-rendered on each write. A
 /// conformer keeps only comparable fields (bindings, references).
 protocol CoverImageObserver {
-    @MainActor func coverDrew(_ image: UIImage)
+    @MainActor func coverDrew(_ image: PlatformImage)
 }
 
 extension EnvironmentValues {
@@ -153,7 +157,7 @@ extension EnvironmentValues {
 struct CoverTintObserver: CoverImageObserver {
     let tint: Binding<CoverTint.RGB?>
 
-    @MainActor func coverDrew(_ image: UIImage) {
+    @MainActor func coverDrew(_ image: PlatformImage) {
         Task {
             let color = await Task.detached(priority: .utility) { CoverTint.average(of: image) }.value
             if color != tint.wrappedValue { tint.wrappedValue = color }
@@ -163,20 +167,20 @@ struct CoverTintObserver: CoverImageObserver {
 
 /// Keeps the image the cover draws in `image`.
 struct CoverImageBindingObserver: CoverImageObserver {
-    let image: Binding<UIImage?>
+    let image: Binding<PlatformImage?>
 
-    @MainActor func coverDrew(_ drawn: UIImage) { image.wrappedValue = drawn }
+    @MainActor func coverDrew(_ drawn: PlatformImage) { image.wrappedValue = drawn }
 }
 
 extension View {
     /// Reports the image this cover draws to the `coverImageObserver` above, if there is one.
-    func reportsCoverImage(_ image: UIImage?) -> some View {
+    func reportsCoverImage(_ image: PlatformImage?) -> some View {
         modifier(CoverImageReport(image: image))
     }
 }
 
 private struct CoverImageReport: ViewModifier {
-    let image: UIImage?
+    let image: PlatformImage?
     @Environment(\.coverImageObserver) private var observer
 
     func body(content: Content) -> some View {

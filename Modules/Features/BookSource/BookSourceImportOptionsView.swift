@@ -64,7 +64,7 @@ struct BookSourceImportOptionsView: View {
     @State private var showsGroupPicker = false
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 Toggle(localized("保留原名"), isOn: $options.keepName)
                 Toggle(localized("保留分組"), isOn: $options.keepGroup)

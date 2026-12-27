@@ -156,7 +156,7 @@ struct ReaderChromeIconSettingsView: View {
     @ViewBuilder
     private func glyphPreview<Item: ReaderChromeIconItem>(for item: Item) -> some View {
         if let image = settings.readerChromeIconImage(for: item) {
-            Image(uiImage: image)
+            Image(platformImage: image)
                 .renderingMode(.original)
                 .resizable()
                 .scaledToFit()

@@ -1,6 +1,12 @@
 import SwiftUI
 import UIKit
 
+extension View {
+    /// Lets a `HostedCollectionList` run under the bars, as a `List` does: its collection view insets
+    /// its rows by the safe area it then overlaps.
+    func hostedListRunsUnderBars() -> some View { ignoresSafeArea(.container, edges: .vertical) }
+}
+
 // MARK: - Why this is UIKit
 //
 // SwiftUI `List` calls its `ForEach` closure for every element on every update — measured

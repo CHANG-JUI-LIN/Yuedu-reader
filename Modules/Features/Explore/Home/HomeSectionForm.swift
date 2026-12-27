@@ -212,7 +212,7 @@ struct HomeSectionForm: View {
 
     /// 選擇內容來源 pushed rather than presented: a sheet already, on iOS 17.
     private var pushesPicker: Bool {
-        if #available(iOS 18, *) { return false }
+        if #available(iOS 18, macOS 15, *) { return false }
         return isInSheet
     }
 
@@ -403,7 +403,7 @@ struct HomeSectionForm: View {
                         .labeledContentStyle(.trailingValue)
                         .foregroundStyle(DSColor.textPrimary)
                 }
-                .swipeActions {
+                .rowActions {
                     Button(localized("移除"), role: .destructive) {
                         editor.setLatestCategory(nil, forSourceURL: reference.sourceURL)
                     }

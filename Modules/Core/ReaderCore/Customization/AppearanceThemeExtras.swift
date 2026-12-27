@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// One appearance's card artwork. A card background is authored per appearance
 /// because a picture that reads on paper-white almost never reads on near-black.
@@ -130,7 +134,7 @@ struct AppearanceCardBackground: Codable, Hashable, Sendable {
         self.dark = dark
     }
 
-    func layer(for style: UIUserInterfaceStyle) -> AppearanceCardBackgroundLayer {
+    func layer(for style: PlatformInterfaceStyle) -> AppearanceCardBackgroundLayer {
         style == .dark ? dark : light
     }
 
@@ -289,13 +293,13 @@ final class AppearanceCardBackgroundImageStore: Sendable {
 
     private var fileManager: FileManager { .default }
     private let allowedExtensions: Set<String> = ["webp", "jpg", "jpeg", "png"]
-    private let imageCache = ConcurrentCache<UIImage>(countLimit: 8)
+    private let imageCache = ConcurrentCache<PlatformImage>(countLimit: 8)
 
     private init() {}
 
     @discardableResult
     func importImage(data: Data, fallbackExtension: String = "") throws -> String {
-        guard let image = UIImage(data: data) else {
+        guard let image = PlatformImage(data: data) else {
             throw AppearanceCardBackgroundImageError.cannotReadImage
         }
         let sourceWasPNG = ImportedImageNormalizer.isPNG(data)
@@ -324,10 +328,10 @@ final class AppearanceCardBackgroundImageStore: Sendable {
         return fileName
     }
 
-    func image(fileName: String) -> UIImage? {
+    func image(fileName: String) -> PlatformImage? {
         if let cached = imageCache.object(forKey: fileName) { return cached }
         guard let url = try? imagesDirectoryURL().appendingPathComponent(fileName),
-              let image = UIImage(contentsOfFile: url.path) else {
+              let image = PlatformImage(contentsOfFile: url.path) else {
             return nil
         }
         imageCache.setObject(image, forKey: fileName)
@@ -345,15 +349,13 @@ final class AppearanceCardBackgroundImageStore: Sendable {
         try? fileManager.removeItem(at: url)
     }
 
-    private func downsample(_ image: UIImage, maxPixelSize: CGFloat) -> UIImage {
+    private func downsample(_ image: PlatformImage, maxPixelSize: CGFloat) -> PlatformImage {
         let pixelWidth = image.size.width * image.scale
         let pixelHeight = image.size.height * image.scale
         let ratio = maxPixelSize / max(pixelWidth, pixelHeight)
         guard ratio < 1 else { return image }
         let targetSize = CGSize(width: pixelWidth * ratio, height: pixelHeight * ratio)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+        return PlatformImageRenderer.image(size: targetSize, scale: 1) { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
     }

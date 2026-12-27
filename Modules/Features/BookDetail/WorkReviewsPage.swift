@@ -78,6 +78,7 @@ struct WorkReviewsPage: View {
                     .frame(minHeight: DSLayout.minimumTapTarget)
                     .contentShape(Rectangle())
                 }
+                .inPageMenu()
                 .accessibilityLabel(localized("排序"))
                 .accessibilityValue(order.title)
                 .accessibilityIdentifier("reviews.sort")

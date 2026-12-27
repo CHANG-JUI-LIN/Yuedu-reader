@@ -1,5 +1,4 @@
 import SwiftUI
-import SafariServices
 import WebKit
 
 struct RSSArticleReaderView: View {
@@ -120,9 +119,7 @@ struct RSSArticleReaderView: View {
         .sheet(item: $pendingShare) { export in
             ShareExportSheet(export: export)
         }
-        .sheet(item: $selectedURL) { url in
-            SafariView(url: url)
-        }
+        .safariPage($selectedURL)
     }
 
     /// The article's own link, resolved against its source — feeds and Legado rules
@@ -287,7 +284,7 @@ struct RSSArticleReaderView: View {
     }
 }
 
-struct RSSArticleWebReaderView: UIViewRepresentable {
+struct RSSArticleWebReaderView: PlatformViewRepresentable {
     let document: RSSArticleHTMLDocument
     let restoreScrollY: Double
     @Binding var findRequestID: UUID?
@@ -305,13 +302,13 @@ struct RSSArticleWebReaderView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
-        webView.backgroundColor = .clear
-        webView.isOpaque = false
-        webView.scrollView.backgroundColor = .clear
+        webView.drawsClearBackground()
         webView.allowsBackForwardNavigationGestures = false
+        #if os(iOS)
         // Native Safari-style find-in-page (find bar, match count, prev/next,
         // highlighting). Also enables ⌘F with a hardware keyboard.
         webView.isFindInteractionEnabled = true
+        #endif
         return webView
     }
 
@@ -326,7 +323,14 @@ struct RSSArticleWebReaderView: UIViewRepresentable {
 
         if let id = findRequestID, context.coordinator.lastFindRequestID != id {
             context.coordinator.lastFindRequestID = id
+            #if os(iOS)
             webView.findInteraction?.presentFindNavigator(showingReplace: false)
+            #else
+            // The find bar's menu item says what to do by its tag.
+            let showsFindBar = NSMenuItem()
+            showsFindBar.tag = NSTextFinder.Action.showFindInterface.rawValue
+            webView.performTextFinderAction(showsFindBar)
+            #endif
         }
     }
 

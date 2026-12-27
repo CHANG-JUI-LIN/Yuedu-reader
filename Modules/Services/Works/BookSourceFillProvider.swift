@@ -1,5 +1,9 @@
 import CryptoKit
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import Foundation
 
 /// Unified library Phase 3b: the reader's own book sources as a metadata provider. A local or

@@ -6,18 +6,28 @@ import YueduCoreText
 /// go by). The pages reach the window's top edge: the toolbar lies over their top margin, so it can
 /// hide without moving them.
 struct MacPageArrangement: Equatable {
-    /// The margins around a page's text. The toolbar shows over the top one, and the page number
-    /// is drawn in the bottom one.
-    static let pageMargins = NSEdgeInsets(top: 64, left: 40, bottom: 64, right: 40)
+    /// How far down the window its toolbar reaches.
+    static let toolbarHeight: CGFloat = 52
     /// Beside each page of a spread, on its outer side only: the outer margins are the wide ones.
     private static let spreadOuterMargin = DSSpacing.xxl
 
     let viewport: CGSize
     let showsTwoPages: Bool
+    /// 頁首頁尾 and 邊距, which take their room from each page.
+    let bars: MacReaderBars
+    /// Vertical writing, whose columns are as long as the page is high.
+    let isVertical: Bool
 
-    init(viewport: CGSize, allowsTwoPages: Bool) {
+    init(viewport: CGSize, style: MacReaderStyle, isVertical: Bool) {
         self.viewport = viewport
-        showsTwoPages = allowsTwoPages && Self.holdsTwoPages(viewport)
+        showsTwoPages = style.allowsTwoPages && Self.holdsTwoPages(viewport)
+        bars = style.bars
+        self.isVertical = isVertical
+    }
+
+    /// The margins around a page's text. The toolbar shows over the top one.
+    var contentInsets: NSEdgeInsets {
+        bars.contentInsets(pageWidth: pageSize.width, isOnlyPage: !showsTwoPages, isVertical: isVertical, scrolls: false)
     }
 
     /// Whether a window of this size has room for two pages.
@@ -42,12 +52,6 @@ struct MacPageArrangement: Equatable {
         let x = isLeft ? Self.spreadOuterMargin : viewport.width - Self.spreadOuterMargin - size.width
         return CGRect(origin: CGPoint(x: x, y: 0), size: size)
     }
-
-    /// The row the page number is drawn in, in the middle of the page's bottom margin.
-    static func footerFrame(inPage page: CGRect) -> CGRect {
-        let height = ReaderBarRenderer.rowHeight(fontSize: ReaderBarLayout.macReader.style.fontSize)
-        return CGRect(x: page.minX, y: page.maxY - (pageMargins.bottom + height) / 2, width: page.width, height: height)
-    }
 }
 
 /// What a book window shows at once: one page, or two facing ones, with the colours they were
@@ -57,11 +61,13 @@ struct MacReaderSpread {
         let content: BrowserPageContent
         /// The page's text, for VoiceOver.
         let text: String
-        /// The page number and the place in the book; nil while the page or its chapter is still
-        /// being laid out.
-        let footer: ReaderBarRenderModel?
+        /// The page's number in the book as laid out so far.
+        let index: Int
         /// The text the page holds, for the bookmarks and notes on it; nil without the book's text.
         let range: ReaderPageBookmarkRange?
+        var links = LinkInteractionRegionSet.empty
+        /// The videos, sounds and web pages of its chapter.
+        var media: [Int: EPUBMediaAttachment] = [:]
     }
 
     /// Rises with every spread shown, for the view to tell a new one.
@@ -75,29 +81,46 @@ struct MacReaderSpread {
     /// the pages hold none of it.
     let chapter: MacReaderChapterText?
 
-    /// The colours of what is not the book's own text: the area around the pages, the page numbers
-    /// and the toolbar over them.
+    /// The colours of what is not the book's own text: the area around the pages, 頁首頁尾 and the
+    /// toolbar over them.
     struct Colors: Equatable {
         let text: NSColor
         let background: NSColor
+        /// A saved background's picture, over `background`.
+        let picture: URL?
         let isDark: Bool
 
         /// The reader's 閱讀背景.
-        init(_ theme: ReaderTheme) {
-            text = theme.builtInTextColor
-            background = theme.builtInBackgroundColor
-            isDark = theme == .night
+        init(_ style: MacReaderStyle) {
+            text = style.input.textColor
+            background = style.input.backgroundColor
+            picture = style.input.readerBackgroundImageURL
+            isDark = Self.isDark(background) ?? (style.theme == .night)
         }
 
         /// The colour `pages` paint themselves when the book gives its pages one, which it keeps in
-        /// every 閱讀背景 as on iOS; the reader's 閱讀背景 otherwise.
-        init(of pages: [BrowserPageContent], in theme: ReaderTheme) {
-            let own = pages.lazy.compactMap(\.ownPageColor).first
-            background = own ?? theme.builtInBackgroundColor
-            isDark = own.map {
+        /// every 閱讀背景 but a picture, as on iOS; the reader's 閱讀背景 otherwise.
+        init(of pages: [BrowserPageContent], in style: MacReaderStyle) {
+            self.init(bookColor: pages.lazy.compactMap(\.ownPageColor).first, in: style)
+        }
+
+        /// The same for a chapter that scrolls, which the book gives `bookColor`.
+        init(bookColor: NSColor?, in style: MacReaderStyle) {
+            let worn = Self(style)
+            guard worn.picture == nil, let own = bookColor else {
+                self = worn
+                return
+            }
+            background = own
+            picture = nil
+            isDark = Self.isDark(own) ?? false
+            text = (isDark ? ReaderTheme.night : .white).builtInTextColor
+        }
+
+        private static func isDark(_ color: NSColor) -> Bool? {
+            color.usingColorSpace(.sRGB).map {
                 ReaderBackgroundTone.isDark(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent)
-            } ?? (theme == .night)
-            text = (own == nil ? theme : isDark ? .night : .white).builtInTextColor
+            }
         }
     }
 }
@@ -113,13 +136,4 @@ private extension BrowserPageContent {
         }
         return nil
     }
-}
-
-extension ReaderBarLayout {
-    /// The Mac reader's 頁首頁尾: the page number and the book's percentage in the middle of the
-    /// footer (Technotes/MacLayout-2026-12-16.md §4.4).
-    static let macReader = ReaderBarLayout(fields: [
-        ReaderBarField(kind: .chapterPage, slot: .footerCenter),
-        ReaderBarField(kind: .totalProgressText, slot: .footerCenter),
-    ])
 }

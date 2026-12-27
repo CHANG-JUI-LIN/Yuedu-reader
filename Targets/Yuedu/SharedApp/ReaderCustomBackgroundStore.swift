@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// A picture imported for a saved reading background, with what the background needs to
 /// know about it: where it is and how dark it reads.
@@ -87,7 +91,7 @@ extension GlobalSettings {
         let page = AppearanceThemePreset.hex(background.colorHex)
         // A picture keeps the chrome plain, as the one custom picture always did: white
         // over a light picture, the night bar over a dark one.
-        let bar: UIColor = background.isImage
+        let bar: PlatformColor = background.isImage
             ? (background.isDark ? AppearanceThemePreset.hex(0x1A1A1A) : .white)
             : page
         let accent = AppearanceThemePreset.hex(background.isDark ? 0x0A84FF : 0x007AFF)
@@ -217,7 +221,7 @@ extension GlobalSettings {
             AppLogger.error("⟐ reading background folder unavailable", error: error)
             return nil
         }
-        guard let image = UIImage(contentsOfFile: url.path),
+        guard let image = PlatformImage(contentsOfFile: url.path),
               let average = ReaderBackgroundTone.averageColorHex(image: image) else {
             AppLogger.error("⟐ reading background picture unreadable", context: ["file": fileName])
             return nil

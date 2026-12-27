@@ -4,7 +4,11 @@ import FirebaseAuth
 import FirebaseFirestore
 import Foundation
 import os
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 
 @MainActor
@@ -273,7 +277,7 @@ final class FirestoreSyncManager: ObservableObject {
     // MARK: - Store observation
 
     private func observeSharedStores() {
-        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+        NotificationCenter.default.publisher(for: .platformAppDidBecomeActive)
             .sink { [weak self] _ in
                 guard AccountDisplayNameEdits().pendingName(for: GlobalSettings.shared.accountUserIdentifier) != nil else { return }
                 self?.schedulePush("profile") { try await self?.upsertCurrentProfile() }

@@ -1,4 +1,8 @@
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import Nuke
 
 // MARK: - Fixed page image loading
@@ -83,8 +87,8 @@ enum FixedPageImageLoader {
         targetWidth: CGFloat,
         renderScale: CGFloat,
         cropBorders: Bool = false
-    ) async -> UIImage? {
-        var baseImage: UIImage?
+    ) async -> PlatformImage? {
+        var baseImage: PlatformImage?
         switch page.renderSource {
         case .fixedLayoutEPUB(let sourceFilename, let chapterIndex):
             baseImage = await FixedLayoutEPUBRenderer.shared.image(
@@ -133,7 +137,7 @@ enum FixedPageImageLoader {
     /// that waits for it shows nothing for at least a frame: the webtoon showed the reader's
     /// black background through every page it re-displayed (FB-114).
     @MainActor
-    static func cachedImage(for page: FixedPage, targetWidth: CGFloat, cropBorders: Bool = false) -> UIImage? {
+    static func cachedImage(for page: FixedPage, targetWidth: CGFloat, cropBorders: Bool = false) -> PlatformImage? {
         switch page.renderSource {
         case .image, .archiveImage:
             let request = request(for: page, targetWidth: targetWidth, cropBorders: cropBorders)
@@ -146,7 +150,7 @@ enum FixedPageImageLoader {
     }
 
     /// The half of a split spread that `page` shows, or the whole image.
-    private static func displayedImage(_ image: UIImage, for page: FixedPage) -> UIImage {
+    private static func displayedImage(_ image: PlatformImage, for page: FixedPage) -> PlatformImage {
         guard let side = page.subPageSide else { return image }
         return FixedPageSplitProcessor.cropHalf(from: image, side: side)
     }

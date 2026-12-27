@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// How many sources a 書源檢查 probes at once, steered by the CPU the process actually spends.
 ///
@@ -150,7 +154,7 @@ struct BookSourceCheckPacingCondition: Sendable {
         return process.thermalState == .serious
             || process.thermalState == .critical
             || process.isLowPowerModeEnabled
-            || UIApplication.shared.applicationState == .background
+            || PlatformApp.isInBackground
     }
 
     /// Paced from the first source — the condition `BookSourceCheckCPUTests` measures pacing in.

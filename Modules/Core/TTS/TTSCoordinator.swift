@@ -2,7 +2,11 @@ import YueduCoreText
 import AVFoundation
 import Combine
 import MediaPlayer
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 enum TTSPlaybackState {
     case stopped
@@ -60,7 +64,7 @@ final class NowPlayingHub: ObservableObject {
     @Published private(set) var currentSegmentIndex = 0
     @Published private(set) var totalSegments = 0
     @Published private(set) var audiobookBookId: UUID?
-    @Published private(set) var coverImage: UIImage?
+    @Published private(set) var coverImage: PlatformImage?
     /// Book title, used to render the title-card placeholder disc when there is no cover art.
     @Published private(set) var coverTitle: String = ""
     /// The narrated book the app root's bar reopened, which the root presents full screen over
@@ -337,11 +341,16 @@ final class NowPlayingHub: ObservableObject {
     /// opened now grows out of the root's bar where it can be seen. Under a sheet or a cover it
     /// would open behind it; such a page presents the player over itself instead.
     static var rootTabsAreFrontmost: Bool {
+        #if os(iOS)
         let scene = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }
         guard let root = scene?.keyWindow?.rootViewController else { return false }
         return root.presentedViewController == nil
+        #else
+        // The player has a window of its own.
+        return true
+        #endif
     }
 
     /// Plays `book` — an audiobook — and opens its player out of the app root's bar, as Apple
@@ -662,7 +671,7 @@ final class TTSCoordinator: ObservableObject {
     private var nowPlayingArtwork: MPMediaItemArtwork?
     /// Raw cover image (book cover, or generated title-card for cover-less books) kept so
     /// the floating mini-player can spin it like a record. Mirrors `nowPlayingArtwork`.
-    private(set) var floatingCoverImage: UIImage?
+    private(set) var floatingCoverImage: PlatformImage?
     private var nowPlayingElapsed: TimeInterval = 0
     private var nowPlayingDuration: TimeInterval = 1
     private var nowPlayingStartedAt: Date?
@@ -737,7 +746,7 @@ final class TTSCoordinator: ObservableObject {
         title: String = "",
         bookTitle: String = "",
         author: String = "",
-        artwork: UIImage? = nil,
+        artwork: PlatformImage? = nil,
         pronunciationHints: [TTSPronunciationHint] = [],
         speakerAttributions: [TTSSpeakerAnnotator.Attribution]? = nil,
         commit: () -> Void = {}
@@ -1158,7 +1167,7 @@ final class TTSCoordinator: ObservableObject {
             try audioSession.activate()
             audioSessionActive = true
             audioSessionInterrupted = false
-            UIApplication.shared.beginReceivingRemoteControlEvents()
+            AudioSessionActivator.setReceivesRemoteControlEvents(true)
             return true
         } catch {
             // `audioSessionActive` keeps its value: false when starting from idle, still true
@@ -1183,7 +1192,7 @@ final class TTSCoordinator: ObservableObject {
             return
         }
         ttsLog("[TTS][Coordinator] deactivating audio session")
-        UIApplication.shared.endReceivingRemoteControlEvents()
+        AudioSessionActivator.setReceivesRemoteControlEvents(false)
         audioSession.deactivateNotifyingOthers()
         audioSessionActive = false
         audioSessionInterrupted = false
@@ -1252,7 +1261,9 @@ final class TTSCoordinator: ObservableObject {
         }
     }
 
+    /// On the Mac nothing interrupts the app's sound, and it follows the output that is chosen.
     private func setupAudioSessionNotifications() {
+        #if os(iOS)
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
 
@@ -1282,8 +1293,10 @@ final class TTSCoordinator: ObservableObject {
         .sink { [weak self] _ in
             self?.handleMediaServicesReset()
         }
+        #endif
     }
 
+    #if os(iOS)
     private func handleAudioInterruption(_ notification: Notification) {
         guard let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: typeValue) else {
@@ -1336,6 +1349,7 @@ final class TTSCoordinator: ObservableObject {
             pause()
         }
     }
+    #endif
 
     /// Media services can be restarted by iOS while the app is locked, after an audio route
     /// fault, or after a system audio daemon crash. Re-activate the shared session first, then
@@ -1414,7 +1428,7 @@ final class TTSCoordinator: ObservableObject {
         bookTitle: String,
         author: String,
         chapterTitle: String,
-        artwork: UIImage?
+        artwork: PlatformImage?
     ) {
         let trimmedBookTitle = bookTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedChapterTitle = chapterTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1446,7 +1460,7 @@ final class TTSCoordinator: ObservableObject {
         nowPlayingStartedAt = restartClock ? now() : nil
     }
 
-    private static func makeNowPlayingArtwork(from image: UIImage?) -> MPMediaItemArtwork? {
+    private static func makeNowPlayingArtwork(from image: PlatformImage?) -> MPMediaItemArtwork? {
         guard let image else { return nil }
         // MediaPlayer asks for the image on its own queue: a main-actor closure would trap there
         // under Swift 6.

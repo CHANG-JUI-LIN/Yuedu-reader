@@ -1,6 +1,10 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Converts a Lottie (Bodymovin 5.x) chapter-title template — the format the
 /// xTitleEditor tool chain exports, carrying its own `xTitleEditor` metadata —
@@ -419,7 +423,7 @@ enum LottieTitleTemplateImporter {
         notes: inout NoteCollector
     ) -> String? {
         guard let family = font?.family, !family.isEmpty else { return nil }
-        guard UIFont(name: family, size: 12) == nil else { return family }
+        guard PlatformFont(name: family, size: 12) == nil else { return family }
         notes.add(
             String(format: localized("模板字型「%@」不在系統中，已改用閱讀字型。"), family)
         )

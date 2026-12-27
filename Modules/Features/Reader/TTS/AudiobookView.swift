@@ -1,8 +1,14 @@
 import AVFoundation
 import CoreImage
-import LNPopupUI
 import SwiftUI
+#if os(iOS)
+import LNPopupUI
+#endif
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Audiobook Reader (dedicated full-screen player page)
 //
@@ -233,7 +239,12 @@ struct AudiobookReaderView: View {
 
     // MARK: Grabber and dismissal
 
+    @ViewBuilder
     private var grabber: some View {
+        // The Mac's player is a window, which its red button closes.
+        #if os(macOS)
+        Color.clear.frame(height: DSSpacing.xl)
+        #else
         Button { close() } label: {
             Capsule()
                 .fill(DSColor.audiobookPlayerGrabber)
@@ -249,6 +260,7 @@ struct AudiobookReaderView: View {
         .buttonStyle(.plain)
         .simultaneousGesture(dismissDrag, including: dismissDragMask)
         .accessibilityLabel(localized("收合播放頁"))
+        #endif
     }
 
     /// Folds the player back into the root's bar, or takes the cover away.
@@ -289,7 +301,7 @@ struct AudiobookReaderView: View {
     private func cover(side: CGFloat) -> some View {
         Group {
             if let image = player.coverImage {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -309,7 +321,9 @@ struct AudiobookReaderView: View {
             y: coverIsLarge ? DSLayout.audiobookPlayerCoverShadowRadius / 2 : DSLayout.audiobookPlayerCoverShadowRadius / 4
         )
         // The cover the root bar's artwork grows into as the player opens, and shrinks back to.
+        #if os(iOS)
         .popupTransitionTarget()
+        #endif
         .overlay {
             if player.isLoading {
                 ProgressView()
@@ -527,7 +541,7 @@ struct AudiobookReaderView: View {
         case .copyPlayURL:
             if let source = callBackSource, let url = player.currentAudioURL?.absoluteString {
                 runSourceTap(.clickCopyPlayUrl, source: source, result: url) {
-                    UIPasteboard.general.string = url
+                    PlatformPasteboard.string = url
                     BookSourceFormLoginView.presentToastAlert(message: localized("已複製"))
                 }
             }
@@ -605,7 +619,7 @@ struct AudiobookReaderView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { workDetail = nil } label: { Image(systemName: "xmark") }
+                    Button { workDetail = nil } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
             }
@@ -949,6 +963,7 @@ struct AudiobookMoreMenu: View {
         // Apple Books keeps 分享 on top and 移除… at the bottom even when the menu
         // opens upwards, where the system would otherwise flip it.
         Menu { items } label: { AudiobookMoreLabel() }
+            .inPageMenu()
             .menuOrder(.fixed)
     }
 
@@ -1053,6 +1068,7 @@ struct AudiobookSleepMenu: View {
         } label: {
             AudiobookSleepLabel(isActive: isActive)
         }
+        .inPageMenu()
         // 自訂 on top, 關閉 at the bottom, as Apple Books lists them above the moon.
         .menuOrder(.fixed)
     }
@@ -1216,7 +1232,7 @@ struct AudiobookChapterListView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
             }
@@ -1276,7 +1292,7 @@ struct AudiobookSkipCreditsView: View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                    Button { dismiss() } label: { BarButtonLabel(localized("關閉"), systemImage: "xmark") }
                         .accessibilityLabel(localized("關閉"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1287,7 +1303,7 @@ struct AudiobookSkipCreditsView: View {
                         )
                         dismiss()
                     } label: {
-                        Image(systemName: "checkmark")
+                        BarButtonLabel(localized("完成"), systemImage: "checkmark")
                     }
                     .accessibilityLabel(localized("完成"))
                 }

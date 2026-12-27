@@ -89,6 +89,8 @@ extension View {
         buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .controlSize(.small)
+            // The chip draws its own chevron, which a Mac's menus would add to.
+            .menuIndicator(.hidden)
             .tint(isActive ? DSColor.accent : DSColor.textSecondary)
     }
 

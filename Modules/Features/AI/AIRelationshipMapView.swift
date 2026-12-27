@@ -33,7 +33,7 @@ struct AIRelationshipMapView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             if let error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle")

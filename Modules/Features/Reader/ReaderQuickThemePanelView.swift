@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 enum ReaderQuickPageTurnOption: String, CaseIterable, Identifiable, Hashable {
     case slide
@@ -398,10 +402,10 @@ struct ReaderQuickThemePanelView: View {
             wear(background)
         } label: {
             ReaderQuickPanelBackgroundTile(
-                fill: Color(uiColor: AppearanceThemePreset.hex(background.colorHex)),
+                fill: Color(platformColor: AppearanceThemePreset.hex(background.colorHex)),
                 image: background.imageFileName.flatMap(ReaderCustomBackgroundStorageManager.shared.thumbnail(fileName:)),
                 title: background.name,
-                titleColor: Color(uiColor: AppearanceThemePreset.hex(background.resolvedTextColorHex)),
+                titleColor: Color(platformColor: AppearanceThemePreset.hex(background.resolvedTextColorHex)),
                 selected: selected
             )
         }
@@ -523,7 +527,7 @@ struct ReaderQuickThemePanelView: View {
 /// Internal, not private, so a test can measure it.
 struct ReaderQuickPanelBackgroundTile: View {
     let fill: Color
-    let image: UIImage?
+    let image: PlatformImage?
     let title: String
     let titleColor: Color
     let selected: Bool
@@ -537,7 +541,7 @@ struct ReaderQuickPanelBackgroundTile: View {
                 .fill(fill)
 
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
                     .frame(width: Self.width, height: Self.height)
@@ -640,10 +644,10 @@ private struct QuickPanelSegmentButtonStyle: ButtonStyle {
 /// A selected tile wearing a 16:9 picture between two plain ones: the badge must stay
 /// inside its own tile and the neighbours must not be overlapped (feedback #12).
 #Preview("Background tile, landscape picture") {
-    let landscape = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180)).image { context in
+    let landscape = PlatformImageRenderer.image(size: CGSize(width: 320, height: 180)) { context in
         // Drawn away from any view, where `UIColor(DSColor.accent)` is iOS 17's light blue
         // in dark too; `tintColor` resolves to the system accent here (see `DSUIColor`).
-        UIColor.tintColor.setFill()
+        PlatformColor.tintColor.setFill()
         context.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
         DSUIColor.textPrimary.setFill()
         context.fill(CGRect(x: 0, y: 120, width: 320, height: 60))

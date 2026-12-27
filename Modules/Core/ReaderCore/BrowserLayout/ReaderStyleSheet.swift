@@ -64,12 +64,7 @@ enum ReaderStyleSheet {
                                      image: (String) -> PlatformImage?) -> CSSFrontendInput? {
         let names = pictures.compactMap { name, source -> String? in
             guard let image = image(source) else { return nil }
-            #if canImport(UIKit)
-            let scale = image.scale
-            #else
-            let scale: CGFloat = 1
-            #endif
-            return max(image.size.width, image.size.height) * scale >= illustrationMinimumPixels ? name : nil
+            return max(image.size.width, image.size.height) * image.scale >= illustrationMinimumPixels ? name : nil
         }.sorted()
         guard !names.isEmpty else { return nil }
         let spacing = number(max(0, settings.paragraphSpacing))

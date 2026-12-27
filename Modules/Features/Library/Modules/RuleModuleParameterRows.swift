@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 // MARK: - Parameter rows
 
@@ -158,12 +162,12 @@ struct RuleModuleIcon: View {
     let module: RuleModule
     /// Drawn without an icon, and while it loads.
     var fallback: String = "puzzlepiece.extension"
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
@@ -196,16 +200,16 @@ struct RuleModuleSizedIcon: View {
 @MainActor
 final class RuleModuleIconCache {
     static let shared = RuleModuleIconCache()
-    private let images = NSCache<NSString, UIImage>()
-    private var loading: [String: Task<UIImage?, Never>] = [:]
+    private let images = NSCache<NSString, PlatformImage>()
+    private var loading: [String: Task<PlatformImage?, Never>] = [:]
 
-    func image(for module: RuleModule, client: RuleModuleClient = RuleModuleClient()) async -> UIImage? {
+    func image(for module: RuleModule, client: RuleModuleClient = RuleModuleClient()) async -> PlatformImage? {
         guard let address = module.icon?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty else { return nil }
         if let image = images.object(forKey: address as NSString) { return image }
         if let task = loading[address] { return await task.value }
-        let task = Task { () -> UIImage? in
+        let task = Task { () -> PlatformImage? in
             do {
-                return try await client.image(address, in: module).flatMap(UIImage.init(data:))
+                return try await client.image(address, in: module).flatMap(PlatformImage.init(data:))
             } catch {
                 AppLogger.network("module icon not read", error: SourceFailure.loggable(error),
                                   context: ["module": module.id, "url": address])

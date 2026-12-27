@@ -1,17 +1,21 @@
 import YueduCoreText
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
-struct ReaderRenderSettingsSnapshotInput {
+struct ReaderRenderSettingsSnapshotInput: Equatable {
     let theme: String
-    let textColor: UIColor
-    let backgroundColor: UIColor
+    let textColor: PlatformColor
+    let backgroundColor: PlatformColor
     let fontSize: CGFloat
     let lineHeightMultiple: CGFloat
     let lineSpacing: CGFloat
     let paragraphSpacing: CGFloat
     let letterSpacing: CGFloat
-    let marginH: CGFloat
-    let writingMode: ReaderWritingMode
+    var marginH: CGFloat
+    var writingMode: ReaderWritingMode
     let fontPostScriptName: String?
     let isBold: Bool
     var bodyFontWeight: Int = ReaderBodyFontWeight.regular
@@ -22,7 +26,7 @@ struct ReaderRenderSettingsSnapshotInput {
     let readerStyleAssetRevision: UInt64
     let dialogueBubbleStyle: ReaderDialogueBubbleStyle
     /// The reader's window's pixel density (`@Environment(\.displayScale)`).
-    let displayScale: CGFloat
+    var displayScale: CGFloat
     var textConversion: TextConversion = .original
     var translation: ReaderTranslationPresentation = .off
     var bookID: UUID? = nil
@@ -33,8 +37,8 @@ struct ReaderRenderSettingsSnapshotInput {
 }
 
 enum ReaderRenderSurface {
-    case paged(contentInsets: UIEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
-    case scroll(contentInsets: UIEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
+    case paged(contentInsets: PlatformEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
+    case scroll(contentInsets: PlatformEdgeInsets, marginV: CGFloat, footerHeight: CGFloat)
 }
 
 enum ReaderRenderSettingsSnapshotBuilder {
@@ -42,7 +46,7 @@ enum ReaderRenderSettingsSnapshotBuilder {
         input: ReaderRenderSettingsSnapshotInput,
         surface: ReaderRenderSurface
     ) -> ReaderRenderSettings {
-        let contentInsets: UIEdgeInsets
+        let contentInsets: PlatformEdgeInsets
         let marginV: CGFloat
         let footerHeight: CGFloat
         let isPaged: Bool

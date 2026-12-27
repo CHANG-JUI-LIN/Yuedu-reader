@@ -1,13 +1,17 @@
 #!/bin/bash
 # Packs the Yuedu Mac app as a disk image people download, outside the Mac App Store.
 #
-# Usage: scripts/mac_dmg.sh archive|pack|check <output folder>
+# Usage: scripts/mac_dmg.sh archive|pack|check|update <output folder>
 #   archive  Builds the Release app into <output>/YueduReader.xcarchive. Needs no certificate, so
 #            the build and its packages' tools never run beside one.
 #   pack     Signs the archived app, puts it in <output>/Yuedu-Reader-Mac-<version>.dmg, signs that,
-#            has Apple notarize it and staples the ticket.
+#            has Apple notarize it and staples the ticket. Writes the release's tag to <output>/tag
+#            and the update feed that offers the image to installed apps to <output>/feed.
 #   check    Installs the app from the image as a reader would, opens it, imports a book and turns
 #            a page. Pictures go to <output>/check. Needs a Mac nobody is using: it types.
+#   update   Installs an older copy of the app, has it update itself to the image through 檢查更新…,
+#            and compares what is installed then with the app in the image. After `check`, whose
+#            book the updated app must still have.
 #
 # `pack` reads the signing from the environment. Without MAC_SIGN_IDENTITY it signs ad hoc: the
 # image opens on the Mac that made it, and Gatekeeper refuses it on every other one.
@@ -16,6 +20,9 @@
 #   NOTARY_KEY         path of the App Store Connect API key (.p8)
 #   NOTARY_KEY_ID      that key's id
 #   NOTARY_ISSUER      the team's issuer id
+#   UPDATE_PRIVATE_KEY the key updates are signed with; SUPublicEDKey in Targets/YueduMac/Info.plist
+#                      is its other half. Without it the build trusts a key made for it alone.
+# SPM_PACKAGES names the folder packages are checked out in (<output>/packages by default).
 #
 # How a release is made: Technotes/MacRelease.md.
 set -euo pipefail
@@ -30,16 +37,19 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 ARCHIVE="$OUT/YueduReader.xcarchive"
 APP_NAME="閱讀.app"
+SPM_PACKAGES="${SPM_PACKAGES:-$OUT/packages}"
+RELEASES="https://github.com/CHANG-JUI-LIN/Yuedu-reader/releases"
+# Where `update` serves the image and its feed on this Mac.
+TEST_PORT=8377
+TEST_SITE="http://localhost:$TEST_PORT"
 
 plist() { /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist"; }
 
 archive() {
-  local packages=()
-  [[ -n "${SPM_PACKAGES:-}" ]] && packages=(-clonedSourcePackagesDirPath "$SPM_PACKAGES")
   rm -rf "$ARCHIVE"
   if ! xcodebuild -project Yuedu-Reader.xcodeproj -scheme 'Yuedu Mac' -configuration Release \
     -destination 'generic/platform=macOS' -archivePath "$ARCHIVE" \
-    ${packages[@]+"${packages[@]}"} -skipMacroValidation -skipPackagePluginValidation \
+    -clonedSourcePackagesDirPath "$SPM_PACKAGES" -skipMacroValidation -skipPackagePluginValidation \
     archive > "$OUT/archive.log" 2>&1; then
     grep -E 'error:' "$OUT/archive.log" || tail -60 "$OUT/archive.log"
     exit 1
@@ -62,28 +72,74 @@ notarize() {
   [[ "$status" == "Accepted" ]]
 }
 
+# The app trusts updates signed with a key made here: this build is for trying, and no release can
+# update it. Leaves the key in UPDATE_PRIVATE_KEY for the feed.
+trust_new_update_key() {
+  local public
+  UPDATE_PRIVATE_KEY="$(swift scripts/mac_dmg/update_key.swift make)"
+  public="$(swift scripts/mac_dmg/update_key.swift public <<< "$UPDATE_PRIVATE_KEY")"
+  plutil -replace SUPublicEDKey -string "$public" "$1/Contents/Info.plist"
+  echo "no update key given: this build trusts one made for it alone"
+}
+
+# Signs an app with the code nested in it, innermost first. `sign` and `entitlements` are pack's.
+sign_app() {
+  local app="$1" sparkle="$1/Contents/Frameworks/Sparkle.framework"
+  codesign "${sign[@]}" "$sparkle/Versions/B/XPCServices/Installer.xpc" \
+    "$sparkle/Versions/B/Autoupdate" "$sparkle/Versions/B/Updater.app"
+  # All of them: the code inside Sparkle is signed by now, and the others hold none (`pack` looks).
+  codesign "${sign[@]}" "$1/Contents/Frameworks/"*.framework
+  codesign "${sign[@]}" "${entitlements[@]}" "$app"
+  codesign --verify --deep --strict --verbose=2 "$app"
+}
+
+# Writes the feed that offers the image, downloaded from the address given, into a folder.
+write_feed() {
+  local dmg="$1" folder="$2" address="$3" notes
+  notes="Technotes/ReleaseNotes/mac-$(plist "$OUT/$APP_NAME" CFBundleShortVersionString).md"
+  rm -rf "$folder"
+  mkdir -p "$folder"
+  cp "$dmg" "$folder/"
+  # A release has its notes; a build made to try the packing may come before them.
+  [[ ! -f "$notes" ]] || cp "$notes" "$folder/$(basename "$dmg" .dmg).md"
+  "$SPM_PACKAGES/artifacts/sparkle/Sparkle/bin/generate_appcast" --ed-key-file - \
+    --download-url-prefix "$address/" --embed-release-notes --maximum-deltas 0 --link "$RELEASES" \
+    "$folder" <<< "$UPDATE_PRIVATE_KEY"
+  # The tool leaves the signature out when the key is not the one the app trusts, and ends well.
+  grep -q 'sparkle:edSignature=' "$folder/appcast.xml" || { echo "!! the feed has no signature"; exit 1; }
+  cat "$folder/appcast.xml"
+}
+
 pack() {
-  local identity="${MAC_SIGN_IDENTITY:-}" app="$OUT/$APP_NAME" sign
+  local identity="${MAC_SIGN_IDENTITY:-}" app="$OUT/$APP_NAME" sign entitlements
   if [[ -n "$identity" ]]; then
     : "${MAC_PROFILE:?}" "${NOTARY_KEY:?}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER:?}"
-    sign=(--force --timestamp --options runtime --sign "$identity"
-      --entitlements Targets/YueduMac/YueduMac-DeveloperID.entitlements)
+    sign=(--force --timestamp --options runtime --sign "$identity")
+    entitlements=(--entitlements Targets/YueduMac/YueduMac-DeveloperID.entitlements)
   else
-    # Without iCloud, which an ad hoc signature may not claim: this build sees nobody's Pro.
-    sign=(--force --options runtime --sign - --preserve-metadata=entitlements)
+    # Without iCloud, which an ad hoc signature may not claim: this build sees nobody's Pro. And
+    # without the hardened runtime, which loads a framework only from the app's own team.
+    sign=(--force --sign -)
+    entitlements=(--preserve-metadata=entitlements)
   fi
 
   rm -rf "$app"
   ditto "$ARCHIVE/Products/Applications/$APP_NAME" "$app"
-  # The app is one executable today. Code nested in it has to be signed before it, piece by piece.
-  if [[ -n "$(find "$app/Contents" \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' -o -name '*.xpc' \) -print -quit)" ]]; then
+  # The update framework's downloader is for apps that may not use the network themselves.
+  rm -rf "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc"
+  # `sign_app` signs the app's frameworks, and knows the code inside the one that has any, Sparkle.
+  local nested
+  nested="$(find "$app/Contents" -path "$app/Contents/Frameworks/Sparkle.framework" -prune -o \
+    -path "$app/Contents/Frameworks/*.framework" ! -path "$app/Contents/Frameworks/*/*" -o \
+    \( -name '*.framework' -o -name '*.dylib' -o -name '*.app' -o -name '*.appex' -o -name '*.xpc' \) -print)"
+  if [[ -n "$nested" ]]; then
     echo "!! the app holds nested code, which this script does not sign yet:"
-    find "$app/Contents" \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' -o -name '*.xpc' \)
+    echo "$nested"
     exit 1
   fi
+  [[ -n "${UPDATE_PRIVATE_KEY:-}" ]] || trust_new_update_key "$app"
   [[ -z "$identity" ]] || cp "$MAC_PROFILE" "$app/Contents/embedded.provisionprofile"
-  codesign "${sign[@]}" "$app"
-  codesign --verify --strict --verbose=2 "$app"
+  sign_app "$app"
   local signature
   signature="$(codesign --display --verbose=2 --entitlements - "$app" 2>&1)"
   echo "$signature"
@@ -120,6 +176,25 @@ pack() {
   else
     echo "signed ad hoc: for trying on this Mac only"
   fi
+
+  local version build tag older="$OUT/older/$APP_NAME"
+  version="$(plist "$app" CFBundleShortVersionString)"
+  build="$(plist "$app" CFBundleVersion)"
+  tag="mac-v$version-$build"
+  echo "$tag" > "$OUT/tag"
+  write_feed "$dmg" "$OUT/feed" "$RELEASES/download/$tag"
+
+  # What `update` starts from: this app one build older, looking for updates on this Mac. Signed
+  # here, while the certificate is at hand.
+  write_feed "$dmg" "$OUT/update-site" "$TEST_SITE" > /dev/null
+  rm -rf "$OUT/older"
+  mkdir -p "$OUT/older"
+  ditto "$app" "$older"
+  plutil -replace CFBundleVersion -string "$((build - 1))" "$older/Contents/Info.plist"
+  plutil -replace SUFeedURL -string "$TEST_SITE/appcast.xml" "$older/Contents/Info.plist"
+  plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking": true}' "$older/Contents/Info.plist"
+  sign_app "$older"
+
   (cd "$OUT" && shasum -a 256 "$(basename "$dmg")" | tee "$(basename "$dmg").sha256")
   ls -l "$dmg"
 }
@@ -143,31 +218,19 @@ until_true() {
 has_windows() { (( $(windows) >= $1 )); }
 gone() { ! pgrep -xq YueduReader; }
 key() { osascript -e "tell application \"System Events\" to $1"; }
-# Double-clicks a point of the front window, given from its top left corner.
-double_click() {
-  osascript -l JavaScript - "$BUNDLE_ID" "$1" "$2" <<'JS'
-ObjC.import("CoreGraphics")
-function run([bundle, x, y]) {
-  const app = Application("System Events").processes.whose({ bundleIdentifier: bundle })[0]
-  const [left, top] = app.windows[0].position()
-  const point = { x: left + Number(x), y: top + Number(y) }
-  for (const click of [1, 2]) {
-    for (const type of [$.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
-      const event = $.CGEventCreateMouseEvent($(), type, point, $.kCGMouseButtonLeft)
-      $.CGEventSetIntegerValueField(event, $.kCGMouseEventClickState, click)
-      $.CGEventPost($.kCGHIDEventTap, event)
-      delay(0.05)
-    }
-  }
-}
-JS
-}
+# Presses or double-clicks (`press`, `double`) what the front window shows under a name, and
+# whether it shows it: scripts/mac_check_press.swift.
+front() { "$OUT/press" "$(pgrep -xn YueduReader)" "$1" "$2"; }
+shows() { front find "$1" > /dev/null; }
 
 check() {
   local dmg volume book="Tests/iOS/yuedu appTests/Fixtures/MOBI/gutenberg-11.epub"
+  # Its whole name on the shelf: 探索 may show the same work.
+  local shelved="Alice's Adventures in Wonderland，Lewis Carroll，新增"
   dmg="$(ls "$OUT"/*.dmg)"
   rm -rf "$OUT/check"
   mkdir -p "$OUT/check"
+  swiftc -o "$OUT/press" scripts/mac_check_press.swift
 
   open "$dmg"
   volume="/Volumes/$(plist "$OUT/$APP_NAME" CFBundleDisplayName)"
@@ -183,8 +246,11 @@ check() {
 
   open "/Applications/$APP_NAME" --args -AppleLanguages '(zh-Hant)' -AppleLocale zh_TW
   until_true "the library window" has_windows 1
+  # The tour a new reader is met with.
+  until_true "the tour" shows 略過
+  shot 2-welcome
+  front press 略過
   sleep 2
-  shot 2-library
 
   # 匯入書籍… (⌘O), then the open panel's own 前往檔案夾 (/).
   cp "$book" "$HOME/Downloads/alice.epub"
@@ -198,10 +264,10 @@ check() {
   key 'key code 36'
   sleep 2
   key 'key code 36'
-  sleep 4
+  until_true "the book on the shelf" shows "$shelved"
+  sleep 2
   shot 4-shelf
-  # The shelf's one book: its cover is at the top left, beside the sidebar.
-  double_click 300 190
+  front double "$shelved"
   until_true "the book's window" has_windows 2
   sleep 4
   shot 5-book
@@ -214,7 +280,55 @@ check() {
   echo "installed, opened a book, turned pages and quit"
 }
 
+# The hash a signature covers the whole app with.
+code_hash() { codesign --display --verbose=4 "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+installed_build() { [[ "$(plist "/Applications/$APP_NAME" CFBundleVersion 2>/dev/null)" == "$1" ]]; }
+
+update() {
+  local app="/Applications/$APP_NAME" build server
+  build="$(plist "$OUT/$APP_NAME" CFBundleVersion)"
+  BUNDLE_ID="$(plist "$OUT/$APP_NAME" CFBundleIdentifier)"
+  mkdir -p "$OUT/check"
+  swiftc -o "$OUT/press" scripts/mac_check_press.swift
+  rm -rf "$app"
+  ditto "$OUT/older/$APP_NAME" "$app"
+  python3 -m http.server "$TEST_PORT" --bind localhost --directory "$OUT/update-site" > "$OUT/check/update-server.log" 2>&1 &
+  server=$!
+  # shellcheck disable=SC2064 # The server's id as it is now.
+  trap "kill $server" EXIT
+
+  open "$app" --args -AppleLanguages '(zh-Hant)' -AppleLocale zh_TW
+  until_true "the older app's window" has_windows 1
+  echo "installed build $(plist "$app" CFBundleVersion)"
+  osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$BUNDLE_ID\")
+    set frontmost to true
+    click menu item \"檢查更新…\" of menu 1 of menu bar item 2 of menu bar 1
+  end tell"
+  until_true "the update's window" shows "安裝更新項目"
+  shot 7-update-offered
+  front press "安裝更新項目"
+  until_true "the update to be ready" shows "安裝並重新啟動"
+  shot 8-update-ready
+  front press "安裝並重新啟動"
+  until_true "build $build in place of the older one" installed_build "$build"
+  until_true "the updated app's window" has_windows 1
+  sleep 4
+  shot 9-updated
+
+  osascript -e "tell application id \"$BUNDLE_ID\" to quit"
+  until_true "the app to quit" gone
+  # Not --strict: the image hides the app's name extension in Finder information, which the
+  # installed copy keeps and --strict refuses. Gatekeeper does not mind it.
+  codesign --verify --deep "$app"
+  spctl --assess --verbose=4 --type execute "$app"
+  if [[ "$(code_hash "$app")" != "$(code_hash "$OUT/$APP_NAME")" ]]; then
+    echo "!! the installed app is not the one in the image"
+    exit 1
+  fi
+  echo "updated itself to build $build, the same app as in the image"
+}
+
 case "$COMMAND" in
-  archive | pack | check) "$COMMAND" ;;
+  archive | pack | check | update) "$COMMAND" ;;
   *) echo "unknown command: $COMMAND"; exit 64 ;;
 esac

@@ -1,7 +1,11 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Reads Reeden's `.red` app-theme packs and translates them into the same `QiThemeImport`
 /// value the QiReader layer produces, so `QiThemeImportService.apply` stays the one path that

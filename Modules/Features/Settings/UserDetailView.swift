@@ -1,6 +1,10 @@
 import CloudKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct UserDetailView: View {
     @Environment(\.dismiss) var dismiss
@@ -38,7 +42,7 @@ struct UserDetailView: View {
     }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 VStack(spacing: 16) {
                     AccountAvatarView(size: 100)
@@ -589,14 +593,13 @@ struct UserDetailView: View {
     }
 
     private func normalizedAvatarData(from data: Data) -> Data? {
-        guard let image = UIImage(data: data) else { return nil }
+        guard let image = PlatformImage(data: data) else { return nil }
         let maxSide: CGFloat = 512
         let longestSide = max(image.size.width, image.size.height)
         let scale = min(1, maxSide / max(longestSide, 1))
         let targetSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
 
-        let renderer = UIGraphicsImageRenderer(size: targetSize)
-        let resized = renderer.image { _ in
+        let resized = PlatformImageRenderer.image(size: targetSize) { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
         return resized.jpegData(compressionQuality: 0.85)
