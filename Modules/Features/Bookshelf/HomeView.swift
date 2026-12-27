@@ -1268,30 +1268,28 @@ struct HomeView: View {
     /// empty band over the pages, so they stay.
     @ViewBuilder
     private func groupedShelf(pages: [String]) -> some View {
-        // A 書籍類型 filter in use shows its chip there even with no group, so the shelf says
-        // why books are missing.
-        let showsGroupBar = pages.count > 1 || category != .all
+        let bar = ShelfGroupBar(pages: pages, category: category)
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             shelfPager(pages: pages)
                 .safeAreaBar(edge: .top, spacing: 0) {
-                    if showsGroupBar {
-                        groupFilterBar(pages: pages)
+                    if bar.isShown {
+                        groupFilterBar(bar)
                             .fadesWithRootTabTitle()
                     }
                 }
         } else {
             VStack(spacing: 0) {
-                if showsGroupBar {
-                    groupFilterBar(pages: pages)
+                if bar.isShown {
+                    groupFilterBar(bar)
                 }
                 shelfPager(pages: pages)
             }
         }
         #else
         VStack(spacing: 0) {
-            if showsGroupBar {
-                groupFilterBar(pages: pages)
+            if bar.isShown {
+                groupFilterBar(bar)
             }
             shelfPager(pages: pages)
         }
@@ -1388,14 +1386,14 @@ struct HomeView: View {
     }
 
     // MARK: - Group Filter Bar
-    private func groupFilterBar(pages: [String]) -> some View {
+    private func groupFilterBar(_ bar: ShelfGroupBar) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: DSSpacing.sm) {
-                    if category != .all {
+                    if bar.showsCategory {
                         categoryFilterChip
                     }
-                    ForEach(pages, id: \.self) { page in
+                    ForEach(bar.groupPages, id: \.self) { page in
                         DSChip(
                             title: page.isEmpty ? localized("全部") : page,
                             isSelected: selectedGroup == page,
