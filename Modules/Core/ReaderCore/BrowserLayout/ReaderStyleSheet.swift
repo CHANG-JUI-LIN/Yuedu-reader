@@ -87,7 +87,8 @@ enum ReaderStyleSheet {
     /// themselves, as `OnlineChapterHTML.isSizedOrPlaced` reads their attributes: an emoji is often
     /// a large file its class draws at 1em.
     private static func sizedForText(_ names: [String], in input: CSSFrontendInput) -> Set<String> {
-        let rules = input.activeAuthorStylesheets.flatMap { CSSParser.parse(css: $0.text) }.filter { rule in
+        let sheets = input.activeAuthorStylesheets.filter { $0.source != .inline(nodeOrdinal: readerSheetOrdinal) }
+        let rules = sheets.flatMap { CSSParser.parse(css: $0.text) }.filter { rule in
             !placementProperties.isDisjoint(with: rule.declarationOrder)
         }
         // Most sources only fit pictures to the column (`max-width: 100%`): no need to match those.
@@ -173,12 +174,15 @@ enum ReaderStyleSheet {
             let lastOrder = stylesheets.map(\.sourceOrder).max() ?? -1
             let lastCompatibilityOrder = stylesheets.compactMap(\.currentCompatibilityOrder).max() ?? -1
             stylesheets.append(sheet(css, order: lastOrder + 1, compatibilityOrder: lastCompatibilityOrder + 1,
-                                     nodeOrdinal: Int.max))
+                                     nodeOrdinal: readerSheetOrdinal))
         }
         guard stylesheets.count != input.stylesheets.count || userStylesheet != input.userStylesheet else { return input }
         return CSSFrontendInput(html: input.html, stylesheets: stylesheets, diagnostics: input.diagnostics,
                                 userStylesheet: userStylesheet)
     }
+
+    /// Where the reader's own sheet stands among the document's: after them all.
+    private static let readerSheetOrdinal = Int.max
 
     private static func sheet(_ css: String, order: Int, compatibilityOrder: Int, nodeOrdinal: Int) -> AuthorStylesheet {
         AuthorStylesheet(

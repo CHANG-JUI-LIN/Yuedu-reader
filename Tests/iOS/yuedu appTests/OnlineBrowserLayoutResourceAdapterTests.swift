@@ -389,7 +389,10 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         ("<p>甲<a href=\"https://example.com/\"> * </a>乙</p>", "甲 * 乙"),
         ("<p>* <b>乙</b></p>", "* 乙"),
         ("<p>甲 * 乙</p>", "甲 * 乙"),
-        ("<p>甲<br>* <br>乙</p>", "甲\n *\n乙"),
+        ("<p>甲<br>* <br>乙</p>", "甲\n*\n 乙"),
+        ("<p>* <br>乙</p>", "*\n 乙"),
+        // Nothing on either side to join: dropped.
+        ("<p>* * 乙</p>", "** 乙"),
         // No text after it to join: the space goes before the picture.
         ("<p>甲* </p>", "甲 *"),
         ("<p>甲 * </p>", "甲  *"),

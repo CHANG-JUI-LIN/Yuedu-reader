@@ -163,9 +163,8 @@ enum OnlineChapterHTML {
     /// after it. Whether a picture is on one is known once it has loaded, so left there the space
     /// put every later place in the chapter one character off between a layout with the picture and
     /// one without it (`BrowserLayoutPageEngine.chapterSource`). It joins the text after it, in
-    /// the same place; when that starts with a space or is past a picture or a line break, it goes
-    /// after what the line holds before the picture, the picture then one character later; with
-    /// neither, it is dropped.
+    /// the same place; when that starts with a space or is past a picture, it goes after what the line holds
+    /// before the picture, the picture then one character later; with neither, it is dropped.
     private static func keepSpacesBesidePictures(under root: Element, marked: Set<String>) throws {
         /// Blank text to move, the last of its paragraph before it that stays in a line, and the
         /// text after it.
@@ -203,7 +202,7 @@ enum OnlineChapterHTML {
             if isBlock { startParagraph() }
             if isMarked { blockHasContent = false }
             if ["img", "svg", "br"].contains(tag) {
-                waiting = []
+                if tag != "br" { waiting = [] }
                 lineHasContent = true
                 if !isMarked { (blockHasContent, lastInLine) = (true, element) }
             } else {
