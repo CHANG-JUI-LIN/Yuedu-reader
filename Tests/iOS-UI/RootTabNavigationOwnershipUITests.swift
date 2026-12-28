@@ -163,16 +163,23 @@ final class RootTabNavigationOwnershipUITests: XCTestCase {
     /// 设置 → 外观主题 → 底部标签栏, unless it is already open.
     @MainActor
     private static func openTabCustomization(in app: XCUIApplication) {
-        guard !app.switches["搜索"].firstMatch.exists else { return }
+        let toggle = app.switches["搜索"].firstMatch
+        guard !toggle.exists else { return }
         open("设置", in: app)
         let appearance = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "外观主题")).firstMatch
-        XCTAssertTrue(appearance.waitForExistence(timeout: 10), "no 外观主题 row")
+        // The tab comes back to the page it was left on, which may be 底部标签栏 itself.
+        let shown = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in toggle.exists || appearance.exists }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 10), .completed,
+                       "neither 外观主题 nor the 显示页面 switches: \(app.debugDescription)")
+        guard !toggle.exists else { return }
         appearance.tap()
         let tabsRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "底部标签栏")).firstMatch
         XCTAssertTrue(tabsRow.waitForExistence(timeout: 10), "no 底部标签栏 row")
         for _ in 0..<8 where !tabsRow.isHittable { app.swipeUp() }
         tabsRow.tap()
-        XCTAssertTrue(app.switches["搜索"].firstMatch.waitForExistence(timeout: 10), "no 显示页面 switches")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no 显示页面 switches")
     }
 
     /// A Form toggle's row is the switch element; the knob sits at its trailing edge. On

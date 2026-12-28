@@ -66,9 +66,9 @@ struct EPUBAutoRoutingTests {
         // The view may sit in a clip container that lets glyph ink bleed past the
         // tile; what must hold is where it is in the cell.
         #expect(cell.interactiveView.convert(cell.interactiveView.bounds, to: cell.contentView).minX == 12)
-        // Selection belongs to the tile's page view, which carries its own edit menu.
+        // The tile takes the touches; the selection and its menu are the scroll view's, across tiles.
         #expect(cell.interactiveView.textInteraction != nil)
-        #expect(cell.interactiveView.interactions.contains { $0 is UIEditMenuInteraction })
+        #expect(collection.interactions.contains { $0 is UIEditMenuInteraction })
         let settings = ReaderRenderSettings(theme: "test", textColor: .red, backgroundColor: .white,
             fontSize: 17, lineHeightMultiple: 1.5, lineSpacing: 0, paragraphSpacing: 8,
             letterSpacing: 0, marginH: 0, marginV: 0, footerHeight: 0, contentInsets: .zero)

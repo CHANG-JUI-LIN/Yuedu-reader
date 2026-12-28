@@ -26,6 +26,16 @@ struct ReaderChapterPresentationTests {
         ) == 19)
     }
 
+    @Test("a chapter supplied after the reader went to another does not bring them back")
+    func suppliedChapterPlacesOnlyItsReader() {
+        func places(from arrival: Int, now: Int) -> Bool {
+            ReaderChapterPresentation.placesReader(inChapter: 12, openAtArrival: arrival, openNow: now)
+        }
+        #expect(places(from: 12, now: 12))
+        #expect(!places(from: 12, now: 19), "went to another chapter while it was supplied")
+        #expect(!places(from: 11, now: 12), "the place taken is in another chapter")
+    }
+
     @Test("manual refresh relayouts validated cache without fetching")
     func manualRefreshRelayoutsValidatedCache() {
         #expect(

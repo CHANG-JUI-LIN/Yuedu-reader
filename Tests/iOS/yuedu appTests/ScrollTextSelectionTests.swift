@@ -112,6 +112,32 @@ struct ScrollTextSelectionTests {
         #expect(reader.overlay(of: first).startHandlePoint != nil)
     }
 
+    /// The chapter laid out again with other text takes the selection from under the finger.
+    @Test func aSelectionGoneWhileItsHandleIsHeldStopsTheScrolling() async throws {
+        let reader = try await ScrollSelectionReader()
+        defer { reader.close() }
+        let (upper, _) = try reader.showSeam()
+        try reader.selectParagraph(above: 160, seamOf: upper)
+        let pan = try reader.takeEndHandle(of: upper)
+        pan.point = CGPoint(x: reader.collection.bounds.midX, y: reader.collection.bounds.maxY - 8)
+        pan.send(.changed, to: reader.controller.textSelection)
+        #expect(reader.controller.selectionScrollLink != nil)
+
+        reader.controller.textSelection.invalidate()
+        #expect(reader.controller.selectionScrollLink == nil)
+        let origin = reader.collection.contentOffset.y
+        reader.controller.scrollForSelection(seconds: 0.1)
+        pan.send(.changed, to: reader.controller.textSelection)
+        #expect(reader.controller.selectionScrollLink == nil && reader.collection.contentOffset.y == origin)
+
+        // Lifting still ends the drag, whose place is then the reader's.
+        var saved = 0
+        reader.controller.onProgressCommit = { _ in saved += 1 }
+        pan.send(.ended, to: reader.controller.textSelection)
+        #expect(saved == 1)
+        #expect(!reader.controller.textSelection.selection.hasSelection)
+    }
+
     /// No scrolling past the chapter the selection is in.
     @Test func aHandleHeldAtTheChaptersEndDoesNotScroll() async throws {
         let reader = try await ScrollSelectionReader()

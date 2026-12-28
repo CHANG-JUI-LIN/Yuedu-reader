@@ -48,6 +48,13 @@ enum ReaderChapterContentUpdate {
 }
 
 public enum ReaderChapterPresentation {
+    /// Whether a chapter that has been supplied puts the reader back where they were in it when it
+    /// arrived: only when it was open then and still is. Supplying it takes time, in which the
+    /// reader can switch modes and go to another chapter; the place taken before is then not theirs.
+    static func placesReader(inChapter chapterIndex: Int, openAtArrival: Int, openNow: Int) -> Bool {
+        openAtArrival == chapterIndex && openNow == chapterIndex
+    }
+
     /// Only the chapter being read may advance the network prefetch window.
     /// A volume header or an offscreen prefetch completing must not recursively
     /// queue its neighbors ahead of the reader's current chapter on the source session.

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftSoup
 import YueduCoreText
 #if canImport(UIKit)
 import UIKit
@@ -57,15 +58,19 @@ enum ReaderStyleSheet {
     /// `input` with each picture in the text that is an illustration by its size on a block of
     /// its own, centred, 段距 under it (the text before it brings its own): left in the line, one
     /// as wide as the column wrapped, and the text before it was justified across the column as
-    /// no paragraph's last line is. In the user sheet, so the source's rules win. Nil when there
-    /// is none. `pictures`: `BrowserLayoutResourceProviding.picturesInText`.
+    /// no paragraph's last line is. In the user sheet, so the source's rules win; one they size for
+    /// the text (`sizedForText`) stays in its line. Nil when there is none.
+    /// `pictures`: `BrowserLayoutResourceProviding.picturesInText`.
     static func settingIllustrations(_ pictures: [String: String], in input: CSSFrontendInput,
                                      settings: ReaderRenderSettings,
                                      image: (String) -> PlatformImage?) -> CSSFrontendInput? {
-        let names = pictures.compactMap { name, source -> String? in
+        var names = pictures.compactMap { name, source -> String? in
             guard let image = image(source) else { return nil }
             return max(image.size.width, image.size.height) * image.scale >= illustrationMinimumPixels ? name : nil
         }.sorted()
+        guard !names.isEmpty else { return nil }
+        let inLine = sizedForText(names, in: input)
+        names.removeAll(where: inLine.contains)
         guard !names.isEmpty else { return nil }
         let spacing = number(max(0, settings.paragraphSpacing))
         let css = names.map { name in
@@ -76,6 +81,63 @@ enum ReaderStyleSheet {
         }
         return CSSFrontendInput(html: input.html, stylesheets: input.stylesheets, diagnostics: input.diagnostics,
                                 userStylesheet: ([input.userStylesheet].compactMap { $0 } + css).joined(separator: "\n"))
+    }
+
+    /// The pictures of `names` that the source's stylesheets size for a line of text or place
+    /// themselves, as `OnlineChapterHTML.isSizedOrPlaced` reads their attributes: an emoji is often
+    /// a large file its class draws at 1em.
+    private static func sizedForText(_ names: [String], in input: CSSFrontendInput) -> Set<String> {
+        let rules = input.activeAuthorStylesheets.flatMap { CSSParser.parse(css: $0.text) }.filter { rule in
+            !placementProperties.isDisjoint(with: rule.declarationOrder)
+        }
+        // Most sources only fit pictures to the column (`max-width: 100%`): no need to match those.
+        guard rules.contains(where: { rule in
+            rule.declarations.contains(where: setsInText) || rule.importantDeclarations.contains(where: setsInText)
+        }) else { return [] }
+        let document: Document, pictures: [Element]
+        do {
+            document = try SwiftSoup.parse(input.html)
+            pictures = try document.select("img").array()
+        } catch {
+            AppLogger.parse("Illustrations: the chapter could not be read", context: ["error": String(describing: error)])
+            return []
+        }
+        // An element does not keep its parents, which the selectors ask about.
+        return withExtendedLifetime(document) { Set(names.filter { name in
+            guard let picture = pictures.first(where: { $0.hasClass(name) }) else { return false }
+            let matching = rules.enumerated()
+                .filter { $0.element.selector.matches(element: picture, parent: picture.parent()) }
+                .sorted { ($0.element.specificity, $0.offset) < ($1.element.specificity, $1.offset) }
+                .map(\.element)
+            var used: [String: String] = [:]
+            for rule in matching { used.merge(rule.declarations) { $1 } }
+            for rule in matching { used.merge(rule.importantDeclarations) { $1 } }
+            return used.contains(where: setsInText)
+        }) }
+    }
+
+    private static let placementProperties: Set<String> = [
+        "width", "height", "max-width", "max-height", "display", "float", "position",
+    ]
+
+    /// Whether a declaration keeps a picture in its line, or takes it out of the flow.
+    private static func setsInText(_ property: String, _ value: String) -> Bool {
+        let value = value.lowercased()
+        switch property {
+        case "width", "height", "max-width", "max-height":
+            // An em is the text's own size at any reading size, so it counts as CSS's 16px.
+            let pixels: CGFloat? = switch CSSLengthResolver.parse(value) {
+            case .px(let length): length
+            case .pt(let length): length * 96 / 72
+            case .em(let length), .rem(let length): length * 16
+            default: nil
+            }
+            return pixels.map { $0 < illustrationMinimumPixels } ?? false
+        case "display": return value.hasPrefix("inline")
+        case "float": return value == "left" || value == "right"
+        case "position": return value == "absolute" || value == "fixed"
+        default: return false
+        }
     }
 
     /// The reader's defaults for a chapter of its own, as the user sheet

@@ -22,6 +22,9 @@ final class BrowserTextSelectionController: NSObject, @preconcurrency UIEditMenu
     var onTranslate: ((String) -> Void)?
     /// Where the finger holding a handle is, in the selection's view; nil once it lifts.
     var onHandleDrag: ((CGPoint?) -> Void)?
+    /// The selection went away under a finger that still holds its handle: nothing is left to
+    /// scroll for. `onHandleDrag(nil)` still comes when the finger lifts.
+    var onHeldSelectionCleared: (() -> Void)?
 
     private weak var view: UIView?
     /// What is on screen to select in and draw on.
@@ -86,6 +89,10 @@ final class BrowserTextSelectionController: NSObject, @preconcurrency UIEditMenu
     func clear() {
         editMenu.dismissMenu()
         selection.clear()
+        if fixedDragOffset != nil {
+            fixedDragOffset = nil
+            onHeldSelectionCleared?()
+        }
         draw()
     }
 
@@ -95,7 +102,6 @@ final class BrowserTextSelectionController: NSObject, @preconcurrency UIEditMenu
         pendingMenuAction = nil
         menuVisible = false
         clear()
-        fixedDragOffset = nil
         source = NSAttributedString(string: "")
         spineIndex = -1
     }
@@ -158,6 +164,13 @@ final class BrowserTextSelectionController: NSObject, @preconcurrency UIEditMenu
     }
 
     @objc private func dragHandle(_ recognizer: UIPanGestureRecognizer) {
+        // The finger lifting ends the drag whatever became of the selection.
+        if recognizer.state == .ended || recognizer.state == .cancelled {
+            onHandleDrag?(nil)
+            fixedDragOffset = nil
+            if selection.hasSelection { finish() }
+            return
+        }
         guard let view, let range = selection.selectedRange else { return }
         let point = recognizer.location(in: view)
         switch recognizer.state {
@@ -169,13 +182,10 @@ final class BrowserTextSelectionController: NSObject, @preconcurrency UIEditMenu
             fixedDragOffset = handle(at: taken) == true ? NSMaxRange(range) : range.location
             moveHandle(to: point)
             onHandleDrag?(point)
-        case .changed:
+        // A selection made since the finger took a handle of the last one is not the finger's.
+        case .changed where fixedDragOffset != nil:
             moveHandle(to: point)
             onHandleDrag?(point)
-        case .ended, .cancelled:
-            onHandleDrag?(nil)
-            fixedDragOffset = nil
-            finish()
         default: break
         }
     }

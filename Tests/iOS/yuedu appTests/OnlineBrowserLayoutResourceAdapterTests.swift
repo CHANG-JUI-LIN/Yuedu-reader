@@ -380,6 +380,74 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect((vertical ? last.minX - image.maxX : image.minY - last.maxY) > 5.4, "段距 between them: \(last) \(image)")
     }
 
+    /// Whether a picture stands on its own is known once it has loaded; where the chapter's text
+    /// stands must not depend on it, or a bookmark moves (`BrowserLayoutPageEngine.chapterSource`).
+    /// `*` is the picture.
+    @Test("a chapter's text is the same with its illustration loaded, failed, and before either", arguments: [
+        ("<p>甲* <b>乙</b></p>", "甲* 乙"),
+        ("<p>甲 *<i> </i><b>乙</b></p>", "甲 * 乙"),
+        ("<p>甲<a href=\"https://example.com/\"> * </a>乙</p>", "甲 * 乙"),
+        ("<p>* <b>乙</b></p>", "* 乙"),
+        ("<p>甲 * 乙</p>", "甲 * 乙"),
+        ("<p>甲<br>* <br>乙</p>", "甲\n *\n乙"),
+        // No text after it to join: the space goes before the picture.
+        ("<p>甲* </p>", "甲 *"),
+        ("<p>甲 * </p>", "甲  *"),
+        ("<p>甲* * <b>乙</b></p>", "甲 ** 乙"),
+        ("<p><span>甲*\n</span>\n</p>", "甲  *"),
+        // Blank to a reader, but text to the engine.
+        ("<p>甲*\u{3000}<b>乙</b></p>", "甲*\u{3000}乙"),
+    ])
+    func illustrationKeepsTheText(shape: String, expected: String) async throws {
+        let html = Self.cached(shape.replacingOccurrences(of: "*", with: #"<img src="https://\#(Self.host)/plates/wide.png">"#)
+            + "<p>下一段。</p>", title: "第1章")
+        func adapter() -> OnlineBrowserLayoutResourceAdapter {
+            OnlineBrowserLayoutResourceAdapter(
+                provider: StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL),
+                imageSession: AdapterImageURLProtocol.session, rules: { _ in [] })
+        }
+        func laidOut(_ body: Data) async throws -> (text: String, offsets: [Int]) {
+            AdapterImageURLProtocol.reset(body: body)
+            let engine = await makeEngine(adapter())
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            return (layout.sourceText, layout.pictureOffsets.offsets)
+        }
+        let loaded = try await laidOut(Self.pngData(CGSize(width: 600, height: 200)))
+        let failed = try await laidOut(Data())
+        let reader = BrowserLayoutPageEngine(resource: adapter(), settings: Self.settings(), mode: .browserAuto)
+        defer { reader.cancelPendingWork() }
+        let source = try #require(await reader.chapterSource(forSpine: 0, renderSize: CGSize(width: 300, height: 400)))
+        #expect(loaded.text.contains(expected.replacingOccurrences(of: "*", with: "\u{FFFC}") + "下一段"), "\(loaded.text.debugDescription)")
+        #expect(failed.text == loaded.text && source.text == loaded.text,
+                "\(loaded.text.debugDescription) \(failed.text.debugDescription) \(source.text.debugDescription)")
+        #expect(failed.offsets == loaded.offsets && source.pictures.offsets == loaded.offsets)
+    }
+
+    /// An emoji is often a large file its source's stylesheet draws at the text's size.
+    @Test("a picture the source's stylesheet sizes for the text stays in its line; one it fits to the column does not", arguments: [
+        (".emoji { width: 1em; height: 1em }", true),
+        ("p img.emoji { max-height: 20px }", true),
+        ("img { width: 300px } .emoji { width: 24px !important } .emoji { width: 200px }", true),
+        ("img { max-width: 100%; height: auto }", false),
+        ("img { width: 1em } .emoji { width: 100% }", false),
+        (".other { width: 1em }", false),
+    ])
+    func stylesheetSizedPicture(css: String, staysInLine: Bool) async throws {
+        AdapterImageURLProtocol.reset(body: Self.pngData(CGSize(width: 128, height: 128)))
+        let html = Self.cached(#"<p>字<img class="emoji" src="https://\#(Self.host)/plates/e.png">後。</p>"#, title: "第1章")
+            .replacingOccurrences(of: "</head>", with: "<style>\(css)</style></head>")
+        let engine = await makeEngine(OnlineBrowserLayoutResourceAdapter(
+            provider: StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL),
+            imageSession: AdapterImageURLProtocol.session, rules: { _ in [] }))
+        defer { engine.cancelPendingWork() }
+        let layout = try #require(engine.testLayout(for: 0))
+        let image = try #require(BrowserLayoutTestSupport.allImageFragments(layout.pages).first).rect.rawValue
+        let after = try #require(BrowserLayoutTestSupport.allTextFragments(layout.pages)
+            .first { (layout.sourceText as NSString).substring(with: $0.sourceRange).contains("後") }).rect.rawValue
+        #expect((after.minY < image.maxY) == staysInLine, "\(image) \(after)")
+    }
+
     @Test("a picture sized for the text stays in its line", arguments: [
         (CGSize(width: 79, height: 79), ""), (CGSize(width: 600, height: 600), #" width="20" height="20""#),
         (CGSize(width: 600, height: 600), #" style="width:1em""#),

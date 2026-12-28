@@ -182,12 +182,15 @@ extension ReaderView {
             // (opening a book loads N, N-1 and N+1 together). Fall back to a refresh only
             // when the engine had nothing pending and this is the chapter on screen.
             let renderer = epubRenderer
-            let fallbackPosition = chapterIndex == currentChapterIndex ? currentReaderRefreshPosition : nil
+            let position = currentReaderRefreshPosition
+            let openAtArrival = currentChapterIndex
             Task { @MainActor in
                 let didRetry = await scrollEngine.retryChapterIfNeeded(chapterIndex)
-                if !didRetry, let fallbackPosition {
+                if !didRetry, ReaderChapterPresentation.placesReader(
+                    inChapter: chapterIndex, openAtArrival: openAtArrival, openNow: currentChapterIndex
+                ) {
                     _ = await renderer.refresh(
-                        chapterContentRefreshRequest(chapterIndex: chapterIndex, position: fallbackPosition)
+                        chapterContentRefreshRequest(chapterIndex: chapterIndex, position: position)
                     )
                 }
                 if manuallyRefreshingChapterIndex == chapterIndex {
@@ -239,7 +242,7 @@ extension ReaderView {
         // Taken before any await: where the reader was as the chapter arrived. Supplying it
         // lays pages out again, and a place read back from a page number then names other text.
         let position = currentReaderRefreshPosition
-        let isVisibleChapter = chapterIndex == currentChapterIndex
+        let openAtArrival = currentChapterIndex
         // Cache probes and initial fetch completion can publish ready after the same
         // bytes have already reached a preload. Only a recorded replacement may
         // invalidate that document; a normal ready event joins its existing work.
@@ -255,7 +258,9 @@ extension ReaderView {
                 )
                 guard needsPlacement else { return }
             }
-            guard isVisibleChapter else {
+            guard ReaderChapterPresentation.placesReader(
+                inChapter: chapterIndex, openAtArrival: openAtArrival, openNow: currentChapterIndex
+            ) else {
                 if manuallyRefreshingChapterIndex == chapterIndex {
                     manuallyRefreshingChapterIndex = nil
                 }

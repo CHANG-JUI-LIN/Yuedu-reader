@@ -47,7 +47,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         return collectionView.visibleCells.compactMap { ($0 as? BrowserScrollTileCell)?.interactiveView.textInteraction }
     }
     /// Scrolls the text under a handle held near an end of the page.
-    private var selectionScrollLink: CADisplayLink?
+    private(set) var selectionScrollLink: CADisplayLink?
     /// The held handle's finger, in `view`, which does not scroll.
     private var selectionDragPoint: CGPoint?
     private var hasScrolledForSelection = false
@@ -376,6 +376,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         // The handles' pan takes only touches on a handle, so no other scroll waits for it.
         collectionView.panGestureRecognizer.require(toFail: textSelection.handlePan)
         textSelection.onHandleDrag = { [weak self] point in self?.selectionHandleMoved(to: point) }
+        textSelection.onHeldSelectionCleared = { [weak self] in self?.stopSelectionScroll() }
         pageTouchProbe = ReaderPageTouchProbe(
             page: collectionView,
             answering: [collectionView.panGestureRecognizer, tapGesture, textSelection.handlePan],
@@ -1411,13 +1412,21 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
             link.add(to: .main, forMode: .common)
             selectionScrollLink = link
         } else {
-            selectionScrollLink?.invalidate()
-            selectionScrollLink = nil
+            stopSelectionScroll()
             if point == nil, hasScrolledForSelection {
                 hasScrolledForSelection = false
                 commitProgress(readerDriven: true, reason: "selectionDrag")
             }
         }
+    }
+
+    /// Stops the text without saving the place: a selection can go away in the middle of an engine
+    /// event (`dropSelectionOfReplacedText`), when the engine's rows are not yet the ones on
+    /// screen. The finger lifting saves it.
+    private func stopSelectionScroll() {
+        selectionDragPoint = nil
+        selectionScrollLink?.invalidate()
+        selectionScrollLink = nil
     }
 
     @objc private func selectionScrollTick(_ link: CADisplayLink) {

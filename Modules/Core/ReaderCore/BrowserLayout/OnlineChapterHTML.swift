@@ -72,6 +72,7 @@ enum OnlineChapterHTML {
         }
         try markStandalonePictures(under: root)
         let picturesInText = try markPicturesInText(under: root)
+        if !picturesInText.isEmpty { try keepSpacesBesidePictures(under: root, marked: Set(picturesInText.keys)) }
         return Prepared(html: try document.outerHtml(), pictures: pictures, picturesInText: picturesInText)
     }
 
@@ -155,6 +156,79 @@ enum OnlineChapterHTML {
             held = parent
         }
         return nil
+    }
+
+    /// Moves each space the package counts only while the pictures beside it stand in their line:
+    /// blank text that starts a line is no text, and a picture on a block of its own starts one
+    /// after it. Whether a picture is on one is known once it has loaded, so left there the space
+    /// put every later place in the chapter one character off between a layout with the picture and
+    /// one without it (`BrowserLayoutPageEngine.chapterSource`). It joins the text after it, in
+    /// the same place; when that starts with a space or is past a picture or a line break, it goes
+    /// after what the line holds before the picture, the picture then one character later; with
+    /// neither, it is dropped.
+    private static func keepSpacesBesidePictures(under root: Element, marked: Set<String>) throws {
+        /// Blank text to move, the last of its paragraph before it that stays in a line, and the
+        /// text after it.
+        var moves: [(blank: TextNode, before: Node?, after: TextNode?)] = []
+        /// Moves still looking for the text after them.
+        var waiting: [Int] = []
+        // Whether the line has content yet, with every picture in its line and with each on a block.
+        var lineHasContent = false, blockHasContent = false
+        var lastInLine: Node?
+
+        func startParagraph() {
+            (lineHasContent, blockHasContent, lastInLine) = (false, false, nil)
+            waiting = []
+        }
+        func visit(_ node: Node) throws {
+            if let text = node as? TextNode {
+                let characters = text.getWholeText()
+                guard let first = characters.unicodeScalars.first else { return }
+                guard characters.unicodeScalars.allSatisfy(isCollapsibleSpace) else {
+                    // One space only: two would be read as one.
+                    if let move = waiting.first, !isCollapsibleSpace(first) { moves[move].after = text }
+                    waiting = []
+                    (lineHasContent, blockHasContent, lastInLine) = (true, true, text)
+                    return
+                }
+                guard lineHasContent, !blockHasContent else { return }
+                waiting.append(moves.count)
+                moves.append((text, lastInLine, nil))
+                return
+            }
+            guard let element = node as? Element else { return }
+            let tag = element.tagName().lowercased()
+            let isBlock = blockTags.contains(tag)
+            let isMarked = try element.classNames().contains(where: marked.contains)
+            if isBlock { startParagraph() }
+            if isMarked { blockHasContent = false }
+            if ["img", "svg", "br"].contains(tag) {
+                waiting = []
+                lineHasContent = true
+                if !isMarked { (blockHasContent, lastInLine) = (true, element) }
+            } else {
+                for child in element.getChildNodes() { try visit(child) }
+                if isMarked { blockHasContent = false }
+            }
+            if isBlock { startParagraph() }
+        }
+        try visit(root)
+
+        for move in moves {
+            try move.blank.remove()
+            if let after = move.after {
+                after.text(" " + after.getWholeText())
+            } else if let before = move.before {
+                // The comment keeps it a text of its own: joined, two spaces would be read as one.
+                try before.after(TextNode(" ", ""))
+                try before.after(Comment(Array(" ".utf8), []))
+            }
+        }
+    }
+
+    /// CSS's collapsible white space, what the package takes for blank: no U+00A0, no U+3000.
+    private static func isCollapsibleSpace(_ scalar: Unicode.Scalar) -> Bool {
+        [" ", "\t", "\n", "\r", "\u{0C}"].contains(scalar)
     }
 
     /// True for a picture its source sizes for a line of text, or styles itself.
