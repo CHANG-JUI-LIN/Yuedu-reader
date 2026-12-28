@@ -400,10 +400,20 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         ("<p><span>甲*\n</span>\n</p>", "甲  *"),
         // Blank to a reader, but text to the engine.
         ("<p>甲*\u{3000}<b>乙</b></p>", "甲*\u{3000}乙"),
+        // White space the source keeps, and text it hides.
+        ("<pre>甲*\n    <b>乙</b></pre>", "甲*\n    乙"),
+        ("<p style=\"white-space:pre-wrap\">甲*\n  <b>乙</b></p>", "甲*\n  乙"),
+        ("<p class=\"kept\">甲*\n  <b>乙</b></p>", "甲*\n  乙"),
+        ("<p>甲*<span style=\"display:none\"> </span>乙</p>", "甲*乙"),
+        ("<p>甲*<span class=\"gone\"> </span>乙</p>", "甲*乙"),
+        ("<p>甲*<span hidden> </span>乙</p>", "甲*乙"),
+        ("<p>甲* <span class=\"gone\">丙</span><b>乙</b></p>", "甲* 乙"),
+        ("<p>甲* <ruby>乙<rt>yi</rt></ruby></p>", "甲 *乙"),
     ])
     func illustrationKeepsTheText(shape: String, expected: String) async throws {
         let html = Self.cached(shape.replacingOccurrences(of: "*", with: #"<img src="https://\#(Self.host)/plates/wide.png">"#)
             + "<p>下一段。</p>", title: "第1章")
+            .replacingOccurrences(of: "</head>", with: "<style>.kept { white-space: pre } .gone { display: none }</style></head>")
         func adapter() -> OnlineBrowserLayoutResourceAdapter {
             OnlineBrowserLayoutResourceAdapter(
                 provider: StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL),
@@ -435,6 +445,9 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         ("img { max-width: 100%; height: auto }", false),
         ("img { width: 1em } .emoji { width: 100% }", false),
         (".other { width: 1em }", false),
+        // The page is 300 × 400 with its margins, 276 wide without them.
+        (".emoji { width: 1em } @media (min-width: 290px) { .emoji { width: 100% } }", false),
+        (".emoji { width: 1em } @media (min-width: 310px) { .emoji { width: 100% } }", true),
     ])
     func stylesheetSizedPicture(css: String, staysInLine: Bool) async throws {
         AdapterImageURLProtocol.reset(body: Self.pngData(CGSize(width: 128, height: 128)))
