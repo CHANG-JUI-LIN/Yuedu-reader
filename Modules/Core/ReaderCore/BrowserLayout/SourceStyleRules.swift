@@ -16,13 +16,16 @@ struct SourceStyleRules {
         }
     }
 
-    /// Whether any rule declares what `test` looks for, on whatever element.
+    /// Whether any rule declares what `test` looks for, on whatever element. Values come in lower case.
     func declares(where test: (_ property: String, _ value: String) -> Bool) -> Bool {
-        rules.contains { $0.declarations.contains(where: test) || $0.importantDeclarations.contains(where: test) }
+        rules.contains { rule in
+            [rule.declarations, rule.importantDeclarations].contains { $0.contains { test($0.key, $0.value.lowercased()) } }
+        }
     }
 
     /// The declarations that win on `element`, its `style` attribute's among them. Its document
-    /// must still be held: an element does not keep its parents, which selectors ask about.
+    /// must still be held: an element does not keep its parents, which selectors ask about. Values
+    /// come in lower case.
     func declared(on element: Element) throws -> [String: String] {
         let matching = rules.enumerated()
             .filter { $0.element.selector.matches(element: element, parent: element.parent()) }

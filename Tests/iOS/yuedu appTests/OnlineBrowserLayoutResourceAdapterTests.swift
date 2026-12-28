@@ -441,6 +441,7 @@ struct OnlineBrowserLayoutResourceAdapterTests {
     @Test("a picture the source's stylesheet sizes for the text stays in its line; one it fits to the column does not", arguments: [
         (".emoji { width: 1em; height: 1em }", true),
         ("p img.emoji { max-height: 20px }", true),
+        ("IMG.emoji { DISPLAY: INLINE-BLOCK }", true),
         ("img { width: 300px } .emoji { width: 24px !important } .emoji { width: 200px }", true),
         ("img { max-width: 100%; height: auto }", false),
         ("img { width: 1em } .emoji { width: 100% }", false),
