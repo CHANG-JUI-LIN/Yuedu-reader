@@ -43,7 +43,7 @@ struct ICloudSourceSyncConvergenceTests {
         let result = ICloudSyncManager.resolveMerge(
             local: device.local, remote: remote.records, shadow: device.shadow,
             id: id, hash: hash, fallbackUpdatedAt: fallback,
-            kept: BookSourceStore.dedupedByURL, now: now
+            kept: BookSourceStore.normalized, now: now
         )
         let records = ICloudSyncManager.cloudSyncRecords(values: result.values, shadow: result.shadow, id: id)
         if try ICloudSyncManager.shouldUploadCloudSyncRecords(records, remotePayloadHash: remote.payloadHash) {
@@ -53,7 +53,7 @@ struct ICloudSourceSyncConvergenceTests {
         let before = device.local
         if result.shouldApplyLocally {
             // What `replaceSourcesFromSync` keeps.
-            device.local = BookSourceStore.dedupedByURL(result.values)
+            device.local = BookSourceStore.normalized(result.values)
             device.applies += 1
         }
         let committed = ICloudSyncManager.shadowToCommit(
@@ -68,7 +68,7 @@ struct ICloudSourceSyncConvergenceTests {
     /// A relaunch: the library is read back from its file (`BookSourceStore.readLibrary`).
     static func relaunch(_ device: inout Device) throws {
         let data = try JSONEncoder().encode(device.local)
-        device.local = BookSourceStore.dedupedByURL(try JSONDecoder().decode([BookSource].self, from: data))
+        device.local = BookSourceStore.normalized(try JSONDecoder().decode([BookSource].self, from: data))
     }
 
     /// A Legado pack with the quirks the tolerant decoder exists for: numbers as strings,
@@ -206,5 +206,31 @@ struct ICloudSourceSyncConvergenceTests {
             let live = Set(device.shadow.filter { !$0.value.deleted }.keys)
             #expect(live == Set(device.local.map(Self.id)))
         }
+    }
+
+    /// Two devices whose libraries hold two sources under one id (FB-400), one of them in the
+    /// other order. The merge keys on the id, so unrepaired it kept one source of the two; read
+    /// back with an id each, both sources reach both devices, and the sync settles.
+    @Test func sourcesThatSharedAnIDSurviveTheSync() throws {
+        let cloud = Cloud()
+        var pair = try Self.imported(Self.legadoPack(count: 5), at: 1_760_000_000_000)
+        pair[3].id = pair[1].id
+        var phone = Device(local: pair)
+        var pad = Device(local: pair.reversed())
+        var settledRounds = 0
+        for round in 0..<10 {
+            let t = start.addingTimeInterval(Double(round) * 600)
+            let before = (phone.uploads + phone.applies, pad.uploads + pad.applies)
+            try Self.relaunch(&phone)
+            try Self.pass(&phone, cloud: cloud, now: t)
+            try Self.relaunch(&pad)
+            try Self.pass(&pad, cloud: cloud, now: t.addingTimeInterval(300))
+            settledRounds = (phone.uploads + phone.applies, pad.uploads + pad.applies) == before ? settledRounds + 1 : 0
+        }
+        let state = "phone \(phone.local.count) \(phone.uploads)u \(phone.applies)a, pad \(pad.local.count) \(pad.uploads)u \(pad.applies)a"
+        #expect(Set(phone.local.map(\.bookSourceUrl)) == Set(pair.map(\.bookSourceUrl)), "phone keeps every source: \(state)")
+        #expect(Set(pad.local.map(\.bookSourceUrl)) == Set(pair.map(\.bookSourceUrl)), "pad keeps every source: \(state)")
+        #expect(Set(phone.local.map(\.id)) == Set(pad.local.map(\.id)), "both know each source by the same id: \(state)")
+        #expect(settledRounds >= 5, "settled: \(state)")
     }
 }
