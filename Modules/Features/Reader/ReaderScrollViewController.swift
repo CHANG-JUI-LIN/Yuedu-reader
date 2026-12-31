@@ -190,6 +190,8 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         let spine: Int
         let offset: Int
         let screenY: CGFloat
+        /// `screenY` is the top of the chapter, a placeholder's, not of the line showing `offset`.
+        var isChapterTop = false
     }
     private var displayedViewportIDs: [ViewportItemID] = []
     private var displayedCount: Int = 0 {
@@ -946,16 +948,19 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         // `engine.chunks`, so an incremental `insertItems(at:)` would raise. A full reload is
         // correct here precisely because the position no longer rides on the offset.
         if actualOld == expectedOld, actualOld > 0, collectionView.window != nil {
-            collectionView.performBatchUpdates {
-                self.displayedCount = total
-                self.collectionView.insertItems(
-                    at: range.map { IndexPath(item: $0, section: 0) }
-                )
-            } completion: { [weak self] _ in
-                guard let self else { return }
-                self.collectionView.layoutIfNeeded()
-                self.applyReadingPositionIfPossible(force: true, cause: .chunkInsertion)
+            // Never animated, as in `commitViewportGeometry`: a row that moves for one inserted
+            // before it slid through it, one chapter's title drawn over the other's (FB-399), and
+            // the reader was put back only once the animation ended.
+            UIView.performWithoutAnimation {
+                collectionView.performBatchUpdates {
+                    self.displayedCount = total
+                    self.collectionView.insertItems(
+                        at: range.map { IndexPath(item: $0, section: 0) }
+                    )
+                }
+                collectionView.layoutIfNeeded()
             }
+            applyReadingPositionIfPossible(force: true, cause: .chunkInsertion)
             return
         }
 
@@ -1512,7 +1517,23 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         )
     }
 
+    /// The chapter the reader is at, while it stands on its placeholder: the row at the leading
+    /// edge, as long as it covers the middle of the screen; with less of it left, the reader has
+    /// gone past it. A placeholder is a screen long, so there can be no text on screen at all.
+    /// Read off the cells: at an insertion the engine's rows are already the new ones.
+    private func placeholderCellAtReader() -> ScrollChapterPlaceholderCell? {
+        let edge = visibleAnchorPoint
+        let middle = CGPoint(x: collectionView.bounds.midX, y: collectionView.bounds.midY)
+        return collectionView.visibleCells.lazy.compactMap { $0 as? ScrollChapterPlaceholderCell }
+            .first { $0.frame.contains(edge) && $0.frame.contains(middle) }
+    }
+
     private func visibleVerticalAnchor() -> ViewportAnchor? {
+        if let cell = placeholderCellAtReader(), let placeholder = cell.placeholder {
+            return ViewportAnchor(spine: placeholder.chapterIndex, offset: 0,
+                                  screenY: cell.frame.minY + cell.leadingSpacing - collectionView.contentOffset.y,
+                                  isChapterTop: true)
+        }
         if let painted = fragmentHost.textAnchor(in: collectionView, visible: collectionView.bounds) {
             return ViewportAnchor(spine: painted.spine, offset: painted.offset,
                                   screenY: painted.lineY - collectionView.contentOffset.y)
@@ -1562,7 +1583,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
             if let anchor,
                let row = engine.chunkIndex(forChapter: anchor.spine, charOffset: anchor.offset) {
                 let origin = layout.snappedOrigin(extents.prefix(row).reduce(0, +))
-                let within = engine.chunks[row].anchorTop(forCharacterIndex: anchor.offset) ?? 0
+                let within = anchor.isChapterTop ? 0 : engine.chunks[row].anchorTop(forCharacterIndex: anchor.offset) ?? 0
                 let y = origin + chapterGap(for: row) + within
                 anchorY = y
                 correction = y - anchor.screenY - before.y
@@ -1657,7 +1678,12 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
     /// right-to-left vertical writing.
     func screenPagination(forChapter spine: Int) -> ChapterPagination? {
         let page = autoScrollViewportHeight
-        guard scrollAxis == .vertical, page > 0, let top = chapterOrigin(spine),
+        guard scrollAxis == .vertical, page > 0 else { return nil }
+        // A placeholder's length says nothing of the chapter's: it is one page, as in paged mode.
+        if engine.placeholder(ofChapter: spine) != nil {
+            return ChapterPagination(localPageIndex: 0, displayPageCount: 1)
+        }
+        guard let top = chapterOrigin(spine),
               let last = engine.chapterRanges[spine]?.last,
               let bottom = collectionView.layoutAttributesForItem(at: IndexPath(item: last, section: 0))?.frame.maxY,
               bottom > top else { return nil }
@@ -2059,6 +2085,13 @@ extension ReaderScrollViewController: UICollectionViewDataSource, UICollectionVi
 
     private func visibleCanonicalPosition() -> CoreTextReadingPosition? {
         guard !engine.chunks.isEmpty else { return nil }
+
+        // A chapter on its placeholder holds no character. The reader is where they were going in
+        // it, or at its start when they scrolled into it, where its text arriving puts them.
+        if let chapter = placeholderCellAtReader()?.placeholder?.chapterIndex {
+            if let held = readingPosition, held.spineIndex == chapter { return held }
+            return CoreTextReadingPosition(spineIndex: chapter, charOffset: 0)
+        }
 
         // Anchored on `visibleAnchorPoint` — the same edge the restore aims at — so that saving
         // and restoring are inverses of each other. This used to read `bounds.midY`, half a
