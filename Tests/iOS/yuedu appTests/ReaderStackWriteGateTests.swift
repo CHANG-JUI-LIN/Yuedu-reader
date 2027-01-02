@@ -72,6 +72,24 @@ struct ReaderStackWriteGateTests {
         #expect(gate.drain() == .chapterReady)
     }
 
+    /// 回饋中心 #282: a touch that starts a native turn while a tapped one is playing owns
+    /// the stack until it ends. One left over from before the tap says nothing about it.
+    @Test func onlyAGestureBegunDuringTheAnimationOverlapsIt() {
+        var gate = ReaderStackWriteGate()
+        gate.beginTransition()
+        #expect(!gate.gestureOverlapsTransition)
+        gate.beginGesture()
+        #expect(gate.gestureOverlapsTransition)
+        gate.endTransition()
+        #expect(gate.gestureOverlapsTransition)
+        gate.endGesture()
+        #expect(!gate.gestureOverlapsTransition)
+
+        gate.beginGesture()  // its end is lost
+        gate.beginTransition()
+        #expect(!gate.gestureOverlapsTransition)
+    }
+
     /// A `didFinishAnimating` UIKit never sent must not hold every later write: the next
     /// gesture, begun long after the lost one could still be settling, starts the count over.
     @Test func gestureWhoseEndNeverCameIsForgottenByTheNextOne() {

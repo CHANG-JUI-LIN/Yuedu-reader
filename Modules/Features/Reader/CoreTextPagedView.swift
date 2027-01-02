@@ -1881,6 +1881,25 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             )
             let finishTransition: (UIViewController) -> Void = { shownViewController in
                 self.endRetimableTurn()
+                // The reader touched the page again while this turn was still playing, and
+                // UIKit's own turn now runs on top of it. The stack is that turn's: its
+                // `viewControllers` already names the page it is heading for, which it may
+                // yet abandon. Settling here saved that page — the one before this turn, for
+                // a touch that drifted back — and the next owed write put the reader on it,
+                // undoing the tap (回饋中心 #282). The turn queue stays armed too, so another
+                // tap waits instead of starting a curl under UIKit's. The gesture's
+                // `didFinishAnimating` settles for both, as it does for two native turns.
+                if self.stackWriteGate.gestureOverlapsTransition {
+                    AppLogger.render("[CurlTrace] tapped turn to=\(targetPage) ended under a native turn; that one settles")
+                    self.overlappedTurnLanded = true
+                    if self.autoReadTurn == .running || (chained && self.autoReadTurn == .queued) {
+                        self.resolveAutoReadTurn()
+                    }
+                    self.endAnimatedTransition(on: pageViewController)
+                    if animated { self.turnFrameRate.end() }
+                    self.pageTurnTrace.endTapTurn(turnTrace, landed: nil)
+                    return
+                }
                 // The performer hands back `viewControllers.first`, which around an RTL
                 // mid spine is the spread's second page.
                 let landedViewController = self.usesMidSpine

@@ -707,6 +707,102 @@ struct ReaderRenderRefreshTests {
         #expect(reported.last == engine.readingPosition(forPage: 1))
     }
 
+    /// 回饋中心 #282, the tapped half: the reader taps forward and touches the page again while
+    /// that turn is still playing, and the touch starts a native turn back which is then let
+    /// go. The tapped turn's end read the native turn's page off the stack and saved it, and
+    /// the write owed meanwhile took the reader back to the page before the tap.
+    @Test("a tapped turn that ends under a native turn is not undone when that turn is abandoned")
+    func tappedTurnUnderAbandonedNativeTurnStays() async throws {
+        let renderer = EPUBPageRenderer()
+        Self.load(renderer, body: String(repeating: "Paged host body sentence. ", count: 400), renderSize: CGSize(width: 320, height: 480))
+        await waitUntilPagedReady(renderer)
+        let engine = try #require(renderer.engine)
+        try #require(engine.totalPages > 4)
+        func target(_ page: Int) throws -> ReaderPageTurnTarget {
+            ReaderPageTurnTarget(page: page, position: try #require(engine.readingPosition(forPage: page)))
+        }
+        func drainMainQueue() async {
+            for _ in 0..<4 {
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+        }
+        let session = ReaderSessionCoordinator(navigator: ReaderNavigator(
+            initialState: ReaderPresentationState(
+                location: .chapterStart(0), direction: .ltr, spreadMode: .singlePage,
+                viewportSize: CGSize(width: 320, height: 480),
+                appearance: ReaderAppearance(settings: Self.makeSettings(fontSize: 18), theme: .white),
+                pagingStyle: .curl
+            ),
+            bookId: UUID().uuidString
+        ))
+        var reported: [CoreTextReadingPosition] = []
+        let coordinator = CoreTextPageEngineView.Coordinator(
+            engine: engine,
+            pageTurnStyle: .curl,
+            theme: .white,
+            playbackHighlight: nil,
+            isRTL: false,
+            isDoublePageSpread: false,
+            spreadGutter: 0,
+            sessionCoordinator: session,
+            externalTargetPosition: nil,
+            clearExternalTargetPosition: {},
+            currentPage: .constant(1),
+            onPageChanged: { _, position in if let position { reported.append(position) } },
+            onTapZone: { _ in },
+            onSwipeUpExit: {}
+        )
+        let pageViewController = HeldCurlPageViewController(
+            transitionStyle: .pageCurl,
+            navigationOrientation: .horizontal
+        )
+        pageViewController.view.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+        coordinator.bindEngineCallbacks(to: engine, pageViewController: pageViewController)
+        let start = engine.pageViewController(at: 1)
+        let before = engine.pageViewController(at: 2)
+        pageViewController.stack = [start]
+
+        // A swipe to page 2 with a tap queued behind it: the tap's turn to page 3 starts
+        // when the swipe lands, and plays until the test ends it.
+        coordinator.pageViewController(pageViewController, willTransitionTo: [before])
+        #expect(coordinator.requestPageTransition(to: try target(3), visible: try target(1)).isEmpty)
+        pageViewController.stack = [before]
+        coordinator.pageViewController(
+            pageViewController, didFinishAnimating: true,
+            previousViewControllers: [start], transitionCompleted: true
+        )
+        try await waitUntil { pageViewController.endAnimatedTurn != nil }
+        let tapped = try #require(pageViewController.stack.first)
+        #expect((tapped as? any PageIndexProviding)?.globalPageIndex == 3)
+        await drainMainQueue()
+        reported.removeAll()
+
+        // The reader touches the page again: a native turn back to page 2 begins, and a
+        // chapter's layout lands while it runs. Then the tapped turn ends.
+        coordinator.pageViewController(pageViewController, willTransitionTo: [before])
+        pageViewController.stack = [before]
+        engine.onChapterReady?(nil)
+        await drainMainQueue()
+        pageViewController.endAnimatedTurn?(true)
+        await drainMainQueue()
+        #expect(reported.isEmpty, "saved \(reported) off a stack the native turn owns")
+        #expect(coordinator.isPageTransitioning, "a tap now would start a curl under the native turn")
+
+        // The native turn is let go, and UIKit puts the tapped turn's page back.
+        pageViewController.stack = [tapped]
+        coordinator.pageViewController(
+            pageViewController, didFinishAnimating: true,
+            previousViewControllers: [tapped], transitionCompleted: false
+        )
+        await drainMainQueue()
+        #expect((pageViewController.stack.first as? any PageIndexProviding)?.globalPageIndex == 3,
+                "the owed write took the reader back to the page before the tap")
+        #expect(reported.last == engine.readingPosition(forPage: 3))
+        #expect(!coordinator.isPageTransitioning)
+    }
+
     /// The same crash through the theme: a theme synced from iCloud, or the reader's
     /// dark mode following the system, can change mid-swipe.
     @Test("paged host redraws a theme change only after the swipe ends")
@@ -1067,6 +1163,29 @@ private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async
             return
         }
         try await Task.sleep(nanoseconds: 10_000_000)
+    }
+}
+
+/// A curl whose stack and whose animated turn's end are the test's to decide: UIKit's own
+/// curl pan cannot be driven from a unit test.
+private final class HeldCurlPageViewController: UIPageViewController {
+    var stack: [UIViewController] = []
+    private(set) var endAnimatedTurn: ((Bool) -> Void)?
+
+    override var viewControllers: [UIViewController]? { stack }
+
+    override func setViewControllers(
+        _ viewControllers: [UIViewController]?,
+        direction: UIPageViewController.NavigationDirection,
+        animated: Bool,
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        stack = Array((viewControllers ?? []).prefix(1))
+        if animated {
+            endAnimatedTurn = completion
+        } else {
+            completion?(true)
+        }
     }
 }
 
