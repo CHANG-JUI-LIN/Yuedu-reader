@@ -344,6 +344,37 @@ struct OnlineBrowserLayoutResourceAdapterTests {
         #expect(illustrated.text.filter { $0 == "\u{FFFC}" }.count == 1, "\(illustrated.text)")
     }
 
+    /// 《开局到账一个亿》 第1章 (FB-376): an illustration as wide as the column started at the first-line
+    /// indent and ran off the page's right edge. `BUB` is the paragraph's 段評.
+    @Test("an illustration beside a 段評 bubble stays in the column, and the bubble still opens", arguments: [
+        "<p>IMGBUB</p>", "<p>BUBIMG</p>", "<p>IMG<br>BUB</p>", "<p>BUB<br>IMG</p>",
+        "<p>IMG圖說。BUB</p>", "<p>IMG<br>圖說。BUB</p>", "<p><span>IMG</span>BUB</p>",
+    ], ["", #" style="max-width:100%""#, #" style="width:100%; height:auto""#, #" style="width:1080px""#])
+    func illustrationBesideBubble(shape: String, attributes: String) async throws {
+        let svg = #"<svg width="60" height="40" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg"><rect width="60" height="40"/></svg>"#
+        let source = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
+        let drawn = #"<a href="ydreview://r?d=b" class="yd-review-image"><img data-yd-imgstyle="TEXT" src="\#(source)"></a>"#
+        for bubble in [Self.review(9), drawn] {
+            AdapterImageURLProtocol.reset(body: Self.pngData(CGSize(width: 600, height: 200)))
+            let picture = #"<img src="https://\#(Self.host)/plates/wide.png"\#(attributes)>"#
+            let html = Self.cached("<p>上一段。</p>" + shape.replacingOccurrences(of: "IMG", with: picture)
+                .replacingOccurrences(of: "BUB", with: bubble) + "<p>下一段。</p>", title: "第1章")
+            let engine = await makeEngine(OnlineBrowserLayoutResourceAdapter(
+                provider: StubOnlineChapters(["第1章": html], sourceHref: Self.chapterURL),
+                imageSession: AdapterImageURLProtocol.session, rules: { _ in [] }))
+            defer { engine.cancelPendingWork() }
+            let layout = try #require(engine.testLayout(for: 0))
+            let images = BrowserLayoutTestSupport.allImageFragments(layout.pages)
+            // The page is 300pt wide, its column 276pt between margins of 12.
+            let illustration = try #require(images.first { $0.source.hasSuffix("wide.png") }).rect.rawValue
+            #expect(abs(illustration.minX - 12) < 0.5 && abs(illustration.width - 276) < 0.5, "\(illustration)")
+            let mark = try #require(images.first { $0.linkTarget?.hasPrefix("ydreview://") == true })
+            let rect = mark.rect.rawValue
+            #expect(mark.image != nil && rect.width > 5 && rect.minX >= 11.5 && rect.maxX <= 288.5, "\(rect)")
+            #expect(!rect.intersects(illustration.insetBy(dx: 1, dy: 1)), "\(rect) \(illustration)")
+        }
+    }
+
     /// Scrolling lays a chapter out on a path of its own; vertical writing on another still.
     @Test("an illustration in a paragraph's text stands on its own when scrolling", arguments: [
         ReaderWritingMode.horizontal, .verticalRTL,
