@@ -55,7 +55,7 @@ jobs:
         run: |
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
           curl -sf http://localhost:18771/reset?token=0000 || python3 -I scripts/reader_chrome_fixture.py > fixture.log 2>&1 &
-          git fetch -q --depth=1 origin d33017f8f84f074bcf71b152ee71b0a348c6729b
+          git fetch -q --depth=1 origin 672e5ad0dd6888d91c6ee400b19554fa2419ffc8
           git checkout -q FETCH_HEAD -- Modules
           ! scripts/xctest.sh -l "$PWD/before.log" -t 2400 -- -clonedSourcePackagesDirPath ~/spm \
             -skipMacroValidation -skipPackagePluginValidation -resultBundlePath "$PWD/before.xcresult" \
