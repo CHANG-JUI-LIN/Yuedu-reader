@@ -44,6 +44,18 @@ enum BookshelfCoverStyle {
         return image
     }
 
+    /// What a card for `book` would draw now, from memory only: for an opening from a cover that
+    /// does not report it (`snapshot(for:drawn:…)`).
+    @MainActor
+    static func drawnCover(for book: ReadingBook, colorScheme: ColorScheme, filledCover: String?) -> BookshelfDrawnCover {
+        switch cachedArtwork(for: .shelf(for: book, colorScheme: colorScheme, filledCover: filledCover)) {
+        case .bitmap(let image, let source): .bitmap(image, source)
+        case .pending: .placeholder
+        case .catalog(let catalog): .catalog(catalog)
+        case .generated: .generated
+        }
+    }
+
     /// The cover a shelf card draws for `book`, as one bitmap, for a surface that takes a
     /// picture rather than a view: the now-playing bar. Resolved as the card resolves it
     /// (`BookshelfCoverPlan.shelf`): the book's own cover, a catalog cover, the 預設封面, then
@@ -254,9 +266,17 @@ extension EnvironmentValues {
 struct BookshelfCoverReport: CoverImageObserver {
     #if os(iOS)
     weak var box: BookshelfCoverFrameBox?
+    /// Set by a spine, which draws a book with no cover of its own another way: whether the slot
+    /// draws the generated cover, nil while it is on its placeholder.
+    var drawsGenerated: Binding<Bool?>?
 
     /// What the shelf's own slot (`BookshelfCoverArtwork`) draws.
-    @MainActor func callAsFunction(_ drawn: BookshelfDrawnCover) { box?.drawnCover = drawn }
+    @MainActor func callAsFunction(_ drawn: BookshelfDrawnCover) {
+        box?.drawnCover = drawn
+        guard let drawsGenerated else { return }
+        let value: Bool? = drawn == .placeholder ? nil : drawn == .generated
+        if drawsGenerated.wrappedValue != value { drawsGenerated.wrappedValue = value }
+    }
 
     /// The image a catalog cover (`BookCoverImage`) draws.
     @MainActor func coverDrew(_ image: PlatformImage) { box?.catalogImage = image }

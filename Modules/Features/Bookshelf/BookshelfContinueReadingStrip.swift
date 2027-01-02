@@ -11,6 +11,8 @@ struct BookshelfContinueReadingStrip: View {
     let onShowWork: (ReadingBook) -> Void
     /// The shelf's own margin, so the heading and the first cover line up with the books below.
     var horizontalInset: CGFloat = DSSpacing.lg
+    /// Told where each cover is on screen, for a shelf whose books below are not covers.
+    var onCoverFrameChange: ((ReadingBook.ID, CGRect) -> Void)?
 
     @ScaledMetric(relativeTo: .subheadline) private var coverWidth = DSLayout.bookshelfContinueCoverWidth
     @Environment(\.colorScheme) private var colorScheme
@@ -72,6 +74,9 @@ struct BookshelfContinueReadingStrip: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: BookshelfCoverStyle.cornerRadius))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        onCoverFrameChange?(book.id, frame)
+                    }
                     .overlay(alignment: .topTrailing) {
                         if let symbol = ContentKind(book.resolvedPipelineKind).coverBadgeSymbol {
                             MediaCoverBadge(systemImage: symbol, glyphSize: 11)

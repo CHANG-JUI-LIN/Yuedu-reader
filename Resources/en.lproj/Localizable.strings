@@ -441,6 +441,7 @@
 "選取" = "Select";
 "列表" = "List";
 "格狀" = "Grid";
+"書脊" = "Spines";
 "每列欄數" = "Grid Columns";
 "%d 欄" = "%d Columns";
 "最近閱讀" = "Recently Read";
