@@ -196,7 +196,9 @@ struct UserDetailView: View {
 
                 Section {
                     linkRow(title: "Google", providerID: "google.com")
-                    linkRow(title: "Apple", providerID: "apple.com")
+                    if FirebaseAuthManager.offersAppleSignIn || auth.linkedProviderIDs.contains("apple.com") {
+                        linkRow(title: "Apple", providerID: "apple.com")
+                    }
                     linkRow(title: localized("電子郵件"), providerID: "password")
 
                     if let linkErrorMessage {

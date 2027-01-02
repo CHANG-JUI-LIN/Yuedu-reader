@@ -39,8 +39,7 @@ struct LoginView: View {
                         Button {
                             dismiss()
                         } label: {
-                            Label(localized("取消"), systemImage: "xmark")
-                                .labelStyle(.iconOnly)
+                            BarButtonLabel(localized("取消"), systemImage: "xmark")
                         }
                         .accessibilityLabel(localized("取消"))
                     }
@@ -53,6 +52,7 @@ struct LoginView: View {
                             .foregroundStyle(DSColor.textSecondary)
 
                         TextField(localized("請輸入您的 Email"), text: $email)
+                            .textFieldStyle(.plain)
                             .keyboardType(.emailAddress)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -67,6 +67,7 @@ struct LoginView: View {
                             .foregroundStyle(DSColor.textSecondary)
 
                         SecureField(localized("請輸入密碼"), text: $password)
+                            .textFieldStyle(.plain)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .padding()
@@ -79,7 +80,9 @@ struct LoginView: View {
                     } label: {
                         HStack {
                             if isLoading {
+                                // The regular size is taller than the title on a Mac, and the button would grow.
                                 ProgressView()
+                                    .controlSize(.small)
                                     .tint(.white)
                             }
                             Text(localized(emailMode.primaryButtonTitle))
@@ -91,6 +94,7 @@ struct LoginView: View {
                             .background(!canSubmitEmail || isLoading ? Color.gray : DSColor.accent)
                             .cornerRadius(12)
                     }
+                    .labelDrawsButton()
                     .disabled(!canSubmitEmail || isLoading)
 
                     if let errorMessage {
@@ -130,17 +134,26 @@ struct LoginView: View {
                                     .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
                             )
                         }
+                        .labelDrawsButton()
                         .disabled(isLoading)
 
-                        SignInWithAppleButton(.continue) { request in
-                            FirebaseAuthManager.shared.prepareAppleRequest(request)
-                        } onCompletion: { result in
-                            handleAppleSignIn(result)
+                        if FirebaseAuthManager.offersAppleSignIn {
+                            SignInWithAppleButton(.continue) { request in
+                                FirebaseAuthManager.shared.prepareAppleRequest(request)
+                            } onCompletion: { result in
+                                handleAppleSignIn(result)
+                            }
+                                .signInWithAppleButtonStyle(.black)
+                                .frame(height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .disabled(isLoading)
+                        } else {
+                            Text(localized("Mac.AppleSignInHint"))
+                                .font(DSFont.footnote)
+                                .foregroundStyle(DSColor.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                            .signInWithAppleButtonStyle(.black)
-                            .frame(height: 48)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .disabled(isLoading)
                     }
                 }
 
@@ -154,9 +167,11 @@ struct LoginView: View {
                         .font(DSFont.footnote.bold())
                         .foregroundColor(DSColor.accent)
                 }
+                .labelDrawsButton()
                 .disabled(isLoading)
                 .padding(.bottom, 8)
             }
+            .frame(width: DSLayout.loginFormWidth)
             .padding(.horizontal, 24)
             .frame(maxHeight: .infinity)
             .background(PageBackgroundView(scope: .settings).ignoresSafeArea())

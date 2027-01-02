@@ -44,6 +44,17 @@ jobs:
           ls -d /Applications/Xcode*.app
           xcodebuild -version
           sw_vers
+      # 帳號 and its sign-in sheet are shown only with these; the values belong to no Firebase project.
+      - name: Placeholder Firebase settings
+        if: ${{ !inputs.app_run }}
+        run: |
+          plist=Resources/GoogleService-Info.plist
+          plutil -create xml1 "$plist"
+          plutil -insert API_KEY -string "AIzaSy$(printf 'A%.0s' {1..33})" "$plist"
+          plutil -insert GCM_SENDER_ID -string 123456789012 "$plist"
+          plutil -insert PROJECT_ID -string placeholder "$plist"
+          plutil -insert STORAGE_BUCKET -string placeholder.appspot.com "$plist"
+          plutil -insert GOOGLE_APP_ID -string 1:123456789012:ios:0123456789abcdef012345 "$plist"
       # The packages and what they were built into: a run compiles only the app.
       - id: packages
         if: ${{ !inputs.app_run }}
@@ -130,6 +141,8 @@ jobs:
           # Last: `-` opens the book read last, which the audiobook would be.
           # With the mouse: an audiobook, a feed's article, a catalogue, a work and a search result.
           wants use && { scripts/mac_check.sh "$app" books/online check/use "front:main,window:1240x800,tour-done,source:@/sources.json,shelve:霧笛廣播劇,shelf:all,labels:shelf,double:霧笛廣播劇,wait:3,shot:01-player,labels:player,front:main,shot:02-playing,rss,subscriptions,press:首頁訂閱測試,shot:03-feed,press:首頁訂閱測試文章一,wait:4,shot:04-article,web:04-article-page,settings:remoteLibraries,press:Project Gutenberg,wait:3,shot:05-catalogue-added,front:main,remote,press:Project Gutenberg,wait:4,shot:06-remote,labels:remote,explore,wait:10,press:今年熱門,wait:5,shot:07-list,press:凡人修仙傳,wait:5,shot:07-work,labels:work,search:守燈人夜話,shot:08-search,labels:search,press:守燈人夜話，林港,wait:3,shot:09-result,labels:result" "${zh[@]}" "${pro[@]}" || failed=1; }
+          # The sign-in sheet, light and dark, and Google's page over it.
+          wants login && { scripts/mac_check.sh "$app" books/shelf check/login "front:main,window:1240x800,tour-done,press:登入,shot:01-account,press:登入 / 註冊,shot:02-login,labels:login,text:reader,shot:03-typed,press:還沒有帳號？立即註冊,shot:04-register,dark:YES,shot:05-dark,press:使用 Google 帳號登入,wait:8,shot:06-google" "${zh[@]}" "${pro[@]}" || failed=1; }
           wants languages && for language in en ja ko zh-Hans; do
             scripts/mac_check.sh "$app" books/shelf "check/$language" "front:main,window:1000x700,tour-done,shelf:all,shot:01-shelf,rss,subscriptions,shot:02-rss,modules,shot:03-modules,explore,wait:6,shot:04-explore,settings:general,shot:05-general,settings:appearance,shot:06-appearance,settings:network,shot:07-network,settings:narration,shot:08-narration,settings:backup,shot:09-backup" -AppleLanguages "($language)" -AppleLocale "$language" "${pro[@]}" || failed=1
           done

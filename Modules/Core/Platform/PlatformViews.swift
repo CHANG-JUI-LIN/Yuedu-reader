@@ -157,7 +157,9 @@ extension NSViewController {
         return WindowAnchorController(window: window)
     }
 
-    fileprivate var presentationWindow: NSWindow? { (self as? WindowAnchorController)?.window ?? view.window }
+    /// The window this controller stands for. `view.window` is nil for the one `frontmost()` makes
+    /// for a SwiftUI window or sheet.
+    var presentationWindow: NSWindow? { (self as? WindowAnchorController)?.window ?? view.window }
 
     /// `UIViewController.present`: `controller` as a sheet on this controller's window.
     func present(_ controller: NSViewController, animated: Bool, completion: (() -> Void)? = nil) {

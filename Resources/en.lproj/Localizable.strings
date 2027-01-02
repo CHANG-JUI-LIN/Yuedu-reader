@@ -1663,6 +1663,7 @@
 "Mac.LanguageHint" = "Follows the system language. To choose another for this app, go to System Settings → General → Language & Region → Applications.";
 "Mac.Settings" = "Settings…";
 "Mac.Account" = "My Account…";
+"Mac.AppleSignInHint" = "Sign in with Apple isn't available in the Mac app. If you created your account with Apple, link Google or an email address in your profile on your iPhone or iPad first, then use it to sign in here.";
 "Mac.ReaderSettings" = "Reading Settings…";
 "Mac.ReadAloud" = "Read Aloud";
 "Mac.PauseReading" = "Pause Reading Aloud";

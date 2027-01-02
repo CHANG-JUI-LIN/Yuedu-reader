@@ -1659,6 +1659,7 @@
 "Mac.LanguageHint" = "システムの言語に従います。このアプリだけ変更するには、「システム設定 → 一般 → 言語と地域 → アプリケーション」を開いてください。";
 "Mac.Settings" = "設定…";
 "Mac.Account" = "マイアカウント…";
+"Mac.AppleSignInHint" = "Mac版では「Appleでサインイン」を利用できません。Appleで作成したアカウントの場合は、先にiPhoneまたはiPadのプロフィールでGoogleまたはメールアドレスを連携してから、その方法でサインインしてください。";
 "Mac.ReaderSettings" = "読書設定…";
 "Mac.ReadAloud" = "読み上げ";
 "Mac.PauseReading" = "読み上げを一時停止";
