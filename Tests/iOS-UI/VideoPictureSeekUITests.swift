@@ -70,6 +70,7 @@ final class VideoPictureSeekUITests: XCTestCase {
     }
 
     /// Opens the fixture through a source whose search script calls `java.openVideoPlayer`.
+    /// The player keeps its position per link, so each test plays a link of its own, from the start.
     @MainActor
     private func openFixtureVideo() throws -> XCUIApplication {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -79,7 +80,7 @@ final class VideoPictureSeekUITests: XCTestCase {
         let source: [String: Any] = [
             "bookSourceName": "Video gesture fixture", "bookSourceUrl": base, "enabled": true,
             "searchUrl": base + "/?q={{key}}",
-            "ruleSearch": ["bookList": "@js:java.openVideoPlayer('" + base + "/video-rate-hls.m3u8','Gesture fixture'); []"]
+            "ruleSearch": ["bookList": "@js:java.openVideoPlayer('" + base + "/video-rate-hls.m3u8?" + UUID().uuidString + "','Gesture fixture'); []"]
         ]
         try JSONSerialization.data(withJSONObject: [source]).write(to: folder.appendingPathComponent("book_sources.json"))
         let app = XCUIApplication()
