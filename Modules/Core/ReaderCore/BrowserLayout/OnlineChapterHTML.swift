@@ -72,7 +72,11 @@ enum OnlineChapterHTML {
         }
         try markStandalonePictures(under: root)
         let picturesInText = try markPicturesInText(under: root)
-        if !picturesInText.isEmpty { try keepSpacesBesidePictures(under: root, marked: Set(picturesInText.keys)) }
+        if !picturesInText.isEmpty {
+            let styles = SourceStyleRules(try document.select("style").array().map { try $0.html() },
+                                          properties: ["display", "white-space"])
+            try keepSpacesBesidePictures(under: root, marked: Set(picturesInText.keys), styles: styles)
+        }
         return Prepared(html: try document.outerHtml(), pictures: pictures, picturesInText: picturesInText)
     }
 
@@ -163,9 +167,11 @@ enum OnlineChapterHTML {
     /// after it. Whether a picture is on one is known once it has loaded, so left there the space
     /// put every later place in the chapter one character off between a layout with the picture and
     /// one without it (`BrowserLayoutPageEngine.chapterSource`). It joins the text after it, in
-    /// the same place; when that starts with a space or is past a picture, it goes after what the line holds
-    /// before the picture, the picture then one character later; with neither, it is dropped.
-    private static func keepSpacesBesidePictures(under root: Element, marked: Set<String>) throws {
+    /// the same place; when that starts with a space or is past a picture, it goes after what the
+    /// line holds before the picture, the picture then one character later; with neither, it is dropped.
+    /// Where the source keeps its white space (`<pre>`) none is moved, and what is hidden is no text.
+    private static func keepSpacesBesidePictures(under root: Element, marked: Set<String>,
+                                                 styles: SourceStyleRules) throws {
         /// Blank text to move, the last of its paragraph before it that stays in a line, and the
         /// text after it.
         var moves: [(blank: TextNode, before: Node?, after: TextNode?)] = []
@@ -179,39 +185,45 @@ enum OnlineChapterHTML {
             (lineHasContent, blockHasContent, lastInLine) = (false, false, nil)
             waiting = []
         }
-        func visit(_ node: Node) throws {
+        func visit(_ node: Node, whiteSpace: String) throws {
             if let text = node as? TextNode {
                 let characters = text.getWholeText()
                 guard let first = characters.unicodeScalars.first else { return }
-                guard characters.unicodeScalars.allSatisfy(isCollapsibleSpace) else {
+                // A line break the source keeps is text like any other.
+                let keepsBreak = whiteSpace.hasPrefix("pre") && characters.contains(where: \.isNewline)
+                guard characters.unicodeScalars.allSatisfy(isCollapsibleSpace), !keepsBreak else {
                     // One space only: two would be read as one.
                     if let move = waiting.first, !isCollapsibleSpace(first) { moves[move].after = text }
                     waiting = []
                     (lineHasContent, blockHasContent, lastInLine) = (true, true, text)
                     return
                 }
-                guard lineHasContent, !blockHasContent else { return }
+                guard lineHasContent, !blockHasContent, !["pre", "pre-wrap"].contains(whiteSpace) else { return }
                 waiting.append(moves.count)
                 moves.append((text, lastInLine, nil))
                 return
             }
             guard let element = node as? Element else { return }
             let tag = element.tagName().lowercased()
+            let declared = try styles.declared(on: element)
+            guard declared["display"] != "none", !element.hasAttr("hidden") else { return }
             let isBlock = blockTags.contains(tag)
             let isMarked = try element.classNames().contains(where: marked.contains)
             if isBlock { startParagraph() }
             if isMarked { blockHasContent = false }
-            if ["img", "svg", "br"].contains(tag) {
+            // A ruby is one piece: a space in its base would move its reading.
+            if ["img", "svg", "br", "ruby"].contains(tag) {
                 if tag != "br" { waiting = [] }
                 lineHasContent = true
                 if !isMarked { (blockHasContent, lastInLine) = (true, element) }
             } else {
-                for child in element.getChildNodes() { try visit(child) }
+                let inner = declared["white-space"] ?? (tag == "pre" ? "pre" : whiteSpace)
+                for child in element.getChildNodes() { try visit(child, whiteSpace: inner) }
                 if isMarked { blockHasContent = false }
             }
             if isBlock { startParagraph() }
         }
-        try visit(root)
+        try visit(root, whiteSpace: "normal")
 
         for move in moves {
             try move.blank.remove()
