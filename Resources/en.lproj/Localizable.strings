@@ -1792,6 +1792,7 @@
 "已選 %d 個來源配置" = "%d Sources Selected";
 "快速選擇" = "Quick Select";
 "請至少選擇一個可用來源配置" = "Select at least one available source.";
+"之後加入所選分組的來源配置也會一起搜索。" = "Sources added to a selected group later are searched too.";
 "已選取" = "Selected";
 "未選取" = "Not Selected";
 "搜索範圍已更新，請再次搜索" = "The search scope has changed. Search again.";

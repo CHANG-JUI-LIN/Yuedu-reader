@@ -17,18 +17,19 @@ final class SearchSourceScopeSheetUITests: XCTestCase {
             .appendingPathComponent("SearchSourceScopeSheet-\(UUID().uuidString)")
         let sources = directory.appendingPathComponent("sources")
         try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
-        func source(_ name: String, host: String) -> [String: Any] {
+        func source(_ name: String, host: String, group: String) -> [String: Any] {
             [
                 "bookSourceName": name,
                 "bookSourceUrl": "http://\(host).localhost:18799",
+                "bookSourceGroup": group,
                 "bookSourceType": 0,
                 "searchUrl": "http://\(host).localhost:18799/search?q={{key}}",
                 "ruleSearch": ["bookList": "class.book", "name": "tag.h3@text"],
                 "enabled": true,
             ]
         }
-        try JSONSerialization.data(withJSONObject: [source("Alpha Scope", host: "alpha"),
-                                                    source("Beta Scope", host: "beta")])
+        try JSONSerialization.data(withJSONObject: [source("Alpha Scope", host: "alpha", group: "Group One"),
+                                                    source("Beta Scope", host: "beta", group: "Group One")])
             .write(to: sources.appendingPathComponent("book_sources.json"))
     }
 
@@ -36,12 +37,36 @@ final class SearchSourceScopeSheetUITests: XCTestCase {
         try FileManager.default.removeItem(at: directory)
     }
 
+    /// A group is picked with one tap and searches both its sources (FB-402).
     @MainActor
-    func testConfirmStaysWhileSearchingSources() throws {
+    func testPicksAGroup() throws {
+        let scope = try openScopeSheet()
+        let app = XCUIApplication()
+        let group = app.buttons["Group One"].firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 5), app.debugDescription)
+        group.tap()
+        XCTAssertTrue(group.isSelected, app.debugDescription)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "scope-sheet-group"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        app.buttons["完成"].firstMatch.tap()
+
+        XCTAssertTrue(scope.waitForExistence(timeout: 5), app.debugDescription)
+        expectation(for: NSPredicate(format: "value CONTAINS %@", "2"), evaluatedWith: scope)
+        waitForExpectations(timeout: 5)
+    }
+
+    /// Opens 搜尋範圍 on 自選來源配置; returns the chip that opened it.
+    @MainActor
+    private func openScopeSheet() throws -> XCUIElement {
         storeKitSession = try StoreKitTestSessions.fresh(StoreKitTestSessions.yueduPro())
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-no-official-modules",
                                "-onboarding.completed", "YES", "-yd_source_disclaimer_accepted", "YES",
+                               // Not the scope the other test here saved.
+                               "-yd_search_source_scope_mode", "all", "-yd_search_source_scope_selected_urls", "()",
+                               "-yd_search_source_scope_selected_groups", "()",
                                "-book-source-store-dir", directory.appendingPathComponent("sources").path]
         app.launch()
 
@@ -56,6 +81,13 @@ final class SearchSourceScopeSheetUITests: XCTestCase {
         let custom = app.buttons["自選來源配置"].firstMatch
         XCTAssertTrue(custom.waitForExistence(timeout: 5), app.debugDescription)
         custom.tap()
+        return scope
+    }
+
+    @MainActor
+    func testConfirmStaysWhileSearchingSources() throws {
+        let scope = try openScopeSheet()
+        let app = XCUIApplication()
 
         let field = app.searchFields["搜尋來源配置"].firstMatch
         if !field.waitForExistence(timeout: 3) {

@@ -109,6 +109,8 @@ struct BookSourceListView: View {
         /// The 選取 selection: each source leaves its own group (`BookSourceStore.moveToGroup`),
         /// not the one `leaving` names.
         var leavesOwnGroups = false
+        /// 合併到其他分組: the whole group goes, not one source of it.
+        var movesWholeGroup = false
     }
 
     /// A pending group-name entry — 重命名分組 for a whole group, or 移動到新分組 for one
@@ -122,6 +124,8 @@ struct BookSourceListView: View {
         let leaving: String
         /// The name the entry must differ from to be worth writing.
         let currentName: String
+        /// 重命名分組: the whole group takes the name, not one source of it.
+        var renamesWholeGroup = false
     }
 
     /// Legado keeps sources with an empty `bookSourceGroup` in a built-in default group;
@@ -213,7 +217,8 @@ struct BookSourceListView: View {
                             if pick.leavesOwnGroups {
                                 moveSelected(pick.sourceIds, toGroup: name)
                             } else {
-                                applyGroupName(name, leaving: pick.leaving, to: pick.sourceIds)
+                                applyGroupName(name, leaving: pick.leaving, to: pick.sourceIds,
+                                               wholeGroup: pick.movesWholeGroup)
                             }
                         }
                     )
@@ -520,7 +525,8 @@ struct BookSourceListView: View {
                 format: localized("%1$@ · %2$d 個來源配置"), group.name, group.sourceIDs.count),
             sourceIds: group.sourceIds,
             leaving: storedGroup(of: group),
-            currentName: group.name
+            currentName: group.name,
+            renamesWholeGroup: true
         )
     }
 
@@ -555,7 +561,8 @@ struct BookSourceListView: View {
         groupNaming = nil
         let trimmed = groupNameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != pending.currentName else { return }
-        applyGroupName(trimmed, leaving: pending.leaving, to: pending.sourceIds)
+        applyGroupName(trimmed, leaving: pending.leaving, to: pending.sourceIds,
+                       wholeGroup: pending.renamesWholeGroup)
     }
 
     /// 移動到分組 for one source — opens the searchable group list. It moves the source out
@@ -635,7 +642,8 @@ struct BookSourceListView: View {
             candidates: groupCandidates(excluding: [leaving]),
             excluded: [leaving],
             defaultGroupTitle: leaving.isEmpty ? nil : defaultGroupName,
-            allowsNewGroup: false
+            allowsNewGroup: false,
+            movesWholeGroup: true
         )
     }
 
@@ -648,9 +656,16 @@ struct BookSourceListView: View {
     /// Single write path for 重命名分組, 合併到其他分組, 移動到分組, 加入分組 and 移出分組: the
     /// sources leave `old` and join `name`, keeping their other groups. The built-in default
     /// group has no stored name, so landing there means leaving `old` and joining nothing.
-    private func applyGroupName(_ name: String, leaving old: String, to ids: Set<UUID>) {
+    ///
+    /// With `wholeGroup`, a search scope that holds `old` follows it to `name`.
+    private func applyGroupName(_ name: String, leaving old: String, to ids: Set<UUID>,
+                                wholeGroup: Bool = false) {
+        let new = name == defaultGroupName ? "" : name
         model.animateNextLibraryChange()
-        store.replaceGroup(old, with: name == defaultGroupName ? "" : name, ids: ids)
+        store.replaceGroup(old, with: new, ids: ids)
+        if wholeGroup {
+            SearchSourceScopeStore.shared.groupRenamed(old, to: new, in: store.sources)
+        }
     }
 
     private func copyGroupToPasteboard(_ group: BookSourceRowGroup) {
