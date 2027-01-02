@@ -524,7 +524,12 @@ final class BrowserLayoutPageEngine {
             // The colours the chapter's text is laid out in, for a theme change to replace: one
             // that comes before its first page is published has not touched them.
             var laidOutTextColor = themeTextColor, laidOutBackgroundColor = themeBackgroundColor
-            let illustrated = illustratedInput(forChapter: spineIndex, input: input, store: store)
+            let insets = settings.contentInsets
+            let illustrated = await illustratedInput(
+                forChapter: spineIndex, input: input, store: store,
+                page: CGSize(width: contentWidth + insets.left + insets.right,
+                             height: contentHeight + insets.top + insets.bottom))
+            guard isCurrentWork(generation) else { return }
             let evaluation = try await chapterEvaluation(for: spineIndex, input: illustrated ?? input, writingMode: writingMode,
                                                          admitted: illustrated == nil ? admitted : nil) { bodyInlineStyle in
                 (laidOutTextColor, laidOutBackgroundColor) = (themeTextColor, themeBackgroundColor)
@@ -805,11 +810,14 @@ final class BrowserLayoutPageEngine {
 
     /// `input` with the chapter's illustrations out of its lines of text, now that its pictures'
     /// sizes are known; nil when it has none. Admission reads the chapter before they are, so
-    /// its evaluation does not serve a chapter that has one.
+    /// its evaluation does not serve a chapter that has one. `page`: what the source's `@media`
+    /// asks about, margins included, as the package's (`BrowserLayoutConfig.mediaEnvironment`).
     private func illustratedInput(forChapter spineIndex: Int, input: CSSFrontendInput,
-                                  store: BrowserLayoutImageStore) -> CSSFrontendInput? {
-        ReaderStyleSheet.settingIllustrations(resource.picturesInText(forChapter: spineIndex), in: input,
-                                              settings: settings) { store.image(for: $0) }
+                                  store: BrowserLayoutImageStore, page: CGSize) async -> CSSFrontendInput? {
+        await ReaderStyleSheet.settingIllustrations(
+            resource.picturesInText(forChapter: spineIndex), in: input, settings: settings,
+            media: CSSMediaEnvironment(viewportWidth: page.width, viewportHeight: page.height)
+        ) { store.image(for: $0) }
     }
 
     private func chapterEvaluation(
@@ -2073,7 +2081,8 @@ extension BrowserLayoutPageEngine {
         try Task.checkCancellation()
         let store = BrowserLayoutImageStore(await resource.prefetchImages(
             forChapter: spine, html: html, renderWidth: contentSize.width))
-        let illustrated = illustratedInput(forChapter: spine, input: input, store: store)
+        let illustrated = await illustratedInput(forChapter: spine, input: input, store: store, page: contentSize)
+        try Task.checkCancellation()
         let evaluation = try await chapterEvaluation(for: spine, input: illustrated ?? input, writingMode: settings.writingMode,
                                                      admitted: illustrated == nil ? admitted : nil) { bodyInlineStyle in
             var inputs = browserConfigInputs(html: html, bodyInlineStyle: bodyInlineStyle,
