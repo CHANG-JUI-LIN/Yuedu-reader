@@ -119,7 +119,7 @@ enum ReaderStyleSheet {
     ]
 
     /// Whether a declaration keeps a picture in its line, or takes it out of the flow.
-    private static func setsInText(_ property: String, _ value: String) -> Bool {
+    static func setsInText(_ property: String, _ value: String) -> Bool {
         switch property {
         case "width", "height", "max-width", "max-height":
             // An em is the text's own size at any reading size, so it counts as CSS's 16px.

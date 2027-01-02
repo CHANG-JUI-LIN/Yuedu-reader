@@ -249,8 +249,13 @@ enum OnlineChapterHTML {
             let digits = value.hasSuffix("px") ? String(value.dropLast(2)) : value
             if let size = Double(digits), size < Double(ReaderStyleSheet.illustrationMinimumPixels) { return true }
         }
-        let style = try image.attr("style").lowercased()
-        return ["width", "height", "display", "float", "position"].contains { style.contains($0) }
+        // Read as the stylesheets are: `max-width: 100%` fits a picture to the column, and one left in
+        // its line for it took the first-line indent and ran off the page's edge.
+        let own = CSSParser.parseDeclarationBlock(try image.attr("style"))
+        return own.normal.merging(own.important) { $1 }.contains { property, value in
+            ["display", "float", "position"].contains(property)
+                || ReaderStyleSheet.setsInText(property, value.lowercased())
+        }
     }
 
     /// True when `parent` shows `element` and no text: its other children are blank or invisible
