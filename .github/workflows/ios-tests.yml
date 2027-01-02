@@ -60,6 +60,23 @@ jobs:
           scripts/xctest.sh -l "$PWD/test.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \
             -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
               grep -nE "error:|✘" test.log | head -60; tail -40 test.log; exit 1; }
+      # On the simulator, with the pages a source lists served from here.
+      - name: Test the tab bar over pushed pages
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          python3 -I scripts/source_category_cards_fixture.py > fixture.log 2>&1 &
+          only=()
+          for name in "yuedu appUITests/SourceCategoryCardsUITests/testCategoryListKeepsTheTabBarAfterAnotherTab" \
+            "yuedu appUITests/LibraryTabUITests/testPushedPageSwipesBack" \
+            "yuedu appUITests/LibraryTabUITests/testSourcePageSearchesThatSource" \
+            "yuedu appTests/RootTabBarHiddenScrollEdgeTests" "yuedu appTests/RootTabBarTransitionCoverTests" \
+            "yuedu appTests/ReaderPreparingViewTests"; do
+            only+=("-only-testing:$name")
+          done
+          scripts/xctest.sh -l "$PWD/test-tab-bar.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
+              grep -nE "error:|✘" test-tab-bar.log | head -60; tail -40 test-tab-bar.log; exit 1; }
+          grep -E "Test Case .*(passed|failed)|Test run with" test-tab-bar.log
       - if: always()
         uses: actions/upload-artifact@v4
         with:
