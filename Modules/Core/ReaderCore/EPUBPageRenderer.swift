@@ -186,7 +186,11 @@ final class EPUBPageRenderer: ObservableObject {
         func run() async -> RefreshPreparationResult {
             switch request.mode {
             case .paged:
-                return await preparePaged()
+                let result = await preparePaged()
+                // The chapters this refresh retired as it began, the page on screen prepared. A
+                // refresh superseded leaves them to its successor.
+                if !Task.isCancelled { (engine as? BrowserLayoutPageEngine)?.layOutOwedChapters() }
+                return result
             case .scroll:
                 return await prepareScroll()
             }

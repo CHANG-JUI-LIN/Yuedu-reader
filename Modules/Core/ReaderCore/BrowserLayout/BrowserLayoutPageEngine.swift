@@ -150,6 +150,12 @@ final class BrowserLayoutPageEngine {
     /// Chapters with some of their pages published whose layout was cancelled before the rest
     /// (`cancelPendingWork`): laid out again when next asked for, and not whole until then.
     private var cutShortSpines: Set<Int> = []
+    /// Chapters whose layout was asked for and retired before it settled (`cancelPendingWork`, a
+    /// relayout cut short). Whoever asked is not asking again, so `layOutOwedChapters` does:
+    /// an online book's neighbours arrive while the opening refreshes still run, and one lost
+    /// to them was laid out only as the reader turned into it, its page placed again under
+    /// their eyes (FB-374).
+    private var owedSpines: Set<Int> = []
     /// Each chapter's source text length as last laid out, kept once the layout is let go: the
     /// reader goes on showing a scrolled chapter `cancelPendingWork` discarded, and progress is
     /// counted in it by this. By its bytes instead, a Chinese book's half read as a sixth.
@@ -323,6 +329,7 @@ final class BrowserLayoutPageEngine {
         // a terminal chapter must not trigger another ensure.
         if let state = chapterLayoutStates[spineIndex], state.isTerminal {
             BrowserLayoutDeviceDiagnostic.summary("\(BrowserLayoutDeviceDiagnostic.prefix) preloadSkip spine=\(spineIndex) state=\(state.label)")
+            owedSpines.remove(spineIndex)
             return settledOutcome(spineIndex, laidOut: .alreadyLaidOut)
         }
         if let existing = preloadTasks[spineIndex] {
@@ -340,6 +347,7 @@ final class BrowserLayoutPageEngine {
             // An older cancelled task must not erase a replacement preload.
             guard self.isCurrentWork(generation) else { return }
             self.preloadTasks[spineIndex] = nil
+            self.owedSpines.remove(spineIndex)
         }
         preloadTasks[spineIndex] = task
         await task.value
@@ -920,6 +928,8 @@ final class BrowserLayoutPageEngine {
             spinesToReload.insert(ensuringSpine)
         }
         let loadedSpines = spinesToReload.sorted()
+        // A relayout cut short has let go of every chapter and begun only some again.
+        owedSpines.formUnion(spinesToReload)
         for layout in browserChapters.values { layout.releaseLifecycleBytes() }
         browserChapters.removeAll()
         browserSessions.removeAll()
@@ -947,6 +957,31 @@ final class BrowserLayoutPageEngine {
             onNavigateToPage?(page)
         }
         onChapterReady?(nil)
+        // Those an earlier relayout still owed: after the page on screen, which waits for none of them.
+        layOutOwedChapters()
+    }
+
+    /// Lays out the chapters around the reader whose layout was retired before it settled, nearest
+    /// first. Called once what retired them is done; one retired again on the way stays owed.
+    func layOutOwedChapters() {
+        guard !isReaderClosed, !usesViewportScrolling, !owedSpines.isEmpty else { return }
+        // The chapter last jumped to and the one on the page last shown, as `releaseDistantChapters`
+        // has them: a page turned to moves only the second.
+        let shown = localPosition(for: currentPage).spineIndex
+        let jumped = readingSpine ?? shown
+        func distance(_ spine: Int) -> Int { min(abs(spine - shown), abs(spine - jumped)) }
+        // One the reader has left behind is laid out when it is next asked for.
+        owedSpines = owedSpines.filter { distance($0) <= Self.heldChapterRadius }
+        let spines = owedSpines.filter { preloadTasks[$0] == nil }
+            .sorted { (distance($0), -$0) < (distance($1), -$1) }
+        guard !spines.isEmpty else { return }
+        let generation = layoutGeneration
+        Task { [weak self] in
+            for spine in spines {
+                guard let self, self.isCurrentWork(generation) else { return }
+                await self.preloadChapter(at: spine)
+            }
+        }
     }
 
     func warmUpNext(currentGlobalPage: Int) {
@@ -956,6 +991,8 @@ final class BrowserLayoutPageEngine {
                 await self?.preloadChapter(at: spine + 1)
             }
         }
+        // The app leaving the foreground retires layouts with no refresh to follow.
+        layOutOwedChapters()
     }
 
     func cancelPendingWork(cause: LayoutInvalidationCause = .unspecified) {
@@ -974,6 +1011,7 @@ final class BrowserLayoutPageEngine {
             isReaderClosed = true
             readingProgress.stop()
         }
+        owedSpines.formUnion(preloadTasks.keys)
         for task in preloadTasks.values { task.cancel() }
         preloadTasks.removeAll()
         for task in backgroundFinishTasks.values { task.cancel() }
