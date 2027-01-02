@@ -118,12 +118,23 @@ const crashlyticsSeverity: Record<CrashlyticsKind, TriageSeverity> = {
   stabilityDigest: "normal",
 };
 
+/// An alert's count as a number. The SDK types `crashCount` and `eventCount` as `number`,
+/// but both are int64 in the event, and JSON carries an int64 as a decimal string.
+/// Anything else throws: a guessed count would hide that the payload changed.
+function alertCount(value: number | string): number {
+  const count = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  if (typeof count !== "number" || !Number.isFinite(count)) {
+    throw new Error(`Crashlytics alert count is not a number: ${JSON.stringify(value)}`);
+  }
+  return count;
+}
+
 export function crashlyticsObservation(input: {
   kind: CrashlyticsKind;
   issue: CrashlyticsIssue;
   projectId: string;
   appId: string;
-  count?: number;
+  count?: number | string;
   detail?: string;
 }): TriageObservation {
   const {kind, issue} = input;
@@ -135,7 +146,7 @@ export function crashlyticsObservation(input: {
     title: issue.title,
     summary,
     severity: crashlyticsSeverity[kind],
-    count: input.count ?? 1,
+    count: input.count === undefined ? 1 : alertCount(input.count),
     appVersion: issue.appVersion,
     sourceRef: crashlyticsConsoleURL(input.projectId, input.appId, issue.id),
   };

@@ -30,6 +30,21 @@ describe("triage policy", () => {
     );
   });
 
+  it("reads the counts an alert carries as strings", () => {
+    assert.equal(crashlyticsObservation({kind: "stabilityDigest", issue, projectId, appId, count: "12"}).count, 12);
+    assert.equal(crashlyticsObservation({kind: "velocity", issue, projectId, appId, count: "40"}).count, 40);
+    assert.equal(crashlyticsObservation({kind: "newFatal", issue, projectId, appId}).count, 1);
+  });
+
+  it("refuses a count that is not a number", () => {
+    for (const count of ["", "many", "1e400", NaN]) {
+      assert.throws(
+        () => crashlyticsObservation({kind: "stabilityDigest", issue, projectId, appId, count}),
+        /count is not a number/
+      );
+    }
+  });
+
   it("keeps feedback and Crashlytics ids apart", () => {
     assert.notEqual(feedbackItemId("abc123"), crashlyticsObservation({kind: "newFatal", issue, projectId, appId}).id);
   });
