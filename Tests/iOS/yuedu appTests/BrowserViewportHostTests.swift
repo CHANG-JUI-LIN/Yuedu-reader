@@ -98,8 +98,9 @@ struct BrowserViewportHostTests {
     @Test func prefetchedTileUsesCurrentSnapshotBeforeBecomingVisible() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let settings = EPUBTestFixtures.renderSettings()
+        // The tall span grows its line, which the estimate of an unmeasured paragraph leaves out.
         let html = "<body>" + (0..<160).map {
-            "<p id='p\($0)' style='margin:24px 0'>Paragraph \($0) "
+            "<p id='p\($0)' style='margin:24px 0'><span style='font-size:30px;line-height:60px'>Paragraph</span> \($0) "
                 + String(repeating: "中文 continuous geometry sample ", count: 3 + $0 % 9) + "</p>"
         }.joined() + "</body>"
         let chapters = [MockBrowserLayoutResource.Chapter(title: "Geometry", href: "0.xhtml", html: html, css: [])]
@@ -154,10 +155,9 @@ struct BrowserViewportHostTests {
                   let old = oldBaselines.first(where: { $0.0 == text.sourceRange.location }) else { return nil }
             return abs(text.baselineY - old.1)
         }
-        // The correction can move the old tile's text out of the tile altogether: the
-        // estimate assumes 0.7 em a character, and the Latin half of this fixture is
-        // narrower in the system font. Then other text paints where the stale snapshot
-        // put its own — a positional error larger than any shared line could measure.
+        // The correction can move the old tile's text out of the tile altogether. Then other
+        // text paints where the stale snapshot put its own — a positional error larger than
+        // any shared line could measure.
         let staleShift = shifts.max() ?? .infinity
         print("[ViewportPrefetch] staleBaselineShift=\(staleShift)")
         #expect(staleShift > 1, "fixture must expose a positional error, not only a different CTLine identity")

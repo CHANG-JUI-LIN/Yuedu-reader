@@ -6,6 +6,50 @@ import UIKit
 @Suite(.serialized)
 @MainActor
 struct ReaderScrollPresentationTests {
+    /// FB-397: text not laid out yet was sized a third short, and a chapter's page total grew
+    /// as it was scrolled through (1/20, then 18/27).
+    @Test func chapterPageTotalHoldsWhileScrolling() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let size = scene.coordinateSpace.bounds.size
+        let html = "<body>" + (0..<220).map { index in
+            "<p>「" + String(repeating: "山水風雲日月星辰，", count: 1 + index * 7 % 11) + "春夏秋冬。」</p>"
+        }.joined() + "</body>"
+        let settings = EPUBTestFixtures.renderSettings()
+        let browser = BrowserLayoutPageEngine(
+            resource: MockBrowserLayoutResource(chapters: [.init(title: "Pages", href: "0.xhtml", html: html, css: [])]),
+            settings: settings, mode: .browserAuto)
+        browser.usesViewportScrolling = true
+        await browser.start(renderSize: size, bookId: UUID().uuidString)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        await engine.start(initialChapter: 0, contentWidth: size.width - 24,
+                           viewportExtent: size.height, loadAdjacentChapters: false)
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
+            sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
+        controller.setInitialPosition(chapter: 0, charOffset: 0)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        controller.view.layoutIfNeeded()
+        let collection = try #require(controller.view.subviews.compactMap { $0 as? UICollectionView }.first)
+        collection.layoutIfNeeded()
+        await engine.waitForViewportIdle()
+        var totals: [Int] = []
+        while true {
+            let pagination = try #require(controller.screenPagination(forChapter: 0))
+            totals.append(pagination.displayPageCount)
+            guard pagination.localPageIndex + 1 < pagination.displayPageCount, totals.count < 100 else { break }
+            let y = collection.contentOffset.y + controller.autoScrollViewportHeight
+            collection.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            controller.scrollViewDidScroll(collection)
+            await engine.waitForViewportIdle()
+            collection.layoutIfNeeded()
+        }
+        #expect(totals.count > 10 && totals.count < 100)
+        #expect((totals.max() ?? 0) - (totals.min() ?? 0) <= 1, "\(totals)")
+    }
+
     private struct Reader {
         let browser: BrowserLayoutPageEngine
         let engine: ReaderScrollEngine
