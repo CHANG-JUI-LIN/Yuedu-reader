@@ -2733,7 +2733,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             coverShadowView.backgroundColor = .clear
             coverShadowView.layer.shadowColor = UIColor.black.cgColor
             coverShadowView.layer.shadowOpacity = 0.3
-            coverShadowView.layer.shadowRadius = 14
+            coverShadowView.layer.shadowRadius = ReaderCoverPageMotion.shadowRadius
             coverOverlayView.addSubview(coverShadowView)
 
             coverIncomingImageView.contentMode = .scaleAspectFill
