@@ -130,10 +130,15 @@ export const onCrashlyticsVelocity = onVelocityAlertPublished({secrets: triageSe
 export const onCrashlyticsStabilityDigest = onStabilityDigestPublished({secrets: triageSecrets}, async (event) => {
   const payload = event.data.payload;
   for (const trending of payload.trendingIssues) {
-    await recordObservation(crashlyticsObservation({
-      kind: "stabilityDigest", issue: trending.issue, projectId: projectId(), appId: event.appId,
-      count: trending.eventCount,
-      detail: `${payload.digestDate} 趨勢：${trending.type}，${trending.eventCount} 次、${trending.userCount} 位使用者`,
-    }), event.id);
+    // One issue that cannot be filed does not cost the digest's other issues.
+    try {
+      await recordObservation(crashlyticsObservation({
+        kind: "stabilityDigest", issue: trending.issue, projectId: projectId(), appId: event.appId,
+        count: trending.eventCount,
+        detail: `${payload.digestDate} 趨勢：${trending.type}，${trending.eventCount} 次、${trending.userCount} 位使用者`,
+      }), event.id);
+    } catch (error) {
+      logger.error("stability digest: issue not filed", {issue: trending.issue, error: String(error)});
+    }
   }
 });

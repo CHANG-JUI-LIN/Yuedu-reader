@@ -356,7 +356,8 @@ enum ExplorePlace {
     }
 
     /// A card of a layout of lists: the whole list. A card of a section's lists opens what its
-    /// list's 查看全部 opens; AI 推薦 its page; a list with no page of its own, the books it drew.
+    /// list's 查看全部 opens; AI 推薦 its page; a list with no page of its own, its books
+    /// (`HomeListPage`).
     @MainActor
     static func page(of collection: CollectionSummary, aozoraIndex: AozoraCatalogIndex?) -> ExplorePush {
         switch collection.opening {
@@ -373,7 +374,8 @@ enum ExplorePlace {
                                     policy: .local, state: .idle)
             if let page = showAll(row, aozoraIndex: aozoraIndex) { return page }
             if list.section.binding == .aiRecommendations { return .explore(.aiRecommendations) }
-            return .list(HomeListRoute(title: list.title, binding: list.section.binding, entries: list.entries))
+            return .list(HomeListRoute(title: list.title, binding: list.section.binding, entries: list.entries,
+                                       shelfGroup: list.shelfGroup))
         }
     }
 

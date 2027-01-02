@@ -27,6 +27,9 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
     private var collectionBottomConstraint: NSLayoutConstraint?
     var bottomMargin: CGFloat = 0
     var onProgressCommit: ((CoreTextReadingPosition) -> Void)?
+    /// The text moved into another chapter at the top of the page, and where in it: for what names
+    /// the chapter on screen. Nothing is saved from it; the place is saved at rest (`onProgressCommit`).
+    var onChapterShown: ((CoreTextReadingPosition) -> Void)?
     var onTap: (() -> Void)?
     /// The reader's finger started scrolling (never an app-driven scroll).
     var onUserScrollBegan: (() -> Void)?
@@ -141,6 +144,8 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
     /// turns that sentence into something the log can check.
     private var positionAtResignActive: CoreTextReadingPosition?
     private var awaitingForegroundVerification = false
+    /// The chapter last named as the one at the top of the page (`showChapter`).
+    private var shownChapter: Int?
     /// Last observed content offset on the scrolling axis, for attributing movement.
     private var lastObservedAxisOffset: CGFloat?
     /// 自動閱讀 movement asked for but not yet shown: less than a pixel, which the scroll
@@ -1057,6 +1062,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
             cause: cause
         )
         hasAppliedReadingPosition = true
+        showChapter(at: expected)
         if let crossing = segmentCrossStart {
             // The first position applied after a crossing is its landing, or a command that replaced it.
             segmentCrossStart = nil
@@ -1924,6 +1930,7 @@ extension ReaderScrollViewController: UICollectionViewDataSource, UICollectionVi
 
         let chunks = engine.chunks
         guard !chunks.isEmpty else { return }
+        showChapterAtTop()
 
         let remainingVertical = scrollView.contentSize.height - (scrollView.contentOffset.y + scrollView.bounds.height)
         let remainingHorizontal = scrollView.contentSize.width - (scrollView.contentOffset.x + scrollView.bounds.width)
@@ -1942,6 +1949,31 @@ extension ReaderScrollViewController: UICollectionViewDataSource, UICollectionVi
         }
 
         reconcileInlineLiveViews()
+    }
+
+    /// Names the chapter at the top of the page while the text moves, under a finger, after a flick
+    /// or in 自動閱讀. The header read the saved position, which waits for the text to come to rest,
+    /// so it kept the name of the chapter being left until then (FB-391).
+    private func showChapterAtTop() {
+        // As in `positionForPersistence`: before the first restore, and on the way to another
+        // segment or axis, what is on screen is not where the reader is.
+        guard hasAppliedReadingPosition, !isApplyingReadingPosition, segmentCrossStart == nil, !awaitsAxisReset,
+              displayedCount == engine.chunks.count,
+              let row = visibleProgressIndexPath()?.item, engine.chunks.indices.contains(row) else { return }
+        let chapter = engine.chunks[row].chapterIndex
+        guard chapter != shownChapter else { return }
+        // The place is read from the row's cell, and a row scrolled back in at the top gets its cell
+        // in the layout pass this movement is about to have.
+        collectionView.layoutIfNeeded()
+        let place = visibleCanonicalPosition().flatMap { $0.spineIndex == chapter ? $0 : nil }
+        // A placeholder has no characters.
+        showChapter(at: place ?? .chapterStart(chapter))
+    }
+
+    private func showChapter(at position: CoreTextReadingPosition) {
+        guard position.spineIndex != shownChapter else { return }
+        shownChapter = position.spineIndex
+        onChapterShown?(position)
     }
 
     /// Scrolling forward to the segment's end opens the next segment at its first chapter's start;
@@ -2075,6 +2107,7 @@ extension ReaderScrollViewController: UICollectionViewDataSource, UICollectionVi
         )
         let apply = Self.viewportSignposter.beginInterval("viewport.progressApply",
             "spine=\(pos.spineIndex) offset=\(pos.charOffset)")
+        showChapter(at: pos)
         onProgressCommit?(pos)
         Self.viewportSignposter.endInterval("viewport.progressApply", apply)
     }

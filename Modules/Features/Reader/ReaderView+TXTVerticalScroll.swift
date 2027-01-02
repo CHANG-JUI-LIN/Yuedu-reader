@@ -57,7 +57,7 @@ extension ReaderView {
                     let change: ReaderChapterPresentationState.Change?
                     if usesSessionLocalScrollProgress {
                         change = chapterPresentation.commitScrollChapter(position.spineIndex,
-                            controlsVisible: showBars || showTOC || showTTSPanel || showAIAssistantPanel)
+                            controlsVisible: showBars || showTOC || showTTSPanel || aiAssistantRoute != nil)
                     } else {
                         change = nil
                         scrollVisibleChapter = position.spineIndex
@@ -81,6 +81,13 @@ extension ReaderView {
                         store.updatePosition(bookId: bookId, position: pct,
                                              notifyLibraryViews: !usesSessionLocalScrollProgress)
                     }
+                },
+                onChapterShown: { position in
+                    // As for a commit: a TXT's chapter numbers are not the book's until its index is ready.
+                    guard ReaderProgressSyncPolicy.canPublishIndexPosition(
+                        isTXT: book?.resolvedPipelineKind == .txt, indexReady: txtIndexReady
+                    ) else { return }
+                    passingChapter.show(position, session: readerSessionCoordinator?.state.location.coreTextPosition)
                 },
                 onInternalLinkTap: { href in
                     if let target = ReaderHTMLUtilities.reviewTarget(fromHref: href) {

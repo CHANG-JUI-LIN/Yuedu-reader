@@ -1588,7 +1588,9 @@ extension ReaderView {
         return currentPagedReadingPositionForModeSwitch()
     }
 
-    func aiBookAdapter() -> AIBookContentAdapter {
+    /// - Parameter launch: what the assistant's sheet was opened with. The sheet passes its own:
+    ///   while it is being built, `aiAssistantRoute` can still read as the render before.
+    func aiBookAdapter(launch: AIReadingLaunch? = nil) -> AIBookContentAdapter {
         let started = SourcePerfTrace.now
         defer { SourcePerfTrace.record("reader.ai.presentation", since: started, thresholdMs: 10) }
         let position = aiDisplayedReadingPosition()
@@ -1602,7 +1604,7 @@ extension ReaderView {
                 : epubRenderer.engine?.chapterText(forSpine: spine))
         // Explicitly selected visible text is part of this request's reading context. It may
         // end after the page's leading reading anchor, but it does not authorize later text.
-        if let selected = aiLaunch?.selection, snapshot.chunkSections.indices.contains(selected.spineIndex),
+        if let selected = (launch ?? aiAssistantRoute?.launch)?.selection, snapshot.chunkSections.indices.contains(selected.spineIndex),
            selected.validated(in: reading, boundary: reading.boundary(wholeBook: true)),
            selected.spineIndex > reading.boundary().spineIndex || (selected.spineIndex == reading.boundary().spineIndex && NSMaxRange(selected.range) > reading.boundary().utf16Offset) {
             return reading.atReadingPosition(spine: selected.spineIndex, renderedOffset: NSMaxRange(selected.range),
@@ -1650,13 +1652,15 @@ extension ReaderView {
               aiSourceIdentity == capturedIdentity else { return }
         aiPreparedSourceIdentity = capturedIdentity
         aiSourceAdapter = prepared
-        if let source = aiSourceAdapter { aiLaunch = aiLaunch?.resolvingSelection(in: source) }
+        if let launch = aiAssistantRoute?.launch {
+            aiAssistantRoute?.launch = launch.resolvingSelection(in: prepared)
+        }
         AIAssistantService.shared.activate(aiBookAdapter())
     }
 
     func refreshAIContentIfVisible() {
         aiSourceAdapter = nil
-        guard showAIAssistantPanel || showTTSPanel else { return }
+        guard aiAssistantRoute != nil || showTTSPanel else { return }
         aiGatherTask?.cancel()
         aiGatherTask = Task { await gatherAIBookText() }
     }
@@ -1670,7 +1674,7 @@ extension ReaderView {
             do {
                 let offset = try await AIReadingContentService.citationOffset(citation, source: source, boundary: boundary, renderer: epubRenderer)
                 guard !Task.isCancelled, bookId == capturedBook, aiCurrentSourceContext == capturedContext else { return }
-                showAIAssistantPanel = false
+                aiAssistantRoute = nil
                 jumpToChapter(citation.spineIndex, charOffset: offset)
             } catch is CancellationError { }
             catch {
