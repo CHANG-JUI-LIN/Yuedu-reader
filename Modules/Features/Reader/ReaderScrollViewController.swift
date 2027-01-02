@@ -910,8 +910,9 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         }
         if hasAppliedReadingPosition, scrollAxis == .vertical,
            let anchor = visibleVerticalAnchor() {
-            if let target = readingPosition, !collectionView.isTracking, !collectionView.isDecelerating,
-               displayedViewportIDs.contains(where: { $0.spine == target.spineIndex && $0.content.isPlaceholder }) {
+            if let target = readingPosition,
+               displayedViewportIDs.contains(where: { $0.spine == target.spineIndex && $0.content.isPlaceholder }),
+               (!collectionView.isTracking && !collectionView.isDecelerating) || placeInsideArrives(target) {
                 // The reader's chapter stood on its 載入中 placeholder, which holds none of the
                 // chapter's places. Kept by the anchor, the chapter arriving left the reader at
                 // its top, and a neighbour arriving first put the neighbour on screen instead.
@@ -968,6 +969,15 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         collectionView.reloadData()
         collectionView.layoutIfNeeded()
         applyReadingPositionIfPossible(force: true, cause: .chunkInsertion)
+    }
+
+    /// The text of the chapter whose placeholder the reader stands on is here, and the place they
+    /// asked for is inside it. They go there under a moving finger too: the placeholder's top,
+    /// kept as the anchor of what is on screen, is the chapter's start, which the end of the
+    /// gesture then saved over that place.
+    private func placeInsideArrives(_ target: CoreTextReadingPosition) -> Bool {
+        target.charOffset > 0 && engine.placeholder(ofChapter: target.spineIndex) == nil
+            && placeholderCellAtReader()?.placeholder?.chapterIndex == target.spineIndex
     }
 
     /// Puts `readingPosition` back on screen.

@@ -117,7 +117,7 @@ struct BrowserScrollPlaceholderSwapTests {
     }
 
     /// 目錄 to chapter 2 of five, none of them downloaded, the neighbours asked for as the reader does.
-    private func jumpToChapterNotDownloaded() async throws -> Reader {
+    private func jumpToChapterNotDownloaded(charOffset: Int = 0) async throws -> Reader {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let size = scene.coordinateSpace.bounds.size
         let resource = MockBrowserLayoutResource(chapters: (0..<5).map { index in
@@ -132,7 +132,7 @@ struct BrowserScrollPlaceholderSwapTests {
         let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
         let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
             sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
-        controller.setInitialPosition(chapter: 2, charOffset: 0)
+        controller.setInitialPosition(chapter: 2, charOffset: charOffset)
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
         window.rootViewController = controller
@@ -172,6 +172,35 @@ struct BrowserScrollPlaceholderSwapTests {
         }
         #expect(reader.shownPlaceholders().isEmpty, "no 載入中 is left over the text")
         #expect(reader.controller.positionForPersistence()?.spineIndex == 2)
+    }
+
+    /// The page's own collection view while a finger is on it: UIKit has no way to put one there.
+    private final class TouchedCollectionView: UICollectionView {
+        override var isTracking: Bool { true }
+    }
+
+    @Test("text arriving under a finger on 載入中 still opens at the saved place, and the place is not lost",
+          arguments: [[2], [1, 2], [3, 1, 2]])
+    func arrivingTextUnderAFingerKeepsThePlace(order: [Int]) async throws {
+        let place = Self.paragraphs.prefix(30).map { ("2之\($0)" as NSString).length }.reduce(0, +)
+        let reader = try await jumpToChapterNotDownloaded(charOffset: place)
+        defer { reader.close() }
+        var committed: [CoreTextReadingPosition] = []
+        reader.controller.onProgressCommit = { committed.append($0) }
+
+        let untouched: AnyClass = try #require(object_getClass(reader.collection))
+        object_setClass(reader.collection, TouchedCollectionView.self)
+        reader.controller.scrollViewWillBeginDragging(reader.collection)
+        reader.collection.contentOffset.y += 40
+        reader.collection.layoutIfNeeded()
+        for spine in order { #expect(await reader.arrive(spine)) }
+        object_setClass(reader.collection, untouched)
+        reader.controller.scrollViewDidEndDragging(reader.collection, willDecelerate: false)
+
+        let saved = try #require(committed.last)
+        #expect(saved.spineIndex == 2)
+        #expect(abs(saved.charOffset - place) < 2 * (Self.paragraphs[30] as NSString).length,
+                "saved \(saved.charOffset), asked for \(place)")
     }
 
     @Test("a reader who scrolled onto the next chapter's 載入中 is at that chapter, and stays when its text arrives")
