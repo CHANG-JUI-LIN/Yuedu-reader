@@ -93,7 +93,8 @@ def pages(number):
 
 
 harbour = [book("harbour", "守燈人夜話", "林港", "novel", (40, 80, 140), 30, text),
-           book("harbour", "燈塔下的貓", "周汐", "cat", (150, 90, 60), 12, text)]
+           book("harbour", "燈塔下的貓", "周汐", "cat", (150, 90, 60), 12, text),
+           book("harbour", "潮汐筆記", "周汐", "tide", (60, 130, 90), 12, text)]
 island = [book("island", "守燈人夜話", "林港", "novel", (30, 110, 100), 28, lambda n: None if n == 2 else text(n))]
 comic = [book("comic", "霧港漫畫", "沈舟", "comic", (120, 60, 110), 3, pages)]
 

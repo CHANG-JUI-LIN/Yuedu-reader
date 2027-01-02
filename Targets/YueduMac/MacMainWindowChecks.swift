@@ -22,7 +22,7 @@ import WebKit
 ///   before: a page as `-mac-page` names it, `search:<words>`, `settings:<page>`, `import:<folder>`
 ///   (its files, as picked ones), `rss` (a feed of two articles, the first one opened), `dark:YES|NO`,
 ///   `source:<file>` (來源配置 to import), `online:<title>` (shelves that book from its source and opens
-///   it; `shelve:<title>` leaves it closed), `window:<width>x<height>`, `front:<window>` (`main`, `settings`, `book`), `wait:<seconds>`, `shot:<name>`
+///   it; `shelve:<title>` leaves it closed; `synced:<title>` shelves it as the sync brings one from another device), `window:<width>x<height>`, `front:<window>` (`main`, `settings`, `book`), `wait:<seconds>`, `shot:<name>`
 ///   (`scripts/mac_check.sh` takes a picture of the screen), `press:<name>` (it clicks what has that
 ///   name; `double:<name>` twice), `text:<letters>` (it types them), `labels:<name>` (it writes down what VoiceOver reads in
 ///   the front window), `web:<name>` (a picture of the front window's web page) and `quit`.
@@ -123,6 +123,13 @@ enum MacMainWindowChecks {
                     AppLogger.error("[MacCheck] online book could not be opened", error: error)
                 }
                 pause = 5
+            case "synced":
+                do {
+                    try await shelveSyncedBook(named: value, in: library)
+                } catch {
+                    AppLogger.error("[MacCheck] synced book could not be shelved", error: error)
+                }
+                pause = 5
             case "rss": RSSStore.shared.seedForTesting()
             case "dark": NSApp.appearance = NSAppearance(named: value == "YES" ? .darkAqua : .aqua)
             case "window":
@@ -174,6 +181,31 @@ enum MacMainWindowChecks {
             let chapters = try await BookSourceFetcher.shared.fetchTOC(tocUrl: info.tocUrl, source: source)
             return library.addOnlineBook(name: info.name, author: info.author, sourceId: source.id, bookInfoURL: found.bookUrl,
                                          tocURL: info.tocUrl, coverUrl: info.coverUrl, chapters: chapters).id
+        }
+        throw CocoaError(.fileNoSuchFile)
+    }
+
+    /// Puts a book on the shelf as the iCloud sync does one added on another device whose cover the
+    /// cloud does not have: its record, without its 目錄 or its cover's file.
+    private static func shelveSyncedBook(named name: String, in library: BookStore) async throws {
+        for source in BookSourceStore.shared.sources where source.enabled {
+            guard let found = try await BookSourceFetcher.shared.search(query: name, in: source).first(where: { $0.name == name }) else { continue }
+            let info = try await BookSourceFetcher.shared.fetchBookInfo(url: found.bookUrl, source: source, knownBook: found)
+            var book = ReadingBook(title: info.name, author: info.author, source: found.bookUrl, contentFilename: "")
+            book.isOnline = true
+            book.contentPipelineKind = .html
+            book.bookSourceId = source.id
+            book.bookInfoURL = found.bookUrl
+            book.tocURL = info.tocUrl
+            book.coverUrl = info.coverUrl
+            book.coverImagePath = "\(book.id.uuidString)_cover.jpg"
+            // A third of the way through 12 chapters: in the fifth.
+            book.currentPosition = 0.34
+            let arrived = library.replaceBooksFromSync(library.syncedBooks + [book.strippedForSync()])
+            await library.restoreCoversSyncLeftMissing()
+            let hasCover = BookStore.showsSavedCover(library.readingBook(id: book.id)?.coverImagePath)
+            AppLogger.info("[MacCheck] synced book arrived=\(arrived) chapters=\(library.readingBook(id: book.id)?.onlineChapters?.count ?? 0) cover=\(hasCover)")
+            return
         }
         throw CocoaError(.fileNoSuchFile)
     }

@@ -512,6 +512,8 @@ final class MacReaderSession {
             guard !isClosed else { return }
             AppLogger.error("Mac reader could not open the book", error: error, context: ["book": bookID])
             failure = Self.message(for: error, book: book)
+            // A book from another device whose source is not on this one: 自動換源 finds another.
+            if let source, !source.switching.isSwitchingSource { source.replaceMissingSource() }
         }
     }
 
@@ -548,6 +550,8 @@ final class MacReaderSession {
 
     /// Opens the book again where the reader is: its chapters changed.
     func reopen() async {
+        // A book that did not open has chapters to open with now (自動換源).
+        if failure != nil, !isClosed { return await openAgain() }
         guard !isClosed, engine != nil else { return }
         laidOutBy?.onChapterReady = nil
         laidOutBy?.cancelPendingWork(cause: .readerTeardown)
@@ -572,13 +576,23 @@ final class MacReaderSession {
         guard let record else { return .chapterStart(0) }
         if let kept = record.places.keptPlace { return kept }
         do {
-            return try record.positions.loadChecked(for: bookID) ?? .chapterStart(0)
+            return try record.positions.loadChecked(for: bookID) ?? shelfProgressPlace ?? .chapterStart(0)
         } catch {
             AppLogger.error("Saved reading place could not be read; this reading does not replace it",
                             error: error, context: ["book": bookID])
             savesPlaces = false
             return .chapterStart(0)
         }
+    }
+
+    /// The chapter the shelf's progress names, for an online book read on another device whose place
+    /// has not come from it yet: opened at its start, the book would save that over the place on its
+    /// way (`OnlineInitialChapterResolver.shelfProgressChapter`).
+    private var shelfProgressPlace: CoreTextReadingPosition? {
+        guard let book = record?.book, book.isOnline else { return nil }
+        return OnlineInitialChapterResolver.shelfProgressChapter(
+            currentPosition: book.currentPosition, totalChapterCount: book.onlineChapters?.count ?? 0
+        ).map(CoreTextReadingPosition.chapterStart)
     }
 
     /// The engine that lays `content` out, with what the book has beside its text: a module's

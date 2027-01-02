@@ -443,7 +443,7 @@ extension BookStore {
             BookSourceStore.shared.source(id: sourceId)
         }) else {
             throw NSError(
-                domain: "BookStore", code: -3, userInfo: [NSLocalizedDescriptionKey: "找不到來源配置"])
+                domain: "BookStore", code: -3, userInfo: [NSLocalizedDescriptionKey: localized("找不到來源配置")])
         }
 
         let bookURL = normalizedOnlineValue(snapshot.bookInfoURL ?? snapshot.source)

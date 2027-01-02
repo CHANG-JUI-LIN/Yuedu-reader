@@ -120,6 +120,7 @@ struct MacReaderContentLoader {
     // MARK: - Online
 
     private func online() async throws -> MacReaderContent {
+        let book = try await bookWithChapters()
         guard let bundle = BookContentProviderFactory.makeOnlineReaderBundle(book: book, store: library) else {
             throw MacReaderContentError.noChapters
         }
@@ -133,6 +134,22 @@ struct MacReaderContentLoader {
         )
         return content(resource, text: OnlineChapterTextSource(provider: bundle.provider),
                        contents: ReaderTOCChapterMapper.chapters(from: book.onlineChapters ?? []))
+    }
+
+    /// The book with its 目錄, read from its source when this device has none: a book added on
+    /// another device arrives without it (`ReadingBook.withoutTableOfContents`). The whole list, not
+    /// its first page: the saved place may be past that.
+    private func bookWithChapters() async throws -> ReadingBook {
+        guard book.onlineChapters?.isEmpty != false else { return book }
+        do {
+            _ = try await library.refreshOnlineBookMetadata(
+                bookId: book.id, forceInfoRefresh: true, bookSourceFetcher: dependencies.bookSourceFetcher,
+                offlineChapterStore: dependencies.offlineChapterStore, positionStore: dependencies.readingPositionStore
+            )
+        } catch {
+            throw MacReaderContentError.chaptersNotRead(error)
+        }
+        return library.readingBook(id: book.id) ?? book
     }
 
     // MARK: -
@@ -175,8 +192,15 @@ extension MarkdownBrowserLayoutResourceAdapter: MacReaderOwnChapters {}
 extension OnlineBrowserLayoutResourceAdapter: MacReaderOwnChapters {}
 
 enum MacReaderContentError: LocalizedError {
-    /// An online book whose 目錄 was never read.
+    /// An online book whose source lists no chapters.
     case noChapters
+    /// An online book without a 目錄 here, which its source did not give.
+    case chaptersNotRead(any Error)
 
-    var errorDescription: String? { localized("目錄是空的") }
+    var errorDescription: String? {
+        switch self {
+        case .noChapters: localized("目錄是空的")
+        case .chaptersNotRead(let error): error.localizedDescription
+        }
+    }
 }

@@ -78,6 +78,7 @@ jobs:
             ContinuousScrollRestoreTests ReaderScrollTests ReaderScrollOnlineCacheTests ReaderScrollPresentationTests \
             BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
+            CacheManagementServiceTests ICloudBookFileDownloadTests \
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
             ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests \
             SearchRecentsTests BookSourceStoreTests BookSourceUnreadLibraryTests ICloudSourceSyncConvergenceTests \

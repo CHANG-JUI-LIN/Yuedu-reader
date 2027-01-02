@@ -965,9 +965,32 @@ final class ICloudSyncManager: ObservableObject {
 
             try Task.checkCancellation()
             // 6. Binary book files (EPUB/TXT content + cover images).
-            let uploadedBookFileCount = try await uploadBookFiles()
+            //    Each way is held as 5c is: a file that cannot go up (a full iCloud) must not keep
+            //    the ones this device lacks from coming down.
+            var bookFileError: Error?
+            var uploadedBookFileCount = 0
+            do {
+                uploadedBookFileCount = try await uploadBookFiles()
+            } catch {
+                if Task.isCancelled { throw error }
+                AppLogger.sync("sync(\(reason)): book files could not all be uploaded, continuing with the downloads", error: error)
+                bookFileError = error
+            }
             changedRemote = changedRemote || uploadedBookFileCount > 0
-            _ = try await downloadMissingBookFiles()
+            try Task.checkCancellation()
+            do {
+                try await downloadMissingBookFiles()
+            } catch {
+                if Task.isCancelled { throw error }
+                AppLogger.sync("sync(\(reason)): book files could not all be downloaded", error: error)
+                bookFileError = bookFileError ?? error
+            }
+            // A cover the cloud does not have either — the other device had not uploaded it — comes
+            // from the book's own address or file, as at launch. Not waited for: a source's site can
+            // be slow. Not on the way to the background, whose time is the sync's.
+            if reason != "background", let store = await boundBookStore {
+                Task(priority: .utility) { await store.restoreCoversSyncLeftMissing() }
+            }
 
             try Task.checkCancellation()
             // 7. Manifest + timestamp.
@@ -983,6 +1006,7 @@ final class ICloudSyncManager: ObservableObject {
             if let stylePictureError { throw stylePictureError }
             if let moduleError { throw moduleError }
             if let homeError { throw homeError }
+            if let bookFileError { throw bookFileError }
             await onMain("sync.done") {
                 lastSyncDate = date
                 statusMessage = localized("iCloud 同步成功")
@@ -1884,7 +1908,7 @@ final class ICloudSyncManager: ObservableObject {
         }
         let localReadingSettings = await MainActor.run { GlobalSettings.shared.readingSettingSyncRecords }
         let stylePictures = Self.readerStylePictureIDs(referencedBy: localReadingSettings + remoteReadingSettings)
-        let files = bookFilePayloads(await localBooks() + remoteBooks)
+        let files = Self.bookFilePayloads(await localBooks() + remoteBooks)
             + Self.readerBackgroundPicturePayloads(localBackgrounds + remoteBackgrounds)
         for file in files {
             try await deleteRecordIfExists(CKRecord.ID(recordName: file.recordName))
@@ -2116,7 +2140,7 @@ final class ICloudSyncManager: ObservableObject {
     /// online books show a blank cover and never re-download it (the cover path
     /// is non-nil, so `downloadCoverIfNeeded` is skipped on the other device).
     nonisolated private func dynamicBookFilePayloads() async -> [ICloudSyncPayloadFile] {
-        bookFilePayloads(await localBooks())
+        Self.bookFilePayloads(await localBooks())
     }
 
     /// The books whose files sync, as stored on this device: the shelf, and the versions kept
@@ -2140,8 +2164,10 @@ final class ICloudSyncManager: ObservableObject {
         }
     }
 
-    /// The content and cover file records `books` name, each once.
-    nonisolated private func bookFilePayloads(_ books: [ReadingBook]) -> [ICloudSyncPayloadFile] {
+    /// The content and cover file records `books` name, each once: every cover first. A cover is
+    /// small and the whole shelf shows it; behind hundreds of megabytes of books, a sync cut
+    /// short never got to the covers of the books after them.
+    nonisolated static func bookFilePayloads(_ books: [ReadingBook]) -> [ICloudSyncPayloadFile] {
         var payloads: [ICloudSyncPayloadFile] = []
         var seen = Set<String>()
 
@@ -2149,16 +2175,17 @@ final class ICloudSyncManager: ObservableObject {
         // Documents (the user's own files), covers moved to Application Support.
         // `recordName` still hashes the bare filename, so the relocation does not
         // change any record's sync identity.
-        for book in books {
-            for file in Self.syncableFiles(for: book) {
-                guard !file.name.isEmpty, seen.insert(file.name).inserted else { continue }
-                payloads.append(
-                    ICloudSyncPayloadFile(
-                        recordName: "bookfile_" + Self.shortHash(file.name),
-                        localURL: file.url
-                    )
+        let files = books.flatMap { book in
+            syncableFiles(for: book).map { (name: $0.name, url: $0.url, isCover: $0.name == book.coverImagePath) }
+        }
+        for file in files.filter(\.isCover) + files.filter({ !$0.isCover }) {
+            guard !file.name.isEmpty, seen.insert(file.name).inserted else { continue }
+            payloads.append(
+                ICloudSyncPayloadFile(
+                    recordName: "bookfile_" + shortHash(file.name),
+                    localURL: file.url
                 )
-            }
+            )
         }
         return payloads
     }
@@ -2224,9 +2251,10 @@ final class ICloudSyncManager: ObservableObject {
 
     nonisolated private func downloadMissingBookFiles() async throws {
         let books = await localBooks()
-        let fetched = try await downloadMissingFiles(bookFilePayloads(books))
+        let (fetched, failure) = await fetchMissingFiles(Self.bookFilePayloads(books))
         AppLogger.sync("restore: fetched \(fetched.count) book file(s)", level: .notice)
         await readArrivedPackages(fetched, of: books)
+        if let failure { throw failure }
     }
 
     /// A copy's sidecar does not sync, so a local EPUB that arrived from another device has
@@ -2339,15 +2367,38 @@ final class ICloudSyncManager: ObservableObject {
         }
     }
 
-    /// Fetches each of `files` this device does not have. Returns where those that arrived
-    /// were written.
+    /// `fetchMissingFiles`, throwing what failed.
     nonisolated private func downloadMissingFiles(_ files: [ICloudSyncPayloadFile]) async throws -> [URL] {
+        let (fetched, failure) = await fetchMissingFiles(files)
+        if let failure { throw failure }
+        return fetched
+    }
+
+    /// Whether what failed for one file is CloudKit itself being out of reach, so the files after
+    /// it would fail too.
+    nonisolated static func stopsFileDownloads(_ error: any Error) -> Bool {
+        guard let code = (error as? CKError)?.code else { return error is CancellationError }
+        switch code {
+        case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy,
+             .notAuthenticated, .accountTemporarilyUnavailable, .operationCancelled:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Fetches each of `files` this device does not have. One that fails does not keep the others
+    /// from coming: until 3.0.4 the first did, on every sync, for every file after it.
+    /// - Returns: where those that arrived were written, and the first failure.
+    nonisolated private func fetchMissingFiles(_ files: [ICloudSyncPayloadFile]) async -> (fetched: [URL], failure: (any Error)?) {
         let missing = files.filter { !FileManager.default.fileExists(atPath: $0.localURL.path) }
-        guard !missing.isEmpty else { return [] }
+        guard !missing.isEmpty else { return ([], nil) }
         AppLogger.sync("restore: \(missing.count) file(s) missing locally; fetching", level: .notice)
         var fetched: [URL] = []
+        var failure: (any Error)?
         for file in missing {
             do {
+                try Task.checkCancellation()
                 let record = try await fetchRecord(CKRecord.ID(recordName: file.recordName))
                 guard let asset = record[Field.asset] as? CKAsset, let assetURL = asset.fileURL else { continue }
                 let data = try Data(contentsOf: assetURL)
@@ -2362,10 +2413,12 @@ final class ICloudSyncManager: ObservableObject {
                 fetched.append(file.localURL)
             } catch {
                 if isRecordNotFound(error) { continue }
-                throw error
+                AppLogger.sync("restore: a file could not be fetched", error: error, context: ["file": file.recordName])
+                failure = failure ?? error
+                if Self.stopsFileDownloads(error) { break }
             }
         }
-        return fetched
+        return (fetched, failure)
     }
 
     nonisolated private var uploadedBookFileMarkers: Set<String> {

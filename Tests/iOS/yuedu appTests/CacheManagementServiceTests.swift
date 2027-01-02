@@ -273,6 +273,30 @@ struct CacheManagementServiceTests {
         #expect(BookCoverLoader.localImage(filename: filename) != nil)
     }
 
+    @Test("a cover a sync left out is downloaded, and looked for once a launch")
+    @MainActor
+    func coverASyncLeftOutIsDownloadedOnce() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = BookStore(metadataFileURL: directory.appendingPathComponent("books_meta.json"))
+        var book = ReadingBook(title: "另一台裝置的書", author: "作者", source: "https://example.com/book", contentFilename: "")
+        book.isOnline = true
+        book.coverUrl = try Self.pngDataURL()
+        let filename = "\(book.id.uuidString)_cover.jpg"
+        book.coverImagePath = filename
+        let cover = StorageLocations.coverFileLocation(filename)
+        defer { try? FileManager.default.removeItem(at: cover) }
+        #expect(store.replaceBooksFromSync([book.strippedForSync()]))
+        #expect(!FileManager.default.fileExists(atPath: cover.path))
+
+        await store.restoreCoversSyncLeftMissing()
+        #expect(FileManager.default.fileExists(atPath: cover.path))
+
+        try FileManager.default.removeItem(at: cover)
+        await store.restoreCoversSyncLeftMissing()
+        #expect(!FileManager.default.fileExists(atPath: cover.path))
+    }
+
     @Test("a picked cover whose file is gone is not replaced by the source's")
     @MainActor
     func gonePickedCoverIsNotReplaced() async throws {
