@@ -17,14 +17,19 @@ final class ScrollChapterPlaceholder {
     let writingMode: ReaderWritingMode
     /// The row's text, as drawn.
     let text: NSAttributedString
-    /// Across the scroll axis the column's `contentWidth`; along it, as long as the text needs.
+    /// Across the scroll axis the column's `contentWidth`; along it, `minimumExtent`, or longer
+    /// where the text needs it. The text stands at the row's start.
     let size: CGSize
     /// What VoiceOver reads for the row: the title, then the message.
     let accessibilityLabel: String
     private let frame: CTFrame
 
+    /// - Parameter minimumExtent: along the scroll axis: one screen, as paged mode gives the chapter
+    ///   a page. As short as its text, a chapter asked for in 目錄 between two others not downloaded
+    ///   could not scroll to the top: the three together were shorter than the screen, and the one
+    ///   before it stood there instead (FB-399, FB-236).
     init(chapterIndex: Int, kind: ReaderScrollEngine.ChapterPlaceholder, title: String,
-         settings: ReaderRenderSettings, contentWidth: CGFloat) {
+         settings: ReaderRenderSettings, contentWidth: CGFloat, minimumExtent: CGFloat = 0) {
         self.chapterIndex = chapterIndex
         self.kind = kind
         writingMode = settings.writingMode
@@ -60,17 +65,18 @@ final class ScrollChapterPlaceholder {
         guard settings.writingMode.isVertical else {
             let fit = CTFramesetterSuggestFrameSizeWithConstraints(
                 framesetter, all, nil, CGSize(width: across, height: .greatestFiniteMagnitude), nil)
-            size = CGSize(width: across, height: ceil(max(fit.height, 1)))
+            size = CGSize(width: across, height: ceil(max(fit.height, minimumExtent, 1)))
             frame = CTFramesetterCreateFrame(framesetter, all, CGPath(rect: CGRect(origin: .zero, size: size),
                                                                       transform: nil), nil)
             return
         }
         // Columns run down `contentWidth` and stack leftwards from the path's right edge, so the
-        // frame laid out in a wide path is cut to the width its columns use without moving them.
+        // frame laid out in a wide path is cut to the row's width without moving them.
         let attributes = [kCTFrameProgressionAttributeName: CTFrameProgression.rightToLeft.rawValue] as CFDictionary
         let wide = CTFramesetterCreateFrame(framesetter, all, CGPath(
             rect: CGRect(x: 0, y: 0, width: Self.verticalProbeWidth, height: across), transform: nil), attributes)
-        size = CGSize(width: min(Self.verticalProbeWidth, Self.usedWidth(of: wide) + 2), height: across)
+        size = CGSize(width: max(min(Self.verticalProbeWidth, Self.usedWidth(of: wide) + 2), ceil(minimumExtent)),
+                      height: across)
         frame = CTFramesetterCreateFrame(framesetter, all, CGPath(rect: CGRect(origin: .zero, size: size),
                                                                   transform: nil), attributes)
     }

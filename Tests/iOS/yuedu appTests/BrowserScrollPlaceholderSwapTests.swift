@@ -1,3 +1,4 @@
+import Combine
 import Testing
 import UIKit
 import YueduCoreText
@@ -74,5 +75,136 @@ struct BrowserScrollPlaceholderSwapTests {
         #expect(saved.spineIndex == 1)
         #expect(abs(saved.charOffset - place) < (Self.paragraphs[30] as NSString).length,
                 "the reader stays at paragraph 30: saved \(saved.charOffset), place \(place)")
+    }
+
+    // MARK: - A jump among chapters not downloaded (FB-399, FB-236)
+
+    private struct Reader {
+        let resource: MockBrowserLayoutResource
+        let browser: BrowserLayoutPageEngine
+        let engine: ReaderScrollEngine
+        let controller: ReaderScrollViewController
+        let collection: UICollectionView
+        let window: UIWindow
+
+        /// How far below the top of the page the chapter's first row stands, its gap left out.
+        @MainActor func top(ofChapter spine: Int) -> CGFloat? {
+            guard let row = engine.chapterRanges[spine]?.first,
+                  let frame = collection.layoutAttributesForItem(at: IndexPath(item: row, section: 0))?.frame else { return nil }
+            let gap = row > 0 ? ReaderScrollViewController.chapterGap : 0
+            return frame.minY + gap - collection.contentOffset.y - collection.adjustedContentInset.top
+        }
+
+        @MainActor func shownPlaceholders() -> [Int] {
+            collection.layoutIfNeeded()
+            return collection.visibleCells.compactMap { ($0 as? ScrollChapterPlaceholderCell)?.placeholder?.chapterIndex }.sorted()
+        }
+
+        @MainActor func arrive(_ spine: Int) async -> Bool {
+            resource.pendingChapterHTML.remove(spine)
+            let laidOut = await engine.retryChapterIfNeeded(spine)
+            await engine.waitForViewportIdle()
+            controller.view.layoutIfNeeded()
+            collection.layoutIfNeeded()
+            return laidOut
+        }
+
+        @MainActor func close() {
+            window.isHidden = true
+            window.rootViewController = nil
+            browser.cancelPendingWork()
+        }
+    }
+
+    /// 目錄 to chapter 2 of five, none of them downloaded, the neighbours asked for as the reader does.
+    private func jumpToChapterNotDownloaded() async throws -> Reader {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let size = scene.coordinateSpace.bounds.size
+        let resource = MockBrowserLayoutResource(chapters: (0..<5).map { index in
+            .init(title: "第\(index)章", href: "c\(index).xhtml",
+                  html: "<html><body>\(Self.paragraphs.map { "<p>\(index)之\($0)</p>" }.joined())</body></html>", css: [])
+        })
+        resource.pendingChapterHTML = Set(0..<5)
+        let settings = settings()
+        let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
+        browser.usesViewportScrolling = true
+        await browser.start(renderSize: size, bookId: UUID().uuidString)
+        let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
+        let controller = ReaderScrollViewController(engine: engine, axis: .vertical,
+            sideInsets: .init(left: 12, right: 12), verticalInset: 20, backgroundColor: .white)
+        controller.setInitialPosition(chapter: 2, charOffset: 0)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        // The first layout pass starts the engine at chapter 2; its neighbours follow.
+        controller.view.layoutIfNeeded()
+        let collection = try #require(ScrollTestSupport.collectionView(in: controller.view))
+        for await ranges in engine.$chapterRanges.values where Set(ranges.keys).isSuperset(of: [1, 2, 3]) { break }
+        await engine.waitForViewportIdle()
+        return Reader(resource: resource, browser: browser, engine: engine, controller: controller,
+                      collection: collection, window: window)
+    }
+
+    @Test("a chapter jumped to among chapters not downloaded stands alone at the top of the page, on 載入中")
+    func jumpTargetIsAtTheTop() async throws {
+        let reader = try await jumpToChapterNotDownloaded()
+        defer { reader.close() }
+
+        // Read before anything else is laid out: a row on its way through another is an animation
+        // still running here.
+        let moving = reader.collection.visibleCells.filter { !($0.layer.animationKeys() ?? []).isEmpty }
+        #expect(moving.isEmpty, "no row slides through another when one is inserted before it")
+        #expect(reader.shownPlaceholders() == [2], "the chapter before it was on top, all three titles on one page")
+        #expect(abs(try #require(reader.top(ofChapter: 2))) <= 1)
+        #expect(reader.controller.screenPagination(forChapter: 2)?.displayPageCount == 1)
+        #expect(reader.controller.positionForPersistence() == CoreTextReadingPosition(spineIndex: 2, charOffset: 0))
+    }
+
+    @Test("the text of the chapter jumped to, or of the one before it first, arrives with the reader at its start",
+          arguments: [[2, 1, 3], [1, 2, 3], [3, 1, 2]])
+    func arrivingTextKeepsTheJumpTarget(order: [Int]) async throws {
+        let reader = try await jumpToChapterNotDownloaded()
+        defer { reader.close() }
+        for spine in order {
+            #expect(await reader.arrive(spine))
+            #expect(abs(try #require(reader.top(ofChapter: 2))) <= 1, "after chapter \(spine) of \(order)")
+        }
+        #expect(reader.shownPlaceholders().isEmpty, "no 載入中 is left over the text")
+        #expect(reader.controller.positionForPersistence()?.spineIndex == 2)
+    }
+
+    @Test("a reader who scrolled onto the next chapter's 載入中 is at that chapter, and stays when its text arrives")
+    func scrolledOntoAPlaceholder() async throws {
+        let reader = try await jumpToChapterNotDownloaded()
+        defer { reader.close() }
+        #expect(await reader.arrive(2))
+        #expect(reader.engine.placeholder(ofChapter: 3) == .loading)
+        var committed: [CoreTextReadingPosition] = []
+        reader.controller.onProgressCommit = { committed.append($0) }
+
+        reader.controller.scrollViewWillBeginDragging(reader.collection)
+        reader.collection.contentOffset.y += try #require(reader.top(ofChapter: 3))
+        await reader.engine.waitForViewportIdle()
+        reader.collection.contentOffset.y += try #require(reader.top(ofChapter: 3))
+        reader.collection.layoutIfNeeded()
+        reader.controller.scrollViewDidEndDragging(reader.collection, willDecelerate: false)
+        #expect(committed.last == CoreTextReadingPosition(spineIndex: 3, charOffset: 0))
+
+        #expect(await reader.arrive(3))
+        #expect(abs(try #require(reader.top(ofChapter: 3))) <= 1, "the reader was taken back to chapter 2")
+        #expect(reader.shownPlaceholders().isEmpty)
+    }
+
+    @Test("a placeholder is a screen long along the scroll axis, its text at the row's start",
+          arguments: [ReaderWritingMode.horizontal, .verticalRTL])
+    func placeholderIsAScreenLong(mode: ReaderWritingMode) {
+        var settings = settings()
+        settings.writingMode = mode
+        for kind in [ReaderScrollEngine.ChapterPlaceholder.loading, .failed] {
+            let row = ScrollChapterPlaceholder(chapterIndex: 0, kind: kind, title: "第一章", settings: settings,
+                                               contentWidth: 300, minimumExtent: 700)
+            #expect(row.size == (mode.isVertical ? CGSize(width: 700, height: 300) : CGSize(width: 300, height: 700)))
+        }
     }
 }
