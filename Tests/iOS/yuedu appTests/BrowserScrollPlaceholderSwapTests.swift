@@ -100,6 +100,17 @@ struct BrowserScrollPlaceholderSwapTests {
             return collection.visibleCells.compactMap { ($0 as? ScrollChapterPlaceholderCell)?.placeholder?.chapterIndex }.sorted()
         }
 
+        /// Placeholder rows drawn on the page that the collection view no longer counts among its
+        /// cells: nothing would ever take one away.
+        @MainActor func strayPlaceholders() -> [Int] {
+            collection.layoutIfNeeded()
+            let cells = Set(collection.visibleCells.map(ObjectIdentifier.init))
+            return collection.subviews.compactMap { $0 as? ScrollChapterPlaceholderCell }
+                .filter { !$0.isHidden && $0.alpha > 0 && $0.frame.intersects(collection.bounds)
+                    && !cells.contains(ObjectIdentifier($0)) }
+                .map { $0.placeholder?.chapterIndex ?? -1 }
+        }
+
         @MainActor func arrive(_ spine: Int) async -> Bool {
             resource.pendingChapterHTML.remove(spine)
             let laidOut = await engine.retryChapterIfNeeded(spine)
@@ -118,7 +129,10 @@ struct BrowserScrollPlaceholderSwapTests {
 
     /// 目錄 to chapter 2 of five, none of them downloaded, the neighbours asked for as the reader does.
     /// `endingShort`: chapter 2 is the book's last, and one line.
-    private func jumpToChapterNotDownloaded(charOffset: Int = 0, endingShort: Bool = false) async throws -> Reader {
+    /// `animationSpeed`: of whatever the page animates; slowed, an animation is sure to be running
+    /// still when the next thing happens.
+    private func jumpToChapterNotDownloaded(charOffset: Int = 0, endingShort: Bool = false,
+                                            animationSpeed: Float = 1) async throws -> Reader {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let size = scene.coordinateSpace.bounds.size
         let resource = MockBrowserLayoutResource(chapters: (0..<(endingShort ? 3 : 5)).map { index in
@@ -137,6 +151,7 @@ struct BrowserScrollPlaceholderSwapTests {
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
         window.rootViewController = controller
+        window.layer.speed = animationSpeed
         window.makeKeyAndVisible()
         // The first layout pass starts the engine at chapter 2; its neighbours follow.
         controller.view.layoutIfNeeded()
@@ -173,6 +188,25 @@ struct BrowserScrollPlaceholderSwapTests {
         }
         #expect(reader.shownPlaceholders().isEmpty, "no 載入中 is left over the text")
         #expect(reader.controller.positionForPersistence()?.spineIndex == 2)
+    }
+
+    /// A recording of 3.0.4 (207): the text came in, and the placeholder's title and 載入中 stayed
+    /// drawn over it for good (FB-399).
+    @Test("text arriving right after the 載入中 rows went in leaves none of them drawn over it",
+          arguments: [[2], [1, 2], [2, 1]], [Float(1), 0.1])
+    func noPlaceholderStaysOverTheText(order: [Int], animationSpeed: Float) async throws {
+        let reader = try await jumpToChapterNotDownloaded(animationSpeed: animationSpeed)
+        defer { reader.close() }
+        for spine in order {
+            #expect(await reader.arrive(spine))
+        }
+        // An animation still running is over at once at full speed; a row on its way out with it
+        // has a second to go. One left over stays, as in the recording.
+        reader.window.layer.speed = 1
+        try await Task.sleep(for: .seconds(1))
+        #expect(reader.strayPlaceholders().isEmpty)
+        #expect(!reader.shownPlaceholders().contains(2))
+        #expect(reader.collection.visibleCells.contains { ($0 as? BrowserScrollTileCell)?.currentTile?.chapter.spineIndex == 2 })
     }
 
     /// The page's own collection view while a finger is on it: UIKit has no way to put one there.
