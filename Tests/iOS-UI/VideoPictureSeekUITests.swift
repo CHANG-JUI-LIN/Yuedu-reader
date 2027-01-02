@@ -5,27 +5,7 @@ final class VideoPictureSeekUITests: XCTestCase {
     @MainActor
     func testPictureDragAndTenSecondButtonsSeekTheSourceVideo() throws {
         continueAfterFailure = false
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let base = "http://localhost:18795"
-        let source: [String: Any] = [
-            "bookSourceName": "Video gesture fixture", "bookSourceUrl": base, "enabled": true,
-            "searchUrl": base + "/?q={{key}}",
-            "ruleSearch": ["bookList": "@js:java.openVideoPlayer('" + base + "/video-rate-hls.m3u8','Gesture fixture'); []"]
-        ]
-        try JSONSerialization.data(withJSONObject: [source]).write(to: folder.appendingPathComponent("book_sources.json"))
-        let app = XCUIApplication()
-        app.launchArguments = ["-no-official-modules", "-onboarding.completed", "YES", "-AppleLanguages", "(zh-Hant)",
-                               "-AppleLocale", "zh_TW", "-yd_source_disclaimer_accepted", "YES", "-book-source-store-dir", folder.path]
-        app.launch()
-        let search = app.tabBars.buttons["搜尋"].firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 30))
-        search.tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
-        field.typeText("gesture\n")
+        let app = try openFixtureVideo()
 
         let pause = app.buttons["暫停"].firstMatch
         XCTAssertTrue(pause.waitForExistence(timeout: 30), app.debugDescription)
@@ -70,5 +50,50 @@ final class VideoPictureSeekUITests: XCTestCase {
             expectation(for: rotated, evaluatedWith: nil)
             waitForExpectations(timeout: 8)
         }
+    }
+
+    /// FB-372: the controls hid only after a touch, so a video left to play kept them over the
+    /// picture. The fixture is 20 s long; they come back when it ends.
+    @MainActor
+    func testControlsHideOnceTheVideoPlaysAndReturnWhenItEnds() throws {
+        continueAfterFailure = false
+        let app = try openFixtureVideo()
+
+        // Nothing touches the screen from here on.
+        let pause = app.buttons["暫停"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(pause.waitForNonExistence(timeout: 10), app.debugDescription)
+        let timeline = app.sliders["播放進度"].firstMatch
+        XCTAssertFalse(timeline.exists)
+        XCTAssertTrue(timeline.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.buttons["播放"].firstMatch.exists, app.debugDescription)
+    }
+
+    /// Opens the fixture through a source whose search script calls `java.openVideoPlayer`.
+    /// The player keeps its position per link, so each test plays a link of its own, from the start.
+    @MainActor
+    private func openFixtureVideo() throws -> XCUIApplication {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let base = "http://localhost:18795"
+        let source: [String: Any] = [
+            "bookSourceName": "Video gesture fixture", "bookSourceUrl": base, "enabled": true,
+            "searchUrl": base + "/?q={{key}}",
+            "ruleSearch": ["bookList": "@js:java.openVideoPlayer('" + base + "/video-rate-hls.m3u8?" + UUID().uuidString + "','Gesture fixture'); []"]
+        ]
+        try JSONSerialization.data(withJSONObject: [source]).write(to: folder.appendingPathComponent("book_sources.json"))
+        let app = XCUIApplication()
+        app.launchArguments = ["-no-official-modules", "-onboarding.completed", "YES", "-AppleLanguages", "(zh-Hant)",
+                               "-AppleLocale", "zh_TW", "-yd_source_disclaimer_accepted", "YES", "-book-source-store-dir", folder.path]
+        app.launch()
+        let search = app.tabBars.buttons["搜尋"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        search.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("gesture\n")
+        return app
     }
 }
