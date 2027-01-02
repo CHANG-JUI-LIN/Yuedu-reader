@@ -69,18 +69,15 @@ jobs:
           bash scripts/sim.sh name
           only=()
           for name in AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests AuthAndICloudConfigurationTests \
-            BrowserLayoutLinkInteractionTests BrowserReviewCardGlassTests ProgrammaticPageTransitionPerformerTests ReaderPresentationContractTests \
-            BookmarkStablePositionTests ReaderPremiumVisibilityPolicyTests SubscriptionAccessPolicyTests \
-            SubscriptionEntitlementFilterTests \
-            BrowserScrollPlaceholderSwapTests ContinuousScrollRestoreTests ReaderScrollTests ReaderScrollOnlineCacheTests \
-            ReaderScrollPresentationTests BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
+            BrowserLayoutLinkInteractionTests BrowserReviewCardGlassTests ProgrammaticPageTransitionPerformerTests \
+            ReaderPresentationContractTests BookmarkStablePositionTests ReaderPremiumVisibilityPolicyTests \
+            SubscriptionAccessPolicyTests SubscriptionEntitlementFilterTests BrowserScrollPlaceholderSwapTests \
+            ContinuousScrollRestoreTests ReaderScrollTests ReaderScrollOnlineCacheTests ReaderScrollPresentationTests \
+            BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
-            ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests \
-            BrowserChapterContentPendingTests BrowserScrollPlaceholderSwapTests BrowserVerticalReaderRouteTests \
-            ContinuousScrollRestoreTests ReaderScrollOnlineCacheTests ReaderScrollPresentationTests ReaderScrollTests \
-            ScrollWritingModeSegmentTests \
-            BookSourceStoreTests BookSourceUnreadLibraryTests ICloudSourceSyncConvergenceTests \
+            ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests \
+            SearchRecentsTests BookSourceStoreTests BookSourceUnreadLibraryTests ICloudSourceSyncConvergenceTests \
             SearchAggregatorCharacterizationTests ModuleScriptAndCommentsTests; do
             only+=("-only-testing:yuedu appTests/$name")
           done
