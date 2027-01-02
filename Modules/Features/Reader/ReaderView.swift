@@ -211,6 +211,8 @@ struct ReaderView: View {
     @State var pageBarsRevision: UInt = 0
     /// 自動閱讀's route into the scroll view, filled in by `CoreTextScrollHostView`.
     @State var autoScrollHandle = ReaderAutoScrollHandle()
+    /// The chapter the fixed bars name while scroll mode's text moves.
+    @State var passingChapter = ReaderPassingChapter()
     /// 自動閱讀's route to the curtain layer, filled in by the paged host.
     @State var autoReadRevealHandle = ReaderAutoReadRevealHandle()
     @StateObject var ttsCoordinator: TTSCoordinator
@@ -1064,6 +1066,7 @@ struct ReaderView: View {
             isTXT: book?.resolvedPipelineKind == .txt, indexReady: txtIndexReady
         ) else { return }
         ensureReaderNavigator(initialPosition: position)
+        passingChapter.clear()
         epubRenderer.engine?.updateReadingPosition(position)
         recordReadingStatsPosition(position, source: source)
         declarePositionIntent(for: source, target: position)
@@ -1407,17 +1410,23 @@ struct ReaderView: View {
                 estimatedRemainingTime: content.estimatedRemainingTime
             )
         }
-        let pageMetrics = readerOverlayPageMetrics
+        // Read only here: a view that reads it is redrawn each time a chapter passes, and the
+        // reader's own body must not be.
+        let passing = effectiveScrollMode ? passingChapter.position : nil
+        let chapterTitle = passing.flatMap {
+            tocChapter(forSpineIndex: $0.spineIndex, charOffset: $0.charOffset)?.title
+        } ?? currentChapterTitle
+        let pageMetrics = readerOverlayPageMetrics(passing: passing)
         let paceMetrics = readingStatsTracker?.currentPaceMetrics(at: now) ?? (elapsed: 0, contentUnitsRead: 0)
         let estimatedRemainingTime = ReaderRemainingTimeEstimator.estimate(
             elapsed: paceMetrics.elapsed,
             contentUnitsRead: paceMetrics.contentUnitsRead,
-            remainingContentUnits: readerOverlayRemainingContentUnits
+            remainingContentUnits: readerOverlayRemainingContentUnits(passing: passing)
         )
 
         return ReaderOverlayContentSnapshot(
             bookTitle: book?.title ?? snapshotBook?.title ?? "",
-            chapterTitle: currentChapterTitle.converted(to: settings.textConversion),
+            chapterTitle: chapterTitle.converted(to: settings.textConversion),
             chapterPage: pageMetrics.chapterPage,
             chapterPageCount: pageMetrics.chapterPageCount,
             pageScope: .resolve(chapterPage: pageMetrics.chapterPage, isScrolling: effectiveScrollMode),
@@ -1432,10 +1441,11 @@ struct ReaderView: View {
 
     /// Which of the bar layout's two field sets is on screen now.
     private var readerOverlayPageScope: ReaderOverlayPageScope {
-        .resolve(chapterPage: readerOverlayPageMetrics.chapterPage, isScrolling: effectiveScrollMode)
+        .resolve(chapterPage: readerOverlayPageMetrics().chapterPage, isScrolling: effectiveScrollMode)
     }
 
-    private var readerOverlayPageMetrics: (
+    /// - Parameter passing: described instead of the displayed position (`ReaderPassingChapter`).
+    private func readerOverlayPageMetrics(passing: CoreTextReadingPosition? = nil) -> (
         chapterPage: Int,
         chapterPageCount: Int,
         totalProgress: Double
@@ -1445,8 +1455,8 @@ struct ReaderView: View {
             return (content.chapterPage, content.chapterPageCount, content.totalProgress)
         }
         if let engine = epubRenderer.engine, usesCoreTextEPUB, engine.totalPages > 0 {
-            let position = displayedCoreTextPosition(in: engine)
-            let pagination = displayedChapterPagination(in: engine)
+            let position = barsPosition(passing: passing, in: engine)
+            let pagination = chapterPagination(at: position, in: engine)
             let chapterPageCount = pagination?.displayPageCount ?? 0
             let chapterPage = pagination.map { $0.localPageIndex + 1 } ?? 0
             return (
@@ -1469,9 +1479,9 @@ struct ReaderView: View {
         )
     }
 
-    private var readerOverlayRemainingContentUnits: Int? {
+    private func readerOverlayRemainingContentUnits(passing: CoreTextReadingPosition?) -> Int? {
         if let engine = epubRenderer.engine, usesCoreTextEPUB {
-            let position = displayedCoreTextPosition(in: engine)
+            let position = barsPosition(passing: passing, in: engine)
             return readerContentMetrics(
                 for: CoreTextReadingPosition(
                     spineIndex: position.spineIndex,
@@ -1489,7 +1499,8 @@ struct ReaderView: View {
     /// The position the reader is showing, in either mode: what the bars, the
     /// menu, the TOC's current chapter and a bookmark all describe. Scroll mode does
     /// not move `currentPage` (it stays on the page the book opened at), so its
-    /// position is the session's, as each settled scroll commits it.
+    /// position is the session's, as each settled scroll commits it. Only the bars run
+    /// ahead of it, while the text moves into another chapter (`ReaderPassingChapter`).
     func displayedCoreTextPosition(
         in engine: any PagedReaderEngine
     ) -> (spineIndex: Int, charOffset: Int) {
@@ -1500,11 +1511,23 @@ struct ReaderView: View {
         return (position.spineIndex, position.charOffset)
     }
 
+    private func barsPosition(
+        passing: CoreTextReadingPosition?, in engine: any PagedReaderEngine
+    ) -> (spineIndex: Int, charOffset: Int) {
+        guard let passing else { return displayedCoreTextPosition(in: engine) }
+        return (passing.spineIndex, passing.charOffset)
+    }
+
     /// The displayed position's page within its chapter. Scroll mode has no pages:
     /// one visible band between the bars counts as one (the user's choice,
     /// 2026-09-23), measured on the scroll view.
     func displayedChapterPagination(in engine: any PagedReaderEngine) -> ChapterPagination? {
-        let position = displayedCoreTextPosition(in: engine)
+        chapterPagination(at: displayedCoreTextPosition(in: engine), in: engine)
+    }
+
+    private func chapterPagination(
+        at position: (spineIndex: Int, charOffset: Int), in engine: any PagedReaderEngine
+    ) -> ChapterPagination? {
         if effectiveScrollMode {
             return autoScrollHandle.screenPagination?(position.spineIndex)
         }
