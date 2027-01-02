@@ -81,6 +81,8 @@ struct CollectionSummary: Hashable, Sendable, Identifiable {
     var title: String
     /// The first books, in the list's order, at most `collageLimit`.
     let books: [WorkSummary]
+    /// How many books the list holds, where its source knows (a 書架 group's); else how many its
+    /// row loaded.
     let bookCount: Int
     /// Every language the list's books are in, so 偏好閱讀語言 can place the list.
     let languages: [String]
@@ -95,13 +97,14 @@ struct CollectionSummary: Hashable, Sendable, Identifiable {
     /// (maintainer, 2026-11-15, after Apple Books' Top Picks); nil writes the count.
     var blurb: String?
 
-    init(id: String, title: String, books: [WorkSummary], languages: [String], opening: CollectionOpening,
-         sourceName: String? = nil) {
+    /// - Parameter bookCount: the list's own count, for a list longer than `books`.
+    init(id: String, title: String, books: [WorkSummary], bookCount: Int? = nil, languages: [String],
+         opening: CollectionOpening, sourceName: String? = nil) {
         self.id = id
         self.sourceName = sourceName
         self.title = title
         self.books = Array(books.prefix(Self.collageLimit))
-        bookCount = books.count
+        self.bookCount = bookCount ?? books.count
         var seen = Set<String>()
         self.languages = languages.filter { !$0.isEmpty && seen.insert($0).inserted }
         self.opening = opening

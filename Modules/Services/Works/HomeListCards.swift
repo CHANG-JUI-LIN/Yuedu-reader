@@ -13,8 +13,9 @@ import Foundation
 //   古騰堡's with the home. 最新 is a card per library, as it is a row per library. A row that gives
 //   lists itself gives a card each: 精選書單's bundled lists, the 書架's groups.
 // - A card's covers are its list's first books and its name the list's own. It opens what the
-//   list's 查看全部 opens, or, for a list with no page of its own (繼續閱讀, a 書架 group…),
-//   the books it drew (`HomeListRoute`).
+//   list's 查看全部 opens, or, for a list with no page of its own, a page of its books
+//   (`HomeListRoute`): a shelf list (繼續閱讀, a 書架 group…) whole, any other (相關…) as the
+//   card drew it.
 // - The section shows once every card has loaded, as 分類卡片 did: a card that failed or holds
 //   nothing is left out (the model logs it), and the section fails only when every card did.
 // - A build before `.lists` reads it as `.unknown`, keeps it and draws nothing for it. A section of
@@ -221,6 +222,8 @@ struct HomeListOpening: Hashable, Sendable {
     let title: String
     /// What the card's row loaded, at most `HomeRow.limit`.
     let entries: [CollectionEntry]
+    /// The 書架 group the list is, "" for the books in none (未分組); nil for any other list.
+    var shelfGroup: String?
 }
 
 extension HomeModel.Row {
@@ -301,10 +304,13 @@ extension CollectionSummary {
 }
 
 /// A card's books, for a list with no page of its own: 繼續閱讀, 相關, 系列下一本, a 書架 group.
-/// What the card drew, frozen in the route.
 struct HomeListRoute: Hashable {
     let title: String
     /// The card's list, so a shelf copy on 繼續閱讀 or 書架 opens its reader as their cards do.
     let binding: HomeSectionBinding
+    /// What the card drew, frozen in the route. Of a shelf list only the first `HomeRow.limit`:
+    /// its page reads the rest from the shelf (`ShelfProvider.wholeList(of:)`).
     let entries: [CollectionEntry]
+    /// `HomeListOpening.shelfGroup`.
+    var shelfGroup: String?
 }

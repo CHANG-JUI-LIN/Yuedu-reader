@@ -1,15 +1,22 @@
 import SwiftUI
 
 /// A card of a layout of lists whose list has no page of its own (繼續閱讀, 相關, a 書架 group…;
-/// `HomeListCards.swift`): the books the card drew, frozen when it was made, as a grid.
-/// A book opens what its card on the home opens (`ExplorePush.card`).
+/// `HomeListCards.swift`), as a grid: a shelf list whole, the card having drawn only its first
+/// books; any other, the books the card drew, frozen when it was made. A book opens what its card
+/// on the home opens (`ExplorePush.card`).
 struct HomeListPage: View {
     let route: HomeListRoute
     @EnvironmentObject private var store: BookStore
     @Environment(\.explorePush) private var push
+    /// A shelf list as the shelf had it when the page last came into view
+    /// (`ShelfProvider.wholeList(of:)`); nil for a list that is all in the route.
+    @State private var whole: [CollectionEntry]?
 
     private var cards: [HomeCardContent] {
-        HomeRowContent(entries: route.entries, store: store).cards
+        let entries = whole ?? route.entries
+        return SourcePerfTrace.span("home.list.cards", "entries=\(entries.count)", thresholdMs: 16) {
+            HomeRowContent(entries: entries, store: store).cards
+        }
     }
 
     var body: some View {
@@ -33,12 +40,15 @@ struct HomeListPage: View {
         .navigationTitle(route.title)
         .toolbarTitleDisplayMode(.inline)
         .themedAppSurface(for: .explore)
+        // Each time, as the home's shelf rows do (`HomeModel.reloadLocal`): a book read from here
+        // moves in 繼續閱讀.
+        .onAppear { whole = ShelfProvider(store: store).wholeList(of: route) }
     }
 }
 
 #Preview("卡片的書") {
     NavigationStack {
-        HomeListPage(route: HomeListRoute(title: "繼續閱讀", binding: .continueReading,
+        HomeListPage(route: HomeListRoute(title: "相關", binding: .related,
                                           entries: PublicLibraryCollection.all[0].books.prefix(6).map(CollectionEntry.bundledGutenberg)))
     }
     .environmentObject(BookStore())
