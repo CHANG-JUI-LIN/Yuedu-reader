@@ -92,7 +92,15 @@ final class VideoPictureSeekUITests: XCTestCase {
         search.tap()
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
+        // A tap while the page is still coming in can leave the field without the keyboard, and
+        // typing then fails the test.
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
         field.tap()
+        if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 5) != .completed {
+            field.tap()
+            XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 10), .completed,
+                           app.debugDescription)
+        }
         field.typeText("gesture\n")
         return app
     }

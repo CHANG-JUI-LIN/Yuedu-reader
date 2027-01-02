@@ -15,6 +15,7 @@ on:
     paths:
       - "Modules/**"
       - "Tests/iOS/**"
+      - "Tests/iOS-UI/**"
       - ".github/workflows/ios-tests.yml"
 
 permissions:
@@ -63,7 +64,9 @@ jobs:
             -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
               grep -nE "error:|✘" test-video.log | head -60; tail -40 test-video.log; exit 1; }
           grep -E "Test Case .*(passed|failed)|Test run with" test-video.log
+      # Whatever the video's tests said: each step has tests of its own.
       - name: Test
+        if: ${{ !cancelled() }}
         run: |
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
           bash scripts/sim.sh name
