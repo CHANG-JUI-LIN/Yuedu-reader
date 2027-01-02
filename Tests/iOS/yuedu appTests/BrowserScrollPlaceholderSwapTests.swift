@@ -117,14 +117,15 @@ struct BrowserScrollPlaceholderSwapTests {
     }
 
     /// 目錄 to chapter 2 of five, none of them downloaded, the neighbours asked for as the reader does.
-    private func jumpToChapterNotDownloaded(charOffset: Int = 0) async throws -> Reader {
+    /// `endingShort`: chapter 2 is the book's last, and one line.
+    private func jumpToChapterNotDownloaded(charOffset: Int = 0, endingShort: Bool = false) async throws -> Reader {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let size = scene.coordinateSpace.bounds.size
-        let resource = MockBrowserLayoutResource(chapters: (0..<5).map { index in
+        let resource = MockBrowserLayoutResource(chapters: (0..<(endingShort ? 3 : 5)).map { index in
             .init(title: "第\(index)章", href: "c\(index).xhtml",
-                  html: "<html><body>\(Self.paragraphs.map { "<p>\(index)之\($0)</p>" }.joined())</body></html>", css: [])
+                  html: "<html><body>\(Self.paragraphs.prefix(endingShort && index == 2 ? 1 : 60).map { "<p>\(index)之\($0)</p>" }.joined())</body></html>", css: [])
         })
-        resource.pendingChapterHTML = Set(0..<5)
+        resource.pendingChapterHTML = Set(0..<(endingShort ? 3 : 5))
         let settings = settings()
         let browser = BrowserLayoutPageEngine(resource: resource, settings: settings, mode: .browserAuto)
         browser.usesViewportScrolling = true
@@ -140,7 +141,7 @@ struct BrowserScrollPlaceholderSwapTests {
         // The first layout pass starts the engine at chapter 2; its neighbours follow.
         controller.view.layoutIfNeeded()
         let collection = try #require(ScrollTestSupport.collectionView(in: controller.view))
-        for await ranges in engine.$chapterRanges.values where Set(ranges.keys).isSuperset(of: [1, 2, 3]) { break }
+        for await ranges in engine.$chapterRanges.values where Set(ranges.keys).isSuperset(of: endingShort ? [1, 2] : [1, 2, 3]) { break }
         await engine.waitForViewportIdle()
         return Reader(resource: resource, browser: browser, engine: engine, controller: controller,
                       collection: collection, window: window)
@@ -201,6 +202,34 @@ struct BrowserScrollPlaceholderSwapTests {
         #expect(saved.spineIndex == 2)
         #expect(abs(saved.charOffset - place) < 2 * (Self.paragraphs[30] as NSString).length,
                 "saved \(saved.charOffset), asked for \(place)")
+    }
+
+    @Test("the book's last few lines stay on screen and are the saved place, whichever text arrives first",
+          arguments: [[2, 1], [1, 2]])
+    func shortLastChapterStaysOnScreen(order: [Int]) async throws {
+        let reader = try await jumpToChapterNotDownloaded(endingShort: true)
+        defer { reader.close() }
+        for spine in order {
+            #expect(await reader.arrive(spine))
+            let row = try #require(reader.engine.chapterRanges[2]?.first)
+            let frame = try #require(reader.collection.layoutAttributesForItem(at: IndexPath(item: row, section: 0))?.frame)
+            #expect(reader.collection.bounds.intersects(frame), "after chapter \(spine) of \(order)")
+            #expect(reader.controller.positionForPersistence() == CoreTextReadingPosition(spineIndex: 2, charOffset: 0))
+        }
+    }
+
+    @Test("a reader who scrolled back from the last few lines onto 載入中 stays in that chapter when its text arrives")
+    func scrolledBackFromAShortLastChapter() async throws {
+        let reader = try await jumpToChapterNotDownloaded(endingShort: true)
+        defer { reader.close() }
+        #expect(await reader.arrive(2))
+        reader.controller.scrollViewWillBeginDragging(reader.collection)
+        reader.collection.contentOffset.y += try #require(reader.top(ofChapter: 1))
+        reader.collection.layoutIfNeeded()
+        reader.controller.scrollViewDidEndDragging(reader.collection, willDecelerate: false)
+        #expect(await reader.arrive(1))
+        #expect(abs(try #require(reader.top(ofChapter: 1))) <= 1)
+        #expect(reader.controller.positionForPersistence()?.spineIndex == 1)
     }
 
     @Test("a reader who scrolled onto the next chapter's 載入中 is at that chapter, and stays when its text arrives")

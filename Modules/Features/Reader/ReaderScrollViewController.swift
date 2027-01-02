@@ -220,6 +220,9 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
     /// A restore whose target was not laid out yet: the arriving layout re-applies
     /// it exactly. Dropped as soon as the user starts scrolling.
     private var restoreAwaitingLayout: CoreTextReadingPosition?
+    /// The content offset the last restore left, moved along with each geometry commit since: the
+    /// offset while nobody has scrolled.
+    private var restingOffsetY: CGFloat?
     /// Layout is requested ahead of the viewport in the direction of travel.
     private var lastViewportRequestY: CGFloat?
     private var viewportRequestDirection: CGFloat = 1
@@ -930,6 +933,14 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
                 resolveVisibleViewport()
                 return
             }
+            if restsBelowAnotherChapter() {
+                isResolvingViewport = true
+                commitViewportGeometry(cause: "restingBelow")
+                isResolvingViewport = false
+                applyReadingPositionIfPossible(force: true, cause: .chunkInsertion)
+                resolveVisibleViewport()
+                return
+            }
             // A chapter arriving while the finger is moving must preserve the
             // live cell's source position, not the last scroll-end checkpoint.
             // Read the old cell itself: engine indices already include the insertion.
@@ -983,6 +994,21 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
     private func placeInsideArrives(_ target: CoreTextReadingPosition) -> Bool {
         target.charOffset > 0 && engine.placeholder(ofChapter: target.spineIndex) == nil
             && placeholderCellAtReader()?.placeholder?.chapterIndex == target.spineIndex
+    }
+
+    /// The reader is where the last restore put them, and another chapter is at the top of the page:
+    /// the text asked for is the book's last few lines, which cannot scroll up to it. Kept by what
+    /// is at the top, the chapter before arriving took the reader to its start and their own text
+    /// off the screen. Read off the cells, as in `placeholderCellAtReader`.
+    private func restsBelowAnotherChapter() -> Bool {
+        guard let target = readingPosition, let resting = restingOffsetY,
+              abs(collectionView.contentOffset.y - resting) <= 1,
+              engine.browserChapter(at: target.spineIndex) != nil else { return false }
+        let edge = visibleAnchorPoint
+        guard let top = collectionView.visibleCells.first(where: { $0.frame.contains(edge) }) else { return false }
+        let chapter = (top as? ScrollChapterPlaceholderCell)?.placeholder?.chapterIndex
+            ?? (top as? BrowserScrollTileCell)?.currentTile?.chapter.spineIndex
+        return chapter.map { $0 != target.spineIndex } ?? false
     }
 
     /// Puts `readingPosition` back on screen.
@@ -1052,6 +1078,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         // change funnels through this one call, so a new one cannot be added without
         // being covered.
         appliedLanding = viewportDistances(fromRowHolding: expected).map { (expected, $0) }
+        restingOffsetY = collectionView.contentOffset.y
         ReaderPositionSentry.shared.observeScrollGeometryChange(
             expected: expected,
             landed: visibleCanonicalPosition(),
@@ -1585,6 +1612,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         let outlineChanged = oldIDs != newIDs
         let oldSize = collectionView.contentSize
         let before = collectionView.contentOffset
+        let wasResting = restingOffsetY.map { abs(before.y - $0) <= 1 } ?? false
         let wasDragging = collectionView.isDragging
         let wasDecelerating = collectionView.isDecelerating
         var correction: CGFloat = 0
@@ -1638,6 +1666,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
         if let last = lastViewportRequestY {
             lastViewportRequestY = last + (collectionView.contentOffset.y - before.y)
         }
+        if wasResting { restingOffsetY = collectionView.contentOffset.y }
         if wasDecelerating, abs(correction) > 0.01 {
             awaitingMomentumOffset = collectionView.contentOffset.y
         }
@@ -1777,6 +1806,7 @@ final class ReaderScrollViewController: UIViewController, UIGestureRecognizerDel
             return
         }
         let restoring = restoreAwaitingLayout?.spineIndex == spine || !hasAppliedReadingPosition
+            || restsBelowAnotherChapter()
         let anchor = restoring ? nil : visibleVerticalAnchor()
         let revision = engine.viewportGeometryRevision
         isResolvingViewport = true
