@@ -56,7 +56,12 @@ enum AndroidIdentityRecovery {
     static func enable(_ source: BookSource) -> BookSource {
         var updated = source
         updated.presentsAndroidIdentity = true
-        BookSourceStore.shared.update(updated)
+        do {
+            try BookSourceStore.shared.update(updated)
+        } catch {
+            // Only an edit of the URL is refused, and this one leaves it.
+            AppLogger.cache("Android identity could not be saved to the source", error: error)
+        }
         // The recorded failure describes a request made under the old answer. Leaving
         // it would keep `canRepair` true — and the offer on screen — until the retry's
         // own reply overwrites it.

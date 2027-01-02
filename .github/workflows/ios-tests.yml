@@ -1,14 +1,21 @@
-# The iOS tests that cover the code the Mac app shares with the iOS reader, on a GitHub Mac.
+# The iOS tests that cover the code the Mac app shares with the iOS reader, and those of fixes
+# written where there is no Mac at hand, on a GitHub Mac.
 name: iOS shared reader tests
 
 on:
   workflow_dispatch:
+    inputs:
+      tab_bar_ui:
+        description: "Also the tab bar's UI tests, which take about 8 minutes more"
+        type: boolean
+        default: false
   push:
     branches:
       - "claude/**"
     paths:
       - "Modules/**"
       - "Tests/iOS/**"
+      - "Tests/iOS-UI/**"
       - ".github/workflows/ios-tests.yml"
 
 permissions:
@@ -59,8 +66,10 @@ jobs:
           grep -E "Test Case .*(passed|failed)|Test run with" test-video.log
       # A section's form in the running app: ✕ leaves the section as it was, ✓ writes it (FB-292).
       - name: Test the home's section form
+        if: ${{ !cancelled() }}
         run: |
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          python3 -I scripts/source_category_cards_fixture.py > fixture.log 2>&1 &
           only=()
           for name in HomeEditorUITests/testAddSections HomeEditorUITests/testBannerCardsAreEachTheirOwn \
             SourceCategoryCardsUITests/testLongPressChoosesCardsAndTheFormAddsAllCategories; do
@@ -70,26 +79,49 @@ jobs:
             -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
               grep -nE "error:|✘" test-home-form.log | cut -c1-600 | head -60; tail -40 test-home-form.log | cut -c1-600; exit 1; }
           grep -E "Test Case .*(passed|failed)" test-home-form.log
+      # Whatever the tests above said: each step has tests of its own.
       - name: Test
+        if: ${{ !cancelled() }}
         run: |
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
           bash scripts/sim.sh name
           only=()
           for name in AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests AuthAndICloudConfigurationTests \
-            BrowserLayoutLinkInteractionTests BrowserReviewCardGlassTests ProgrammaticPageTransitionPerformerTests ReaderPresentationContractTests \
-            BookmarkStablePositionTests ReaderPremiumVisibilityPolicyTests SubscriptionAccessPolicyTests \
-            SubscriptionEntitlementFilterTests \
-            BrowserScrollPlaceholderSwapTests ContinuousScrollRestoreTests ReaderScrollTests ReaderScrollOnlineCacheTests \
-            ReaderScrollPresentationTests BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
+            BrowserLayoutLinkInteractionTests BrowserReviewCardGlassTests ProgrammaticPageTransitionPerformerTests \
+            ReaderPresentationContractTests BookmarkStablePositionTests ReaderPremiumVisibilityPolicyTests \
+            SubscriptionAccessPolicyTests SubscriptionEntitlementFilterTests BrowserScrollPlaceholderSwapTests \
+            ContinuousScrollRestoreTests ReaderScrollTests ReaderScrollOnlineCacheTests ReaderScrollPresentationTests \
+            BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
-            ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests \
-            HomeSectionEditorTests HomeListCardsTests HomeConfigurationPhotosTests ModuleContentSourceTests; do
+            ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests \
+            SearchRecentsTests BookSourceStoreTests BookSourceUnreadLibraryTests ICloudSourceSyncConvergenceTests \
+            SearchAggregatorCharacterizationTests ModuleScriptAndCommentsTests HomeSectionEditorTests \
+            HomeListCardsTests HomeConfigurationPhotosTests ModuleContentSourceTests; do
             only+=("-only-testing:yuedu appTests/$name")
           done
           scripts/xctest.sh -l "$PWD/test.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \
             -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
               grep -nE "error:|✘" test.log | head -60; tail -40 test.log; exit 1; }
+      # On the simulator, with the pages a source lists served from here. Asked for by hand, when
+      # the tab bar or what is pushed under it changes.
+      - name: Test the tab bar over pushed pages
+        if: ${{ inputs.tab_bar_ui }}
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          python3 -I scripts/source_category_cards_fixture.py > fixture.log 2>&1 &
+          only=()
+          for name in "yuedu appUITests/SourceCategoryCardsUITests/testCategoryListKeepsTheTabBarAfterAnotherTab" \
+            "yuedu appUITests/LibraryTabUITests/testPushedPageSwipesBack" \
+            "yuedu appUITests/LibraryTabUITests/testSourcePageSearchesThatSource" \
+            "yuedu appTests/RootTabBarHiddenScrollEdgeTests" "yuedu appTests/RootTabBarTransitionCoverTests" \
+            "yuedu appTests/ReaderPreparingViewTests"; do
+            only+=("-only-testing:$name")
+          done
+          scripts/xctest.sh -l "$PWD/test-tab-bar.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
+              grep -nE "error:|✘" test-tab-bar.log | head -60; tail -40 test-tab-bar.log; exit 1; }
+          grep -E "Test Case .*(passed|failed)|Test run with" test-tab-bar.log
       - if: always()
         uses: actions/upload-artifact@v4
         with:

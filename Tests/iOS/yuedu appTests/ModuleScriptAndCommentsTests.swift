@@ -525,6 +525,37 @@ struct ModuleScriptAndCommentsTests {
         #expect(index("", 3) == nil && index("", 9, count: 4) == nil)
     }
 
+    @Test("a paragraph of punctuation alone is counted as the site counts it, and never taken for a quote or the title (FB-392)")
+    func punctuationParagraphs() {
+        let title = "第三章 風起"
+        func positions(_ paragraphs: [String]) -> [Int] { ChapterParagraphMatch.body(of: paragraphs, title: title).map(\.position) }
+        let chapter = ["第三章 風起", "　　風，起了。", "　　……", "　　他推開門，走進長夜。", "***", "　　天亮了，雨也停了。"]
+        #expect(positions(chapter) == [1, 2, 3, 4, 5], "the site has five paragraphs, the two of punctuation among them")
+
+        let keys = ChapterParagraphMatch.body(of: chapter, title: title).map(\.key)
+        func index(_ quote: String, _ number: Int?, count: Int?) -> Int? {
+            ChapterParagraphMatch.index(of: .init(quote: ChapterParagraphMatch.fold(quote), index: number, id: ""), in: keys, remoteCount: count)
+        }
+        #expect(index("", 3, count: 5) == 2, "他推開門 is the site's third")
+        #expect(index("", 2, count: 5) == 1, "and 「……」 its second, which has comments of its own")
+        #expect(index("", 2, count: 3) == 2, "a site that leaves them out numbers 他推開門 second")
+        #expect(index("", 4, count: 3) == nil && index("", 0, count: 3) == nil && index("", 0, count: 5) == nil)
+        #expect(index("", 3, count: 4) == nil && index("", 3, count: 6) == nil, "neither count: the site cut the chapter another way")
+        #expect(index("他推開門", nil, count: nil) == 2, "a quote finds its paragraph as before")
+
+        #expect(positions(["第三章 風起", "", "　　", "\u{200B}", "\u{FFFC}", "　　風，起了。"]) == [5],
+                "a blank paragraph, a mark of no width and a picture are no paragraphs")
+        // Before the title, or between its lines, an ornament is the title's.
+        for paragraphs in [["***", "第三章 風起", "……", "　　風，起了。"], ["第三章", "——", "風起", "……", "　　風，起了。"]] {
+            let titleEnd = ChapterParagraphMatch.titleEnd(of: paragraphs, title: title)
+            #expect(titleEnd == paragraphs.count - 3)
+            #expect(positions(paragraphs) == [paragraphs.count - 2, paragraphs.count - 1], "after it, it is the text's first")
+        }
+        #expect(positions(["……", "　　風，起了。"]) == [0, 1] && ChapterParagraphMatch.titleEnd(of: ["……", "　　風，起了。"], title: title) == nil,
+                "a text that does not begin with its title")
+        #expect(positions(["第三章 風起", "……", "***"]) == [1, 2], "a chapter of nothing else")
+    }
+
     @Test("a chapter is asked about once, drawn when its answer is in, and left alone when its source drew its own")
     func decorator() async throws {
         let thread = ChapterCommentThread(

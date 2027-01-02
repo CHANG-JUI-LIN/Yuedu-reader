@@ -167,6 +167,24 @@ extension BookStore {
         return adopted.count
     }
 
+    /// The books only read here, which no merge carries, follow a source that a sync kept under
+    /// another id; the merged ones do in the merge (`ReadingBook.underCurrentSourceID`).
+    @MainActor
+    func moveUnsyncedBooksToCurrentSources(in sources: BookSourceStore = .shared) {
+        var moved = records
+        var count = 0
+        for index in moved.indices where !moved[index].isInBookshelf && moved[index].versionOf == nil {
+            let book = moved[index].underCurrentSourceID(in: sources)
+            guard book.bookSourceId != moved[index].bookSourceId else { continue }
+            moved[index] = book
+            count += 1
+        }
+        guard count > 0 else { return }
+        records = moved
+        saveMeta()
+        AppLogger.sync("⟐ books only read, moved to their source's id: \(count)", level: .notice)
+    }
+
     /// Writes on the calling (main) thread, behind every write already queued, so the files
     /// hold the merge when it returns. Only tests seed shelves with it: both cloud syncs use
     /// snapshot → worker encoding → revision-checked application (`applySyncSnapshot`).
@@ -176,5 +194,17 @@ extension BookStore {
         guard let snapshot = snapshotForSync(syncedBooks, expectedMutationRevision: expectedMutationRevision),
               let prepared = try? Self.encodeSyncSnapshotData(snapshot) else { return false }
         return applySyncSnapshot(prepared, inBackground: false)
+    }
+}
+
+extension ReadingBook {
+    /// This book under the id its source has now (`BookSourceStore.currentID(for:)`).
+    func underCurrentSourceID(in sources: BookSourceStore) -> ReadingBook {
+        guard let sourceID = bookSourceId else { return self }
+        let currentID = sources.currentID(for: sourceID)
+        guard currentID != sourceID else { return self }
+        var copy = self
+        copy.bookSourceId = currentID
+        return copy
     }
 }

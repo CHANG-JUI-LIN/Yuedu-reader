@@ -703,8 +703,8 @@ final class ChangeSourceSearch: ObservableObject {
     }
 
     /// 編輯來源配置 was saved: the edit is stored, and the source searched again on its own.
-    func saveEditedSource(_ source: BookSource) {
-        sourceStore.update(source)
+    func saveEditedSource(_ source: BookSource) throws {
+        try sourceStore.update(source)
         researchSource(source.id)
     }
 

@@ -190,4 +190,59 @@ final class SourceCategoryCardsUITests: XCTestCase {
         XCTAssertTrue(card(app, "玄幻").exists)
         attach(app, "source-category-four-cards")
     }
+
+    /// A source's page hides the tab bar for its search button (iOS 26 and later, `PageSearch`); a
+    /// category's list opened from it shows the bar, and still does after another tab: coming back
+    /// to 資源庫 the page under the list hid it again, and nothing brought it back (FB-396).
+    @MainActor
+    func testCategoryListKeepsTheTabBarAfterAnotherTab() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("the page keeps its tab bar below iOS 26") }
+        // In a group, and with a search: the page then has its search button.
+        let library = directory.appendingPathComponent("sources/book_sources.json")
+        var sources = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: library)) as? [[String: Any]])
+        sources[0]["bookSourceGroup"] = "測試"
+        sources[0]["searchUrl"] = "\(Self.fixture)/search?q={{key}}"
+        sources[0]["ruleSearch"] = ["bookList": "li", "name": "h3@text", "bookUrl": "a@href"]
+        try JSONSerialization.data(withJSONObject: sources).write(to: library)
+
+        let app = XCUIApplication()
+        app.launchArguments = ["-no-official-modules", "-onboarding.completed", "YES",
+                               "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
+                               "-yd_source_disclaimer_accepted", "YES", "-library.tabNoticeDismissed", "YES",
+                               "-book-source-store-dir", directory.appendingPathComponent("sources").path]
+        app.launch()
+        let settings = app.tabBars.buttons["設定"].firstMatch
+        let libraryTab = app.tabBars.buttons["資源庫"].firstMatch
+        let sourcePage = app.navigationBars[Self.sourceName].firstMatch
+        let list = app.navigationBars["玄幻"].firstMatch
+        let heading = app.buttons.matching(NSPredicate(format: "label == %@", "玄幻")).firstMatch
+        func tap(_ element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 20), app.debugDescription)
+            element.tap()
+        }
+        func expectTabBar(shown: Bool, _ page: XCUIElement, _ message: String) {
+            XCTAssertTrue(page.waitForExistence(timeout: 10), "\(message): \(app.debugDescription)")
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in (settings.exists && settings.isHittable) == shown },
+                                                    object: nil)
+            let result = XCTWaiter().wait(for: [settled], timeout: 5)
+            attach(app, message)
+            XCTAssertEqual(result, .completed, "\(message): \(app.debugDescription)")
+        }
+
+        tap(libraryTab)
+        tap(app.buttons["library.group.測試"].firstMatch)
+        tap(app.buttons["library.source.\(Self.sourceName)"].firstMatch)
+        expectTabBar(shown: false, sourcePage, "the source's page has its search there")
+        tap(heading)
+        expectTabBar(shown: true, list, "the list shows the tab bar")
+
+        tap(settings)
+        tap(libraryTab)
+        expectTabBar(shown: true, list, "the list shows it after another tab")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        expectTabBar(shown: false, sourcePage, "back on the source's page it is hidden")
+        tap(heading)
+        expectTabBar(shown: true, list, "the list shows it again")
+    }
 }
