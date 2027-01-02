@@ -1,0 +1,80 @@
+# Temporary: FB-394 on a GitHub Mac, with the fix and then with the reader as it was before it.
+name: FB-394 check
+
+on:
+  push:
+    branches:
+      - "claude/project-thread-297tjj"
+    paths:
+      - ".github/workflows/fb-394-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fb-394-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      # As ios-tests.yml: values that belong to no Firebase project.
+      - name: Placeholder Firebase settings
+        run: |
+          plist=GoogleService-Info.plist
+          plutil -create xml1 "$plist"
+          plutil -insert API_KEY -string "AIzaSy$(printf 'A%.0s' {1..33})" "$plist"
+          plutil -insert GCM_SENDER_ID -string 123456789012 "$plist"
+          plutil -insert PLIST_VERSION -string 1 "$plist"
+          plutil -insert BUNDLE_ID -string com.example.placeholder "$plist"
+          plutil -insert PROJECT_ID -string placeholder "$plist"
+          plutil -insert STORAGE_BUCKET -string placeholder.appspot.com "$plist"
+          plutil -insert GOOGLE_APP_ID -string 1:123456789012:ios:0123456789abcdef012345 "$plist"
+          plutil -insert CLIENT_ID -string 123456789012-placeholder.apps.googleusercontent.com "$plist"
+          plutil -insert REVERSED_CLIENT_ID -string com.googleusercontent.apps.123456789012-placeholder "$plist"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/spm
+          key: spm-ios-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: With the fix
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          python3 -I scripts/reader_chrome_fixture.py > fixture.log 2>&1 &
+          scripts/xctest.sh -l "$PWD/after.log" -t 3600 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation -resultBundlePath "$PWD/after.xcresult" \
+            -only-testing:'yuedu appUITests/ReaderChromeAccessibilityUITests/testFirstSearchFromASelectionSearchesItsWords' \
+            -only-testing:'yuedu appUITests/ReaderChromeAccessibilityUITests/testBookSearchOpensHitAndAsksOnExit' \
+            -only-testing:'yuedu appTests/SheetStateSnapshotTests' || {
+              grep -nE "error:|✘" after.log | cut -c1-400 | head -40; exit 1; }
+          grep -E "Test Case .*(passed|failed)|Test run with" after.log
+      - name: With the reader as it was, the new test fails
+        if: always()
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          curl -sf http://localhost:18771/reset?token=0000 || python3 -I scripts/reader_chrome_fixture.py > fixture.log 2>&1 &
+          git fetch -q --depth=1 origin d33017f8f84f074bcf71b152ee71b0a348c6729b
+          git checkout -q FETCH_HEAD -- Modules
+          ! scripts/xctest.sh -l "$PWD/before.log" -t 2400 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation -resultBundlePath "$PWD/before.xcresult" \
+            -only-testing:'yuedu appUITests/ReaderChromeAccessibilityUITests/testFirstSearchFromASelectionSearchesItsWords'
+          grep -E "error:|Test Case .*(passed|failed)" before.log | cut -c1-400 | head -20
+          grep -q "the sheet opened on" before.log
+      - name: Screenshots
+        if: always()
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          for run in after before; do
+            xcrun xcresulttool export attachments --path "$run.xcresult" --output-path "shots/$run" || true
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fb-394
+          path: |
+            after.log
+            before.log
+            fixture.log
+            shots
