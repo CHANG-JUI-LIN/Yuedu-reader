@@ -50,7 +50,7 @@ struct HomeSectionEditorTests {
         #expect(added.isEnabled)
     }
 
-    @Test("a section on the home is written back in its place on every change")
+    @Test("a section on the home is written back in its place on 儲存")
     func writesInPlace() throws {
         let (store, cleanup) = try makeStore()
         defer { cleanup() }
@@ -60,19 +60,50 @@ struct HomeSectionEditorTests {
         let editor = HomeSectionEditor(section: latest, store: store, preview: preview())
 
         editor.setLayout(HomeSectionLayout(style: .chart))
+        editor.save()
         #expect(store.page?.sections[1].layout == .rankedRow)
         editor.setEnabled(false)
+        editor.save()
         #expect(store.page?.sections[1].isEnabled == false)
         #expect(editor.previewPage?.sections.first?.isEnabled == true, "the preview shows a hidden section")
 
         #expect(store.page?.sections[1].parameters.isEmpty == false)
         editor.choose(.related)
+        editor.save()
         #expect(store.page?.sections[1].binding == .related)
         #expect(store.page?.sections[1].parameters.isEmpty == true, "the parameters of what it showed go with it")
         #expect(store.page?.sections[1].id == latest.id)
 
         editor.delete()
         #expect(store.page?.sections.map(\.binding) == [.continueReading])
+    }
+
+    @Test("FB-292: a section on the home stays as it was until 儲存, and a change taken back is none")
+    func keepsChangesUntilSaved() throws {
+        let (store, cleanup) = try makeStore()
+        defer { cleanup() }
+        let before = store.page
+        let latest = try #require(before?.sections[1])
+        let editor = HomeSectionEditor(section: latest, store: store, preview: preview())
+        #expect(!editor.hasChanges)
+
+        editor.setTitle("新書")
+        #expect(editor.hasChanges)
+        editor.setTitle(latest.title)
+        #expect(!editor.hasChanges)
+
+        editor.choose(.gutenbergFeed(url: "https://g.test/popular"), itemTitle: "熱門")
+        editor.setEnabled(false)
+        #expect(editor.hasChanges)
+        #expect(editor.previewPage?.sections.first?.binding == .gutenbergFeed(url: "https://g.test/popular"))
+        #expect(store.page == before, "取消 leaves the section as it was")
+
+        editor.save()
+        let written = try #require(store.page?.sections[1])
+        #expect(written.id == latest.id)
+        #expect(written.binding == .gutenbergFeed(url: "https://g.test/popular"))
+        #expect(written.title == "熱門")
+        #expect(!written.isEnabled)
     }
 
     @Test("the title follows the choice until the reader names it")
@@ -107,16 +138,19 @@ struct HomeSectionEditorTests {
         store.edit { $0.appendSection(titled) }
         let editor = HomeSectionEditor(section: titled, store: store, preview: preview())
         editor.choose(.aozoraNew)
+        editor.save()
         let written = try #require(store.page?.sections.first { $0.id == titled.id })
         #expect(written.binding == .aozoraNew)
         #expect(written.title.isEmpty, "a source that names itself is followed")
 
         // A feed chosen, the form left, opened again and another feed chosen.
         editor.choose(.gutenbergFeed(url: "https://g.test/a"), itemTitle: "A")
+        editor.save()
         let saved = try #require(store.page?.sections.first { $0.id == titled.id })
         #expect(saved.title == "A")
         let reopened = HomeSectionEditor(section: saved, store: store, preview: preview())
         reopened.choose(.gutenbergFeed(url: "https://g.test/b"), itemTitle: "B")
+        reopened.save()
         #expect(store.page?.sections.first { $0.id == titled.id }?.title == "B")
     }
 
@@ -133,6 +167,7 @@ struct HomeSectionEditorTests {
 
         // A title the reader gave a section of several cards is the reader's: adding one keeps it.
         editor.setTitle("我的清單")
+        editor.save()
         let named = try #require(store.page?.sections.first { $0.id == feed.id })
         let again = HomeSectionEditor(section: named, store: store, preview: preview())
         again.addCards([.picked(.gutenbergShelf(id: "popular"), parameters: [:], name: "")])
@@ -152,19 +187,22 @@ struct HomeSectionEditorTests {
         editor.setLatestCategory(other, forSourceURL: other.sourceURL)
         editor.setLatestCategory(replaced, forSourceURL: hot.sourceURL)
         #expect(editor.latestCategories == [replaced, other])
+        editor.save()
         #expect(store.page?.sections[1].latestCategory(forSourceURL: hot.sourceURL) == replaced)
 
         editor.setLatestCategory(nil, forSourceURL: hot.sourceURL)
         #expect(editor.latestCategories == [other])
+        editor.save()
         #expect(store.page?.sections[1].latestCategory(forSourceURL: hot.sourceURL) == nil)
 
         editor.setLatestCategory(other, filterValues: ["頻道": "女"], forSourceURL: other.sourceURL)
         #expect(editor.filterValues(forSourceURL: other.sourceURL) == ["頻道": "女"])
+        editor.save()
         #expect(store.page?.sections[1].filterValues(forSourceURL: other.sourceURL) == ["頻道": "女"])
     }
 
     /// Decision 36: 顯示在最新 is set in 最新's form, still 聚合設定's one value.
-    @Test("最新's libraries: a section on the home writes 聚合設定 at once; 新增欄目 waits for 新增")
+    @Test("最新's libraries: 聚合設定 waits for 儲存, and in 新增欄目 for 新增")
     func latestLibraries() throws {
         let (store, cleanup) = try makeStore()
         defer { cleanup() }
@@ -178,9 +216,12 @@ struct HomeSectionEditorTests {
         let latest = try #require(store.page?.sections[1])
         let onHome = HomeSectionEditor(section: latest, store: store, aggregation: aggregation, preview: preview())
         onHome.setShownInLatest(false, for: gutenberg)
-        #expect(!aggregation.isShownInLatest(gutenberg))
         #expect(!onHome.isShownInLatest(gutenberg))
         #expect(onHome.hiddenFromLatest == [gutenberg])
+        #expect(onHome.hasChanges)
+        #expect(aggregation.isShownInLatest(gutenberg), "取消 would leave 聚合設定 as it was")
+        onHome.save()
+        #expect(!aggregation.isShownInLatest(gutenberg))
 
         let new = HomeSectionEditor(newSectionIn: store, layout: .row, aggregation: aggregation, preview: preview())
         new.choose(.latest)

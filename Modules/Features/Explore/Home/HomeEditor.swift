@@ -8,7 +8,8 @@ import SwiftUI
 // last button. Nothing follows the cards: the 首頁配置 is renamed and deleted from •••, and the
 // browser has no switch (maintainer, 2026-10-17). Which libraries 最新 shows is 聚合設定's
 // 顯示在最新 (5d-3f). A section name's long press offers the same edits outside it. Every change
-// goes through `HomePageStore.edit`, so the home builds its rows again from the saved page.
+// goes through `HomePageStore.edit`, so the home builds its rows again from the saved page; a
+// section's form does on its ✓ (FB-292).
 
 enum HomeEditRoute: Hashable {
     case section(UUID)

@@ -74,6 +74,7 @@
 - Sheet 的 **Done** 放 trailing：完成流程，並在有編輯內容時儲存或提交。
 - **Back** 只用於 sheet 內部多步導航，不代表取消或完成。
 - 同一層級不要同時呈現 Back、Cancel / Close、Done 三者；先釐清當前步驟的退出與提交語意。
+- 推入的編輯頁要確認才套用時（探索的欄目設定頁，FB-292）：沒有改動是系統的 Back，`checkmark` 停用；有改動後 `xmark` 取代 Back（左緣返回同時停用，避免不知不覺丟掉改動），`xmark` 不儲存離開，`checkmark` 儲存並離開。改回原樣就恢復 Back。
 - [Yuedu] 可見的 modal / toolbar chrome 使用 `xmark` 與 `checkmark`，並提供 `localized(...)` 的 `accessibilityLabel`。系統 alert / confirmation dialog 中 `role: .cancel` 的動作保留文字，維持清楚語意。
 - Toolbar 圖示優先跟隨相鄰 semantic text style 或系統控制 sizing；`DSFont.toolbarIcon` / `DSFont.toolbarIconLarge` 是固定尺寸例外，只能用於不承載文字的 chrome，且必須以最大 Dynamic Type 驗證。顏色使用 `DSColor.accent` 或 `DSColor.textSecondary`。
 

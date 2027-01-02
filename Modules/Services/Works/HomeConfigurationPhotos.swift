@@ -27,6 +27,8 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
     }
 
     @Published private(set) var images: [ID: PlatformImage] = [:]
+    /// Picked photos still being cut and written (`setPhoto`), not in `images` yet.
+    @Published private(set) var pendingPhotos = 0
 
     /// A photo's size in pixels: the picked image's middle cut to this shape, made no larger.
     let pixelSize: CGSize
@@ -69,6 +71,8 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
         let url = fileURL(for: id)
         let directory = directory
         let pixelSize = pixelSize
+        pendingPhotos += 1
+        defer { pendingPhotos -= 1 }
         let image = try await Task.detached(priority: .userInitiated) {
             guard let jpeg = Self.croppedJPEG(from: data, size: pixelSize), let image = PlatformImage(data: jpeg) else {
                 throw PhotoError.unreadable
@@ -125,6 +129,54 @@ final class HomePhotoFolder<ID: RawRepresentable & Hashable & Sendable>: Observa
             return
         }
         if isLoaded { images[new] = images[old] }
+    }
+
+    /// The saved photos `isIncluded` takes, copied to `other`: what a form edits apart from the
+    /// home until it is saved (`adoptPhotos`). The files are copied whether or not they are read.
+    func copyPhotos(to other: HomePhotoFolder, where isIncluded: (ID) -> Bool) {
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        } catch CocoaError.fileReadNoSuchFile {
+            return
+        } catch {
+            AppLogger.cache("⟐ home photos could not be listed", error: error, context: ["folder": directory.path])
+            return
+        }
+        for file in files where file.pathExtension == "jpg" {
+            guard let id = ID(rawValue: file.deletingPathExtension().lastPathComponent), isIncluded(id) else { continue }
+            do {
+                try FileManager.default.createDirectory(at: other.directory, withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: file, to: other.fileURL(for: id))
+            } catch {
+                AppLogger.cache("⟐ home photo could not be copied", error: error, context: ["photo": id.rawValue])
+            }
+        }
+    }
+
+    /// What changed in `other` since it held `original`: its new photos in place of the ones
+    /// here, and those it no longer has gone. The rest stay, so a photo another device sent
+    /// meanwhile is not written over.
+    func adoptPhotos(from other: HomePhotoFolder, changedFrom original: [ID: PlatformImage]) {
+        for id in Set(original.keys).union(other.images.keys) where other.images[id] != original[id] {
+            guard let image = other.images[id] else {
+                removePhoto(for: id)
+                continue
+            }
+            loadIfNeeded()
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                do {
+                    try FileManager.default.removeItem(at: fileURL(for: id))
+                } catch CocoaError.fileNoSuchFile {
+                    // Nothing there to replace.
+                }
+                try FileManager.default.copyItem(at: other.fileURL(for: id), to: fileURL(for: id))
+                images[id] = image
+            } catch {
+                AppLogger.cache("⟐ home photo not saved", error: error, context: ["photo": id.rawValue])
+            }
+        }
     }
 
     /// Every saved photo whose id is not in `ids` gone from the disk, read or not: what was left
@@ -248,6 +300,11 @@ struct HomeListCardPhotoID: RawRepresentable, Hashable, Sendable {
     /// The photo of `section`'s card `card`.
     init?(section: HomeSection, card: HomeListCard) {
         self.init(section: section.id, binding: card.binding, parameters: card.parameters)
+    }
+
+    /// Whether it is the photo of one of `section`'s cards.
+    func belongs(toSection section: UUID) -> Bool {
+        rawValue.hasPrefix("\(section.uuidString)-")
     }
 
     /// Every card's photo on the home, in every 首頁配置: each card a section keeps, those this

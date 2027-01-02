@@ -169,6 +169,7 @@ struct ModuleContentSourceTests {
 
         let existing = HomeSectionEditor(section: added, store: store, preview: HomeModel(providers: { [] }, waitForSources: {}))
         existing.setParameter("q", to: nil)
+        existing.save()
         #expect(store.page?.sections.last?.parameters == ["sort": "new"], "written back in place")
 
         let decoded = try JSONDecoder().decode(HomeSection.self, from: JSONEncoder().encode(added))

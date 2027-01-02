@@ -931,7 +931,7 @@ final class HomeEditorUITests: XCTestCase {
         attach(app, "home-banner-card-added")
 
         // The home's card reads the name.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["homeSection.save"].firstMatch.tap()
         app.buttons["home.editDoneBar"].firstMatch.tap()
         let named = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", listCard, "My Classics")).firstMatch
         for _ in 0..<6 where !named.exists { app.swipeDown(velocity: .slow) }
@@ -1041,7 +1041,19 @@ final class HomeEditorUITests: XCTestCase {
         title.typeText("本週排行")
         XCTAssertEqual(app.buttons["homeSection.filters"].firstMatch.value as? String, "女", "the section keeps its filter")
         attach(app, "home-section-form")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // FB-292: ✕ leaves the section as it was, ✓ writes it.
+        XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists, "changed, the form has no back button: \(app.debugDescription)")
+        app.buttons["homeSection.cancel"].firstMatch.tap()
+        let unchanged = sectionCards(app, named: "排行榜").firstMatch
+        XCTAssertTrue(unchanged.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(sectionCards(app, named: "本週排行").firstMatch.exists, app.debugDescription)
+        unchanged.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["homeSection.save"].firstMatch.isEnabled, "nothing to save yet")
+        XCTAssertFalse(app.buttons["homeSection.cancel"].exists, app.debugDescription)
+        title.tap()
+        title.typeText("本週排行")
+        app.buttons["homeSection.save"].firstMatch.tap()
         XCTAssertTrue(sectionCards(app, named: "本週排行").firstMatch.waitForExistence(timeout: 5), app.debugDescription)
 
         // 最新's parameters: the category that stands for the book source in it.
@@ -1070,7 +1082,7 @@ final class HomeEditorUITests: XCTestCase {
         attach(app, "home-section-latest-parameters")
 
         // 刪除 leaves the form, and the section the home.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["homeSection.save"].firstMatch.tap()
         // The editor's last section, and 最新's form left the page near its top: below the rows
         // the lazy stack has built (iPhone 17 Pro, iOS 26.0).
         let renamed = sectionCards(app, named: "本週排行").firstMatch

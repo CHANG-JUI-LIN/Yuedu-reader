@@ -6,8 +6,12 @@ import Foundation
 ///
 /// - 新增欄目 keeps its section here until 新增: a form left with 取消 changes nothing. Its
 ///   section has no binding until 選擇內容來源 gives it one.
-/// - A section already on the home is written back on every change, as the rest of 編輯首頁
-///   writes (`HomePageStore.edit`), in its place.
+/// - A section already on the home keeps its changes here until 儲存, which writes it in its
+///   place (`save`): one left with 取消 stays as it was (FB-292; until then every change was
+///   written at once, and a source picked by mistake could not be taken back). 刪除 asks by itself
+///   and is done at once.
+/// - 大圖卡片's photos are picked into a folder of the form's own and go to the home's with the
+///   section, so 取消 leaves those too.
 /// - The preview is a home of its own (`preview`) with the one section, so it loads one real
 ///   page of it as the home would, without touching the home's rows.
 @MainActor
@@ -38,27 +42,66 @@ final class HomeSectionEditor: ObservableObject {
     let preview: HomeModel
     private let store: HomePageStore
     private let aggregation: AggregationSettingsStore
-    /// 新增欄目's 顯示在最新 choices, written on 新增 (`isNew` only).
+    /// The section as the form opened on it.
+    private let original: Draft
+    /// 顯示在最新 as the form changed it, written on 新增 or 儲存.
     @Published private var pendingLatest: [SourceInstanceKey: Bool] = [:]
+    /// The section's card photos as the form shows them, in `cardPhotosFolder`.
+    let cardPhotos: HomeListCardPhotos
+    private let cardPhotosFolder: URL
+    /// The photos the form opened on.
+    private let originalPhotos: [HomeListCardPhotoID: PlatformImage]
+    @Published private var hasPhotoChanges = false
 
     /// 新增欄目: `layout` chosen first (Rex's order, decision 23).
-    init(newSectionIn store: HomePageStore? = nil, layout: HomeSectionLayout,
-         aggregation: AggregationSettingsStore? = nil, preview: HomeModel) {
-        draft = Draft(id: UUID(), layout: layout, title: "", subtitle: "", binding: nil, isEnabled: true, parameters: [:])
-        isNew = true
-        self.store = store ?? .shared
-        self.aggregation = aggregation ?? .shared
-        self.preview = preview
+    convenience init(newSectionIn store: HomePageStore? = nil, layout: HomeSectionLayout,
+                     aggregation: AggregationSettingsStore? = nil, preview: HomeModel) {
+        self.init(draft: Draft(id: UUID(), layout: layout, title: "", subtitle: "", binding: nil, isEnabled: true,
+                               parameters: [:]),
+                  isNew: true, store: store ?? .shared, aggregation: aggregation ?? .shared, preview: preview)
     }
 
-    init(section: HomeSection, store: HomePageStore? = nil, aggregation: AggregationSettingsStore? = nil,
-         preview: HomeModel) {
-        draft = Draft(id: section.id, layout: section.layout, title: section.title, subtitle: section.subtitle,
-                      binding: section.binding, isEnabled: section.isEnabled, parameters: section.parameters)
-        isNew = false
-        self.store = store ?? .shared
-        self.aggregation = aggregation ?? .shared
+    convenience init(section: HomeSection, store: HomePageStore? = nil, aggregation: AggregationSettingsStore? = nil,
+                     preview: HomeModel) {
+        self.init(draft: Draft(id: section.id, layout: section.layout, title: section.title, subtitle: section.subtitle,
+                               binding: section.binding, isEnabled: section.isEnabled, parameters: section.parameters),
+                  isNew: false, store: store ?? .shared, aggregation: aggregation ?? .shared, preview: preview)
+    }
+
+    private init(draft: Draft, isNew: Bool, store: HomePageStore, aggregation: AggregationSettingsStore,
+                 preview: HomeModel) {
+        self.draft = draft
+        original = draft
+        self.isNew = isNew
+        self.store = store
+        self.aggregation = aggregation
         self.preview = preview
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HomeSectionEditor-\(UUID().uuidString)", isDirectory: true)
+        let photos = HomeListCardPhotos(directory: folder, pixelSize: store.cardPhotos.pixelSize)
+        store.cardPhotos.copyPhotos(to: photos) { $0.belongs(toSection: draft.id) }
+        photos.loadIfNeeded()
+        let originalPhotos = photos.images
+        cardPhotosFolder = folder
+        cardPhotos = photos
+        self.originalPhotos = originalPhotos
+        photos.$images.map { $0 != originalPhotos }.removeDuplicates().assign(to: &$hasPhotoChanges)
+    }
+
+    deinit {
+        do {
+            try FileManager.default.removeItem(at: cardPhotosFolder)
+        } catch CocoaError.fileNoSuchFile {
+            // The section had no photos.
+        } catch {
+            AppLogger.cache("⟐ a section form's photos could not be removed", error: error,
+                            context: ["folder": cardPhotosFolder.lastPathComponent])
+        }
+    }
+
+    /// The form holds something 儲存 would write: undone by hand, it holds nothing.
+    var hasChanges: Bool {
+        draft != original || hasPhotoChanges || !changedLatest.isEmpty
     }
 
     /// What the preview draws: the section, shown, whatever 在首頁顯示 says.
@@ -213,9 +256,6 @@ final class HomeSectionEditor: ObservableObject {
         setCards(cards)
     }
 
-    /// 大圖卡片's photos, the home's.
-    var cardPhotos: HomeListCardPhotos { store.cardPhotos }
-
     /// The photo `card` has in this section (`HomeListCardPhotoID`).
     func photoID(of card: HomeListCard) -> HomeListCardPhotoID? {
         HomeListCardPhotoID(section: draft.id, binding: card.binding, parameters: card.parameters)
@@ -225,7 +265,7 @@ final class HomeSectionEditor: ObservableObject {
     /// home (`HomePageStore.init`).
     private func moveCardPhoto(from old: HomeListCard, to new: HomeListCard) {
         guard let from = photoID(of: old), let to = photoID(of: new) else { return }
-        store.cardPhotos.movePhoto(from: from, to: to)
+        cardPhotos.movePhoto(from: from, to: to)
     }
 
     /// The cards written as the section (`HomeSection.settingCards`), and after them those the
@@ -267,13 +307,20 @@ final class HomeSectionEditor: ObservableObject {
 
     /// 顯示在最新, set in 最新's form as Emby 4.10 sets a section's libraries (decision 36). It
     /// stays 聚合設定's one value (`AggregationSettingsStore.hiddenFromLatest`), which every 最新
-    /// section shares; 新增欄目 keeps the reader's choice until 新增.
+    /// section shares; the form keeps the reader's choice until 新增 or 儲存.
     func isShownInLatest(_ key: SourceInstanceKey) -> Bool {
         pendingLatest[key] ?? aggregation.isShownInLatest(key)
     }
 
     func setShownInLatest(_ shown: Bool, for key: SourceInstanceKey) {
-        if isNew { pendingLatest[key] = shown } else { aggregation.setShownInLatest(shown, for: key) }
+        pendingLatest[key] = shown
+    }
+
+    /// The choices that differ from 聚合設定, while the section is 最新: another binding's form
+    /// shows none of them.
+    private var changedLatest: [SourceInstanceKey: Bool] {
+        guard draft.binding == .latest else { return [:] }
+        return pendingLatest.filter { aggregation.isShownInLatest($0.key) != $0.value }
     }
 
     /// The libraries 最新 leaves out, with the form's choices: what the preview loads without.
@@ -290,13 +337,23 @@ final class HomeSectionEditor: ObservableObject {
     @discardableResult
     func add() -> Bool {
         guard isNew, let section = draft.section else { return false }
+        writePhotosAndLatest()
         store.edit { $0.appendSection(section) }
-        if section.binding == .latest {
-            for (key, shown) in pendingLatest.sorted(by: { $0.key.id < $1.key.id }) {
-                aggregation.setShownInLatest(shown, for: key)
-            }
-        }
         return true
+    }
+
+    /// 儲存: the section written in its place, with its photos and, for 最新, its libraries' choices.
+    func save() {
+        guard !isNew, hasChanges, let section = draft.section else { return }
+        writePhotosAndLatest()
+        if draft != original { store.edit { $0.replaceSection(section) } }
+    }
+
+    private func writePhotosAndLatest() {
+        store.cardPhotos.adoptPhotos(from: cardPhotos, changedFrom: originalPhotos)
+        for (key, shown) in changedLatest.sorted(by: { $0.key.id < $1.key.id }) {
+            aggregation.setShownInLatest(shown, for: key)
+        }
     }
 
     func delete() {
@@ -309,7 +366,5 @@ final class HomeSectionEditor: ObservableObject {
         apply(&changed)
         guard changed != draft else { return }
         draft = changed
-        guard !isNew, let section = changed.section else { return }
-        store.edit { $0.replaceSection(section) }
     }
 }

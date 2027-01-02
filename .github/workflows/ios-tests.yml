@@ -64,7 +64,22 @@ jobs:
             -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
               grep -nE "error:|✘" test-video.log | head -60; tail -40 test-video.log; exit 1; }
           grep -E "Test Case .*(passed|failed)|Test run with" test-video.log
-      # Whatever the video's tests said: each step has tests of its own.
+      # A section's form in the running app: ✕ leaves the section as it was, ✓ writes it (FB-292).
+      - name: Test the home's section form
+        if: ${{ !cancelled() }}
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          python3 -I scripts/source_category_cards_fixture.py > fixture.log 2>&1 &
+          only=()
+          for name in HomeEditorUITests/testAddSections HomeEditorUITests/testBannerCardsAreEachTheirOwn \
+            SourceCategoryCardsUITests/testLongPressChoosesCardsAndTheFormAddsAllCategories; do
+            only+=("-only-testing:yuedu appUITests/$name")
+          done
+          scripts/xctest.sh -l "$PWD/test-home-form.log" -t 3600 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
+              grep -nE "error:|✘" test-home-form.log | cut -c1-600 | head -60; tail -40 test-home-form.log | cut -c1-600; exit 1; }
+          grep -E "Test Case .*(passed|failed)" test-home-form.log
+      # Whatever the tests above said: each step has tests of its own.
       - name: Test
         if: ${{ !cancelled() }}
         run: |
@@ -81,7 +96,8 @@ jobs:
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
             ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests \
             SearchRecentsTests BookSourceStoreTests BookSourceUnreadLibraryTests ICloudSourceSyncConvergenceTests \
-            SearchAggregatorCharacterizationTests ModuleScriptAndCommentsTests; do
+            SearchAggregatorCharacterizationTests ModuleScriptAndCommentsTests HomeSectionEditorTests \
+            HomeListCardsTests HomeConfigurationPhotosTests ModuleContentSourceTests; do
             only+=("-only-testing:yuedu appTests/$name")
           done
           scripts/xctest.sh -l "$PWD/test.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \

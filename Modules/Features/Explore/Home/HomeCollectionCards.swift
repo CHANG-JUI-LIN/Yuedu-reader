@@ -184,6 +184,9 @@ extension EnvironmentValues {
     @Entry var homeSelectedCollections: Set<String> = []
     /// The form's 加入清單, drawn after the cards; nil on the home.
     @Entry var homeAddListCard: HomeAddListCard? = nil
+    /// The photos 大圖卡片 draws in a section's form, which keeps its own until it is saved
+    /// (`HomeSectionEditor.cardPhotos`); nil draws the home's.
+    @Entry var homeListCardPhotos: HomeListCardPhotos? = nil
 }
 
 /// 加入清單 in a section's form. Equal to any other, so the environment holding it invalidates
@@ -435,6 +438,7 @@ struct HomeBannerCards: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.homeAddListCard) private var addList
+    @Environment(\.homeListCardPhotos) private var photos
 
     var body: some View {
         let perScreen = horizontalSizeClass == .regular ? 2 : 1
@@ -449,7 +453,7 @@ struct HomeBannerCards: View {
                 ForEach(collections) { collection in
                     HomeCollectionButton(collection: collection, value: collection.sourceName ?? collection.opening.sourceName,
                                          open: open) {
-                        HomeBannerCard(collection: collection)
+                        HomeBannerCard(collection: collection, photos: photos ?? HomePageStore.shared.cardPhotos)
                     }
                     .homeSidewaysCardWidth(cardWidth)
                 }
@@ -474,13 +478,14 @@ struct HomeBannerCard: View {
     let title: String
     let photoID: HomeListCardPhotoID?
     var isThumbnail = false
-    @ObservedObject var photos: HomeListCardPhotos = HomePageStore.shared.cardPhotos
+    @ObservedObject var photos: HomeListCardPhotos
 
     @Environment(\.redactionReasons) private var redactionReasons
 
-    init(collection: CollectionSummary) {
+    init(collection: CollectionSummary, photos: HomeListCardPhotos) {
         title = collection.title
         photoID = collection.photoID
+        self.photos = photos
     }
 
     init(title: String, photoID: HomeListCardPhotoID?, photos: HomeListCardPhotos, isThumbnail: Bool) {

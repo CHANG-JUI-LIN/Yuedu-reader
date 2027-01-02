@@ -135,21 +135,33 @@ struct HomeConfigurationPhotosTests {
                                                                        HomeListCard(binding: classics)]))
         let single = HomeSection(layout: .bannerCards, binding: classics)
         store.save(HomePage(sections: [banner, single]))
-        let editor = HomeSectionEditor(section: banner, store: store, preview: HomeModel(providers: { [] }, waitForSources: {}))
-        let jp = try #require(editor.photoID(of: editor.listCards[0]))
-        let removed = try #require(editor.photoID(of: editor.listCards[1]))
+        let jp = try #require(HomeListCardPhotoID(section: banner, card: banner.listCards[0]))
+        let removed = try #require(HomeListCardPhotoID(section: banner, card: banner.listCards[1]))
         let kept = try #require(HomeListCardPhotoID(section: single, card: single.listCards[0]))
         for id in [jp, removed, kept] {
             try await store.cardPhotos.setPhoto(png(width: 600, height: 400), for: id)
         }
 
+        // The form's photos are its own until 儲存 (FB-292): left with 取消, the home's stay.
+        let editor = HomeSectionEditor(section: banner, store: store, preview: HomeModel(providers: { [] }, waitForSources: {}))
+        #expect(Set(editor.cardPhotos.images.keys) == [jp, removed], "the section's own photos")
+        #expect(!editor.hasChanges)
+        editor.cardPhotos.removePhoto(for: removed)
+        #expect(editor.hasChanges)
+        try await editor.cardPhotos.setPhoto(png(width: 600, height: 400), for: removed)
         editor.setCardParameter(at: 0, "地區", to: "tw")
         let tw = try #require(editor.photoID(of: editor.listCards[0]))
         #expect(tw != jp)
+        #expect(editor.cardPhotos.images[tw] != nil && editor.cardPhotos.images[jp] == nil)
+        #expect(Set(store.cardPhotos.images.keys) == [jp, removed, kept])
+
+        editor.save()
         #expect(store.cardPhotos.images[tw] != nil)
         #expect(store.cardPhotos.images[jp] == nil)
+        #expect(store.cardPhotos.images[removed] === editor.cardPhotos.images[removed], "the photo picked anew")
 
         editor.removeCard(at: 1)
+        editor.save()
         store.edit { $0.setLayout(.row, section: single.id) }
         store.waitForPendingWritesForTesting()
 
