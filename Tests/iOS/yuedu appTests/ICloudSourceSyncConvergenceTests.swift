@@ -43,7 +43,7 @@ struct ICloudSourceSyncConvergenceTests {
         let result = ICloudSyncManager.resolveMerge(
             local: device.local, remote: remote.records, shadow: device.shadow,
             id: id, hash: hash, fallbackUpdatedAt: fallback,
-            kept: BookSourceStore.normalized, now: now
+            kept: BookSourceStore.normalized, keptIsUploaded: true, now: now
         )
         let records = ICloudSyncManager.cloudSyncRecords(values: result.values, shadow: result.shadow, id: id)
         if try ICloudSyncManager.shouldUploadCloudSyncRecords(records, remotePayloadHash: remote.payloadHash) {
@@ -261,5 +261,154 @@ struct ICloudSourceSyncConvergenceTests {
             #expect(phoneSource?.bookSourceUrl == padSource?.bookSourceUrl, "one source on both devices")
         }
         #expect(lost.isEmpty, "gone from a device: \(lost)")
+    }
+
+    /// Alternating passes of two devices, until both had nothing left to send or take.
+    static func settle(_ first: inout Device, _ second: inout Device, from start: Date) throws -> Bool {
+        let cloud = Cloud()
+        var settledRounds = 0
+        for round in 0..<8 {
+            let t = start.addingTimeInterval(Double(round) * 600)
+            let before = (first.uploads + first.applies, second.uploads + second.applies)
+            try relaunch(&first)
+            try pass(&first, cloud: cloud, now: t)
+            try relaunch(&second)
+            try pass(&second, cloud: cloud, now: t.addingTimeInterval(300))
+            settledRounds = (first.uploads + first.applies, second.uploads + second.applies) == before ? settledRounds + 1 : 0
+        }
+        return settledRounds >= 3
+    }
+
+    /// Two devices that left a shared id to different sources, each with an edit to the source
+    /// that got a made id there. The shared id is kept for one of the two, and both edits stay.
+    @Test func anEditUnderAMadeIDSurvivesTheSync() throws {
+        let shared = UUID()
+        var pair = try Self.imported(Self.legadoPack(count: 2), at: 1_760_000_000_000)
+        pair[0].id = shared
+        pair[1].id = shared
+        func edited(_ library: [BookSource], name: String) -> [BookSource] {
+            BookSourceStore.normalized(library).map { source in
+                guard source.id != shared else { return source }
+                var source = source
+                source.bookSourceName = name
+                source.lastUpdateTime += 60_000
+                return source
+            }
+        }
+        var phone = Device(local: edited(pair, name: "手機改過"))
+        var pad = Device(local: edited(pair.reversed(), name: "平板改過"))
+
+        let settled = try Self.settle(&phone, &pad, from: start)
+        #expect(settled)
+
+        for device in [phone, pad] {
+            #expect(device.local.first { $0.bookSourceUrl == pair[1].bookSourceUrl }?.bookSourceName == "手機改過")
+            #expect(device.local.first { $0.bookSourceUrl == pair[0].bookSourceUrl }?.bookSourceName == "平板改過")
+            #expect(device.local.contains { $0.id == shared })
+        }
+    }
+
+    /// The id made second from a shared one: the source with the first had its URL edited, and
+    /// the pack was imported again. The shared id still stays.
+    @Test @MainActor func theSharedIDSurvivesBesideTheSecondIDMadeFromIt() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SecondMadeID-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let shared = UUID()
+        var pair = try Self.imported(Self.legadoPack(count: 2), at: 1_760_000_000_000)
+        pair[0].id = shared
+        pair[1].id = shared
+        let pack = try #require(String(data: JSONEncoder().encode(pair), encoding: .utf8))
+        let store = BookSourceStore(directory: directory)
+        _ = try store.importFromJSON(pack)
+        var moved = try #require(store.sources.first { $0.id != shared })
+        #expect(moved.bookSourceUrl == pair[1].bookSourceUrl)
+        let firstMadeID = moved.id
+        moved.bookSourceUrl = "https://moved.example.com"
+        try store.update(moved)
+        _ = try store.importFromJSON(pack)
+        let again = try #require(store.sources.first { $0.bookSourceUrl == pair[1].bookSourceUrl })
+        #expect(again.id != shared && again.id != firstMadeID)
+
+        // The pad left the shared id to the other source; its clock makes that the one both keep,
+        // and the second made id the newer copy of it.
+        var phone = Device(local: store.sources.map { source in
+            var source = source
+            source.lastUpdateTime = source.id == again.id ? 1_760_000_200_000 : 1_760_000_000_000
+            return source
+        })
+        var pad = Device(local: pair.reversed().map { var s = $0; s.lastUpdateTime = 1_760_000_100_000; return s })
+
+        let settled = try Self.settle(&pad, &phone, from: start)
+        #expect(settled)
+
+        for device in [phone, pad] {
+            #expect(device.local.first { $0.id == shared }?.bookSourceUrl == pair[1].bookSourceUrl)
+            #expect(Set(device.local.map(\.bookSourceUrl)) == Set(pair.map(\.bookSourceUrl) + [moved.bookSourceUrl]))
+        }
+    }
+
+    /// A pin and the books under a made id follow their source to the id the sync keeps it under.
+    @Test @MainActor func pinsAndBooksFollowTheirSourceToTheSharedID() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MovedSourceID-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let shared = UUID()
+        var pair = try Self.imported(Self.legadoPack(count: 2), at: 1_760_000_000_000)
+        pair[0].id = shared
+        pair[1].id = shared
+        let store = BookSourceStore(directory: directory)
+        store.replaceSourcesAndSave(pair)
+        let madeID = try #require(store.sources.first { $0.id != shared }?.id)
+        try store.pinToTop(id: madeID)
+        try store.pinToBottom(id: shared)
+        // The shelf's book was edited since the last sync on another device, which has not met
+        // the kept id yet; the other is read here and on no shelf.
+        let shelf = BookStore(metadataFileURL: directory.appendingPathComponent("books_meta.json"))
+        var shelved = ReadingBook(title: "書架上", author: "甲", source: "https://s1.example.com/1", contentFilename: "")
+        shelved.isOnline = true
+        shelved.bookSourceId = madeID
+        var read = ReadingBook(title: "只讀過", author: "乙", source: "https://s1.example.com/2", contentFilename: "")
+        read.isOnline = true
+        read.bookSourceId = madeID
+        read.isInBookshelf = false
+        shelf.records = [shelved, read]
+
+        // The other device left the shared id to the other source, and its copies are newer.
+        let arriving = pair.reversed().map { var s = $0; s.lastUpdateTime += 1_000; return s }
+        let merged = store.sources.filter { $0.id != shared } + BookSourceStore.normalized(arriving)
+        #expect(try await store.replaceSourcesFromSync(merged, expectedMutationRevision: store.mutationRevision))
+
+        let first = try #require(store.source(id: shared)), second = try #require(store.sources.first { $0.id != shared })
+        #expect(first.bookSourceUrl == pair[1].bookSourceUrl && second.bookSourceUrl == pair[0].bookSourceUrl)
+        #expect(store.pinRecord(for: first.id)?.position == .top)
+        #expect(store.pinRecord(for: second.id)?.position == .bottom)
+        #expect(store.sources.map(\.id) == [first.id, second.id])
+
+        // After a relaunch too: a book another device added can arrive any time later.
+        let relaunched = BookSourceStore(directory: directory)
+        #expect(relaunched.sources.map(\.id) == [first.id, second.id])
+        #expect(relaunched.pinRecord(for: first.id)?.position == .top)
+        let synced = Date(timeIntervalSince1970: 1_760_000_500)
+        var remote = shelved
+        remote.title = "另一台改過"
+        let result = ICloudSyncManager.resolveMerge(
+            local: shelf.syncedBooks.map { $0.strippedForSync() },
+            remote: [FirestoreSyncRecord(id: shelved.id.uuidString, value: remote, updatedAt: synced, deleted: false)],
+            shadow: [shelved.id.uuidString: SyncShadowEntry(
+                updatedAt: synced.addingTimeInterval(-60), hash: ICloudSyncManager.syncHash(shelved), deleted: false
+            )],
+            id: { $0.id.uuidString }, hash: { ICloudSyncManager.syncHash($0) }, fallbackUpdatedAt: { _ in .distantPast },
+            kept: { $0.map { $0.underCurrentSourceID(in: relaunched) } }, keptIsUploaded: true
+        )
+        #expect(result.shouldApplyLocally)
+        #expect(result.values.map(\.bookSourceId) == [shared], "what goes up")
+        #expect(result.shadow[shelved.id.uuidString]?.updatedAt == synced, "the source's id is no edit of the book")
+        shelf.replaceBooksFromSync(result.values)
+        shelf.moveUnsyncedBooksToCurrentSources(in: relaunched)
+
+        #expect(shelf.readingBook(id: shelved.id)?.title == "另一台改過")
+        for id in [shelved.id, read.id] {
+            let sourceID = try #require(shelf.readingBook(id: id)?.bookSourceId)
+            #expect(relaunched.source(id: sourceID)?.bookSourceUrl == pair[1].bookSourceUrl)
+        }
     }
 }
