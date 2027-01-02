@@ -1875,7 +1875,7 @@ final class ICloudSyncManager: ObservableObject {
         }
         let localReadingSettings = await MainActor.run { GlobalSettings.shared.readingSettingSyncRecords }
         let stylePictures = Self.readerStylePictureIDs(referencedBy: localReadingSettings + remoteReadingSettings)
-        let files = bookFilePayloads(await localBooks() + remoteBooks)
+        let files = Self.bookFilePayloads(await localBooks() + remoteBooks)
             + Self.readerBackgroundPicturePayloads(localBackgrounds + remoteBackgrounds)
         for file in files {
             try await deleteRecordIfExists(CKRecord.ID(recordName: file.recordName))
