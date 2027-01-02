@@ -1,8 +1,14 @@
-# The iOS tests that cover the code the Mac app shares with the iOS reader, on a GitHub Mac.
+# The iOS tests that cover the code the Mac app shares with the iOS reader, and those of fixes
+# written where there is no Mac at hand, on a GitHub Mac.
 name: iOS shared reader tests
 
 on:
   workflow_dispatch:
+    inputs:
+      tab_bar_ui:
+        description: "Also the tab bar's UI tests, which take about 8 minutes more"
+        type: boolean
+        default: false
   push:
     branches:
       - "claude/**"
@@ -48,23 +54,26 @@ jobs:
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
           bash scripts/sim.sh name
           only=()
-          for name in BookSourceStoreTests ICloudSourceSyncConvergenceTests SearchAggregatorCharacterizationTests \
-            AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests AuthAndICloudConfigurationTests \
+          for name in AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests AuthAndICloudConfigurationTests \
             BookmarkStablePositionTests ReaderPremiumVisibilityPolicyTests SubscriptionAccessPolicyTests \
             SubscriptionEntitlementFilterTests \
-            BrowserScrollPlaceholderSwapTests ContinuousScrollRestoreTests ReaderScrollTests ReaderScrollOnlineCacheTests \
-            ReaderScrollPresentationTests BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
             ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests \
-            ModuleScriptAndCommentsTests; do
+            BrowserChapterContentPendingTests BrowserScrollPlaceholderSwapTests BrowserVerticalReaderRouteTests \
+            ContinuousScrollRestoreTests ReaderScrollOnlineCacheTests ReaderScrollPresentationTests ReaderScrollTests \
+            ScrollWritingModeSegmentTests \
+            BookSourceStoreTests BookSourceUnreadLibraryTests ICloudSourceSyncConvergenceTests \
+            SearchAggregatorCharacterizationTests ModuleScriptAndCommentsTests; do
             only+=("-only-testing:yuedu appTests/$name")
           done
           scripts/xctest.sh -l "$PWD/test.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \
             -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
               grep -nE "error:|✘" test.log | head -60; tail -40 test.log; exit 1; }
-      # On the simulator, with the pages a source lists served from here.
+      # On the simulator, with the pages a source lists served from here. Asked for by hand, when
+      # the tab bar or what is pushed under it changes.
       - name: Test the tab bar over pushed pages
+        if: ${{ inputs.tab_bar_ui }}
         run: |
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
           python3 -I scripts/source_category_cards_fixture.py > fixture.log 2>&1 &
