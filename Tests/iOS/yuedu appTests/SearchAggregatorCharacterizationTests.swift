@@ -239,7 +239,15 @@ struct SearchAggregatorCharacterizationTests {
         }
         cache.waitForPendingWritesForTesting()
 
-        let aggregator = SearchAggregator()
+        // Page 1 is in the cache; 搜索 then asks each source for page 2, which must not go out to a
+        // host that does not exist: a slow name lookup outlasted `waitUntil` on CI.
+        let aggregator = SearchAggregator(
+            fetcher: BookSourceFetcher(webFetcher: WebFetcher(session: EmptyPageURLProtocol.session())),
+            device: SearchDeviceConditions(
+                current: { SearchDevicePacing(thermalState: .nominal, isLowPower: false) },
+                changes: { AsyncStream { $0.finish() } }
+            )
+        )
         defer {
             aggregator.cancelAndClear()
             for (source, _) in batches {
@@ -294,4 +302,32 @@ struct SearchAggregatorCharacterizationTests {
         }
         Issue.record("Timed out waiting for the search to finish")
     }
+}
+
+/// Answers every request with a page that holds no books.
+private final class EmptyPageURLProtocol: URLProtocol {
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [EmptyPageURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let response = HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "text/html; charset=utf-8"]
+        ) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("<html><body><ul></ul></body></html>".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
