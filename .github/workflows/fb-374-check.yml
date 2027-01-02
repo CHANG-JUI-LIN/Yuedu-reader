@@ -20,6 +20,10 @@ concurrency:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [before, after-refresh, after-engine]
     runs-on: xcode-27
     timeout-minutes: 120
     steps:
@@ -43,30 +47,38 @@ jobs:
         with:
           path: ~/spm
           key: spm-ios-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - name: Before, then after
+      - name: Test
+        env:
+          PART: ${{ matrix.part }}
         run: |
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
-          args=(-clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation)
-          git fetch -q --depth=1 origin main
-          git checkout -q FETCH_HEAD -- Modules
-          ! scripts/xctest.sh -l "$PWD/before.log" -t 3000 -- "${args[@]}" \
-            "-only-testing:yuedu appTests/ReaderRenderRefreshTests/refreshKeepsArrivingNeighbours()" \
-            "-only-testing:yuedu appTests/ReaderRenderRefreshTests/relayoutCutShortKeepsNeighbours()" \
-            "-only-testing:yuedu appTests/ReaderChapterSupplyTests/settledPageLaysOutRetiredNeighbour()"
-          grep -E "error:|✘|Test run with|\*\* " before.log | tail -40
-          git checkout -q HEAD -- Modules
+          case "$PART" in
+            before)
+              git fetch -q --depth=1 origin main
+              git checkout -q FETCH_HEAD -- Modules
+              names=("ReaderRenderRefreshTests/refreshKeepsArrivingNeighbours()" \
+                "ReaderRenderRefreshTests/relayoutCutShortKeepsNeighbours()" \
+                "ReaderChapterSupplyTests/settledPageLaysOutRetiredNeighbour()") ;;
+            after-refresh)
+              names=(ReaderRenderRefreshTests ReaderChapterSupplyTests BrowserChapterRetentionTests ReaderLiveStyleRefreshTests) ;;
+            after-engine)
+              names=(BrowserChapterContentPendingTests BrowserLayoutPageEngineTests BookReadingProgressTests \
+                OnlineBrowserLayoutResourceAdapterTests) ;;
+          esac
           only=()
-          for name in ReaderRenderRefreshTests ReaderChapterSupplyTests BrowserChapterRetentionTests BrowserChapterContentPendingTests \
-            BrowserLayoutPageEngineTests BookReadingProgressTests OnlineBrowserLayoutResourceAdapterTests ReaderLiveStyleRefreshTests; do
-            only+=("-only-testing:yuedu appTests/$name")
-          done
-          scripts/xctest.sh -l "$PWD/after.log" -t 3000 -- "${args[@]}" "${only[@]}" || {
-            grep -nE "error:|✘" after.log | head -60; tail -40 after.log; exit 1; }
-          grep -E "FB-374|neighbour|Test run with|\*\* " after.log | tail -40
+          for name in "${names[@]}"; do only+=("-only-testing:yuedu appTests/$name"); done
+          status=0
+          scripts/xctest.sh -l "$PWD/test.log" -t 3000 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || status=$?
+          grep -E "error:|✘|neighbour|Test run with|\*\* " test.log | tail -60
+          # `before` is meant to fail on the tests themselves; its log says whether it did.
+          if [[ "$PART" == before ]]; then
+            [[ $status -ne 0 ]] && grep -q "Test run with .* failed" test.log
+          else
+            exit "$status"
+          fi
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fb-374-logs
-          path: |
-            before.log
-            after.log
+          name: fb-374-${{ matrix.part }}
+          path: test.log
