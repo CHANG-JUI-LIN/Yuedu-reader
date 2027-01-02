@@ -94,7 +94,7 @@ extension View {
                 case .edit(let source):
                     AdaptiveSheetContainer(maxWidth: DSLayout.readableExpandedWidth) {
                         BookSourceEditView(source: source) { updated in
-                            BookSourceStore.shared.update(updated)
+                            try BookSourceStore.shared.update(updated)
                         }
                     }
                 case .login(let source):

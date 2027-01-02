@@ -4805,4 +4805,5 @@
 "沒有已下載的章節。" = "没有已下载的章节。";
 "BookSource.Error.LibraryUnreadable" = "来源配置文件目前读取不到，请稍后再试。";
 "BookSource.Error.ImportListOutdated" = "部分来源配置刚有变动，已取消勾选。请确认后再导入。";
+"BookSource.Error.URLInUse" = "“%@”已使用这个网址。请改用其他网址，或直接编辑那个来源配置。";
 "已啟用 %1$d / %2$d · 支援發現 %3$d" = "已启用 %1$d / %2$d · 支持发现 %3$d";

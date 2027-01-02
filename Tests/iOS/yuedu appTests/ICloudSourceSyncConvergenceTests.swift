@@ -233,4 +233,33 @@ struct ICloudSourceSyncConvergenceTests {
         #expect(Set(phone.local.map(\.id)) == Set(pad.local.map(\.id)), "both know each source by the same id: \(state)")
         #expect(settledRounds >= 5, "settled: \(state)")
     }
+
+    /// The same two devices, for shared ids enough that the one made from it is the smaller of the
+    /// two for some: the shared id, which the shelf's books and the pins are under, stays on both.
+    @Test(arguments: [Int64(0), 1_000])
+    func theSharedIDItselfSurvivesTheSync(padIsNewerBy millis: Int64) throws {
+        let pack = try Self.imported(Self.legadoPack(count: 3), at: 1_760_000_000_000)
+        var lost: [UUID] = []
+        for number in 0..<24 {
+            let shared = try #require(UUID(uuidString: String(format: "%02X000000-0000-4000-8000-000000000000", number * 10 + 15)))
+            let cloud = Cloud()
+            var pair = pack
+            pair[1].id = shared
+            pair[2].id = shared
+            var phone = Device(local: pair)
+            var pad = Device(local: pair.reversed().map { var s = $0; s.lastUpdateTime += millis; return s })
+            for round in 0..<5 {
+                let t = start.addingTimeInterval(Double(round) * 600)
+                try Self.relaunch(&phone)
+                try Self.pass(&phone, cloud: cloud, now: t)
+                try Self.relaunch(&pad)
+                try Self.pass(&pad, cloud: cloud, now: t.addingTimeInterval(300))
+            }
+            #expect(Set(phone.local.map(\.bookSourceUrl)).count == 3 && Set(pad.local.map(\.bookSourceUrl)).count == 3)
+            let phoneSource = phone.local.first { $0.id == shared }, padSource = pad.local.first { $0.id == shared }
+            if phoneSource == nil || padSource == nil { lost.append(shared) }
+            #expect(phoneSource?.bookSourceUrl == padSource?.bookSourceUrl, "one source on both devices")
+        }
+        #expect(lost.isEmpty, "gone from a device: \(lost)")
+    }
 }

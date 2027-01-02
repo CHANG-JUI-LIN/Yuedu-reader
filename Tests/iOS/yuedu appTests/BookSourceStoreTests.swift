@@ -108,7 +108,7 @@ struct BookSourceStoreTests {
         let export = store.exportToJSON()
         var edited = original
         edited.bookSourceUrl = "https://example.com/moved"
-        store.update(edited)
+        try store.update(edited)
 
         _ = try store.importFromJSON(export)
 
@@ -174,6 +174,28 @@ struct BookSourceStoreTests {
         #expect(store.source(id: held[1].id)?.bookSourceName == "Edited copy")
         // What the next launch reads.
         #expect(BookSourceStore.normalized(store.sources).map(\.id) == held.map(\.id))
+    }
+
+    @Test("an edit that gives a source another's URL is refused, and both keep their place and id (FB-400)")
+    func updateNeverTakesAnothersURL() throws {
+        let store = BookSourceStore.shared
+        let previousSources = store.sources
+        defer { store.replaceSourcesAndSave(previousSources) }
+
+        let held = (0..<3).map(makeSource)
+        store.replaceSourcesAndSave(held)
+        // 複製源 on the first, then 貼上 over the second in its editor, which keeps the second's id.
+        var pasted = held[0]
+        pasted.id = held[1].id
+        #expect(throws: BookSourceStore.ImportError.self) { try store.update(pasted) }
+
+        #expect(store.sources.map(\.bookSourceUrl) == held.map(\.bookSourceUrl))
+        #expect(BookSourceStore.normalized(store.sources).map(\.id) == held.map(\.id), "what the next launch reads")
+
+        // A URL of its own is an edit as any other.
+        pasted.bookSourceUrl = "https://example.com/moved"
+        try store.update(pasted)
+        #expect(store.source(id: held[1].id)?.bookSourceUrl == pasted.bookSourceUrl)
     }
 
     @Test("a library file that already holds two sources under one id is read with both, the same way every time")
@@ -801,14 +823,14 @@ struct BookSourceStoreTests {
 
         var same = store.sources[3]
         same.lastUpdateTime += 1
-        store.update(same)
+        try store.update(same)
         store.waitForQueuedWrites()
         #expect(try fileNumber() == firstWrite)
         #expect(store.sources[3].lastUpdateTime == clock)
 
         var edited = store.sources[3]
         edited.bookSourceComment = "edited"
-        store.update(edited)
+        try store.update(edited)
         store.waitForQueuedWrites()
         #expect(try fileNumber() != firstWrite)
         #expect(store.sources[3].lastUpdateTime > clock)

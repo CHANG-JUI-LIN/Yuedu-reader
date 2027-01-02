@@ -575,12 +575,19 @@ class BookSourceStore: @MainActor ObservableObject {
         save(reason: "add")
     }
 
-    func update(_ source: BookSource) {
+    /// Throws when the edit gives the source the URL of another one here. One of the two would be
+    /// gone at the next read, which keeps one source of each URL, and the books on the shelf that
+    /// know it by its id would have no source (FB-400: 複製源 on one, 貼上 over another).
+    func update(_ source: BookSource) throws {
         var current = sources
         if let idx = current.firstIndex(where: { $0.id == source.id }) {
             // Nothing to save when only the clock would move: the save rewrites the whole
             // library, and the clock would churn the sync.
             guard !source.hasSameContent(as: current[idx]) else { return }
+            if !source.bookSourceUrl.isEmpty, source.bookSourceUrl != current[idx].bookSourceUrl,
+               let holder = current.first(where: { $0.id != source.id && $0.bookSourceUrl == source.bookSourceUrl }) {
+                throw ImportError.urlInUse(holder.bookSourceName)
+            }
             var updated = source
             // Advance the sync clock so an in-app edit wins the last-write-wins merge and isn't
             // resurrected to the cloud copy on the next sync.
@@ -1322,8 +1329,16 @@ class BookSourceStore: @MainActor ObservableObject {
     /// Two devices with the same pack on the same clock emptied each other's libraries by their
     /// third sync. The tie is real: imports before 2026-07-16 kept the pack's own clock, the same
     /// on every device that imported it, and an unchanged re-import keeps the clock it has.
+    ///
+    /// One copy goes before a newer one: that whose id the newer one's was made from
+    /// (`withUniqueIDs`). Two devices that held the same two sources under one id, in the other
+    /// order, each left that id to another source; the sync then brings both ids for one URL, and
+    /// by the clock or the smaller id the first could go from both devices, with the books on the
+    /// shelf and the pin under it (FB-400). What was edited under the made id alone goes instead.
     nonisolated static func dedupedByURL(_ input: [BookSource]) -> [BookSource] {
         var indexByURL: [String: Int] = .init(minimumCapacity: input.count)
+        // The copies of each URL that has several, in no matter what order.
+        var copiesByURL: [String: [BookSource]] = [:]
         var result: [BookSource] = []
         result.reserveCapacity(input.count)
         for source in input {
@@ -1334,6 +1349,7 @@ class BookSourceStore: @MainActor ObservableObject {
             }
             if let idx = indexByURL[key] {
                 let kept = result[idx]
+                copiesByURL[key, default: [kept]].append(source)
                 if source.lastUpdateTime > kept.lastUpdateTime
                     || (source.lastUpdateTime == kept.lastUpdateTime && source.id.uuidString < kept.id.uuidString) {
                     result[idx] = source   // keep the winning copy in the earlier slot
@@ -1341,6 +1357,13 @@ class BookSourceStore: @MainActor ObservableObject {
             } else {
                 indexByURL[key] = result.count
                 result.append(source)
+            }
+        }
+        for (url, copies) in copiesByURL {
+            guard let idx = indexByURL[url] else { continue }
+            let keptID = result[idx].id
+            if let original = copies.first(where: { $0.id != keptID && madeID(for: $0, attempt: 0) == keptID }) {
+                result[idx] = original
             }
         }
         return result
@@ -1385,13 +1408,17 @@ class BookSourceStore: @MainActor ObservableObject {
     private nonisolated static func unusedID(for source: BookSource, taken: Set<UUID>) -> UUID {
         var attempt = 0
         while true {
-            let seed = "bookSource/\(source.id.uuidString)/\(source.bookSourceUrl)/\(attempt)"
-            let digest = Array(SHA256.hash(data: Data(seed.utf8)))
-            let id = UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
-                                 digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
+            let id = madeID(for: source, attempt: attempt)
             if !taken.contains(id) { return id }
             attempt += 1
         }
+    }
+
+    private nonisolated static func madeID(for source: BookSource, attempt: Int) -> UUID {
+        let seed = "bookSource/\(source.id.uuidString)/\(source.bookSourceUrl)/\(attempt)"
+        let digest = Array(SHA256.hash(data: Data(seed.utf8)))
+        return UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+                           digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
     }
 
     // MARK: YDS (.yds) Format Parsing
@@ -1853,6 +1880,8 @@ class BookSourceStore: @MainActor ObservableObject {
         case libraryUnreadable
         /// Sources the import list had ticked were changed while it was open.
         case importListOutdated
+        /// An edit gave a source the URL of another one, named here.
+        case urlInUse(String)
 
         var errorDescription: String? {
             switch self {
@@ -1865,6 +1894,7 @@ class BookSourceStore: @MainActor ObservableObject {
             case .notUTF8: return localized("檔案不是 UTF-8 編碼，無法讀取來源配置。")
             case .libraryUnreadable: return localized("BookSource.Error.LibraryUnreadable")
             case .importListOutdated: return localized("BookSource.Error.ImportListOutdated")
+            case .urlInUse(let name): return String(format: localized("BookSource.Error.URLInUse"), name)
             case .invalidData: return localized("無法讀取來源配置資料")
             case .parseError: return localized("無法解析來源配置資料")
             // The decoder's own words name the key or value a source's author has to fix.
