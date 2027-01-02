@@ -222,8 +222,8 @@ final class SourceCategoryCardsUITests: XCTestCase {
         }
         func expectTabBar(shown: Bool, _ page: XCUIElement, _ message: String) {
             XCTAssertTrue(page.waitForExistence(timeout: 10), "\(message): \(app.debugDescription)")
-            let settled = expectation(for: NSPredicate { _, _ in (settings.exists && settings.isHittable) == shown },
-                                      evaluatedWith: nil)
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in (settings.exists && settings.isHittable) == shown },
+                                                    object: nil)
             let result = XCTWaiter().wait(for: [settled], timeout: 5)
             attach(app, message)
             XCTAssertEqual(result, .completed, "\(message): \(app.debugDescription)")
