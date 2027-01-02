@@ -25,7 +25,7 @@ struct ReaderCoverPageMotion: Equatable {
         case .forward:
             return 0
         case .backward:
-            return offscreenX(width: width)
+            return restingOffscreenX(width: width)
         }
     }
 
@@ -73,9 +73,9 @@ struct ReaderCoverPageMotion: Equatable {
     func settledX(width: CGFloat, shouldCommit: Bool) -> CGFloat {
         switch direction {
         case .forward:
-            return shouldCommit ? offscreenX(width: width) : 0
+            return shouldCommit ? restingOffscreenX(width: width) : 0
         case .backward:
-            return shouldCommit ? 0 : offscreenX(width: width)
+            return shouldCommit ? 0 : restingOffscreenX(width: width)
         }
     }
 
@@ -115,11 +115,29 @@ struct ReaderCoverPageMotion: Equatable {
             : [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
     }
 
+    /// The shadow's `CALayer.shadowRadius`.
+    static let shadowRadius: CGFloat = 14
+    /// How far the shadow is pushed past the page's moving edge: out from under a page that
+    /// leaves, back under one that comes in.
+    private var shadowShift: CGFloat { direction == .forward ? 10 : -10 }
+
     var shadowOffset: CGSize {
-        let ltrOffset: CGFloat = direction == .forward ? 10 : -10
-        return CGSize(width: isRTL ? -ltrOffset : ltrOffset, height: 0)
+        CGSize(width: isRTL ? -shadowShift : shadowShift, height: 0)
     }
 
+    /// How far the shadow shows past the page's moving edge. A shadow's blur is a Gaussian
+    /// whose deviation is its radius; three of them out, nothing of it is left to see.
+    var shadowReach: CGFloat { shadowShift + 3 * Self.shadowRadius }
+
+    /// Where the page rests off the screen: past its edge by `shadowReach`. Resting right at
+    /// the edge, as it did until 2027-01, the page was gone while its shadow still stood on
+    /// the screen at full strength, until the turn landed and took it away at once (FB-393).
+    private func restingOffscreenX(width: CGFloat) -> CGFloat {
+        offscreenX(width: width) + (isRTL ? shadowReach : -shadowReach)
+    }
+
+    /// The page just off the screen, its moving edge on the screen's: what a drag measures
+    /// from, so that edge stays under the finger.
     private func offscreenX(width: CGFloat) -> CGFloat {
         (isRTL ? 1 : -1) * max(width, 1)
     }

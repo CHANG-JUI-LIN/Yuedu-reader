@@ -106,17 +106,34 @@ struct ReaderPresentationContractTests {
         let ltrForward = ReaderCoverPageMotion(direction: .forward, isRTL: false)
         #expect(ltrForward.initialX(width: width) == 0)
         #expect(ltrForward.interactiveX(progress: 0.5, width: width) == -160)
-        #expect(ltrForward.settledX(width: width, shouldCommit: true) == -width)
+        #expect(ltrForward.settledX(width: width, shouldCommit: true) == -width - ltrForward.shadowReach)
 
         let rtlForward = ReaderCoverPageMotion(direction: .forward, isRTL: true)
         #expect(rtlForward.initialX(width: width) == 0)
         #expect(rtlForward.interactiveX(progress: 0.5, width: width) == 160)
-        #expect(rtlForward.settledX(width: width, shouldCommit: true) == width)
+        #expect(rtlForward.settledX(width: width, shouldCommit: true) == width + rtlForward.shadowReach)
 
         let rtlBackward = ReaderCoverPageMotion(direction: .backward, isRTL: true)
-        #expect(rtlBackward.initialX(width: width) == width)
+        #expect(rtlBackward.initialX(width: width) == width + rtlBackward.shadowReach)
         #expect(rtlBackward.interactiveX(progress: 0.5, width: width) == 160)
         #expect(rtlBackward.settledX(width: width, shouldCommit: true) == 0)
+    }
+
+    @Test("a cover page at rest off the screen takes its shadow with it")
+    func coverPageAtRestOffscreenLeavesNoShadow() {
+        let width: CGFloat = 320
+        for isRTL in [false, true] {
+            for direction in [ReaderCoverTurnDirection.forward, .backward] {
+                let motion = ReaderCoverPageMotion(direction: direction, isRTL: isRTL)
+                // Turned away, or a page coming in let go of too early.
+                let restX = motion.settledX(width: width, shouldCommit: direction == .forward)
+                let shadow = CGRect(x: restX, y: 0, width: width, height: 1)
+                    .offsetBy(dx: motion.shadowOffset.width, dy: 0)
+                    .insetBy(dx: -3 * ReaderCoverPageMotion.shadowRadius, dy: 0)
+                #expect(isRTL ? shadow.minX >= width : shadow.maxX <= 0,
+                        "\(direction) RTL \(isRTL): the shadow still covers \(shadow)")
+            }
+        }
     }
 
     @Test("a cover page flicked back the way it came does not turn")

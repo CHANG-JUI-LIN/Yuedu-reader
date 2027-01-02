@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 import UIKit
 @testable import yuedu_app
@@ -49,7 +50,22 @@ struct ReaderScrollPresentationTests {
         #expect((totals.max() ?? 0) - (totals.min() ?? 0) <= 1, "\(totals)")
     }
 
-    @Test func screenPagesAndExcerptsFollowTheScrollChapter() async throws {
+    private struct Reader {
+        let browser: BrowserLayoutPageEngine
+        let engine: ReaderScrollEngine
+        let controller: ReaderScrollViewController
+        let collection: UICollectionView
+        let window: UIWindow
+
+        @MainActor func close() {
+            window.isHidden = true
+            window.rootViewController = nil
+            browser.cancelPendingWork()
+        }
+    }
+
+    /// A book of three long chapters, in scroll mode at the start of the second.
+    private func openReader() async throws -> Reader {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let size = scene.coordinateSpace.bounds.size
         let texts = (0..<3).map { chapter in
@@ -64,7 +80,6 @@ struct ReaderScrollPresentationTests {
         browser.usesViewportScrolling = true
         await browser.start(renderSize: size, bookId: UUID().uuidString)
         let engine = ReaderScrollEngine(pages: browser, renderSettings: settings)
-        let displayedEngine: any PagedReaderEngine = browser
         // Start in chapter one: its text and geometry belong to the scroll
         // engine, independently of the paged engine still showing chapter zero.
         await engine.start(initialChapter: 1, contentWidth: size.width - 24,
@@ -77,11 +92,18 @@ struct ReaderScrollPresentationTests {
         window.frame = scene.coordinateSpace.bounds
         window.rootViewController = controller
         window.makeKeyAndVisible()
-        defer { window.isHidden = true; window.rootViewController = nil }
         controller.view.layoutIfNeeded()
         let collection = try #require(controller.view.subviews.compactMap { $0 as? UICollectionView }.first)
         collection.layoutIfNeeded()
-        #expect(controller.autoScrollViewportHeight < size.height)
+        return Reader(browser: browser, engine: engine, controller: controller, collection: collection, window: window)
+    }
+
+    @Test func screenPagesAndExcerptsFollowTheScrollChapter() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        let (engine, controller, collection) = (reader.engine, reader.controller, reader.collection)
+        let displayedEngine: any PagedReaderEngine = reader.browser
+        #expect(controller.autoScrollViewportHeight < reader.window.bounds.height)
         #expect(controller.screenPagination(forChapter: 1)?.localPageIndex == 0)
         #expect(try #require(controller.screenPagination(forChapter: 1)).displayPageCount > 2)
         #expect(controller.screenPagination(forChapter: 99) == nil)
@@ -115,6 +137,102 @@ struct ReaderScrollPresentationTests {
         let pagedPosition = ReaderDisplayedPosition.resolve(engine: displayedEngine, currentPage: 0,
             isScrolling: false, sessionLocation: .init(spineIndex: 2, charOffset: 300))
         #expect(pagedPosition == CoreTextReadingPosition(spineIndex: first.spineIndex, charOffset: first.charOffset))
+    }
+
+    /// FB-391: the header kept the name of the chapter being left until the text came to rest.
+    @Test("the chapter at the top is named while the finger is still down, and the place is saved once it lifts")
+    func chapterIsNamedWhileTheTextMoves() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        let (controller, collection) = (reader.controller, reader.collection)
+        let session = CoreTextReadingPosition.chapterStart(1)
+        let passing = ReaderPassingChapter()
+        var shown: [CoreTextReadingPosition] = []
+        var committed: [CoreTextReadingPosition] = []
+        controller.onChapterShown = { shown.append($0); passing.show($0, session: session) }
+        controller.onProgressCommit = { committed.append($0); passing.clear() }
+
+        /// Drags half a page at a time until `count` chapters have been named.
+        func drag(_ direction: CGFloat, untilNamed count: Int) async {
+            for _ in 0..<200 where shown.count < count {
+                collection.contentOffset.y += direction * controller.autoScrollViewportHeight / 2
+                collection.layoutIfNeeded()
+                await reader.engine.waitForViewportIdle()
+            }
+        }
+
+        controller.scrollViewWillBeginDragging(collection)
+        collection.contentOffset.y += controller.autoScrollViewportHeight
+        collection.layoutIfNeeded()
+        await reader.engine.waitForViewportIdle()
+        #expect(shown.isEmpty, "moving inside the chapter names nothing")
+
+        await drag(1, untilNamed: 1)
+        #expect(shown.map(\.spineIndex) == [2])
+        #expect(passing.position?.spineIndex == 2)
+        #expect(controller.screenPagination(forChapter: 2)?.localPageIndex == 0)
+
+        // Back over the same boundary and forward again, in the same drag.
+        await drag(-1, untilNamed: 2)
+        #expect(shown.map(\.spineIndex) == [2, 1])
+        #expect(try #require(shown.last).charOffset > 0, "it is entered from its end")
+        await drag(1, untilNamed: 3)
+        #expect(shown.map(\.spineIndex) == [2, 1, 2])
+        #expect(committed.isEmpty, "nothing is saved before the finger lifts")
+
+        controller.scrollViewDidEndDragging(collection, willDecelerate: false)
+        #expect(committed.map(\.spineIndex) == [2])
+        #expect(shown.count == 3, "coming to rest in the chapter already named names nothing")
+        #expect(passing.position == nil, "the session's position is what is on screen now")
+    }
+
+    /// 自動閱讀 never comes to rest, so without this the header named one chapter for as long as it ran.
+    @Test func autoReadNamesTheChaptersItPasses() async throws {
+        let reader = try await openReader()
+        defer { reader.close() }
+        var shown: [Int] = []
+        var committed = 0
+        reader.controller.onChapterShown = { shown.append($0.spineIndex) }
+        reader.controller.onProgressCommit = { _ in committed += 1 }
+        for _ in 0..<200 where shown.isEmpty {
+            _ = reader.controller.autoScroll(by: reader.controller.autoScrollViewportHeight / 2)
+            reader.collection.layoutIfNeeded()
+            await reader.engine.waitForViewportIdle()
+        }
+        #expect(shown == [2])
+        #expect(committed == 0)
+    }
+
+    @Test("the fixed bars are drawn again when a chapter passes", .timeLimit(.minutes(1)))
+    func barsFollowThePassingChapter() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let passing = ReaderPassingChapter()
+        let builder = ReaderBarRenderModelBuilder()
+        let (named, continuation) = AsyncStream.makeStream(of: Int.self)
+        let bars = ReaderPageBarsLayer(
+            visibility: ReaderBarVisibility(showsHeader: true, showsFooter: false), drawsFixedBars: true,
+            headerTopOffset: 0, footerBottomOffset: 0,
+            model: { bar, clock in
+                let chapter = passing.position?.spineIndex ?? 0
+                continuation.yield(chapter)
+                let content = ReaderOverlayContentSnapshot(
+                    bookTitle: "", chapterTitle: "Chapter \(chapter)", chapterPage: 1, chapterPageCount: 1,
+                    pageScope: .chapterBody, totalProgress: 0, now: clock.now, batteryLevel: nil, isCharging: false,
+                    readingDuration: 0, estimatedRemainingTime: nil)
+                return builder.model(for: bar, layout: .default, content: content, readerTextColor: .black,
+                                     horizontalPadding: 0, svgAssetStore: nil, userInterfaceStyle: .light,
+                                     displayScale: 2, bodyFontPostScriptName: nil)
+            },
+            onClockTick: { _ in })
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: bars)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        // Each loop ends once the bars have been built with that chapter; bars not redrawn run into the time limit.
+        for await chapter in named where chapter == 0 { break }
+        passing.show(.chapterStart(2), session: .chapterStart(0))
+        for await chapter in named where chapter == 2 { break }
     }
 
     @Test func bookmarkExcerptUsesUTF16AndKeepsWholeGraphemes() {

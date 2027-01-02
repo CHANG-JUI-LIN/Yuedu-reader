@@ -291,7 +291,7 @@ extension ReaderView {
         case .secondary(let id):
             readerSecondaryActions.first { $0.id == id }?.action()
         case .search:
-            showReaderSearch = true
+            bookSearchRoute = ReaderBookSearchRoute()
         }
     }
 
@@ -487,7 +487,7 @@ extension ReaderView {
             paywallFeature = .aiReading
             return
         }
-        showAIAssistantPanel = true
+        aiAssistantRoute = ReaderAIAssistantRoute()
     }
 
     /// 整章翻譯's sheet, or the paywall without Pro.

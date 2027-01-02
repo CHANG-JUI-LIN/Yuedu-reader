@@ -41,6 +41,7 @@ struct ReaderScrollHostView: UIViewControllerRepresentable {
     var onTap: () -> Void = {}
     var onUserScrollBegan: () -> Void = {}
     var onProgressCommit: (CoreTextReadingPosition) -> Void = { _ in }
+    var onChapterShown: (CoreTextReadingPosition) -> Void = { _ in }
     var onInternalLinkTap: (String) -> Void = { _ in }
     var onChapterContentRequired: (Int) -> Void = { _ in }
     var onSegmentBoundary: (Int) -> Void = { _ in }
@@ -56,6 +57,7 @@ struct ReaderScrollHostView: UIViewControllerRepresentable {
         vc.onTap = onTap
         vc.onUserScrollBegan = onUserScrollBegan
         vc.onProgressCommit = onProgressCommit
+        vc.onChapterShown = onChapterShown
         vc.onInternalLinkTap = onInternalLinkTap
         vc.onSegmentBoundary = onSegmentBoundary
         engine.onChapterContentRequired = onChapterContentRequired
@@ -76,6 +78,7 @@ struct ReaderScrollHostView: UIViewControllerRepresentable {
         collectionVC.onTap = onTap
         collectionVC.onUserScrollBegan = onUserScrollBegan
         collectionVC.onProgressCommit = onProgressCommit
+        collectionVC.onChapterShown = onChapterShown
         collectionVC.onInternalLinkTap = onInternalLinkTap
         collectionVC.onSegmentBoundary = onSegmentBoundary
         engine.onChapterContentRequired = onChapterContentRequired

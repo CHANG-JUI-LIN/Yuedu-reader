@@ -8,7 +8,7 @@ import UIKit
 /// 書源管理 set `pendingCheckSources` and `showCheckOptions = true` in one action, and the
 /// `.sheet(isPresented:)` content read `pendingCheckSources.count` — state that `body`
 /// never read. The probe below is that exact shape, next to the `.sheet(item:)` shape the
-/// screen uses now.
+/// screen uses now. The reader's 搜尋書籍 from a selection had it too (FB-394).
 @Suite(.serialized)
 @MainActor
 struct SheetStateSnapshotTests {
@@ -34,6 +34,27 @@ struct SheetStateSnapshotTests {
         #expect(recorder.seenCounts.first == 3)
     }
 
+    /// AI 助手's sheet counts on this: the selection it opened with is replaced once it is found in
+    /// the gathered source text, while the sheet is up.
+    @Test("an item changed under the same id reaches the open sheet, which stays the same sheet")
+    func itemSheetFollowsItsPayload() throws {
+        let recorder = SheetProbeRecorder()
+        let host = try WindowHost(ItemSheetProbe(recorder: recorder))
+        defer { host.tearDown() }
+
+        try presentAndRecord(host: host, recorder: recorder)
+        let sheet = try #require(host.controller.presentedViewController)
+        let change = try #require(recorder.change)
+        change()
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while recorder.seenCounts.count < 2, Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        #expect(recorder.seenCounts == [3, 4])
+        #expect(host.controller.presentedViewController === sheet)
+        #expect(!sheet.isBeingDismissed)
+    }
+
     private func presentAndRecord(host: WindowHost, recorder: SheetProbeRecorder) throws {
         host.pump(seconds: 0.2)
         let trigger = try #require(recorder.trigger)
@@ -49,6 +70,8 @@ struct SheetStateSnapshotTests {
 @MainActor
 final class SheetProbeRecorder {
     var trigger: (() -> Void)?
+    /// Changes the presented payload without giving it a new id.
+    var change: (() -> Void)?
     var seenCounts: [Int] = []
 }
 
@@ -76,7 +99,7 @@ private struct IsPresentedSheetProbe: View {
 private struct ItemSheetProbe: View {
     private struct Payload: Identifiable {
         let id = UUID()
-        let sources: [Int]
+        var sources: [Int]
     }
 
     let recorder: SheetProbeRecorder
@@ -88,6 +111,7 @@ private struct ItemSheetProbe: View {
                 recorder.trigger = {
                     pending = Payload(sources: [1, 2, 3])
                 }
+                recorder.change = { pending?.sources.append(4) }
             }
             .sheet(item: $pending) { payload in
                 SheetProbeContent(count: payload.sources.count, recorder: recorder)
@@ -102,5 +126,6 @@ private struct SheetProbeContent: View {
     var body: some View {
         Text("\(count)")
             .onAppear { recorder.seenCounts.append(count) }
+            .onChange(of: count) { _, count in recorder.seenCounts.append(count) }
     }
 }

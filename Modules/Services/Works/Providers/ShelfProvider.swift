@@ -105,22 +105,42 @@ final class ShelfProvider: CollectionBrowsing {
 
     /// 書架 in a layout of lists (maintainer, 2026-10-27): a card per group, as the 書架 tab
     /// groups it, then one of the books in none (未分組); each its first `limit` books in the tab's
-    /// order. No page lists a group outside the shelf, so a card opens the books it drew.
+    /// order, and how many the group holds. A card opens the whole group (`wholeList(of:)`).
     func bookshelfGroups(limit: Int) -> [CollectionEntry] {
-        let sorted = sortOrder().sorted(store.books)
+        let grouped = Dictionary(grouping: sortOrder().sorted(store.books), by: \.group)
         let groups = store.allGroups.map { ($0, $0) } + [("", localized("未分組"))]
         return groups.compactMap { group, title -> CollectionEntry? in
-            let books = sorted.lazy.filter { $0.group == group }.prefix(limit)
-            guard !books.isEmpty else { return nil }
-            let entries = items(Array(books))
+            guard let books = grouped[group] else { return nil }
+            let entries = items(Array(books.prefix(limit)))
             let summaries = entries.compactMap { entry -> WorkSummary? in
                 if case .item(_, let summary, _) = entry { return summary }
                 return nil
             }
             let opening = HomeListOpening(section: HomeSection(layout: .row, binding: .bookshelf), source: instance,
-                                          sourceName: displayName, title: title, entries: entries)
-            return .collection(CollectionSummary(id: "group/\(group)", title: title, books: summaries, languages: [],
-                                                 opening: .list(opening), sourceName: displayName))
+                                          sourceName: displayName, title: title, entries: entries, shelfGroup: group)
+            return .collection(CollectionSummary(id: "group/\(group)", title: title, books: summaries, bookCount: books.count,
+                                                 languages: [], opening: .list(opening), sourceName: displayName))
+        }
+    }
+
+    /// The whole of a shelf list whose card on the home drew its first `HomeRow.limit` books, as the
+    /// shelf has it now: 繼續閱讀, 之前讀過 or a 書架 group, in the card's order (FB-388: a group of
+    /// dozens opened on twenty). Nil for every other list, whose card drew all there is to show:
+    /// 相關 and 系列下一本 are picks, at most that many, and another source's books are not the shelf's.
+    func wholeList(of route: HomeListRoute) -> [CollectionEntry]? {
+        SourcePerfTrace.span("home.list.whole", "shelf=\(store.books.count) main=\(Thread.isMainThread)",
+                             thresholdMs: 16) { () -> [CollectionEntry]? in
+            switch route.binding {
+            case .continueReading:
+                return continueReading(limit: .max)
+            case .readBefore:
+                return readBefore(limit: .max)
+            case .bookshelf:
+                guard let group = route.shelfGroup else { return nil }
+                return items(sortOrder().sorted(store.books.filter { $0.group == group }))
+            default:
+                return nil
+            }
         }
     }
 
