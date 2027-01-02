@@ -109,8 +109,8 @@ struct ReaderView: View {
     /// `Technotes/iOS17MenuModalPresentation.md` sets out, and the reason 現代's
     /// book card lost 聽書 before it was applied there.
     @State var quickPanelDeferredRoute: ReaderQuickPanelRoute?
-    @State var showReaderSearch = false
-    @State var readerSearchSelection = ""
+    /// 全書搜尋's sheet, and the words it opens on.
+    @State var bookSearchRoute: ReaderBookSearchRoute?
     /// 全書搜尋: the last search and its results while the book is open, and the hit the
     /// reader is stepping through.
     @State var bookSearch = ReaderBookSearchSession()
@@ -268,8 +268,8 @@ struct ReaderView: View {
     @StateObject var epubRenderer = EPUBPageRenderer()
 
     @State var showTTSPanel = false
-    @State var showAIAssistantPanel = false
-    @State var aiLaunch: AIReadingLaunch?
+    /// AI 助手's sheet, and what it opens to do.
+    @State var aiAssistantRoute: ReaderAIAssistantRoute?
     /// 整章翻譯 for this book, and the sheet that sets it.
     @State var readerTranslation: ReaderTranslationPresentation
     @State var showTranslationSheet = false
@@ -2691,8 +2691,7 @@ struct ReaderView: View {
         .readerSelectionTranslation(isPresented: $showReaderTranslation, text: readerTranslationSelection)
         .onReceive(NotificationCenter.default.publisher(for: .coreTextSearchSelectionRequested)) { notification in
             guard let text = notification.userInfo?["text"] as? String else { return }
-            readerSearchSelection = text
-            showReaderSearch = true
+            bookSearchRoute = ReaderBookSearchRoute(query: text)
         }
         .onReceive(NotificationCenter.default.publisher(for: .coreTextAISelectionRequested)) { notification in
             guard let request = notification.userInfo?["request"] as? CoreTextAISelectionRequest else { return }
@@ -2712,8 +2711,7 @@ struct ReaderView: View {
                 return
             }
             guard !request.isTranslation else { return }
-            aiLaunch = launch
-            showAIAssistantPanel = true
+            aiAssistantRoute = ReaderAIAssistantRoute(launch: launch)
         }
         .onReceive(NotificationCenter.default.publisher(for: .coreTextDictionarySelectionRequested)) { notification in
             guard let text = notification.userInfo?["text"] as? String else { return }
@@ -2907,17 +2905,17 @@ struct ReaderView: View {
                 usesPublicationFontDefault: book?.resolvedPipelineKind == .epub
             )
         }
-        .sheet(isPresented: $showReaderSearch, onDismiss: { bookSearchSheetDidDismiss() }) {
+        .sheet(item: $bookSearchRoute, onDismiss: { bookSearchSheetDidDismiss() }) { route in
             AdaptiveSheetContainer(maxWidth: DSLayout.readableListWidth) {
                 ReaderBookSearchView(
                     session: bookSearch,
                     historyKey: bookSearchHistoryKey,
-                    initialQuery: readerSearchSelection,
+                    initialQuery: route.query,
                     offersReplaceRules: epubRenderer.appliesReplaceRules,
                     onSearch: { runBookSearch($0) },
                     onReopen: { refreshBookSearchIfStale() },
                     onSelect: { openBookSearchHit(at: $0) },
-                    onClose: { showReaderSearch = false }
+                    onClose: { bookSearchRoute = nil }
                 )
             }
         }
@@ -3088,7 +3086,7 @@ struct ReaderView: View {
         } message: { _ in
             Text(localized("標註可以保留下來，或是連同筆記一起刪除。"))
         }
-        .sheet(isPresented: $showAIAssistantPanel, onDismiss: { aiLaunch = nil }) {
+        .sheet(item: $aiAssistantRoute) { route in
             let sourceContext = aiCurrentSourceContext
             let sourceBook = book
             let sourceChapters = aiSourceIdentity.chapters
@@ -3097,10 +3095,10 @@ struct ReaderView: View {
                 AIAssistantPanelView(
                     bookID: bookId,
                     bookTitle: book?.title ?? currentChapterTitle,
-                    adapter: aiBookAdapter(),
+                    adapter: aiBookAdapter(launch: route.launch),
                     progress: aiReadingProgress(),
                     onOpenCitation: { citation, boundary in openAICitation(citation, boundary: boundary) },
-                    launch: aiLaunch,
+                    launch: route.launch,
                     sourceIdentity: sourceContext,
                     isSourceReady: aiSourceAdapter != nil && aiPreparedSourceIdentity == aiSourceIdentity,
                     prepareContent: { context in
@@ -3149,8 +3147,7 @@ struct ReaderView: View {
             // Opened only after the card is gone: two sheets asked for at once, one is dropped.
             guard let launch = aiLaunchAfterWordLookup else { return }
             aiLaunchAfterWordLookup = nil
-            aiLaunch = launch
-            showAIAssistantPanel = true
+            aiAssistantRoute = ReaderAIAssistantRoute(launch: launch)
         }) { route in
             AIWordLookupView(term: route.term, context: route.context, bookTitle: book?.title, bookID: bookId,
                              onAskAI: route.launch.map { launch in {
@@ -3703,4 +3700,21 @@ struct ReaderWordLookupRoute: Identifiable {
     /// Nil when the word is in a translation (整章翻譯): the assistant cites the book, and a
     /// translation has no place in it.
     let launch: AIReadingLaunch?
+}
+
+/// 全書搜尋's sheet. The words travel with it: kept in a state of their own, set as the sheet was
+/// asked for, the first sheet was built from the render before and opened without them (FB-394;
+/// `SheetStateSnapshotTests`).
+struct ReaderBookSearchRoute: Identifiable {
+    let id = UUID()
+    /// The selection's words; empty when 搜尋 was opened without one.
+    var query = ""
+}
+
+/// AI 助手's sheet. What to do travels with it, for the reason `ReaderBookSearchRoute` gives.
+struct ReaderAIAssistantRoute: Identifiable {
+    let id = UUID()
+    /// Nil when the assistant was opened from 更多. Changes under the open sheet once the
+    /// selection is found in the gathered source text.
+    var launch: AIReadingLaunch?
 }
