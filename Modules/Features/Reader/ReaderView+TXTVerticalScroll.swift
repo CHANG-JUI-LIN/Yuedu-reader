@@ -57,7 +57,7 @@ extension ReaderView {
                     let change: ReaderChapterPresentationState.Change?
                     if usesSessionLocalScrollProgress {
                         change = chapterPresentation.commitScrollChapter(position.spineIndex,
-                            controlsVisible: showBars || showTOC || showTTSPanel || showAIAssistantPanel)
+                            controlsVisible: showBars || showTOC || showTTSPanel || aiAssistantRoute != nil)
                     } else {
                         change = nil
                         scrollVisibleChapter = position.spineIndex

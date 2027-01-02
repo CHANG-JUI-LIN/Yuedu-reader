@@ -59,7 +59,7 @@ extension ReaderView {
         guard bookSearch.hits.indices.contains(index) else { return }
         let hit = bookSearch.hits[index]
         bookSearch.select(index, from: aiDisplayedReadingPosition())
-        showReaderSearch = false
+        bookSearchRoute = nil
         setReaderChromeVisible(false)
         bookSearchJumpTask?.cancel()
         let renderer = epubRenderer
@@ -98,7 +98,6 @@ extension ReaderView {
     /// The sheet closed. Without a hit to step through — a new search with nothing picked, or
     /// the field cleared — the stepping is over, and so is the place it would go back to.
     func bookSearchSheetDidDismiss() {
-        readerSearchSelection = ""
         guard !bookSearch.isNavigating else { return }
         endBookSearch(returningToOrigin: false)
     }
@@ -163,7 +162,7 @@ extension ReaderView {
             .disabled(bookSearch.hitIndex(offsetBy: 1) == nil)
             .accessibilityLabel(localized("下一個結果"))
 
-            Button { showReaderSearch = true } label: {
+            Button { bookSearchRoute = ReaderBookSearchRoute() } label: {
                 Image(systemName: "list.bullet")
                     .frame(width: DSLayout.minimumTapTarget, height: DSLayout.minimumTapTarget)
             }

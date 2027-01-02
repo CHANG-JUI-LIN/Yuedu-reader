@@ -426,6 +426,51 @@ final class ReaderChromeAccessibilityUITests: XCTestCase {
         XCTAssertTrue(end.waitForNonExistence(timeout: 5), app.debugDescription)
     }
 
+    /// FB-394: 搜尋書籍 from a selection, the first time the sheet opens in a reader, showed the
+    /// recent searches instead of searching the selected words. Only the first time: run on a
+    /// reader that has not opened the sheet yet.
+    @MainActor
+    func testFirstSearchFromASelectionSearchesItsWords() throws {
+        let app = try launch(extra: ["-reset-reading-settings", "-yd_scroll_mode", "NO"])
+        try openFromLibrary(app)
+        let text = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "測試閱讀器工具列")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 60), app.debugDescription)
+        // Selects the paragraph under the finger; the menu comes up when it lifts.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
+        try chooseFromSelectionMenu("搜尋書籍", in: app)
+
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+        attachScreenshot(app, named: "選字搜尋")
+        // An empty field's value is its placeholder.
+        let words = field.value as? String ?? ""
+        XCTAssertTrue(words.contains("測試閱讀器工具列"), "the sheet opened on 「\(words)」\n\(app.debugDescription)")
+        let count = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "共 ")).firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 30), app.debugDescription)
+    }
+
+    /// Taps `title` in the selection's edit menu, paging the menu to it: a phone shows the first
+    /// few actions and a button, last in the row, for the rest.
+    @MainActor
+    private func chooseFromSelectionMenu(_ title: String, in app: XCUIApplication) throws {
+        let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "複製")).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), app.debugDescription)
+        let action = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
+        for _ in 0..<4 where !(action.exists && action.isHittable) {
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "複製")).firstMatch
+            guard row.exists else { break }
+            let frame = row.frame
+            let last = (app.buttons.allElementsBoundByIndex + app.menuItems.allElementsBoundByIndex)
+                .filter { $0.isHittable && abs($0.frame.midY - frame.midY) < 4 }
+                .max { $0.frame.maxX < $1.frame.maxX }
+            try XCTUnwrap(last, app.debugDescription).tap()
+            _ = action.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(action.exists && action.isHittable, app.debugDescription)
+        action.tap()
+    }
+
     /// 資源庫's own search finds the source by name, as a VoiceOver user is likely to reach it.
     @MainActor
     func testLibrarySearchReaderBottomBarReachesVoiceOver() throws {
