@@ -7,7 +7,7 @@
 > - `ReaderChapterDecorationSource`（Core）← `ReaderChapterCommentDecorator`（Features）：章第一次建文件時問模組，答案到了發 `updates`，閱讀器照翻譯更新的方式重排那一章。來源自己畫了段評的章不問。
 > - 氣泡用 `.commentBadge`、卡片用 `ReviewCardRaster.image(card:)`＋`yd-review-full`，都走既有渲染器與「氣泡設定／卡片模板」。
 > - 點擊：`ydreview://` 的 payload 多一個 `m`（`ModuleCommentTargets` 的 token），`ReaderReviewSheetContent` 開 `ChapterCommentsSheet`。
-> - 段落對位 `ChapterParagraphMatch`：`quote` 文字唯一命中，或 `index`＋`paragraphCount` 與本機段數相同。
+> - 段落對位 `ChapterParagraphMatch`：`quote` 文字唯一命中，或 `index`＋`paragraphCount` 與本機段數相同（整段只有標點的也算一段；網站不算它們時，用不算它們的段數比，FB-392）。
 > - EPUB（維護者 2026-11-15：「直接做新引擎的吧」，原本「有評論的章改用舊引擎」作廢並已拆掉）：
 >   - **套件** YueduCoreText 0.19.0（`f3f34dc`，2026-11-16 已發佈；這個功能最低要 0.19.0，專案 2026-12-05 已釘到 0.30.1）：帶 `data-added-content` 的 `<img>` 在原文**不佔字元**（`SourceTextBuilder.addedPictureRange()`，長度 0 的範圍）；`BrowserPageGeometry.buildPageAddedStarts`／`pageIndex(forCharOffset:addedIndex:…)` 讓「整頁只有卡片」的頁找得到。
 >   - **App**：`BrowserChapterAdditions` 包住書的資源，把氣泡／卡片當 `<a href="ydreview://…"><img src="yd-added:…" data-added-content></a>` 塞進章節 HTML，圖片由它供應（同一個 `ReviewCardRaster`、同一套氣泡畫法）。位置沿用 `CoreTextReadingPosition.translationOffset`＝該頁第一張外加圖片的序號（維護者選的「位置多記第幾張卡片」）；開書還原（`ReaderOpeningRestore.target`）也帶著它，否則還原會落到後一頁。點擊由引擎的 `onLinkActivate` 轉給 `presentReview`。
