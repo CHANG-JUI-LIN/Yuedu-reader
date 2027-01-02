@@ -57,6 +57,19 @@ jobs:
             -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
               grep -nE "error:|✘" test-video.log | head -60; tail -40 test-video.log; exit 1; }
           grep -E "Test Case .*(passed|failed)|Test run with" test-video.log
+      # A section's form in the running app: ✕ leaves the section as it was, ✓ writes it (FB-292).
+      - name: Test the home's section form
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          only=()
+          for name in HomeEditorUITests/testAddSections HomeEditorUITests/testBannerCardsAreEachTheirOwn \
+            SourceCategoryCardsUITests/testLongPressChoosesCardsAndTheFormAddsAllCategories; do
+            only+=("-only-testing:yuedu appUITests/$name")
+          done
+          scripts/xctest.sh -l "$PWD/test-home-form.log" -t 3600 -- -clonedSourcePackagesDirPath ~/spm \
+            -skipMacroValidation -skipPackagePluginValidation "${only[@]}" || {
+              grep -nE "error:|✘" test-home-form.log | cut -c1-600 | head -60; tail -40 test-home-form.log | cut -c1-600; exit 1; }
+          grep -E "Test Case .*(passed|failed)" test-home-form.log
       - name: Test
         run: |
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
@@ -70,7 +83,8 @@ jobs:
             ReaderScrollPresentationTests BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
-            ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests; do
+            ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests \
+            HomeSectionEditorTests HomeListCardsTests HomeConfigurationPhotosTests ModuleContentSourceTests; do
             only+=("-only-testing:yuedu appTests/$name")
           done
           scripts/xctest.sh -l "$PWD/test.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \

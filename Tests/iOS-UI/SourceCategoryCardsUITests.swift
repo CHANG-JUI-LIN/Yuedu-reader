@@ -183,7 +183,7 @@ final class SourceCategoryCardsUITests: XCTestCase {
         let previewCards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.collection.sourceCategory."))
         XCTAssertEqual(previewCards.count, 4, "玄幻 is not added twice: \(app.debugDescription)")
         attach(app, "source-category-form")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["homeSection.save"].firstMatch.tap()
         for title in ["都市", "仙俠", "歷史"] {
             XCTAssertTrue(card(app, title).waitForExistence(timeout: 20), app.debugDescription)
         }

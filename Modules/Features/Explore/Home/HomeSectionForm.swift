@@ -4,7 +4,9 @@ import SwiftUI
 // decision 23), for 新增欄目 and for a section already on the home, so there is one editor:
 // - 新增欄目 asks for a layout first, then shows this form (Rex's order), in a sheet; 新增
 //   puts the section at the end of the 首頁配置 shown, 取消 leaves it as it was.
-// - A section's card in 編輯首頁, and 設定 in its name's long press, push the same form.
+// - A section's card in 編輯首頁, and 設定 in its name's long press, push the same form. Nothing
+//   it changes is written until ✓; once something is changed, ✕ takes the back button's place
+//   and leaves the section as it was (FB-292).
 // - On top, a preview: one real page of the section in its layout, loaded as the home loads
 //   it. Then 標題 and 副標題 (empty follows what it shows), 呈現方式, 資料來源 (opens 選擇內容來源),
 //   and for a section on the home, 在首頁顯示 and 刪除.
@@ -159,6 +161,40 @@ private struct HomeSectionDeleteButton: View {
     }
 }
 
+/// ✕ in place of the back button while the form holds changes: leaves the page without them.
+/// A leaf that leaves through `presentationMode`, as `HomeSectionDeleteButton` does.
+private struct HomeSectionCancelButton: View {
+    @Environment(\.presentationMode) private var presentationMode
+
+    var body: some View {
+        Button { presentationMode.wrappedValue.dismiss() } label: {
+            Label(localized("取消"), systemImage: "xmark")
+        }
+        .accessibilityIdentifier("homeSection.cancel")
+    }
+}
+
+/// ✓: 新增, or 儲存 for a section on the home, which also leaves the page. Off while a picked
+/// photo is still being written, which it would leave behind.
+private struct HomeSectionConfirmButton: View {
+    let title: String
+    let isEnabled: Bool
+    let leavesPage: Bool
+    @ObservedObject var photos: HomeListCardPhotos
+    let action: () -> Void
+    @Environment(\.presentationMode) private var presentationMode
+
+    var body: some View {
+        Button {
+            action()
+            if leavesPage { presentationMode.wrappedValue.dismiss() }
+        } label: {
+            Label(title, systemImage: "checkmark")
+        }
+        .disabled(!isEnabled || photos.pendingPhotos > 0)
+    }
+}
+
 struct HomeSectionForm: View {
     @ObservedObject var editor: HomeSectionEditor
     /// In 新增欄目's sheet: 選擇內容來源 is pushed on iOS 17 rather than stacked (design §13.3).
@@ -288,16 +324,25 @@ struct HomeSectionForm: View {
         .navigationTitle(editor.isNew ? localized("新增欄目") : title)
         .toolbarTitleDisplayMode(.inline)
         .themedAppSurface(for: .explore)
+        // Changed, it is left by ✕ or ✓ alone: back, and its swipe, would drop the changes unsaid.
+        .navigationBarBackButtonHidden(!editor.isNew && editor.hasChanges)
         .toolbar {
             if editor.isNew {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button {
+                    HomeSectionConfirmButton(title: localized("動作：新增"), isEnabled: draft.binding != nil,
+                                             leavesPage: false, photos: editor.cardPhotos) {
                         if editor.add() { added() }
-                    } label: {
-                        Label(localized("動作：新增"), systemImage: "checkmark")
                     }
-                    .disabled(draft.binding == nil)
                     .accessibilityIdentifier("homeSection.add")
+                }
+            } else {
+                if editor.hasChanges {
+                    ToolbarItem(placement: .cancellationAction) { HomeSectionCancelButton() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    HomeSectionConfirmButton(title: localized("儲存"), isEnabled: editor.hasChanges,
+                                             leavesPage: true, photos: editor.cardPhotos) { editor.save() }
+                        .accessibilityIdentifier("homeSection.save")
                 }
             }
         }
@@ -722,6 +767,7 @@ struct HomeSectionForm: View {
                         open: { _, _ in }, openLocation: { _ in }, openCollection: pick)
                 .environment(\.homeSelectedCollections, pickedCollections)
                 .environment(\.homeAddListCard, addListCard)
+                .environment(\.homeListCardPhotos, editor.cardPhotos)
         } else {
             Text(localized("此目錄沒有內容"))
                 .font(DSFont.footnote)
