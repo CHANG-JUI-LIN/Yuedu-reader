@@ -48,6 +48,10 @@ struct ReaderStackWriteGate {
     /// (回饋中心 #282).
     private(set) var activeGestureCount = 0
     private var gestureStartTime: CFAbsoluteTime = 0
+    /// A gesture began on top of the animation now running and is still in flight: the
+    /// reader touched the page again before a tapped turn had landed. Asked of the running
+    /// animation only, so a gesture whose end was lost earlier never holds up a later tap.
+    private(set) var gestureOverlapsTransition = false
     /// An animation we started is in flight. Nested because a queued burst can hand
     /// off from one transition straight into the next.
     private(set) var activeTransitionCount = 0
@@ -84,15 +88,18 @@ struct ReaderStackWriteGate {
         }
         activeGestureCount += 1
         gestureStartTime = now
+        if activeTransitionCount > 0 { gestureOverlapsTransition = true }
     }
 
     mutating func endGesture() {
         guard activeGestureCount > 0 else { return }
         activeGestureCount -= 1
+        if activeGestureCount == 0 { gestureOverlapsTransition = false }
     }
 
     mutating func beginTransition() {
         resetTransitionCountIfStale()
+        gestureOverlapsTransition = false
         activeTransitionCount += 1
         transitionStartTime = CFAbsoluteTimeGetCurrent()
     }
@@ -169,6 +176,7 @@ struct ReaderStackWriteGate {
     mutating func reset() {
         activeGestureCount = 0
         gestureStartTime = 0
+        gestureOverlapsTransition = false
         activeTransitionCount = 0
         transitionStartTime = 0
         pendingWrites.removeAll()
