@@ -38,6 +38,8 @@ private struct CloudSyncDownload<T: Codable> {
 private struct CloudSyncMergeResult<T> {
     let values: [T]
     let uploaded: Bool
+    /// The local store holds them: they were applied, or there was nothing to apply.
+    let isHeldHere: Bool
 }
 
 enum ICloudSyncPayload {
@@ -586,9 +588,14 @@ final class ICloudSyncManager: ObservableObject {
                 )
                 changedRemote = sourceMerge.uploaded
                 sourceCount = sourceMerge.values.count
-                // Before the shelf, whose books follow them.
-                let mergedSources = sourceMerge.values
-                await onMain("sync.note.movedSources") { BookSourceStore.shared.noteMovedIDs(of: mergedSources) }
+                // Before the shelf, whose books follow them. An applied merge was noted as it was
+                // applied; one not applied is not what the library here follows.
+                if sourceMerge.isHeldHere {
+                    let mergedSources = sourceMerge.values
+                    await onMain("sync.note.movedSources") {
+                        BookSourceStore.shared.noteMovedIDs(of: mergedSources, expectedMutationRevision: sourceMutationRevision)
+                    }
+                }
             }
 
             // Each step starts only while the pass is wanted: when the background time runs
@@ -1314,7 +1321,7 @@ final class ICloudSyncManager: ObservableObject {
         // this device is updated.
         if let leavesAlone, leavesAlone(remote.records.compactMap(\.value)) {
             AppLogger.sync("⟐ merge \(recordName): the cloud's is a newer build's; left alone", level: .notice)
-            return CloudSyncMergeResult(values: local, uploaded: false)
+            return CloudSyncMergeResult(values: local, uploaded: false, isHeldHere: true)
         }
         let loadedShadow = SyncShadowStore.load(shadowKey)
         let result = Self.resolveMerge(
@@ -1359,7 +1366,7 @@ final class ICloudSyncManager: ObservableObject {
         if !applied {
             AppLogger.sync("⟐ merge \(recordName): changed here during the sync, not applied; what arrived is applied by the next sync", level: .notice)
         }
-        return CloudSyncMergeResult(values: result.values, uploaded: uploaded)
+        return CloudSyncMergeResult(values: result.values, uploaded: uploaded, isHeldHere: applied)
     }
 
     /// The shadow a merge leaves: what this device and the cloud now agree on.

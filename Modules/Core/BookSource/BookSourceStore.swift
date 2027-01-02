@@ -825,9 +825,18 @@ class BookSourceStore: @MainActor ObservableObject {
         pinsFileURL.deletingLastPathComponent().appendingPathComponent("book_source_moved_ids.json")
     }
 
+    /// Notes the ids of a merge that had nothing to change here. Not once the library has changed
+    /// since `expectedMutationRevision`: where the merge kept another device's copy of a URL and
+    /// this library still has its own, the move noted would be the other way round, and the
+    /// shelf's merge would send the books to the id about to go.
+    func noteMovedIDs(of merged: [BookSource], expectedMutationRevision: Int) {
+        guard expectedMutationRevision == mutationRevision else { return }
+        noteMovedIDs(of: merged)
+    }
+
     /// Notes the sources of `merged` whose id is not in the library while their URL is, under
-    /// another id. A sync passes all it merged, also when it had nothing to change here.
-    func noteMovedIDs(of merged: [BookSource]) {
+    /// another id.
+    private func noteMovedIDs(of merged: [BookSource]) {
         let live = snapshot.withLock { $0.positions } ?? Self.positions(of: library)
         let gone = merged.filter { live[$0.id] == nil && !$0.bookSourceUrl.isEmpty }
         guard !gone.isEmpty else { return }

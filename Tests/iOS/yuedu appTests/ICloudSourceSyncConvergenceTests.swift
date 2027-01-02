@@ -411,4 +411,131 @@ struct ICloudSourceSyncConvergenceTests {
             #expect(relaunched.source(id: sourceID)?.bookSourceUrl == pair[1].bookSourceUrl)
         }
     }
+
+    /// A merge the library would not take, having changed meanwhile, says nothing of where its
+    /// ids went: the copy of a URL the merge kept is not here, and the one here is about to go.
+    @Test @MainActor func aRefusedMergeNotesNoMovedID() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("RefusedMerge-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let mine = try #require(try Self.imported(Self.legadoPack(count: 1), at: 1_760_000_000_000).first)
+        var theirs = mine
+        theirs.id = UUID()
+        theirs.lastUpdateTime += 1_000
+        let store = BookSourceStore(directory: directory)
+        store.replaceSourcesAndSave([mine])
+        let revision = store.mutationRevision
+        store.setRespondTime(id: mine.id, ms: 321)
+        #expect(store.mutationRevision != revision)
+
+        #expect(try await !store.replaceSourcesFromSync([mine, theirs], expectedMutationRevision: revision))
+        store.noteMovedIDs(of: [mine, theirs], expectedMutationRevision: revision)
+        #expect(store.currentID(for: theirs.id) == theirs.id, "a book bound to the kept copy stays bound to it")
+
+        #expect(try await store.replaceSourcesFromSync([mine, theirs], expectedMutationRevision: store.mutationRevision))
+        #expect(store.sources.map(\.id) == [theirs.id])
+        #expect(store.currentID(for: mine.id) == theirs.id)
+        #expect(store.currentID(for: theirs.id) == theirs.id)
+    }
+
+    /// A chapter check that began before a sync kept the source under another id, and ends after:
+    /// the book is no edit for the next sync, whether that sync's shelf step has run or not.
+    @Test(arguments: [true, false])
+    @MainActor func aRefreshAcrossAMovedIDLeavesTheBookAlone(shelfHasFollowed: Bool) async throws {
+        let sources = BookSourceStore.shared
+        let previous = sources.sources
+        defer { sources.replaceSourcesAndSave(previous) }
+        let old = try #require(try Self.imported(Self.legadoPack(count: 1), at: 1_760_000_000_000).first)
+        let kept = {
+            var copy = old
+            copy.id = UUID()
+            copy.lastUpdateTime += 1_000
+            return copy
+        }()
+        sources.replaceSourcesAndSave([old])
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("RefreshMovedID-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let shelf = BookStore(metadataFileURL: directory.appendingPathComponent("books_meta.json"))
+        let chapters = (0..<3).map { OnlineChapterRef(index: $0, title: "第\($0 + 1)章", url: "https://s0.example.com/1/\($0)") }
+        let book = shelf.addOnlineBook(
+            name: "書", author: "作者", sourceId: old.id, bookInfoURL: "https://s0.example.com/1",
+            tocURL: "https://s0.example.com/1/toc", chapters: chapters
+        )
+        let before = HashBeforeCommit()
+        let fetcher = MidRefreshFetcher(package: TOCPackage(
+            sourceId: old.id, sourceName: old.bookSourceName, tocURL: "https://s0.example.com/1/toc",
+            runtimeVariables: nil, chapters: chapters, rawHTMLFilename: nil, savedAt: Date()
+        )) { @MainActor in
+            #expect(try await sources.replaceSourcesFromSync([old, kept], expectedMutationRevision: sources.mutationRevision))
+            let index = try #require(shelf.records.firstIndex { $0.id == book.id })
+            if shelfHasFollowed { shelf.records[index].bookSourceId = kept.id }
+            before.value = ICloudSyncManager.syncHash(shelf.records[index])
+        }
+
+        _ = try await shelf.refreshOnlineBookMetadata(bookId: book.id, bookSourceFetcher: fetcher)
+
+        let refreshed = try #require(shelf.records.first { $0.id == book.id })
+        #expect(ICloudSyncManager.syncHash(refreshed) == before.value, "an edit for the next sync")
+        #expect(refreshed.bookSourceId == (shelfHasFollowed ? kept.id : old.id))
+        #expect(refreshed.underCurrentSourceID(in: sources).bookSourceId == kept.id)
+    }
+
+    /// What a source's session parses names the source by its id, so a moved source takes a new
+    /// one. A 字典規則's source is made for each lookup, and keeps its session.
+    @Test func aMovedSourceTakesANewSession() {
+        let source = BookSource(bookSourceUrl: "https://\(UUID().uuidString.lowercased()).example.com", bookSourceName: "搬過的")
+        var moved = source
+        moved.id = UUID()
+        #expect(BookSourceSession.session(for: source) === BookSourceSession.session(for: source))
+        #expect(BookSourceSession.session(for: moved) !== BookSourceSession.session(for: source))
+        #expect(BookSourceSession.session(for: moved).source.id == moved.id)
+
+        var rule = DictionaryRule(name: "字典 \(UUID().uuidString)", urlRule: "https://dict.example.com/{{key}}", showRule: "")
+        #expect(BookSourceSession.session(for: rule.bookSource) === BookSourceSession.session(for: rule.bookSource))
+        let before = BookSourceSession.session(for: rule.bookSource)
+        rule.showRule = "body@html"
+        #expect(BookSourceSession.session(for: rule.bookSource) !== before)
+    }
+}
+
+@MainActor private final class HashBeforeCommit {
+    var value = ""
+}
+
+/// A table of contents that arrives after `meanwhile` has run.
+private struct MidRefreshFetcher: BookSourceFetching {
+    let package: TOCPackage
+    let meanwhile: @MainActor @Sendable () async throws -> Void
+
+    func fetchBookInfoPackage(
+        url: String, source: BookSource, runtimeVariables: [String: String]?, knownBook: OnlineBook?
+    ) async throws -> BookInfoPackage {
+        throw URLError(.unsupportedURL)
+    }
+
+    func fetchTOCPackage(
+        tocUrl: String, source: BookSource, runtimeVariables: [String: String]?,
+        onFirstPageReady: (([OnlineChapterRef]) -> Void)?, forceRefresh: Bool
+    ) async throws -> TOCPackage {
+        try await meanwhile()
+        onFirstPageReady?(package.chapters)
+        return package
+    }
+
+    func isChapterCached(
+        bookId: UUID, chapterIndex: Int, expectedSourceURL: String?, expectedTOCTitle: String?
+    ) -> Bool { false }
+    func clearChapterCache(bookId: UUID, chapterIndex: Int) {}
+    func clearAllChapterCache(bookId: UUID) {}
+    func search(query: String, in source: BookSource) async throws -> [OnlineBook] { [] }
+    func search(
+        query: String, in source: BookSource, earlyFilter: ((String, String) -> Bool)?
+    ) async throws -> [OnlineBook] { [] }
+    func loadChapterPackageSync(
+        bookId: UUID, chapterIndex: Int, expectedSourceURL: String?, expectedTOCTitle: String?
+    ) -> ChapterPackage? { nil }
+    func loadNormalizedChapterHTMLSync(
+        bookId: UUID, chapterIndex: Int, expectedSourceURL: String?, expectedTOCTitle: String?
+    ) -> String? { nil }
 }
