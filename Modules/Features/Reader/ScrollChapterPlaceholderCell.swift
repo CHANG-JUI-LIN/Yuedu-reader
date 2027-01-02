@@ -11,6 +11,8 @@ final class ScrollChapterPlaceholderCell: UICollectionViewCell {
     /// VoiceOver's activate: the reader's centre tap.
     var onAccessibilityMenu: (() -> Void)?
     private(set) var placeholder: ScrollChapterPlaceholder?
+    /// The chapter gap above the row's text, as last configured.
+    private(set) var leadingSpacing: CGFloat = 0
     private let drawView = PlaceholderDrawView()
 
     override init(frame: CGRect) {
@@ -32,6 +34,7 @@ final class ScrollChapterPlaceholderCell: UICollectionViewCell {
                    leadingSpacing: CGFloat, verticalInset: CGFloat) {
         let changed = self.placeholder !== placeholder
         self.placeholder = placeholder
+        self.leadingSpacing = leadingSpacing
         drawView.placeholder = placeholder
         drawView.frame = placeholder.writingMode.isVertical
             ? CGRect(origin: CGPoint(x: 0, y: verticalInset), size: placeholder.size)

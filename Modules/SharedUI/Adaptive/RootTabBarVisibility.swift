@@ -86,6 +86,9 @@ private struct RootTabBarHidingModifier: ViewModifier {
     @Environment(\.rootTabBarVisibility) private var rootTabBar
     @State private var requestID = UUID()
     @State private var isOnScreen = false
+    /// The page was on screen and has left it: another is pushed over it, or its tab is not the
+    /// one shown.
+    @State private var hasLeftScreen = false
 
     func body(content: Content) -> some View {
         content
@@ -109,8 +112,14 @@ private struct RootTabBarHidingModifier: ViewModifier {
             // own reader was not affected: with the modifier and without it, VoiceOver's hit
             // test found 目錄, 深色, 聽書, 主題, 更多 and the progress slider (iOS 27.2
             // simulator, opened from 書架 and from 探索).
+            //
+            // Not once the page has left the screen: left on a page pushed over this one that
+            // shows the bar, the tab lost its bar when the reader came back to it from another
+            // tab, though this page had not appeared and asked for nothing (FB-396, iOS 27.2
+            // simulator). Until the page first appears it hides the bar already, so the bar goes
+            // as the push begins.
             .background {
-                if hidesTabBar {
+                if hidesTabBar && !hasLeftScreen {
                     Color.clear
                         .toolbar(.hidden, for: .tabBar)
                 }
@@ -120,10 +129,12 @@ private struct RootTabBarHidingModifier: ViewModifier {
             .modifier(RootTabBarTransitionCovering(hidesTabBar: hidesTabBar))
             .onAppear {
                 isOnScreen = true
+                hasLeftScreen = false
                 rootTabBar?.setRequest(requestID, hidesTabBar: hidesTabBar)
             }
             .onDisappear {
                 isOnScreen = false
+                hasLeftScreen = true
                 rootTabBar?.setRequest(requestID, hidesTabBar: false)
             }
             .onChange(of: hidesTabBar) { _, hides in

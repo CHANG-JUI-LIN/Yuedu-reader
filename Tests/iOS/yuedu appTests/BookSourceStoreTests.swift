@@ -97,6 +97,141 @@ struct BookSourceStoreTests {
         #expect(one.map(\.id) == other.map(\.id))
     }
 
+    @Test("importing an exported source whose URL was edited here since gives the import an id of its own (FB-400)")
+    func importNeverSharesAnID() throws {
+        let store = BookSourceStore.shared
+        let previousSources = store.sources
+        defer { store.replaceSourcesAndSave(previousSources) }
+
+        let original = makeSource(index: 0)
+        store.replaceSourcesAndSave([original])
+        let export = store.exportToJSON()
+        var edited = original
+        edited.bookSourceUrl = "https://example.com/moved"
+        try store.update(edited)
+
+        _ = try store.importFromJSON(export)
+
+        #expect(store.sources.map(\.bookSourceUrl) == [edited.bookSourceUrl, original.bookSourceUrl])
+        #expect(store.sources[0].id == original.id, "the shelf's books and the sync know the source here by it")
+        #expect(store.sources[1].id != original.id)
+
+        // Imported again, it is the source it became, not a third one.
+        let ids = store.sources.map(\.id)
+        _ = try store.importFromJSON(export)
+        #expect(store.sources.map(\.id) == ids)
+    }
+
+    @Test("a pack that repeats an id under several URLs ends with an id for each source")
+    func importedPackRepeatingAnID() throws {
+        let store = BookSourceStore.shared
+        let previousSources = store.sources
+        defer { store.replaceSourcesAndSave(previousSources) }
+        store.replaceSourcesAndSave([])
+
+        var pack = (0..<3).map(makeSource)
+        pack[1].id = pack[0].id
+        pack[2].id = pack[0].id
+        _ = try store.importFromJSON(try encodeSources(pack))
+
+        #expect(store.sources.map(\.bookSourceUrl) == pack.map(\.bookSourceUrl))
+        #expect(store.sources.first?.id == pack[0].id)
+        #expect(Set(store.sources.map(\.id)).count == 3)
+    }
+
+    @Test("adding a copy of a source that kept its id gives the copy its own")
+    func addNeverSharesAnID() throws {
+        let store = BookSourceStore.shared
+        let previousSources = store.sources
+        defer { store.replaceSourcesAndSave(previousSources) }
+
+        let original = makeSource(index: 0)
+        store.replaceSourcesAndSave([original])
+        var copy = original
+        copy.bookSourceUrl = "https://example.com/copy"
+        try store.add(copy)
+
+        #expect(store.sources.map(\.bookSourceUrl) == [copy.bookSourceUrl, original.bookSourceUrl])
+        #expect(store.source(id: original.id)?.bookSourceUrl == original.bookSourceUrl)
+        #expect(Set(store.sources.map(\.id)).count == 2)
+    }
+
+    @Test("adding a source whose URL is here already replaces that source and keeps its id, over a relaunch too")
+    func addOfAHeldURLKeepsItsID() throws {
+        let store = BookSourceStore.shared
+        let previousSources = store.sources
+        defer { store.replaceSourcesAndSave(previousSources) }
+
+        let held = (0..<3).map(makeSource)
+        store.replaceSourcesAndSave(held)
+        // 複製源, then 貼上 in a new source's editor: the copy is under the editor's own new id.
+        var pasted = held[1]
+        pasted.id = UUID()
+        pasted.bookSourceName = "Edited copy"
+        try store.add(pasted)
+
+        #expect(store.sources.map(\.id) == held.map(\.id), "the shelf's books know the source by its id")
+        #expect(store.source(id: held[1].id)?.bookSourceName == "Edited copy")
+        // What the next launch reads.
+        #expect(BookSourceStore.normalized(store.sources).map(\.id) == held.map(\.id))
+    }
+
+    @Test("an edit that gives a source another's URL is refused, and both keep their place and id (FB-400)")
+    func updateNeverTakesAnothersURL() throws {
+        let store = BookSourceStore.shared
+        let previousSources = store.sources
+        defer { store.replaceSourcesAndSave(previousSources) }
+
+        let held = (0..<3).map(makeSource)
+        store.replaceSourcesAndSave(held)
+        // 複製源 on the first, then 貼上 over the second in its editor, which keeps the second's id.
+        var pasted = held[0]
+        pasted.id = held[1].id
+        #expect(throws: BookSourceStore.ImportError.self) { try store.update(pasted) }
+
+        #expect(store.sources.map(\.bookSourceUrl) == held.map(\.bookSourceUrl))
+        #expect(BookSourceStore.normalized(store.sources).map(\.id) == held.map(\.id), "what the next launch reads")
+
+        // A URL of its own is an edit as any other.
+        pasted.bookSourceUrl = "https://example.com/moved"
+        try store.update(pasted)
+        #expect(store.source(id: held[1].id)?.bookSourceUrl == pasted.bookSourceUrl)
+    }
+
+    @Test("a library file that already holds two sources under one id is read with both, the same way every time")
+    func loadRepairsASharedID() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BookSourceStoreSharedID-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var held = (0..<4).map(makeSource)
+        held[2].id = held[0].id
+        try Data(try encodeSources(held).utf8).write(to: directory.appendingPathComponent("book_sources.json"))
+
+        let first = BookSourceStore(directory: directory).sources
+        let second = BookSourceStore(directory: directory).sources
+
+        #expect(first.map(\.bookSourceUrl) == held.map(\.bookSourceUrl), "no source is removed or moved")
+        #expect(Set(first.map(\.id)).count == 4)
+        #expect([0, 1, 3].allSatisfy { first[$0].id == held[$0].id }, "every other id stays")
+        #expect(first.map(\.id) == second.map(\.id), "nothing has to be saved for the new id to last")
+    }
+
+    @Test("withUniqueIDs leaves a list without a shared id as it is, and never takes an id in use")
+    func uniqueIDsAreFree() {
+        let plain = (0..<3).map(makeSource)
+        #expect(BookSourceStore.withUniqueIDs(plain).map(\.id) == plain.map(\.id))
+
+        var shared = (0..<2).map(makeSource)
+        shared[1].id = shared[0].id
+        let given = BookSourceStore.withUniqueIDs(shared)[1].id
+        var holder = makeSource(index: 7)
+        holder.id = given
+        let result = BookSourceStore.withUniqueIDs(shared + [holder])
+        #expect(result[2].id == given)
+        #expect(Set(result.map(\.id)).count == 3)
+    }
+
     @Test("importing a source stamps lastUpdateTime so the local import wins the sync merge")
     func importStampsLastUpdateTime() throws {
         let store = BookSourceStore.shared
@@ -688,14 +823,14 @@ struct BookSourceStoreTests {
 
         var same = store.sources[3]
         same.lastUpdateTime += 1
-        store.update(same)
+        try store.update(same)
         store.waitForQueuedWrites()
         #expect(try fileNumber() == firstWrite)
         #expect(store.sources[3].lastUpdateTime == clock)
 
         var edited = store.sources[3]
         edited.bookSourceComment = "edited"
-        store.update(edited)
+        try store.update(edited)
         store.waitForQueuedWrites()
         #expect(try fileNumber() != firstWrite)
         #expect(store.sources[3].lastUpdateTime > clock)

@@ -188,7 +188,7 @@ struct BookSourceListView: View {
             .sheet(item: $editingSource) { src in
                 AdaptiveSheetContainer(maxWidth: DSLayout.readableExpandedWidth) {
                     BookSourceEditView(source: src) { updated in
-                        store.update(updated)
+                        try store.update(updated)
                     }
                 }
             }

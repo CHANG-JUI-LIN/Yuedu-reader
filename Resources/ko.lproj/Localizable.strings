@@ -4807,4 +4807,5 @@
 "沒有已下載的章節。" = "다운로드한 장이 없습니다.";
 "BookSource.Error.LibraryUnreadable" = "지금은 소스 파일을 읽을 수 없습니다. 잠시 후 다시 시도하세요.";
 "BookSource.Error.ImportListOutdated" = "일부 소스가 방금 변경되어 선택이 해제되었습니다. 확인한 후 다시 가져오세요.";
+"BookSource.Error.URLInUse" = "“%@”에서 이미 이 URL을 사용하고 있습니다. 다른 URL을 사용하거나 해당 소스를 편집하세요.";
 "已啟用 %1$d / %2$d · 支援發現 %3$d" = "활성화됨 %1$d / %2$d · 둘러보기 지원 %3$d";

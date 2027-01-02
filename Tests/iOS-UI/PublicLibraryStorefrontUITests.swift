@@ -199,7 +199,7 @@ final class PublicLibraryStorefrontUITests: XCTestCase {
         let read = app.buttons.matching(NSPredicate(format: "label IN %@", ["開始閱讀", "繼續閱讀"])).firstMatch
         XCTAssertTrue(read.waitForExistence(timeout: 10), app.debugDescription)
         let enabled = NSPredicate(format: "isEnabled == true")
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: enabled, evaluatedWith: read)], timeout: 10), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: enabled, object: read)], timeout: 10), .completed,
                        "Reads once the catalog entry is in.\n\(app.debugDescription)")
         screenshot(app, "work-detail-from-home")
 

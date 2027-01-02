@@ -142,8 +142,8 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
     var writingModes: BookWritingModes?
     private(set) var renderSettings: ReaderRenderSettings
     private(set) var contentWidth: CGFloat = 0
-    /// Along-scroll size of one viewport: what a chapter is laid out against, and in vertical
-    /// writing how wide its tiles are.
+    /// Along-scroll size of one viewport: what a chapter is laid out against, how long a chapter's
+    /// placeholder is, and in vertical writing how wide its tiles are.
     private var viewportExtent: CGFloat = 0
 
     /// Chapters currently being laid out (deduplication)
@@ -530,7 +530,8 @@ final class ReaderScrollEngine: ObservableObject, ScrollReaderEngine {
         else { return }
         let placeholder = ScrollChapterPlaceholder(chapterIndex: chapterIndex, kind: kind,
                                                    title: chapterTitle(at: chapterIndex),
-                                                   settings: renderSettings, contentWidth: contentWidth)
+                                                   settings: renderSettings, contentWidth: contentWidth,
+                                                   minimumExtent: viewportExtent)
         placeholderChapters.insert(chapterIndex)
         insert(items: [.placeholder(placeholder)], chapterIndex: chapterIndex, at: index)
     }
