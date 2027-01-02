@@ -210,6 +210,15 @@ enum DSColor {
     /// Soft halo behind the mark, so the white ring still reads on a white cover.
     static let coverSelectionMarkShadow = Color.black.opacity(0.35)
 
+    /// Lettering on a book's spine on the shelf: light on a deep cover colour, dark on a pale
+    /// one, whatever the appearance (`BookSpineGround`).
+    static let spineInkLight = Color.white
+    static let spineInkDark = Color.black.opacity(0.86)
+    /// A spine's outline, so a pale book reads on a pale page and a black one on a dark page.
+    static let spineRim = Color(platformColor: PlatformColor { traits in
+        traits.userInterfaceStyle == .dark ? PlatformColor(white: 1, alpha: 0.26) : PlatformColor(white: 0, alpha: 0.22)
+    })
+
     /// Confetti for the moment Pro unlocks: the accent leads, system colors around it,
     /// so it follows the app theme and reads in light and dark.
     static let celebration: [Color] = [
@@ -529,6 +538,12 @@ enum DSAnimation {
     static let splashFade = Animation.easeOut(duration: 0.45)
     /// Deliberate physical open/close duration for the reader book-card transition.
     static let readerBookTransitionDuration: TimeInterval = 0.62
+    /// 書脊 layout: the book pulled out of the shelf and turned to face the reader before
+    /// `readerBookTransitionDuration` plays, which starts this much before the turn ends; and
+    /// the way back in on a close.
+    static let readerSpineLeadDuration: TimeInterval = 0.36
+    static let readerSpineLeadOverlap: TimeInterval = 0.05
+    static let readerSpineReturnDuration: TimeInterval = 0.34
     /// Minimum visible settle time when a short interactive close reverses.
     static let readerBookCancellationSettleDuration: TimeInterval = 0.20
     /// Reduced-motion reader transition duration (opacity only).

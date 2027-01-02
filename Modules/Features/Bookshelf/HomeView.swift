@@ -117,6 +117,11 @@ private final class ShelfEntriesMemo {
     }
 }
 
+/// How a shelf page shows its books: the ••• menu's 列表, 格狀 and 書脊.
+private enum ShelfLayout: String {
+    case list, grid, spines
+}
+
 private enum ShelfEntry: Identifiable {
     case book(ReadingBook)
     /// A group, with its books in the shelf's order.
@@ -166,11 +171,32 @@ private final class BookshelfReaderGeometryStore: ObservableObject {
         frames[page]?[bookID]
     }
 
+    /// Where the covers of 繼續閱讀 are, over a shelf of spines.
+    private var stripFrames: [UUID: CGRect] = [:]
+
+    func updateStrip(_ frame: CGRect, for bookID: UUID) {
+        guard !frame.isEmpty else { return }
+        stripFrames[bookID] = frame
+    }
+
+    func stripFrame(for bookID: UUID) -> CGRect? { stripFrames[bookID] }
+
     func invalidate(bookID: UUID) {
         for page in frames.keys {
             frames[page]?[bookID] = nil
         }
     }
+
+    func invalidateStrip(bookID: UUID) { stripFrames[bookID] = nil }
+
+    /// How far each leaning spine leans, in degrees.
+    private var leans: [ShelfPage: [UUID: Double]] = [:]
+
+    func updateLean(_ lean: Double, for bookID: UUID, onPage page: ShelfPage) {
+        leans[page, default: [:]][bookID] = lean
+    }
+
+    func lean(for bookID: UUID, onPage page: ShelfPage) -> Double { leans[page]?[bookID] ?? 0 }
 }
 
 /// The last on-screen frame of a shelf cover, held by reference so recording it does not
@@ -224,6 +250,8 @@ struct BookshelfTappedCover {
     var geometry: ReaderCardGeometry?
     var drawnCover: BookshelfDrawnCover?
     var catalogImage: PlatformImage?
+    /// Set when what was tapped is the book's spine: `geometry` is the spine's.
+    var spine: BookshelfTappedSpine?
 }
 
 /// The bookshelf ＋'s ways of putting a book on the shelf. Browsing a library is Explore's
@@ -233,11 +261,18 @@ private enum BookshelfImportPresentationRoute: Hashable {
     case calibreWireless
 }
 
-private extension View {
+extension View {
     /// Same frames, at the same moments, as the `GeometryReader` + preference it replaces —
     /// in window coordinates, empty ones ignored — written to `box` instead of to state.
     /// What the cover draws goes to `box` too, so a tap lifts exactly that.
     func reportBookshelfCoverFrame(into box: BookshelfCoverFrameBox, onChange: ((CGRect) -> Void)?) -> some View {
+        reportBookshelfFrame(into: box, onChange: onChange)
+            .environment(\.bookshelfDrawnCoverObserver, BookshelfCoverReport(box: box))
+            .environment(\.coverImageObserver, BookshelfCoverReport(box: box))
+    }
+
+    /// The frame alone: a spine reports its cover its own way.
+    func reportBookshelfFrame(into box: BookshelfCoverFrameBox, onChange: ((CGRect) -> Void)?) -> some View {
         onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { frame in
@@ -245,8 +280,6 @@ private extension View {
             box.frame = frame
             onChange?(frame)
         }
-        .environment(\.bookshelfDrawnCoverObserver, BookshelfCoverReport(box: box))
-        .environment(\.coverImageObserver, BookshelfCoverReport(box: box))
     }
 }
 
@@ -310,6 +343,8 @@ struct HomeView: View {
     @State private var showAIPaywall = false
     @ObservedObject private var subscription = SubscriptionStore.shared
     @AppStorage("bookLayoutIsGrid") private var isGridMode = false
+    /// 書脊, over 列表 and 格狀. A key of its own: the Mac's shelf reads `bookLayoutIsGrid` too.
+    @AppStorage("bookshelfShowsSpines") private var showsSpines = false
     @AppStorage(BookSortOrder.storageKey) private var sortOrder = BookSortOrder.manual.rawValue
     /// 書籍類型 (feedback #190, #93): the kind of book every page lists; 全部類型 lists all.
     @AppStorage(BookshelfCategory.storageKey) private var categoryRawValue = BookshelfCategory.all.rawValue
@@ -322,6 +357,26 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Namespace private var bookTransition
     @State private var entriesMemo = ShelfEntriesMemo()
+
+    /// Dynamic Type's scale, which the spines follow (`BookSpineSize.typeScale`).
+    @ScaledMetric(relativeTo: .body) private var spineTypeMetric: CGFloat = 1
+    @State private var spineLift = ShelfSpineLift()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(FilledCoverIndex.self) private var filledCovers: FilledCoverIndex?
+
+    private var shelfLayout: ShelfLayout {
+        showsSpines ? .spines : (isGridMode ? .grid : .list)
+    }
+
+    private var shelfLayoutBinding: Binding<ShelfLayout> {
+        Binding(
+            get: { shelfLayout },
+            set: { layout in
+                showsSpines = layout == .spines
+                if layout != .spines { isGridMode = layout == .grid }
+            }
+        )
+    }
 
     private var hInset: CGFloat { sizeClass == .regular ? 32 : 20 }
     private var isCompactFiveColumnGrid: Bool { gs.bookshelfGridColumnCount >= 5 }
@@ -438,9 +493,13 @@ struct HomeView: View {
                 drawn: tapped?.drawnCover,
                 catalogImage: tapped?.catalogImage,
                 colorScheme: colorScheme,
-                sourceSize: sourceGeometry?.frame.size
-                    ?? readerGeometryStore.frame(for: book.id, onPage: page)?.size
+                sourceSize: tapped?.spine == nil
+                    ? sourceGeometry?.frame.size ?? readerGeometryStore.frame(for: book.id, onPage: page)?.size
+                    : sourceGeometry.map { BookSpineFace<Color>.coverSize(spine: $0.frame.size) }
             )
+            let spine = tapped?.spine.map { spineSource(for: book, on: page, tapped: $0, cover: snapshot) }
+            // A spine in the shelf's place is no cover: this book was opened from 繼續閱讀's.
+            let opensFromStrip = showsSpines && spine == nil
             let snapshotUpgrade = snapshot == nil
                 ? nil
                 : BookshelfCoverStyle.snapshotUpgrade(for: tapped?.drawnCover)
@@ -471,15 +530,19 @@ struct HomeView: View {
                         guard transitionBookStore?.books.contains(where: { $0.id == book.id }) == true else {
                             return nil
                         }
-                        return geometryStore?.frame(for: book.id, onPage: page)
+                        return opensFromStrip
+                            ? geometryStore?.stripFrame(for: book.id)
+                            : geometryStore?.frame(for: book.id, onPage: page)
                     },
                     snapshot: snapshot,
                     snapshotUpgrade: snapshotUpgrade,
-                    direction: direction
+                    direction: direction,
+                    spine: spine
                 )
                 let shouldInvalidateForRecentSort =
                     sortOrder == BookSortOrder.recentlyRead.rawValue
                     && entries(onPage: page).first?.book?.id != book.id
+                let movesInStrip = opensFromStrip && continueReadingBooks.first?.id != book.id
                 let readerBookID = book.id
                 let readerStore = store
                 let readerDependencies = appDependencies
@@ -499,6 +562,7 @@ struct HomeView: View {
                         ))
                     },
                     onTransitionCompleted: {
+                        if movesInStrip { geometryStore?.invalidateStrip(bookID: readerBookID) }
                         if shouldInvalidateForRecentSort {
                             // Do not let a closing transition use the old row
                             // position while the recently-read sort moves it.
@@ -518,6 +582,44 @@ struct HomeView: View {
             pendingReaderOpenToken = nil
             modalReaderBookId = book.id
         }
+    }
+
+    /// The tapped spine for the transition to pull out. Everything is read when it is asked for:
+    /// by the time the book closes it may stand elsewhere, wider or upright, and read further.
+    private func spineSource(
+        for book: ReadingBook, on page: ShelfPage, tapped: BookshelfTappedSpine, cover: UIImage?
+    ) -> ReaderSpineSource {
+        #if compiler(>=6.2)
+        weak let geometryStore = readerGeometryStore
+        weak let shelfStore = store
+        #else
+        weak var geometryStore = readerGeometryStore
+        weak var shelfStore = store
+        #endif
+        let lift = spineLift
+        let typeScale = BookSpineSize.typeScale(spineTypeMetric)
+        let scheme = colorScheme
+        let typeSize = dynamicTypeSize
+        let unread = unreadChapters.count(of: book.id)
+        let bookID = book.id
+        let ground = tapped.ground.settled(with: cover)
+        return ReaderSpineSource(
+            lean: { CGFloat((geometryStore?.lean(for: bookID, onPage: page) ?? 0) * .pi / 180) },
+            image: { size in
+                BookSpineSnapshot.image(
+                    book: shelfStore?.books.first { $0.id == bookID } ?? book,
+                    size: size, ground: ground, cover: cover, typeScale: typeScale,
+                    unreadChapters: unread, colorScheme: scheme, dynamicTypeSize: typeSize
+                )
+            },
+            setLifted: { isLifted in
+                if isLifted {
+                    lift.bookID = bookID
+                } else if lift.bookID == bookID {
+                    lift.bookID = nil
+                }
+            }
+        )
     }
 
     private func resolveOpeningDirection(
@@ -621,14 +723,30 @@ struct HomeView: View {
     private func continueReadingStrip(page: ShelfPage, horizontalInset: CGFloat) -> some View {
         BookshelfContinueReadingStrip(
             books: continueReadingBooks,
-            onOpen: { book in openBook(book, from: page, tapped: nil) },
+            onOpen: { book in openBook(book, from: page, tapped: showsSpines ? tappedStripCover(of: book) : nil) },
             onRemove: { book in
                 withAnimation(reduceMotion ? nil : DSAnimation.standard) {
                     store.removeFromContinueReading(bookId: book.id)
                 }
             },
             onShowWork: { book in showWorkDetail(for: book) },
-            horizontalInset: horizontalInset
+            horizontalInset: horizontalInset,
+            onCoverFrameChange: showsSpines
+                ? { id, frame in readerGeometryStore.updateStrip(frame, for: id) }
+                : nil
+        )
+    }
+
+    /// A cover in 繼續閱讀 over a shelf of spines. Over a list or a grid the book opens out of its
+    /// own cover further down; a spine is no cover, so here it opens out of the strip's.
+    private func tappedStripCover(of book: ReadingBook) -> BookshelfTappedCover {
+        BookshelfTappedCover(
+            geometry: readerGeometryStore.stripFrame(for: book.id).map {
+                ReaderCardGeometry(frame: $0, cornerRadius: BookshelfCoverStyle.cornerRadius)
+            },
+            drawnCover: BookshelfCoverStyle.drawnCover(
+                for: book, colorScheme: colorScheme, filledCover: filledCovers?.path(for: book)
+            )
         )
     }
 
@@ -1055,9 +1173,10 @@ struct HomeView: View {
 
             Divider()
 
-            Picker("", selection: $isGridMode) {
-                Label(localized("列表"), systemImage: "list.bullet").tag(false)
-                Label(localized("格狀"), systemImage: "square.grid.2x2").tag(true)
+            Picker("", selection: shelfLayoutBinding) {
+                Label(localized("列表"), systemImage: "list.bullet").tag(ShelfLayout.list)
+                Label(localized("格狀"), systemImage: "square.grid.2x2").tag(ShelfLayout.grid)
+                Label(localized("書脊"), systemImage: "books.vertical").tag(ShelfLayout.spines)
             }
             .pickerStyle(.inline)
             .labelsHidden()
@@ -1332,17 +1451,19 @@ struct HomeView: View {
         )
     }
 
-    /// One page as the shelf shows it, in a list or a grid. `isInView`: the page on screen,
+    /// One page as the shelf shows it, in a list, a grid or as spines. `isInView`: the page on screen,
     /// not one the pager has laid out beside it.
     @ViewBuilder
     private func shelfContent(_ page: ShelfPage, isInView: Bool) -> some View {
         let listed = entries(onPage: page)
         if listed.isEmpty, category != .all {
             categoryEmptyState(page: page, isInView: isInView)
-        } else if isGridMode {
-            bookGrid(entries: listed, page: page, isInView: isInView)
         } else {
-            bookList(entries: listed, page: page, isInView: isInView)
+            switch shelfLayout {
+            case .list: bookList(entries: listed, page: page, isInView: isInView)
+            case .grid: bookGrid(entries: listed, page: page, isInView: isInView)
+            case .spines: bookSpines(entries: listed, page: page, isInView: isInView)
+            }
         }
     }
 
@@ -1541,7 +1662,7 @@ struct HomeView: View {
         .listStyle(.plain)
         .environment(\.editMode, $editMode)
         .animation(reduceMotion ? nil : DSAnimation.standard, value: entries.map(\.id))
-        .accessibilityIdentifier(shelfAccessibilityIdentifier(for: page, isInView: isInView, grid: false))
+        .accessibilityIdentifier(shelfAccessibilityIdentifier(for: page, isInView: isInView, layout: .list))
         .refreshable {
             await ChapterUpdater.refreshAll(bookStore: store)
         }
@@ -1558,10 +1679,10 @@ struct HomeView: View {
         }
     }
 
-    /// The page in view answers to `home_book_list` / `home_book_grid`, a group's page pushed
-    /// from its folder to `home_folder_list` / `home_folder_grid`.
-    private func shelfAccessibilityIdentifier(for page: ShelfPage, isInView: Bool, grid: Bool) -> String {
-        let kind = grid ? "grid" : "list"
+    /// The page in view answers to `home_book_list` / `_grid` / `_spines`, a group's page pushed
+    /// from its folder to `home_folder_list` / `_grid` / `_spines`.
+    private func shelfAccessibilityIdentifier(for page: ShelfPage, isInView: Bool, layout: ShelfLayout) -> String {
+        let kind = layout.rawValue
         if !page.isOnPager { return "home_folder_\(kind)" }
         return isInView ? "home_book_\(kind)" : "home_book_\(kind)_offscreen"
     }
@@ -1576,108 +1697,204 @@ struct HomeView: View {
         // The grid has no List to draw selection for it: each cell shows its own place
         // in `selectedBookIds`, and a tap in 選取 toggles it instead of opening the book.
         let isSelecting = editMode == .active
-        return ScrollViewReader { proxy in
-            bookGridScrollView(
-                entries: entries,
-                page: page,
-                isInView: isInView,
-                coverDisplaySize: coverDisplaySize,
-                selectedCoverScale: selectedCoverScale,
-                isSelecting: isSelecting
-            )
+        return shelfScrollPage(
+            entries: entries, page: page, isInView: isInView, layout: .grid, horizontalInset: gridHorizontalInset
+        ) {
+            LazyVGrid(
+                columns: gridColumns,
+                spacing: DSSpacing.lg
+            ) {
+                ForEach(entries) { entry in
+                    switch entry {
+                    case .book(let book):
+                        BookGridCell(
+                            book: book,
+                            isCompactLayout: isCompactFiveColumnGrid,
+                            coverDisplaySize: coverDisplaySize,
+                            isEditing: isSelecting,
+                            isSelected: selectedBookIds.contains(book.id),
+                            selectedCoverScale: selectedCoverScale,
+                            transitionNamespace: bookTransition,
+                            onOpen: { tapped in
+                                openBook(book, from: page, tapped: tapped)
+                            },
+                            onToggleSelection: { toggleSelection(of: book.id) },
+                            onCoverFrameChange: { frame in
+                                readerGeometryStore.update(frame, for: book.id, onPage: page)
+                            },
+                            onEdit: { editingTarget = BookshelfEditingTarget(book: book, folder: page.folder) },
+                            onDelete: { bookToDelete = book },
+                            onShowWork: { showWorkDetail(for: book) },
+                            onTogglePin: { togglePin(book) },
+                            onAddToGroup: { groupingTarget = .book(book.id, folder: page.folder) },
+                            onExportTXT: BookTXTExport.isOffered(for: book) ? { exportTXT(book) } : nil,
+                            unreadChapters: unreadChapters.count(of: book.id)
+                        )
+                        .equatable()
+                    case .folder(let name, let books):
+                        BookshelfFolderGridCell(
+                            name: name,
+                            books: books,
+                            isCompactLayout: isCompactFiveColumnGrid,
+                            coverDisplaySize: coverDisplaySize,
+                            isSelecting: isSelecting,
+                            onOpen: { openedFolder = name },
+                            onRename: { beginRenaming(group: name) },
+                            onDissolve: { store.dissolveGroup(name) }
+                        )
+                        .equatable()
+                    }
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : DSAnimation.standard, value: gs.bookshelfGridColumnCount)
+    }
+
+    /// The shelf's content, for `ScrollViewReader.scrollTo` to bring back to the top.
+    private static let shelfTopAnchorID = "bookshelf-grid-top"
+
+    /// A page that scrolls its books itself, grid or spines: 繼續閱讀 atop them, the title's fade,
+    /// pull to refresh, and back to the top when asked (`shelfScrollToTopRequest`).
+    private func shelfScrollPage(
+        entries: [ShelfEntry],
+        page: ShelfPage,
+        isInView: Bool,
+        layout: ShelfLayout,
+        horizontalInset: CGFloat,
+        @ViewBuilder books: @escaping () -> some View
+    ) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    if showsContinueStrip(on: page) {
+                        continueReadingStrip(page: page, horizontalInset: horizontalInset)
+                    }
+                    books()
+                        .padding(.horizontal, horizontalInset)
+                        .padding(.vertical, DSSpacing.md)
+                }
+                .background {
+                    // The page in view measures its scroll for the title's fade; a group's page
+                    // pushed over the shelf leaves 書架's title alone.
+                    if isInView, page.isOnPager {
+                        Color.clear.rootTabTitleScrollAnchor()
+                    }
+                }
+                .id(Self.shelfTopAnchorID)
+            }
+            .accessibilityIdentifier(shelfAccessibilityIdentifier(for: page, isInView: isInView, layout: layout))
+            .hiddenScrollEdges()
+            .animation(reduceMotion ? nil : DSAnimation.standard, value: entries.map(\.id))
+            .refreshable {
+                await ChapterUpdater.refreshAll(bookStore: store)
+            }
+            .onGeometryChange(for: ShelfGridGeometry.self) { proxy in
+                ShelfGridGeometry(proxy: proxy)
+            } action: { geometry in
+                gridGeometry = geometry
+            }
             .onChange(of: shelfScrollToTopRequest) {
                 if shelfScrollToTopPage == page {
-                    proxy.scrollTo(Self.gridTopAnchorID, anchor: .top)
+                    proxy.scrollTo(Self.shelfTopAnchorID, anchor: .top)
                 }
             }
         }
     }
 
-    /// The grid's content, for `ScrollViewReader.scrollTo` to bring back to the top.
-    private static let gridTopAnchorID = "bookshelf-grid-top"
+    // MARK: - Book Spines
 
-    private func bookGridScrollView(
-        entries: [ShelfEntry],
-        page: ShelfPage,
-        isInView: Bool,
-        coverDisplaySize: CGSize,
-        selectedCoverScale: CGFloat,
-        isSelecting: Bool
-    ) -> some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if showsContinueStrip(on: page) {
-                    continueReadingStrip(page: page, horizontalInset: gridHorizontalInset)
-                }
-                LazyVGrid(
-                    columns: gridColumns,
-                    spacing: DSSpacing.lg
-                ) {
-                    ForEach(entries) { entry in
-                        switch entry {
-                        case .book(let book):
-                            BookGridCell(
-                                book: book,
-                                isCompactLayout: isCompactFiveColumnGrid,
-                                coverDisplaySize: coverDisplaySize,
-                                isEditing: isSelecting,
-                                isSelected: selectedBookIds.contains(book.id),
-                                selectedCoverScale: selectedCoverScale,
-                                transitionNamespace: bookTransition,
-                                onOpen: { tapped in
-                                    openBook(book, from: page, tapped: tapped)
-                                },
-                                onToggleSelection: { toggleSelection(of: book.id) },
-                                onCoverFrameChange: { frame in
-                                    readerGeometryStore.update(frame, for: book.id, onPage: page)
-                                },
-                                onEdit: { editingTarget = BookshelfEditingTarget(book: book, folder: page.folder) },
-                                onDelete: { bookToDelete = book },
-                                onShowWork: { showWorkDetail(for: book) },
-                                onTogglePin: { togglePin(book) },
-                                onAddToGroup: { groupingTarget = .book(book.id, folder: page.folder) },
-                                onExportTXT: BookTXTExport.isOffered(for: book) ? { exportTXT(book) } : nil,
-                                unreadChapters: unreadChapters.count(of: book.id)
-                            )
-                            .equatable()
-                        case .folder(let name, let books):
-                            BookshelfFolderGridCell(
-                                name: name,
-                                books: books,
-                                isCompactLayout: isCompactFiveColumnGrid,
-                                coverDisplaySize: coverDisplaySize,
-                                isSelecting: isSelecting,
-                                onOpen: { openedFolder = name },
-                                onRename: { beginRenaming(group: name) },
-                                onDissolve: { store.dissolveGroup(name) }
-                            )
-                            .equatable()
+    /// 書脊: the books upright in rows on ledges. The rows are laid out for the width there is,
+    /// and only those on screen are built.
+    private func bookSpines(entries: [ShelfEntry], page: ShelfPage, isInView: Bool) -> some View {
+        let isSelecting = editMode == .active
+        let typeScale = BookSpineSize.typeScale(spineTypeMetric)
+        let rows = BookSpineShelfLayout.rows(
+            spineItems(entries, typeScale: typeScale),
+            width: gridGeometry.width - hInset * 2,
+            spacing: DSLayout.bookshelfSpineSpacing
+        )
+        return shelfScrollPage(
+            entries: entries, page: page, isInView: isInView, layout: .spines, horizontalInset: hInset
+        ) {
+            LazyVStack(alignment: .leading, spacing: DSSpacing.xl) {
+                ForEach(rows) { row in
+                    VStack(spacing: 0) {
+                        HStack(alignment: .bottom, spacing: DSLayout.bookshelfSpineSpacing) {
+                            ForEach(row.slots) { slot in
+                                spineCell(entries[slot.index], slot: slot, page: page,
+                                          isSelecting: isSelecting, typeScale: typeScale)
+                                    .padding(.leading, slot.leading)
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        BookSpineLedge()
+                            .padding(.horizontal, -DSSpacing.sm)
                     }
                 }
-                .padding(.horizontal, gridHorizontalInset)
-                .padding(.vertical, DSSpacing.md)
             }
-            .background {
-                // The page in view measures its scroll for the title's fade; a group's page
-                // pushed over the shelf leaves 書架's title alone.
-                if isInView, page.isOnPager {
-                    Color.clear.rootTabTitleScrollAnchor()
-                }
+        }
+    }
+
+    private func spineItems(_ entries: [ShelfEntry], typeScale: CGFloat) -> [BookSpineShelfLayout.Item] {
+        let scale = sizeClass == .regular ? DSLayout.bookshelfSpineRegularScale : 1
+        return entries.map { entry in
+            switch entry {
+            case .book(let book):
+                BookSpineShelfLayout.Item(
+                    id: entry.id,
+                    size: BookSpineSize.book(
+                        title: book.title, chapterCount: book.totalChapterNum, scale: scale, typeScale: typeScale
+                    )
+                )
+            case .folder:
+                BookSpineShelfLayout.Item(
+                    id: entry.id, size: BookSpineSize.slipcase(scale: scale, typeScale: typeScale), isCase: true
+                )
             }
-            .id(Self.gridTopAnchorID)
         }
-        .accessibilityIdentifier(shelfAccessibilityIdentifier(for: page, isInView: isInView, grid: true))
-        .hiddenScrollEdges()
-        .animation(reduceMotion ? nil : DSAnimation.standard, value: entries.map(\.id))
-        .animation(reduceMotion ? nil : DSAnimation.standard, value: gs.bookshelfGridColumnCount)
-        .refreshable {
-            await ChapterUpdater.refreshAll(bookStore: store)
-        }
-        .onGeometryChange(for: ShelfGridGeometry.self) { proxy in
-            ShelfGridGeometry(proxy: proxy)
-        } action: { geometry in
-            gridGeometry = geometry
+    }
+
+    @ViewBuilder
+    private func spineCell(
+        _ entry: ShelfEntry, slot: BookSpineShelfLayout.Slot, page: ShelfPage, isSelecting: Bool, typeScale: CGFloat
+    ) -> some View {
+        switch entry {
+        case .book(let book):
+            BookSpineCell(
+                book: book,
+                size: slot.size,
+                lean: slot.lean,
+                typeScale: typeScale,
+                isEditing: isSelecting,
+                isSelected: selectedBookIds.contains(book.id),
+                lift: spineLift,
+                onOpen: { tapped in openBook(book, from: page, tapped: tapped) },
+                onToggleSelection: { toggleSelection(of: book.id) },
+                onPlaceChange: { frame, lean in
+                    readerGeometryStore.update(frame, for: book.id, onPage: page)
+                    readerGeometryStore.updateLean(lean, for: book.id, onPage: page)
+                },
+                onEdit: { editingTarget = BookshelfEditingTarget(book: book, folder: page.folder) },
+                onDelete: { bookToDelete = book },
+                onShowWork: { showWorkDetail(for: book) },
+                onTogglePin: { togglePin(book) },
+                onAddToGroup: { groupingTarget = .book(book.id, folder: page.folder) },
+                onExportTXT: BookTXTExport.isOffered(for: book) ? { exportTXT(book) } : nil,
+                unreadChapters: unreadChapters.count(of: book.id)
+            )
+            .equatable()
+        case .folder(let name, let books):
+            BookSpineCaseCell(
+                name: name,
+                books: books,
+                size: slot.size,
+                typeScale: typeScale,
+                isSelecting: isSelecting,
+                onOpen: { openedFolder = name },
+                onRename: { beginRenaming(group: name) },
+                onDissolve: { store.dissolveGroup(name) }
+            )
+            .equatable()
         }
     }
 
@@ -2436,6 +2653,21 @@ private struct BookshelfFolderGridCell: View {
     }
 }
 
+/// What a group's ••• offers; its slipcase, on a long press.
+struct BookshelfFolderActionItems: View {
+    let onRename: () -> Void
+    let onDissolve: () -> Void
+
+    var body: some View {
+        Button { onRename() } label: {
+            Label(localized("重命名分組"), systemImage: "pencil")
+        }
+        Button(role: .destructive) { onDissolve() } label: {
+            Label(localized("解散分組"), systemImage: "folder.badge.minus")
+        }
+    }
+}
+
 /// A group's •••: 重命名分組, then 解散分組 last, as 刪除書籍 is last in a book's.
 private struct BookshelfFolderMenu: View {
     let iconSize: CGFloat
@@ -2446,12 +2678,7 @@ private struct BookshelfFolderMenu: View {
 
     var body: some View {
         Menu {
-            Button { onRename() } label: {
-                Label(localized("重命名分組"), systemImage: "pencil")
-            }
-            Button(role: .destructive) { onDissolve() } label: {
-                Label(localized("解散分組"), systemImage: "folder.badge.minus")
-            }
+            BookshelfFolderActionItems(onRename: onRename, onDissolve: onDissolve)
         } label: {
             BookshelfOverflowLabel(iconSize: iconSize, controlSize: controlSize)
         }
@@ -2460,7 +2687,7 @@ private struct BookshelfFolderMenu: View {
     }
 }
 
-private extension View {
+extension View {
     /// 解散分組's question, from the group's ••• — on iPad a popover pointing at it. The books
     /// stay on the shelf, and the question says so.
     func confirmsDissolving(group: String, isPresented: Binding<Bool>, onDissolve: @escaping () -> Void) -> some View {
@@ -2495,6 +2722,53 @@ private enum BookshelfGroupingTarget: Hashable, Identifiable {
 
 // MARK: - Book Overflow Menu
 
+/// What a book's ••• offers; a spine, which has no room for one, offers it on a long press.
+struct BookActionItems: View {
+    var isPinned = false
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+    /// 作品詳情 (5f), offered for every book.
+    var onShowWork: (() -> Void)?
+    /// 置頂 / 取消置頂 (feedback #17).
+    var onTogglePin: (() -> Void)?
+    /// 加入分組, the selection's bottom-bar action for this one book.
+    var onAddToGroup: (() -> Void)?
+    /// 匯出 TXT, for a book with downloaded chapters (feedback #351).
+    var onExportTXT: (() -> Void)?
+
+    var body: some View {
+        if let onShowWork {
+            Button { onShowWork() } label: {
+                Label(localized("作品詳情"), systemImage: "books.vertical")
+            }
+        }
+        if let onTogglePin {
+            Button { onTogglePin() } label: {
+                Label(
+                    BookshelfPinLabel.title(isPinned: isPinned),
+                    systemImage: BookshelfPinLabel.systemImage(isPinned: isPinned)
+                )
+            }
+        }
+        if let onAddToGroup {
+            Button { onAddToGroup() } label: {
+                Label(localized("加入分組"), systemImage: "text.badge.plus")
+            }
+        }
+        if let onExportTXT {
+            Button { onExportTXT() } label: {
+                Label(localized("匯出 TXT"), systemImage: "square.and.arrow.up")
+            }
+        }
+        Button { onEdit() } label: {
+            Label(localized("編輯書籍資訊"), systemImage: "pencil")
+        }
+        Button(role: .destructive) { onDelete() } label: {
+            Label(localized("刪除書籍"), systemImage: "trash")
+        }
+    }
+}
+
 private struct BookOverflowMenu: View {
     let iconSize: CGFloat
     var controlSize: CGFloat = 44
@@ -2512,35 +2786,10 @@ private struct BookOverflowMenu: View {
 
     var body: some View {
         Menu {
-            if let onShowWork {
-                Button { onShowWork() } label: {
-                    Label(localized("作品詳情"), systemImage: "books.vertical")
-                }
-            }
-            if let onTogglePin {
-                Button { onTogglePin() } label: {
-                    Label(
-                        BookshelfPinLabel.title(isPinned: isPinned),
-                        systemImage: BookshelfPinLabel.systemImage(isPinned: isPinned)
-                    )
-                }
-            }
-            if let onAddToGroup {
-                Button { onAddToGroup() } label: {
-                    Label(localized("加入分組"), systemImage: "text.badge.plus")
-                }
-            }
-            if let onExportTXT {
-                Button { onExportTXT() } label: {
-                    Label(localized("匯出 TXT"), systemImage: "square.and.arrow.up")
-                }
-            }
-            Button { onEdit() } label: {
-                Label(localized("編輯書籍資訊"), systemImage: "pencil")
-            }
-            Button(role: .destructive) { onDelete() } label: {
-                Label(localized("刪除書籍"), systemImage: "trash")
-            }
+            BookActionItems(
+                isPinned: isPinned, onEdit: onEdit, onDelete: onDelete, onShowWork: onShowWork,
+                onTogglePin: onTogglePin, onAddToGroup: onAddToGroup, onExportTXT: onExportTXT
+            )
         } label: {
             BookshelfOverflowLabel(iconSize: iconSize, controlSize: controlSize)
         }

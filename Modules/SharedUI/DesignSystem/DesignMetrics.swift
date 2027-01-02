@@ -579,6 +579,30 @@ enum DSLayout {
     static let bookshelfSelectionCheckmarkSize: CGFloat = 9
     /// Blur of the halo behind the mark (`DSColor.coverSelectionMarkShadow`).
     static let bookshelfSelectionMarkShadowRadius: CGFloat = 1.5
+    /// 書脊, the shelf's third layout: a book's spine is as wide as the book is long, between
+    /// these (the least is a full touch target), and stands this tall. An iPad draws them
+    /// `bookshelfSpineRegularScale` larger.
+    static let bookshelfSpineMinWidth: CGFloat = 44
+    static let bookshelfSpineMaxWidth: CGFloat = 60
+    static let bookshelfSpineMinHeight: CGFloat = 160
+    static let bookshelfSpineMaxHeight: CGFloat = 178
+    static let bookshelfSpineRegularScale: CGFloat = 1.14
+    /// A group's slipcase among the spines.
+    static let bookshelfSpineCaseWidth: CGFloat = 72
+    static let bookshelfSpineCaseHeight: CGFloat = 184
+    /// Gap between two spines, and the height of the ledge they stand on.
+    static let bookshelfSpineSpacing: CGFloat = 2
+    static let bookshelfSpineLedgeHeight: CGFloat = 7
+    static let bookshelfSpineCornerRadius: CGFloat = 2.5
+    /// How far a selected spine is pulled up while 選取 is on.
+    static let bookshelfSpineSelectedLift: CGFloat = 12
+    /// A spine's title, from its full size down to the least before it takes two columns; its
+    /// author under it. Scaled with Dynamic Type, up to `bookshelfSpineMaxTypeScale`.
+    static let bookshelfSpineTitleSize: CGFloat = 17
+    static let bookshelfSpineTitleMinSize: CGFloat = 14
+    static let bookshelfSpineAuthorSize: CGFloat = 11
+    static let bookshelfSpineMarkSize: CGFloat = 10
+    static let bookshelfSpineMaxTypeScale: CGFloat = 1.5
     /// Width of 加入分組's icon and title in the shelf's 選取 bottom bar
     /// (`ToolbarTitleAndIconLabel`): 「加入分組」 fits, a longer title ends in "…".
     static let bookshelfAddToGroupLabelWidth: CGFloat = 104

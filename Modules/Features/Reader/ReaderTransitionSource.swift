@@ -24,6 +24,9 @@ struct ReaderTransitionSource {
     private let snapshotUpgrade: (@MainActor () -> UIImage?)?
     /// 開書方向。
     let direction: ReaderBookOpeningDirection
+    /// Set when the book stands spine-out (書脊 layout): `frame` is then its spine's, and the
+    /// book is pulled out and turned to its cover before the card grows (`ReaderSpineLead`).
+    let spine: ReaderSpineSource?
 
     init(
         bookID: UUID,
@@ -32,7 +35,8 @@ struct ReaderTransitionSource {
         frameProvider: (@MainActor () -> CGRect?)? = nil,
         snapshot: UIImage? = nil,
         snapshotUpgrade: (@MainActor () -> UIImage?)? = nil,
-        direction: ReaderBookOpeningDirection = .leftSpine
+        direction: ReaderBookOpeningDirection = .leftSpine,
+        spine: ReaderSpineSource? = nil
     ) {
         self.bookID = bookID
         self.cornerRadius = cornerRadius
@@ -41,6 +45,7 @@ struct ReaderTransitionSource {
         self.snapshot = snapshot
         self.snapshotUpgrade = snapshotUpgrade
         self.direction = direction
+        self.spine = spine
     }
 
     /// The best bitmap of the cover available right now: the upgrade once it is
@@ -92,7 +97,8 @@ struct ReaderTransitionSource {
             frameProvider: frameProvider,
             snapshot: snapshot,
             snapshotUpgrade: snapshotUpgrade,
-            direction: direction
+            direction: direction,
+            spine: spine
         )
     }
 

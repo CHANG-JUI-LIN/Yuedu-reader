@@ -62,6 +62,12 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
     /// dense enough that linear interpolation between the sampled phased-model
     /// values is visually indistinguishable from the per-frame scrub path.
     private static let declarativeKeyframeCount = 60
+    /// The same density over the longer run that starts or ends on a 書脊 shelf.
+    private static let declarativeSpineKeyframeCount = 90
+
+    /// Set while the book comes from, or goes back to, its spine on the shelf: the first part
+    /// of the progress is then the pull-out and the turn (`ReaderSpineLead`).
+    private var spineLead: ReaderSpineLead?
 
     init(
         operation: Operation,
@@ -80,9 +86,12 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
     func transitionDuration(
         using transitionContext: UIViewControllerContextTransitioning?
     ) -> TimeInterval {
-        UIAccessibility.isReduceMotionEnabled
-            ? DSAnimation.readerBookReducedMotionDuration
-            : DSAnimation.readerBookTransitionDuration
+        if UIAccessibility.isReduceMotionEnabled { return DSAnimation.readerBookReducedMotionDuration }
+        // Before the stage is built only the source says whether a spine is involved.
+        guard propertyAnimator == nil && runtimeState == nil ? source.spine != nil : spineLead != nil else {
+            return DSAnimation.readerBookTransitionDuration
+        }
+        return operation == .push ? ReaderSpineLead.openingDuration : ReaderSpineLead.closingDuration
     }
 
     func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
@@ -167,7 +176,23 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         // resolving its live cover frame; recently-read sorting and rotation
         // may have moved the card while the reader was open.
         container.layoutIfNeeded()
-        let closedFrame = resolvedClosedFrame(in: container, fullFrame: fullFrame)
+        let shelfFrame = resolvedShelfFrame(in: container, fullFrame: fullFrame)
+        var spineImage: UIImage?
+        if !reduceMotion, let spine = source.spine, let shelfFrame {
+            spineImage = spine.image(shelfFrame.size)
+            if spineImage != nil {
+                spineLead = ReaderSpineLead(
+                    spineFrame: shelfFrame,
+                    lean: spine.lean(),
+                    facingFrame: ReaderSpineLead.facingFrame(in: fullFrame),
+                    direction: source.direction
+                )
+            }
+        }
+        // A spine is no cover: without its lead the card comes from the centered stand-in.
+        let closedFrame = spineLead?.facingFrame
+            ?? (source.spine == nil ? shelfFrame : nil)
+            ?? centeredFallbackFrame(in: fullFrame)
 
         // The live reader view is the transition's paper. No snapshots: a
         // freshly pushed reader has not rendered yet, so a snapshot would be
@@ -181,7 +206,8 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         backdrop.backgroundColor = DSUIColor.background
 
         let stage = makeBookStage(
-            initialFrame: operation == .push ? closedFrame : fullFrame
+            initialFrame: operation == .push ? closedFrame : fullFrame,
+            spineImage: spineImage
         )
 
         // Bottom to top: shelf view, backdrop, drop shadow, live reader
@@ -189,6 +215,8 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         // cover assembly sweeping above everything.
         container.insertSubview(backdrop, belowSubview: liveReaderView)
         container.insertSubview(stage.shadowView, belowSubview: liveReaderView)
+        // The spine and the cover are two sides of one box, never in front of each other.
+        if let spineFace = stage.spineFace { container.addSubview(spineFace.hostView) }
         container.addSubview(stage.coverContainer)
 
         let closedGeometry = ReaderCardGeometry(
@@ -230,6 +258,7 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
             endProgress: endProgress,
             isInteractive: transitionContext.isInteractive
         )
+        if spineLead != nil { source.spine?.setLifted(true) }
 
         // Animate only an invisible probe. A display link reads the property's
         // fractionComplete and re-evaluates the full phased visual model every
@@ -380,6 +409,8 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
                 view.layer.removeAllAnimations()
             }
             state.stage.coverShadeLayer.removeAllAnimations()
+            state.stage.spineFace?.view.layer.removeAllAnimations()
+            state.stage.spineFace?.shadeLayer.removeAllAnimations()
             applyRuntimeState(
                 progress: resolvedCompleted ? state.endProgress : state.startProgress,
                 state: state
@@ -467,6 +498,16 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         /// (`ReaderBookOpeningPose.coverShadeOpacity`). A sublayer, so it rides
         /// the cover's hinge transform and inherits its fade.
         let coverShadeLayer: CALayer
+        /// The book's spine, while it is pulled out of the shelf (`ReaderSpineLead`).
+        let spineFace: SpineFace?
+    }
+
+    private struct SpineFace {
+        /// Flat, and holds `view` alone. Views side by side are depth-sorted once one turns in 3D:
+        /// straight in the transition's container, the spine turning away sinks behind the shelf.
+        let hostView: UIView
+        let view: UIView
+        let shadeLayer: CALayer
     }
 
     /// Soft gradient shading the paper along the spine while the cover is
@@ -565,9 +606,13 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
     private func easedTransitionFraction(_ fraction: CGFloat) -> CGFloat {
         switch operation {
         case .push:
-            return ReaderCardTransitionMath.openingProgress(timeFraction: fraction)
+            return spineLead == nil
+                ? ReaderCardTransitionMath.openingProgress(timeFraction: fraction)
+                : ReaderSpineLead.openingProgress(timeFraction: fraction)
         case .pop:
-            return ReaderCardTransitionMath.closingProgress(timeFraction: fraction)
+            return spineLead == nil
+                ? ReaderCardTransitionMath.closingProgress(timeFraction: fraction)
+                : ReaderSpineLead.closingProgress(timeFraction: fraction)
         }
     }
 
@@ -594,6 +639,9 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         cachedShadowPath = nil
 
         guard let state = runtimeState else { return }
+        // In the same turn as the staged book leaves, so the shelf shows its own again with
+        // no frame between.
+        if spineLead != nil { source.spine?.setLifted(false) }
         for view in [state.fromView, state.toView] {
             // Clear any declarative keyframe animations still attached to the
             // live reader layer before restoring its resting state.
@@ -606,6 +654,7 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         }
         state.stage.shadowView.removeFromSuperview()
         state.stage.coverContainer.removeFromSuperview()
+        state.stage.spineFace?.hostView.removeFromSuperview()
         state.backdrop.removeFromSuperview()
         state.progressProbe.removeFromSuperview()
 
@@ -630,7 +679,44 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         completion(completed)
     }
 
-    private func makeBookStage(initialFrame: CGRect) -> BookStage {
+    private func makeSpineFace(image: UIImage) -> SpineFace {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        // The image carries its own rounded corners, so nothing here clips.
+        view.layer.contents = image.cgImage
+        view.layer.contentsScale = image.scale
+        view.layer.contentsGravity = .resize
+        // On the hinge, the edge it shares with the cover.
+        view.layer.anchorPoint = CGPoint(x: source.direction == .leftSpine ? 1 : 0, y: 0.5)
+        view.layer.isDoubleSided = false
+        view.layer.shadowColor = UIColor.black.cgColor
+        view.layer.shadowRadius = 13
+        view.layer.shadowOffset = CGSize(width: 0, height: 12)
+        view.layer.shadowOpacity = 0
+        let shadeLayer = makeShadeLayer()
+        view.layer.addSublayer(shadeLayer)
+        let hostView = UIView()
+        hostView.isUserInteractionEnabled = false
+        hostView.addSubview(view)
+        return SpineFace(hostView: hostView, view: view, shadeLayer: shadeLayer)
+    }
+
+    private func makeShadeLayer() -> CALayer {
+        let layer = CALayer()
+        layer.backgroundColor = UIColor.black.cgColor
+        layer.opacity = 0
+        // Culled with the face past 90°: culling is per layer, so the shade
+        // would otherwise show its back after the face has gone.
+        layer.isDoubleSided = false
+        // A bare sublayer animates implicitly; per-frame layout must not.
+        layer.actions = [
+            "bounds": NSNull(), "position": NSNull(),
+            "cornerRadius": NSNull(), "opacity": NSNull(),
+        ]
+        return layer
+    }
+
+    private func makeBookStage(initialFrame: CGRect, spineImage: UIImage?) -> BookStage {
         let shadowView = UIView(frame: initialFrame)
         shadowView.backgroundColor = .clear
         shadowView.isUserInteractionEnabled = false
@@ -678,17 +764,7 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         coverView.layer.isDoubleSided = false
         coverContainer.addSubview(coverView)
 
-        let coverShadeLayer = CALayer()
-        coverShadeLayer.backgroundColor = UIColor.black.cgColor
-        coverShadeLayer.opacity = 0
-        // Culled with the cover past 90°: culling is per layer, so the shade
-        // would otherwise show its back face after the cover has gone.
-        coverShadeLayer.isDoubleSided = false
-        // A bare sublayer animates implicitly; per-frame layout must not.
-        coverShadeLayer.actions = [
-            "bounds": NSNull(), "position": NSNull(),
-            "cornerRadius": NSNull(), "opacity": NSNull(),
-        ]
+        let coverShadeLayer = makeShadeLayer()
         coverView.layer.addSublayer(coverShadeLayer)
 
         return BookStage(
@@ -696,7 +772,8 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
             coverContainer: coverContainer,
             spineShadowView: spineShadowView,
             coverView: coverView,
-            coverShadeLayer: coverShadeLayer
+            coverShadeLayer: coverShadeLayer,
+            spineFace: spineImage.map { makeSpineFace(image: $0) }
         )
     }
 
@@ -757,9 +834,93 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         var coverTransform: CATransform3D
         var coverAlpha: CGFloat
         var coverShadeOpacity: Float
+        /// Nil once the card transition has taken over: the spine is edge-on and hidden.
+        var spineFace: SpineFaceValues?
     }
 
+    private struct SpineFaceValues {
+        var bounds: CGRect
+        var position: CGPoint
+        var transform: CATransform3D
+        var shadowOpacity: Float
+        var shadeOpacity: Float
+    }
+
+    /// The whole run's progress: the card transition's own, after the lead when the book
+    /// stands on a 書脊 shelf.
     private func computeFrameValues(
+        progress: CGFloat,
+        reduceMotion: Bool,
+        sourceGeometry: ReaderCardGeometry,
+        destinationGeometry: ReaderCardGeometry
+    ) -> FrameValues {
+        guard let spineLead, !reduceMotion else {
+            return computeCardFrameValues(
+                progress: progress,
+                reduceMotion: reduceMotion,
+                sourceGeometry: sourceGeometry,
+                destinationGeometry: destinationGeometry
+            )
+        }
+        switch ReaderSpineLead.part(at: progress) {
+        case .card(let cardProgress):
+            return computeCardFrameValues(
+                progress: cardProgress,
+                reduceMotion: false,
+                sourceGeometry: sourceGeometry,
+                destinationGeometry: destinationGeometry
+            )
+        case .lead(let leadProgress):
+            // The card at the moment it takes over, with the closed book in its place.
+            var values = computeCardFrameValues(
+                progress: ReaderSpineLead.cardStart,
+                reduceMotion: false,
+                sourceGeometry: sourceGeometry,
+                destinationGeometry: destinationGeometry
+            )
+            let pose = spineLead.pose(at: leadProgress)
+            let isLeftSpine = source.direction == .leftSpine
+            let coverBounds = CGRect(origin: .zero, size: pose.coverSize)
+            let seenWidth = pose.coverSize.width * cos(pose.turn)
+            let top = pose.hinge.y - pose.coverSize.height / 2
+
+            // The reader is not in the book until the cover has turned to hide it.
+            values.readerAlpha = 0
+            values.backdropAlpha = 0
+            values.shadowFrame = CGRect(
+                x: isLeftSpine ? pose.hinge.x : pose.hinge.x - seenWidth,
+                y: top,
+                width: seenWidth,
+                height: pose.coverSize.height
+            )
+            values.shadowSize = values.shadowFrame.size
+            values.shadowOpacity *= Float(pose.cardShadow)
+            values.coverContainerFrame = CGRect(
+                x: isLeftSpine ? pose.hinge.x : pose.hinge.x - pose.coverSize.width,
+                y: top,
+                width: pose.coverSize.width,
+                height: pose.coverSize.height
+            )
+            values.coverBounds = coverBounds
+            values.coverPosition = CGPoint(x: isLeftSpine ? 0 : coverBounds.width, y: coverBounds.midY)
+            values.coverContentsRect = ReaderCardTransitionMath.aspectFillContentsRect(
+                contentSize: coverContentSize ?? .zero,
+                targetSize: pose.coverSize
+            )
+            values.coverTransform = spineLead.coverTransform(pose)
+            values.coverShadeOpacity = Float(pose.coverShade)
+            values.spineFace = SpineFaceValues(
+                bounds: CGRect(origin: .zero, size: pose.spineSize),
+                position: pose.hinge,
+                transform: spineLead.spineTransform(pose),
+                shadowOpacity: Float(pose.spineShadow),
+                shadeOpacity: Float(pose.spineShade)
+            )
+            return values
+        }
+    }
+
+    private func computeCardFrameValues(
         progress: CGFloat,
         reduceMotion: Bool,
         sourceGeometry: ReaderCardGeometry,
@@ -958,6 +1119,22 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         stage.coverShadeLayer.position = CGPoint(x: values.coverBounds.midX, y: values.coverBounds.midY)
         stage.coverShadeLayer.cornerRadius = values.coverCornerRadius
         stage.coverShadeLayer.opacity = values.coverShadeOpacity
+
+        guard let spineFace = stage.spineFace else { return }
+        guard let spine = values.spineFace else {
+            spineFace.view.alpha = 0
+            return
+        }
+        spineFace.view.alpha = 1
+        spineFace.view.layer.bounds = spine.bounds
+        spineFace.view.layer.position = spine.position
+        spineFace.view.layer.transform = spine.transform
+        spineFace.view.layer.shadowPath = CGPath(rect: spine.bounds, transform: nil)
+        spineFace.view.layer.shadowOpacity = spine.shadowOpacity
+        spineFace.shadeLayer.bounds = spine.bounds
+        spineFace.shadeLayer.position = CGPoint(x: spine.bounds.midX, y: spine.bounds.midY)
+        spineFace.shadeLayer.cornerRadius = DSLayout.bookshelfSpineCornerRadius
+        spineFace.shadeLayer.opacity = spine.shadeOpacity
     }
 
     /// Non-interactive push / programmatic pop. Instead of recomputing the
@@ -986,7 +1163,9 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
             liveReaderView: state.liveReaderView
         )
 
-        let sampleCount = Self.declarativeKeyframeCount
+        let sampleCount = spineLead == nil
+            ? Self.declarativeKeyframeCount
+            : Self.declarativeSpineKeyframeCount
         let keyTimes: [NSNumber] = (0...sampleCount).map {
             NSNumber(value: Double($0) / Double(sampleCount))
         }
@@ -1246,6 +1425,38 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
             values: frames.map { NSNumber(value: $0.coverShadeOpacity) }
         )
 
+        if let spineFace = state.stage.spineFace, let spineLead {
+            // Past the lead the spine stays where the turn left it, edge-on and hidden.
+            let turned = spineLead.pose(at: 1)
+            let spines = frames.map { frame in
+                frame.spineFace ?? SpineFaceValues(
+                    bounds: CGRect(origin: .zero, size: turned.spineSize),
+                    position: turned.hinge,
+                    transform: spineLead.spineTransform(turned),
+                    shadowOpacity: 0,
+                    shadeOpacity: Float(turned.spineShade)
+                )
+            }
+            // The reader is out of sight until the turned cover hides it.
+            addKeyframe("opacity", to: readerLayer, values: frames.map { NSNumber(value: Double($0.readerAlpha)) })
+            let spineFaceLayer = spineFace.view.layer
+            addKeyframe("bounds", to: spineFaceLayer, values: spines.map { NSValue(cgRect: $0.bounds) })
+            addKeyframe("position", to: spineFaceLayer, values: spines.map { NSValue(cgPoint: $0.position) })
+            addKeyframe("transform", to: spineFaceLayer, values: spines.map { NSValue(caTransform3D: $0.transform) })
+            addKeyframe(
+                "opacity", to: spineFaceLayer,
+                values: frames.map { NSNumber(value: $0.spineFace == nil ? 0.0 : 1.0) }
+            )
+            addKeyframe("shadowOpacity", to: spineFaceLayer, values: spines.map { NSNumber(value: $0.shadowOpacity) })
+            addKeyframe("shadowPath", to: spineFaceLayer, values: spines.map { CGPath(rect: $0.bounds, transform: nil) })
+            addKeyframe("bounds", to: spineFace.shadeLayer, values: spines.map { NSValue(cgRect: $0.bounds) })
+            addKeyframe(
+                "position", to: spineFace.shadeLayer,
+                values: spines.map { NSValue(cgPoint: CGPoint(x: $0.bounds.midX, y: $0.bounds.midY)) }
+            )
+            addKeyframe("opacity", to: spineFace.shadeLayer, values: spines.map { NSNumber(value: $0.shadeOpacity) })
+        }
+
         // `clip` is the offscreen-pass budget: how many sampled frames still
         // ask Core Animation to clip the full-screen reader tree to a rounded
         // rect. Every frame outside that count composites without an offscreen
@@ -1275,40 +1486,29 @@ final class ReaderCardTransitionAnimator: NSObject, UIViewControllerAnimatedTran
         return contextFrame.isEmpty ? container.bounds : contextFrame
     }
 
-    private func resolvedClosedFrame(in container: UIView, fullFrame: CGRect) -> CGRect {
+    /// The book's live frame on the shelf, in the container; nil when it is off screen.
+    private func resolvedShelfFrame(in container: UIView, fullFrame: CGRect) -> CGRect? {
         let sourceFrame = source.resolvedFrame(allowingTapFallback: operation == .push)
-        let closedFrame = closedFrame(for: sourceFrame, in: container, fullFrame: fullFrame)
+        let shelfFrame = shelfFrame(for: sourceFrame, in: container, fullFrame: fullFrame)
         // Where the card lands, and whether that is the shelf's live cover or the
         // centered stand-in: the first thing to read when a close lands in the wrong place.
         AppLogger.info(
             "⟐ reader-transition closedFrame op=\(operation == .push ? "push" : "pop") "
             + "source=\(sourceFrame.map { NSCoder.string(for: $0) } ?? "nil") "
-            + "closed=\(NSCoder.string(for: closedFrame)) "
-            + "centered=\(closedFrame == centeredFallbackFrame(in: fullFrame))"
+            + "closed=\(NSCoder.string(for: shelfFrame ?? centeredFallbackFrame(in: fullFrame))) "
+            + "centered=\(shelfFrame == nil) spine=\(source.spine != nil)"
         )
-        return closedFrame
+        return shelfFrame
     }
 
-    private func closedFrame(for sourceFrame: CGRect?, in container: UIView, fullFrame: CGRect) -> CGRect {
-        if let sourceFrame,
-           sourceFrame.width > 1,
-           sourceFrame.height > 1 {
-            if let window = container.window {
-                guard window.bounds.intersects(sourceFrame) else {
-                    return centeredFallbackFrame(in: fullFrame)
-                }
-                let converted = container.convert(sourceFrame, from: window)
-                if !converted.isEmpty, container.bounds.intersects(converted) {
-                    return converted
-                }
-                return centeredFallbackFrame(in: fullFrame)
-            }
-            if fullFrame.intersects(sourceFrame) {
-                return sourceFrame
-            }
+    private func shelfFrame(for sourceFrame: CGRect?, in container: UIView, fullFrame: CGRect) -> CGRect? {
+        guard let sourceFrame, sourceFrame.width > 1, sourceFrame.height > 1 else { return nil }
+        if let window = container.window {
+            guard window.bounds.intersects(sourceFrame) else { return nil }
+            let converted = container.convert(sourceFrame, from: window)
+            return !converted.isEmpty && container.bounds.intersects(converted) ? converted : nil
         }
-
-        return centeredFallbackFrame(in: fullFrame)
+        return fullFrame.intersects(sourceFrame) ? sourceFrame : nil
     }
 
     private func centeredFallbackFrame(in fullFrame: CGRect) -> CGRect {

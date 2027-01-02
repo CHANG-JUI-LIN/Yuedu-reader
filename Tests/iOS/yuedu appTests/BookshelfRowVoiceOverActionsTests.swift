@@ -28,6 +28,11 @@ struct BookshelfRowVoiceOverActionsTests {
         expectEachActionOnce(offered)
     }
 
+    @Test func voiceOverHearsEachSpineActionOnce() async throws {
+        let offered = try await rotorActions(grid: false, spines: true, voiceOver: true)
+        expectEachActionOnce(offered)
+    }
+
     /// Without VoiceOver or Switch Control the list keeps its 左滑, and the row leaves 置頂 and
     /// the delete to it.
     @Test func theListKeepsItsSwipeWithoutVoiceOver() async throws {
@@ -52,7 +57,7 @@ struct BookshelfRowVoiceOverActionsTests {
     }
 
     /// The actions VoiceOver would list on the test book, with the shelf laid out as asked.
-    private func rotorActions(grid: Bool, voiceOver: Bool) async throws -> [String] {
+    private func rotorActions(grid: Bool, spines: Bool = false, voiceOver: Bool) async throws -> [String] {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("BookshelfRowVoiceOver-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -65,12 +70,15 @@ struct BookshelfRowVoiceOverActionsTests {
         let defaults = UserDefaults.standard
         let previousGrid = defaults.object(forKey: "bookLayoutIsGrid")
         defaults.set(grid, forKey: "bookLayoutIsGrid")
+        let previousSpines = defaults.object(forKey: "bookshelfShowsSpines")
+        defaults.set(spines, forKey: "bookshelfShowsSpines")
 
         let runtime = try AccessibilityRuntime()
         runtime.enable(voiceOver: voiceOver)
         defer {
             runtime.restore()
             defaults.set(previousGrid, forKey: "bookLayoutIsGrid")
+            defaults.set(previousSpines, forKey: "bookshelfShowsSpines")
             store.waitForQueuedWrites()
             do {
                 try FileManager.default.removeItem(at: directory)
