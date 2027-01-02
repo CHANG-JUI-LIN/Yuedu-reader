@@ -69,6 +69,7 @@ jobs:
             BrowserScrollPlaceholderSwapTests ContinuousScrollRestoreTests ReaderScrollTests ReaderScrollOnlineCacheTests \
             ReaderScrollPresentationTests BrowserChapterContentPendingTests ScrollWritingModeSegmentTests BrowserVerticalReaderRouteTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
+            CacheManagementServiceTests ICloudBookFileDownloadTests \
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
             ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests SearchRecentsTests; do
             only+=("-only-testing:yuedu appTests/$name")

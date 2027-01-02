@@ -86,6 +86,8 @@ class BookStore: @MainActor ObservableObject {
     /// The network may finish after an import, deletion or reading-position edit.
     /// A result may replace the shelf only while its input snapshot is current.
     private(set) var mutationRevision: UInt64 = 0
+    /// The covers `restoreCoversSyncLeftMissing` has looked for since launch, by file name.
+    private var coversSoughtAfterSync: Set<String> = []
 
     /// The shelf and its groups as derived from `records` at `revision`. `books` used to be a
     /// `records.filter` on every access and `allGroups` a filter + Set + sort, both read many
@@ -1176,6 +1178,24 @@ class BookStore: @MainActor ObservableObject {
         let missing = await Task.detached(priority: .utility) {
             saved.compactMap { $0.missing() }
         }.value
+        await restore(missing)
+    }
+
+    /// `restoreMissingCovers` after a sync, for the books it brought whose cover it did not: until
+    /// then only the next launch looked for them, and a shelf new to this device showed no covers.
+    /// Each cover is looked for once a launch. Syncs run each time the app comes forward, and a
+    /// cover whose address is dead would be asked for every time.
+    func restoreCoversSyncLeftMissing() async {
+        let saved = records.compactMap(SavedCovers.init)
+        let missing = await Task.detached(priority: .utility) {
+            saved.compactMap { $0.missing() }
+        }.value
+        let new = missing.filter { !coversSoughtAfterSync.isSuperset(of: $0.names) }
+        coversSoughtAfterSync.formUnion(new.flatMap(\.names))
+        await restore(new)
+    }
+
+    private func restore(_ missing: [SavedCovers]) async {
         guard !missing.isEmpty else { return }
         AppLogger.cache("⟐ restoring missing covers", context: ["books": missing.count], level: .notice)
         await withTaskGroup(of: Void.self) { group in

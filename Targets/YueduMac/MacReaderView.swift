@@ -25,6 +25,7 @@ struct MacReaderView: View {
                 } actions: {
                     Button(localized("重試")) { Task { await reader.openAgain() } }
                 }
+                .overlay(alignment: .top) { sourceNotice }
             } else {
                 MacReaderPages(reader: reader)
                     .overlay {
@@ -33,9 +34,7 @@ struct MacReaderView: View {
                         }
                     }
                     .overlay(alignment: .bottomLeading) { returnButton }
-                    .overlay(alignment: .top) {
-                        if let source = reader.source { MacReaderSourceNotice(switching: source.switching, isDark: colors.isDark) }
-                    }
+                    .overlay(alignment: .top) { sourceNotice }
                     .overlay(alignment: .bottom) {
                         if let narrator = reader.narrator { MacReaderNarrationReturn(reader: reader, narrator: narrator) }
                     }
@@ -68,6 +67,12 @@ struct MacReaderView: View {
 
     private var colors: MacReaderSpread.Colors {
         reader.strip == nil && reader.spread == nil ? MacReaderSpread.Colors(appearance.style) : reader.shownColors
+    }
+
+    /// How 自動換源 is going, for a book that did not open too.
+    @ViewBuilder
+    private var sourceNotice: some View {
+        if let source = reader.source { MacReaderSourceNotice(switching: source.switching, isDark: colors.isDark) }
     }
 
     /// 返回, in the corner of the page's bottom margin after a jump, until the reader has read on.
