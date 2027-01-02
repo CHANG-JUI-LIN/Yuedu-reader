@@ -81,7 +81,7 @@ jobs:
             BrowserTextInteractionTests CoreTextWritingModeTests ReaderAISourceIdentityTests ReaderBookSearchTests \
             ReaderPlaybackHighlightStyleTests ReaderPullDownBookmarkMotionTests ReaderSharedRulesTests \
             SearchRecentsTests BookSourceStoreTests BookSourceUnreadLibraryTests ICloudSourceSyncConvergenceTests \
-            SearchAggregatorCharacterizationTests ModuleScriptAndCommentsTests; do
+            SearchAggregatorCharacterizationTests ModuleScriptAndCommentsTests SearchSourceScopeTests; do
             only+=("-only-testing:yuedu appTests/$name")
           done
           scripts/xctest.sh -l "$PWD/test.log" -t 6000 -- -clonedSourcePackagesDirPath ~/spm \
