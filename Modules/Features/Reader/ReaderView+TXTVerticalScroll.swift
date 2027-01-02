@@ -82,6 +82,13 @@ extension ReaderView {
                                              notifyLibraryViews: !usesSessionLocalScrollProgress)
                     }
                 },
+                onChapterShown: { position in
+                    // As for a commit: a TXT's chapter numbers are not the book's until its index is ready.
+                    guard ReaderProgressSyncPolicy.canPublishIndexPosition(
+                        isTXT: book?.resolvedPipelineKind == .txt, indexReady: txtIndexReady
+                    ) else { return }
+                    passingChapter.show(position, session: readerSessionCoordinator?.state.location.coreTextPosition)
+                },
                 onInternalLinkTap: { href in
                     if let target = ReaderHTMLUtilities.reviewTarget(fromHref: href) {
                         // Sources that build their review URL in jsLib (同人小说网) resolve through
