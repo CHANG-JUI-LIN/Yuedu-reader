@@ -875,6 +875,76 @@ struct ReaderRenderRefreshTests {
         await Self.expectLaidOutForReading(renderer)
     }
 
+    // MARK: - The neighbours of the chapter on screen (FB-374)
+
+    // An online book opens with its chapter and both neighbours arriving together, each supplied
+    // to the engine on its own, while the chapter on screen asks for its refresh and the page
+    // insets settle. A neighbour lost to one of those was laid out only as the reader turned
+    // into it, and its page was placed again in front of them.
+
+    @Test("a refresh of the chapter on screen leaves the neighbours it cut short laid out")
+    func refreshKeepsArrivingNeighbours() async throws {
+        let (renderer, book, engine) = try await Self.openedAtChapterTwo()
+
+        book.holdNextRead()
+        let next = Task { await ReaderChapterContentUpdate.available.supply(to: engine, chapterIndex: 3) }
+        await book.waitUntilHeldReadStarts()
+        let previous = Task { await ReaderChapterContentUpdate.available.supply(to: engine, chapterIndex: 1) }
+        let refresh = Task {
+            await renderer.refresh(Self.insetRequest(.chapterContent(2), .zero, position: .chapterStart(2)))
+        }
+        let commit = await waitForVisibleCommit(renderer)
+        renderer.finishVisibleRefresh(transactionID: commit.transactionID, outcome: .applied)
+        #expect(await refresh.value.isCompleted)
+        book.releaseHeldRead()
+        _ = await next.value
+        _ = await previous.value
+
+        try await waitUntil { engine.chapterIsLaidOut(1) && engine.chapterIsLaidOut(3) }
+        // Turning into either now finds it there: nothing to supply, and no page to place again.
+        for neighbour in [1, 3] {
+            #expect(await ReaderChapterContentUpdate.available.supply(to: engine, chapterIndex: neighbour) == false)
+        }
+    }
+
+    @Test("a relayout cut short by the next leaves the neighbours laid out")
+    func relayoutCutShortKeepsNeighbours() async throws {
+        let (renderer, book, engine) = try await Self.openedAtChapterTwo()
+        for neighbour in [1, 3] { #expect(await engine.preloadChapter(at: neighbour).isReady) }
+
+        book.holdNextRead()
+        let first = Task {
+            await renderer.refresh(Self.insetRequest(.layout, Self.statusBarInsets, position: .chapterStart(2)))
+        }
+        await book.waitUntilHeldReadStarts()
+        let second = Task {
+            await renderer.refresh(Self.insetRequest(.layout, Self.readingInsets, position: .chapterStart(2)))
+        }
+        #expect(await first.value == .superseded(transactionID: 1))
+        let commit = await waitForVisibleCommit(renderer, after: 1)
+        renderer.finishVisibleRefresh(transactionID: commit.transactionID, outcome: .applied)
+        #expect(await second.value.isCompleted)
+        book.releaseHeldRead()
+
+        try await waitUntil { (1...3).allSatisfy { engine.chapterIsLaidOut($0) } }
+        #expect(engine.renderSettings.contentInsets == Self.readingInsets)
+    }
+
+    /// An online book of five chapters, all downloaded, open at its third.
+    private static func openedAtChapterTwo() async throws -> (EPUBPageRenderer, MutableOnlineBook, BrowserLayoutPageEngine) {
+        let renderer = EPUBPageRenderer()
+        let book = MutableOnlineBook(chapterCount: 5, bodies: Dictionary(uniqueKeysWithValues: (0..<5).map { ($0, longBody) }))
+        renderer.loadWithProvider(
+            contentProvider: book, chapterSourceHrefs: Array(repeating: nil, count: 5), bookIdentifier: UUID().uuidString,
+            renderSize: CGSize(width: 320, height: 480), settings: makeSettings(), movesLegacyText: { _, _ in }
+        )
+        await waitUntilPagedReady(renderer)
+        let engine = try #require(renderer.engine as? BrowserLayoutPageEngine)
+        engine.updateReadingPosition(.chapterStart(2))
+        #expect(await engine.preloadChapter(at: 2).isReady)
+        return (renderer, book, engine)
+    }
+
     private static let longBody = String(repeating: "閱讀的一段正文，用來排出好幾頁。\n", count: 120)
 
     private static func insetRequest(

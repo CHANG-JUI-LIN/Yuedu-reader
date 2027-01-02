@@ -127,6 +127,29 @@ struct ReaderChapterSupplyTests {
         #expect(engine.testLayout(for: 1) == nil)
     }
 
+    /// The app left the foreground while the chapter before the reader's was being laid out, and no
+    /// refresh follows its return: the next settled page asks for it (FB-374).
+    @Test("a settled page lays out the neighbour a phase change retired")
+    func settledPageLaysOutRetiredNeighbour() async throws {
+        let (engine, _, gate) = await makeEngine(chapterCount: 4)
+        defer { engine.cancelPendingWork(cause: .readerTeardown) }
+        engine.updateReadingPosition(.chapterStart(2))
+        #expect(await engine.preloadChapter(at: 2) == .laidOut)
+
+        gate.holdNextRead(of: 1)
+        let arrival = Task { await engine.preloadChapter(at: 1) }
+        await gate.waitUntilHeld(1)
+        engine.cancelPendingWork(cause: .appPhaseChange)
+        gate.release(1)
+        #expect(await arrival.value == .supersededByGeneration)
+
+        engine.warmUpNext(currentGlobalPage: engine.pageIndex(forSpine: 2, charOffset: 0))
+        // Chapter 3 is the one `warmUpNext` has always asked for.
+        let deadline = Date().addingTimeInterval(10)
+        while !engine.chapterIsLaidOut(1), Date() < deadline { await Task.yield() }
+        #expect(engine.testLayout(for: 1) != nil)
+    }
+
     @Test("an unresolved chapter tells the paged view, not just the log")
     func unresolvedChapterNotifiesTheView() async throws {
         let (engine, resource, _) = await makeEngine(chapterCount: 2)
