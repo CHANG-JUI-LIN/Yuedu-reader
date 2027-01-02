@@ -208,7 +208,8 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
 
     /// Pressed-link wash. A dedicated sublayer above the content layer so a
     /// press costs a compositing pass and never a CoreGraphics redraw of the
-    /// page's text.
+    /// page's text. Its path is the boxes; its sublayers, while a press lasts,
+    /// are the washes of pressed pictures (`PressedPictureWash`).
     private let pressedHighlightLayer = CAShapeLayer()
     /// TTS sentence wash, under the pressed-link wash.
     private let playbackWashView = ReaderPlaybackWashView()
@@ -762,21 +763,50 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
     /// highlights both halves, the way CSS `:active` applies to the element and
     /// not to one of its boxes. Pure paint: no relayout, no repagination, and
     /// the content layer is not even redrawn (the wash is its own sublayer).
+    ///
+    /// Text gets a box a little larger than it; a picture is washed in its own
+    /// shape: a card's glass panels, which are not in its bitmap, or what the
+    /// bitmap paints.
     private func paintPressedHighlight(for region: LinkInteractionRegion) {
         let path = UIBezierPath()
+        var pictureWashes: [CALayer] = []
         for piece in interactionRegions.pieces(ofLink: region.linkID) {
-            path.append(UIBezierPath(
-                roundedRect: piece.pageLocalRect.insetBy(dx: -2, dy: -1),
-                cornerRadius: 3
-            ))
+            let rect = piece.pageLocalRect
+            // A picture's region is the rect it is drawn in.
+            let item = imageTarget(at: CGPoint(x: rect.midX, y: rect.midY))
+            let picture = item?.rect.rawValue == rect ? item?.image : nil
+            if let card = picture as? ReviewCardImage, !card.glassPanels.isEmpty {
+                for panel in card.glassPanels {
+                    let placed = panel.placed(in: rect, imageSize: card.size)
+                    path.append(UIBezierPath(roundedRect: placed.rect, cornerRadius: placed.cornerRadius))
+                }
+            } else if let picture, let wash = pressedWash(over: picture, in: rect) {
+                pictureWashes.append(wash)
+            } else {
+                path.append(UIBezierPath(roundedRect: rect.insetBy(dx: -2, dy: -1), cornerRadius: 3))
+            }
         }
-        guard !path.isEmpty else { return }
+        guard !path.isEmpty || !pictureWashes.isEmpty else { return }
         // No implicit animation: a wash that fades in over 0.25s reads as lag.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         pressedHighlightLayer.path = path.cgPath
+        pressedHighlightLayer.sublayers = pictureWashes
         pressedHighlightLayer.isHidden = false
         CATransaction.commit()
+    }
+
+    private func pressedWash(over picture: UIImage, in rect: CGRect) -> CALayer? {
+        let scale = max(traitCollection.displayScale, 1)
+        guard let wash = PressedPictureWash.image(
+            over: picture,
+            pixelSize: CGSize(width: rect.width * scale, height: rect.height * scale),
+            color: linkPressedColor.cgColor
+        ) else { return nil }
+        let layer = CALayer()
+        layer.frame = rect
+        layer.contents = wash
+        return layer
     }
 
     private func clearPressedHighlight() {
@@ -784,6 +814,7 @@ final class BrowserLayoutPageView: UIView, UIGestureRecognizerDelegate, @preconc
         CATransaction.setDisableActions(true)
         pressedHighlightLayer.isHidden = true
         pressedHighlightLayer.path = nil
+        pressedHighlightLayer.sublayers = nil
         CATransaction.commit()
     }
 
