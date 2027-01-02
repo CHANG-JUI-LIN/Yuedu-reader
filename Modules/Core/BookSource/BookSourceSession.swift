@@ -188,7 +188,9 @@ final class BookSourceSession: Sendable {
     private static let cacheLimit = 32
 
     static func session(for source: BookSource) -> BookSourceSession {
-        let key = "\(source.bookSourceUrl)#\(source.lastUpdateTime)"
+        // With the id: a sync can keep a source under another copy's (`dedupedByURL`), and what a
+        // session made before parses names the source by the one that went.
+        let key = "\(source.id.uuidString)#\(source.bookSourceUrl)#\(source.lastUpdateTime)"
         cacheLock.lock()
         if let existing = cache[key] {
             accessClock += 1

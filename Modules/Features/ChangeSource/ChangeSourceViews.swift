@@ -451,7 +451,7 @@ private struct ChangeSourceEditorModifier: ViewModifier {
         content.sheet(item: $search.editingSource) { source in
             AdaptiveSheetContainer(maxWidth: DSLayout.readableExpandedWidth) {
                 BookSourceEditView(source: source) { updated in
-                    search.saveEditedSource(updated)
+                    try search.saveEditedSource(updated)
                 }
             }
         }

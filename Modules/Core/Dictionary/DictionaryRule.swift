@@ -43,15 +43,22 @@ struct DictionaryRule: Codable, Identifiable, Equatable, Hashable, Sendable {
 
     /// The source the rule's URL and show rule run as, so they go through the same engine,
     /// session and JS bridge as a book source's (`BookSourceSession.session(for:)`). The
-    /// session is cached by URL and `lastUpdateTime`, so an edited rule gets a fresh one.
+    /// session is cached by id, URL and `lastUpdateTime`, so an edited rule gets a fresh one.
     var bookSource: BookSource {
         var source = BookSource(bookSourceUrl: "legado-dict:\(name)", bookSourceName: name)
+        source.id = Self.sourceID
         var hasher = Hasher()
         hasher.combine(urlRule)
         hasher.combine(showRule)
         source.lastUpdateTime = Int64(hasher.finalize())
         return source
     }
+}
+
+extension DictionaryRule {
+    /// The one id of every rule's source: each is made anew per lookup, and a new id would take a
+    /// new session. Their URLs tell them apart.
+    private static let sourceID = UUID()
 }
 
 enum DictionaryRuleError: Error, Equatable {

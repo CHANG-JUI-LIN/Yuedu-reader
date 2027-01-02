@@ -38,6 +38,8 @@ private struct CloudSyncDownload<T: Codable> {
 private struct CloudSyncMergeResult<T> {
     let values: [T]
     let uploaded: Bool
+    /// The local store holds them: they were applied, or there was nothing to apply.
+    let isHeldHere: Bool
 }
 
 enum ICloudSyncPayload {
@@ -563,7 +565,8 @@ final class ICloudSyncManager: ObservableObject {
                     id: { $0.id.uuidString },
                     hash: { Self.stableHash($0) },
                     fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) },
-                    kept: BookSourceStore.dedupedByURL,
+                    kept: BookSourceStore.normalized,
+                    keptIsUploaded: true,
                     localReadAt: sourcesReadAt,
                     applyLocally: { merged in
                         // The network merge can outlive a user deletion. Only apply its result when
@@ -585,6 +588,14 @@ final class ICloudSyncManager: ObservableObject {
                 )
                 changedRemote = sourceMerge.uploaded
                 sourceCount = sourceMerge.values.count
+                // Before the shelf, whose books follow them. An applied merge was noted as it was
+                // applied; one not applied is not what the library here follows.
+                if sourceMerge.isHeldHere {
+                    let mergedSources = sourceMerge.values
+                    await onMain("sync.note.movedSources") {
+                        BookSourceStore.shared.noteMovedIDs(of: mergedSources, expectedMutationRevision: sourceMutationRevision)
+                    }
+                }
             }
 
             // Each step starts only while the pass is wanted: when the background time runs
@@ -856,6 +867,7 @@ final class ICloudSyncManager: ObservableObject {
             // 5. Bookshelf (bound store). Progress lives in each book's
             //    lastOpenedDate, so newest-wins handles reading-progress merges too.
             if let store = await boundBookStore {
+                await onMain("sync.move.readBooks") { store.moveUnsyncedBooksToCurrentSources() }
                 // Books added on devices still on a build from before the split. Not on the
                 // way to the background, where an older build's shelf — 100 MB and more with
                 // its tables of contents — has no business being downloaded. The look is
@@ -893,6 +905,10 @@ final class ICloudSyncManager: ObservableObject {
                     id: { $0.id.uuidString },
                     hash: { Self.syncHash($0) },
                     fallbackUpdatedAt: { $0.lastOpenedDate ?? $0.addedDate },
+                    // Not edited on the shelf before the merge: each book would pass for an edit
+                    // made here, and win over one made on another device.
+                    kept: { $0.map { $0.underCurrentSourceID(in: .shared) } },
+                    keptIsUploaded: true,
                     applyLocally: { merged in
                         // Refused while the shelf is not the one merged: a page turn or a
                         // narrated paragraph during the round trip moves it.
@@ -1291,6 +1307,7 @@ final class ICloudSyncManager: ObservableObject {
         fallbackUpdatedAt: @escaping (T) -> Date,
         editedAt: ((T) -> Date?)? = nil,
         kept: ([T]) -> [T] = { $0 },
+        keptIsUploaded: Bool = false,
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         leavesAlone: (([T]) -> Bool)? = nil,
         localReadAt: Date = Date(),
@@ -1304,7 +1321,7 @@ final class ICloudSyncManager: ObservableObject {
         // this device is updated.
         if let leavesAlone, leavesAlone(remote.records.compactMap(\.value)) {
             AppLogger.sync("⟐ merge \(recordName): the cloud's is a newer build's; left alone", level: .notice)
-            return CloudSyncMergeResult(values: local, uploaded: false)
+            return CloudSyncMergeResult(values: local, uploaded: false, isHeldHere: true)
         }
         let loadedShadow = SyncShadowStore.load(shadowKey)
         let result = Self.resolveMerge(
@@ -1316,6 +1333,7 @@ final class ICloudSyncManager: ObservableObject {
             fallbackUpdatedAt: fallbackUpdatedAt,
             editedAt: editedAt,
             kept: kept,
+            keptIsUploaded: keptIsUploaded,
             firstMergeKeepsRemote: firstMergeKeepsRemote,
             restoredAt: restoredAt,
             now: localReadAt
@@ -1348,7 +1366,7 @@ final class ICloudSyncManager: ObservableObject {
         if !applied {
             AppLogger.sync("⟐ merge \(recordName): changed here during the sync, not applied; what arrived is applied by the next sync", level: .notice)
         }
-        return CloudSyncMergeResult(values: result.values, uploaded: uploaded)
+        return CloudSyncMergeResult(values: result.values, uploaded: uploaded, isHeldHere: applied)
     }
 
     /// The shadow a merge leaves: what this device and the cloud now agree on.
@@ -1459,6 +1477,10 @@ final class ICloudSyncManager: ObservableObject {
     ///
     /// - Parameter kept: what the local store holds once a merged list is applied. The shadow
     ///   takes its hashes: an item the store keeps its own copy of is not one edited here.
+    /// - Parameter keptIsUploaded: an item `kept` changed goes up as changed. For a store that puts
+    ///   an item together from several of the merge's; uploaded as merged, the other parts would
+    ///   be gone from the cloud with their own records, and the next merge would bring the item
+    ///   back without them. False where `kept` only says what this device holds back.
     /// - Parameter firstMergeKeepsRemote: on this device's first merge of the blob (no shadow
     ///   at all: a fresh install, or the first sync), a local item the cloud also holds is
     ///   dropped in favour of the cloud's copy when this says so, whatever their clocks. Without
@@ -1476,6 +1498,7 @@ final class ICloudSyncManager: ObservableObject {
         fallbackUpdatedAt: (T) -> Date,
         editedAt: ((T) -> Date?)? = nil,
         kept: ([T]) -> [T] = { $0 },
+        keptIsUploaded: Bool = false,
         firstMergeKeepsRemote: ((_ local: T, _ remote: T) -> Bool)? = nil,
         restoredAt: Date? = nil,
         now: Date = Date()
@@ -1544,13 +1567,23 @@ final class ICloudSyncManager: ObservableObject {
         // store drops a second copy of a URL (`BookSourceStore.dedupedByURL`), so a merge that
         // brings another device's copy of a source this device has looked like a change, and
         // its apply rewrote the whole library — tens of megabytes — to what it already held.
-        let held = kept(result.values).map { (id: id($0), hash: hash($0)) }
+        let heldValues = kept(result.values)
+        let held = heldValues.map { (id: id($0), hash: hash($0)) }
         // With the merged copy's hash, a copy the store kept over it (a reading position's stamps
         // an older build dropped) looked edited at the next sync, was stamped `now` and went up
         // over the place read on another device since.
         var agreed = result.shadow
-        for item in held where agreed[item.id]?.deleted == false { agreed[item.id]?.hash = item.hash }
-        return (result.values, agreed, localFingerprint != held.map(collectionFingerprint))
+        var changed: [String: T] = [:]
+        for (value, item) in zip(heldValues, held) {
+            guard let entry = agreed[item.id], !entry.deleted, entry.hash != item.hash else { continue }
+            agreed[item.id]?.hash = item.hash
+            guard keptIsUploaded else { continue }
+            changed[item.id] = value
+            // Never older than what it was put together from, so the other devices take it.
+            agreed[item.id]?.updatedAt = max(entry.updatedAt, fallbackUpdatedAt(value))
+        }
+        let values = changed.isEmpty ? result.values : result.values.map { changed[id($0)] ?? $0 }
+        return (values, agreed, localFingerprint != held.map(collectionFingerprint))
     }
 
     /// Reads a cloud blob into sync records. Understands the current envelope

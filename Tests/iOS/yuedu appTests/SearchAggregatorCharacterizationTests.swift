@@ -54,6 +54,22 @@ struct SearchAggregatorCharacterizationTests {
         #expect(results.first?.origins.count == 2)
     }
 
+    @Test("two sources under one id, both decoding covers, are searched instead of ending the app (FB-400)")
+    func twoSourcesUnderOneID() async throws {
+        var a = makeSource("same-id-a")
+        a.coverDecodeJs = "result"
+        var b = makeSource("same-id-b")
+        b.coverDecodeJs = "result"
+        b.id = a.id
+        let results = try await search("三體", [
+            (a, [book("三體", "劉慈欣", in: a)]),
+            (b, [book("三體", "劉慈欣", in: b)]),
+        ])
+
+        #expect(results.map(\.name) == ["三體"])
+        #expect(results.first?.origins.count == 2)
+    }
+
     @Test("a result without an author is its own row, whichever arrives first")
     func noAuthorIsItsOwnRow() async throws {
         // Changed on purpose in unified search 4c-1 (maintainer's decision 1, design §7.2):
