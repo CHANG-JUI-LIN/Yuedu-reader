@@ -1,0 +1,72 @@
+# The iOS tests that cover the code the Mac app shares with the iOS reader, on a GitHub Mac.
+name: FB-374 check
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "claude/**"
+    paths:
+      - "Modules/**"
+      - "Tests/iOS/**"
+      - ".github/workflows/fb-374-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fb-374-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      # The app does not build without this file, and the real one is not in the repository. These
+      # values belong to no Firebase project.
+      - name: Placeholder Firebase settings
+        run: |
+          plist=GoogleService-Info.plist
+          plutil -create xml1 "$plist"
+          plutil -insert API_KEY -string "AIzaSy$(printf 'A%.0s' {1..33})" "$plist"
+          plutil -insert GCM_SENDER_ID -string 123456789012 "$plist"
+          plutil -insert PLIST_VERSION -string 1 "$plist"
+          plutil -insert BUNDLE_ID -string com.example.placeholder "$plist"
+          plutil -insert PROJECT_ID -string placeholder "$plist"
+          plutil -insert STORAGE_BUCKET -string placeholder.appspot.com "$plist"
+          plutil -insert GOOGLE_APP_ID -string 1:123456789012:ios:0123456789abcdef012345 "$plist"
+          plutil -insert CLIENT_ID -string 123456789012-placeholder.apps.googleusercontent.com "$plist"
+          plutil -insert REVERSED_CLIENT_ID -string com.googleusercontent.apps.123456789012-placeholder "$plist"
+      - uses: actions/cache@v4
+        with:
+          path: ~/spm
+          key: spm-ios-${{ hashFiles('Yuedu-Reader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Before, then after
+        run: |
+          export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
+          args=(-clonedSourcePackagesDirPath ~/spm -skipMacroValidation -skipPackagePluginValidation)
+          git fetch -q --depth=1 origin main
+          git checkout -q FETCH_HEAD -- Modules
+          ! scripts/xctest.sh -l "$PWD/before.log" -t 3000 -- "${args[@]}" \
+            "-only-testing:yuedu appTests/ReaderRenderRefreshTests/refreshKeepsArrivingNeighbours()" \
+            "-only-testing:yuedu appTests/ReaderRenderRefreshTests/relayoutCutShortKeepsNeighbours()" \
+            "-only-testing:yuedu appTests/ReaderChapterSupplyTests/settledPageLaysOutRetiredNeighbour()"
+          grep -E "error:|✘|Test run with|\*\* " before.log | tail -40
+          git checkout -q HEAD -- Modules
+          only=()
+          for name in ReaderRenderRefreshTests ReaderChapterSupplyTests BrowserChapterRetentionTests BrowserChapterContentPendingTests \
+            BrowserLayoutPageEngineTests BookReadingProgressTests OnlineBrowserLayoutResourceAdapterTests ReaderLiveStyleRefreshTests; do
+            only+=("-only-testing:yuedu appTests/$name")
+          done
+          scripts/xctest.sh -l "$PWD/after.log" -t 3000 -- "${args[@]}" "${only[@]}" || {
+            grep -nE "error:|✘" after.log | head -60; tail -40 after.log; exit 1; }
+          grep -E "FB-374|neighbour|Test run with|\*\* " after.log | tail -40
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fb-374-logs
+          path: |
+            before.log
+            after.log
