@@ -563,7 +563,7 @@ final class ICloudSyncManager: ObservableObject {
                     id: { $0.id.uuidString },
                     hash: { Self.stableHash($0) },
                     fallbackUpdatedAt: { Date(timeIntervalSince1970: TimeInterval(max($0.lastUpdateTime, 0)) / 1000) },
-                    kept: BookSourceStore.dedupedByURL,
+                    kept: BookSourceStore.normalized,
                     localReadAt: sourcesReadAt,
                     applyLocally: { merged in
                         // The network merge can outlive a user deletion. Only apply its result when

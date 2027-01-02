@@ -347,11 +347,20 @@ struct BookSourceEditView: View {
             return
         }
         if let parsed = BookSourceStore.parseSources(trimmed), let first = parsed.first {
-            source = first
+            replaceSource(with: first)
             pasteFeedback = localized("已從剪貼簿導入來源配置")
         } else {
             pasteFeedback = localized("剪貼簿內容不是有效的來源配置")
         }
+    }
+
+    /// The pasted source's rules under the id of the source being edited. 複製源 writes the id too:
+    /// kept, a new source made from a copy had the original's id (FB-400), and a paste over an
+    /// existing one was saved over the source it was copied from, or not at all.
+    private func replaceSource(with pasted: BookSource) {
+        var replacement = pasted
+        replacement.id = source.id
+        source = replacement
     }
 
     private func fetchAndPaste(_ urlString: String) async {
@@ -367,7 +376,7 @@ struct BookSourceEditView: View {
                 pasteFeedback = localized("無法解析伺服器回應")
                 return
             }
-            source = first
+            replaceSource(with: first)
             pasteFeedback = localized("已從剪貼簿導入來源配置")
         } catch {
             pasteFeedback = error.localizedDescription
