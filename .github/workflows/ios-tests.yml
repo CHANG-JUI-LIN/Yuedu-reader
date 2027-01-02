@@ -49,6 +49,7 @@ jobs:
           bash scripts/sim.sh name
           only=()
           for name in AIReadingAssistantRedesignTests AIReadingBoundaryCodableTests AuthAndICloudConfigurationTests \
+            BrowserLayoutLinkInteractionTests BrowserReviewCardGlassTests ProgrammaticPageTransitionPerformerTests ReaderPresentationContractTests \
             BookmarkStablePositionTests ReaderPremiumVisibilityPolicyTests SubscriptionAccessPolicyTests \
             SubscriptionEntitlementFilterTests \
             BookStoreTextAnnotationTests BrowserLayoutPageEngineTests BrowserScrollTileCellTests \
