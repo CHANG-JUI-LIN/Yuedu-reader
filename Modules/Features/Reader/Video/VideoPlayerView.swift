@@ -29,7 +29,7 @@ struct VideoPlayerView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var controller: VideoPlaybackController?
     @State private var showsControls = true
-    /// Bumped by every interaction; the controls hide a while after the last one.
+    /// Bumped by every interaction; each one starts the controls' wait to hide again.
     @State private var interaction = 0
     @State private var showsEpisodes = false
     /// The time under the finger while the timeline is dragged.
@@ -103,13 +103,21 @@ struct VideoPlayerView: View {
             turn(to: size.height > size.width ? .portrait : .landscape)
         }
         // An inactivity timeout, not a wait for state: the controls get out of the picture's
-        // way, as every video player's do. VoiceOver keeps them, as it cannot find a hidden one.
-        .task(id: interaction) {
-            guard showsControls, !voiceOverEnabled, controller?.phase == .playing else { return }
+        // way, as every video player's do.
+        .task(id: controlsTimeout) {
+            guard controlsTimeout.runs else { return }
             // convention-allow: timing-wait inactivity timeout that hides the controls
             try? await Task.sleep(for: DSAnimation.videoControlsAutoHide)
-            guard !Task.isCancelled, scrubTime == nil, !showsEpisodes else { return }
+            guard !Task.isCancelled else { return }
             showsControls = false
+        }
+        // The video stopped by itself, over controls that may have hidden since: why it stopped,
+        // and the button that plays it again, are on them.
+        .onChange(of: controller?.phase) { _, phase in
+            switch phase {
+            case .failed, .ended: showsControls = true
+            case .loading, .playing, .paused, nil: break
+            }
         }
         .onChange(of: isDraggingPicture) { _, active in
             if !active, pan != nil {
@@ -178,6 +186,16 @@ struct VideoPlayerView: View {
 
     private func touched() {
         interaction += 1
+    }
+
+    private var controlsTimeout: VideoControlsTimeout {
+        VideoControlsTimeout(
+            interaction: interaction,
+            isShown: showsControls,
+            isPlaying: controller?.phase == .playing,
+            // VoiceOver keeps the controls, as it cannot find a hidden one.
+            isHeld: scrubTime != nil || showsEpisodes || voiceOverEnabled
+        )
     }
 
     // MARK: Gestures
@@ -457,6 +475,23 @@ struct VideoPlayerView: View {
             }
         )
     }
+}
+
+// MARK: - Hiding the controls
+
+/// What the controls' wait to hide depends on, and the identity of the task that waits: a change to
+/// any of it starts the wait again. Playback starting is one, so a video nobody touches — just
+/// opened, or on to its next episode — loses its controls as one that was touched does (FB-372).
+struct VideoControlsTimeout: Equatable {
+    /// Counts the touches.
+    var interaction: Int
+    var isShown: Bool
+    var isPlaying: Bool
+    /// Something still needs the controls: a drag on the timeline, 選集 open over them, VoiceOver.
+    var isHeld: Bool
+
+    /// Whether the controls hide once the wait is over.
+    var runs: Bool { isShown && isPlaying && !isHeld }
 }
 
 // MARK: - Timeline

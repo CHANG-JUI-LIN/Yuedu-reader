@@ -49,7 +49,8 @@ jobs:
           export DEVELOPER_DIR="$(bash scripts/sim.sh xcode)"
           python3 -I -m http.server 18795 -d "Tests/iOS/yuedu appTests/Fixtures/VideoStill" > video-fixture.log 2>&1 &
           only=()
-          for name in "yuedu appUITests/VideoPictureSeekUITests"; do
+          for name in "yuedu appUITests/VideoPictureSeekUITests" "yuedu appTests/VideoControlsTimeoutTests" \
+            "yuedu appTests/VideoSeekTests"; do
             only+=("-only-testing:$name")
           done
           scripts/xctest.sh -l "$PWD/test-video.log" -t 3600 -- -clonedSourcePackagesDirPath ~/spm \

@@ -545,7 +545,8 @@ enum DSAnimation {
     static let celebrationFrameInterval: TimeInterval = 1.0 / 60
     /// Delay between the pieces of 新手導覽's welcome page coming in, one after another.
     static let onboardingStagger: TimeInterval = 0.05
-    /// The video player's controls get out of the picture's way this long after the last touch.
+    /// The video player's controls get out of the picture's way this long after the last touch, or
+    /// after the video starts playing.
     static let videoControlsAutoHide: Duration = .seconds(4)
     /// How long a press on the picture lasts before it plays faster while held (legado-E).
     static let videoLongPressSeconds: Double = 0.5
