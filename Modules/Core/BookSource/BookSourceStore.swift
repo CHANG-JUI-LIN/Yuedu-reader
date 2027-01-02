@@ -547,13 +547,25 @@ class BookSourceStore: @MainActor ObservableObject {
         // Stamp the local-modification clock so this creation wins the iCloud sync merge
         // (see importSources for why lastUpdateTime doubles as the last-write-wins clock).
         stamped.lastUpdateTime = Self.currentMillis()
-        let heldIDs = Set(sources.map(\.id))
+        var updated = sources
+        // A source of this URL is that source, as in `importSources`: it is replaced where it
+        // stands, under its own id. Beside it, the two lasted until the next read, where
+        // `dedupedByURL` keeps the newer: this one, and the id the shelf's books, the pins and
+        // the sync know the source by went with the other (FB-400).
+        if !stamped.bookSourceUrl.isEmpty,
+           let index = updated.firstIndex(where: { $0.bookSourceUrl == stamped.bookSourceUrl }) {
+            stamped.id = updated[index].id
+            updated[index] = stamped
+            setLibrary(updated)
+            save(reason: "add")
+            return
+        }
+        let heldIDs = Set(updated.map(\.id))
         if heldIDs.contains(stamped.id) {
             stamped.id = Self.unusedID(for: stamped, taken: heldIDs)
         }
         // New sources appear at the head of the list — but below the whole 置頂 group,
         // or the pin markers would no longer match the head region.
-        var updated = sources
         if let lastTopPinned = updated.lastIndex(where: { pinRecords[$0.id]?.position == .top }) {
             updated.insert(stamped, at: lastTopPinned + 1)
         } else {

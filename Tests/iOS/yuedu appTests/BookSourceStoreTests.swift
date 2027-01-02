@@ -156,6 +156,26 @@ struct BookSourceStoreTests {
         #expect(Set(store.sources.map(\.id)).count == 2)
     }
 
+    @Test("adding a source whose URL is here already replaces that source and keeps its id, over a relaunch too")
+    func addOfAHeldURLKeepsItsID() throws {
+        let store = BookSourceStore.shared
+        let previousSources = store.sources
+        defer { store.replaceSourcesAndSave(previousSources) }
+
+        let held = (0..<3).map(makeSource)
+        store.replaceSourcesAndSave(held)
+        // 複製源, then 貼上 in a new source's editor: the copy is under the editor's own new id.
+        var pasted = held[1]
+        pasted.id = UUID()
+        pasted.bookSourceName = "Edited copy"
+        try store.add(pasted)
+
+        #expect(store.sources.map(\.id) == held.map(\.id), "the shelf's books know the source by its id")
+        #expect(store.source(id: held[1].id)?.bookSourceName == "Edited copy")
+        // What the next launch reads.
+        #expect(BookSourceStore.normalized(store.sources).map(\.id) == held.map(\.id))
+    }
+
     @Test("a library file that already holds two sources under one id is read with both, the same way every time")
     func loadRepairsASharedID() throws {
         let directory = FileManager.default.temporaryDirectory
