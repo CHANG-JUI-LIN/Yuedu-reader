@@ -721,7 +721,16 @@ extension BookStore {
         let tocChanged = normalizedOnlineValue(updated.tocURL) != tocURL
         let runtimeChanged = (updated.runtimeVariables ?? [:]) != (runtimeVariables ?? [:])
 
-        updated.bookSourceId = sourceID
+        // The id the refresh began with can have gone since: a sync kept the source under
+        // another (`BookSourceStore.currentID(for:)`). Where the record names the same source,
+        // under either id, its own stays: written here, it would pass at the next sync for an
+        // edit made on this device, and win over a bookmark another one added. That sync moves
+        // the record itself.
+        let sources = BookSourceStore.shared
+        let currentSourceID = sourceID.map { sources.currentID(for: $0) }
+        if updated.bookSourceId.map({ sources.currentID(for: $0) }) != currentSourceID {
+            updated.bookSourceId = currentSourceID
+        }
         updated.bookInfoURL = bookURL
         updated.tocURL = tocURL
         updated.runtimeVariables = runtimeVariables

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CryptoKit
 import os
 #if canImport(UIKit)
 import UIKit
@@ -162,7 +163,7 @@ class BookSourceStore: @MainActor ObservableObject {
 
     /// Tests only: `replaceSources`, saved as an edit is.
     func replaceSourcesAndSave(_ newValue: [BookSource]) {
-        setLibrary(Self.dedupedByURL(newValue))
+        setLibrary(Self.normalized(newValue))
         save(reason: "test")
         prunePins()
     }
@@ -295,6 +296,7 @@ class BookSourceStore: @MainActor ObservableObject {
         case .read(let records): pins.withLock { $0 = records }
         case .missing, .undecodable: break
         }
+        guard readMovedIDsFile() else { return }
         loadState.withLock { $0.pinsRead = true }
     }
 
@@ -446,12 +448,14 @@ class BookSourceStore: @MainActor ObservableObject {
         }
     }
 
-    /// Reads and dedupes the file; off the main thread.
+    /// Reads the file and repairs what it holds twice (`normalized`); off the main thread. The
+    /// repair is the same on every read, so nothing has to be written for it to last.
     nonisolated static func readLibrary(at url: URL) -> StoredFile<[BookSource]> {
         SourcePerfTrace.span("bookSources.load", "main=\(Thread.isMainThread)", thresholdMs: 1) {
             StoredFile.load(url, named: "Book sources") { data in
-                // Clean up any duplicates a previous buggy sync may have persisted to disk.
-                dedupedByURL(try JSONDecoder().decode([BookSource].self, from: data))
+                // Clean up any duplicates a previous buggy sync, or an import before ids were
+                // checked (FB-400), may have persisted to disk.
+                normalized(try JSONDecoder().decode([BookSource].self, from: data))
             }
         }
     }
@@ -544,9 +548,25 @@ class BookSourceStore: @MainActor ObservableObject {
         // Stamp the local-modification clock so this creation wins the iCloud sync merge
         // (see importSources for why lastUpdateTime doubles as the last-write-wins clock).
         stamped.lastUpdateTime = Self.currentMillis()
+        var updated = sources
+        // A source of this URL is that source, as in `importSources`: it is replaced where it
+        // stands, under its own id. Beside it, the two lasted until the next read, where
+        // `dedupedByURL` keeps the newer: this one, and the id the shelf's books, the pins and
+        // the sync know the source by went with the other (FB-400).
+        if !stamped.bookSourceUrl.isEmpty,
+           let index = updated.firstIndex(where: { $0.bookSourceUrl == stamped.bookSourceUrl }) {
+            stamped.id = updated[index].id
+            updated[index] = stamped
+            setLibrary(updated)
+            save(reason: "add")
+            return
+        }
+        let heldIDs = Set(updated.map(\.id))
+        if heldIDs.contains(stamped.id) {
+            stamped.id = Self.unusedID(for: stamped, taken: heldIDs)
+        }
         // New sources appear at the head of the list — but below the whole 置頂 group,
         // or the pin markers would no longer match the head region.
-        var updated = sources
         if let lastTopPinned = updated.lastIndex(where: { pinRecords[$0.id]?.position == .top }) {
             updated.insert(stamped, at: lastTopPinned + 1)
         } else {
@@ -556,12 +576,19 @@ class BookSourceStore: @MainActor ObservableObject {
         save(reason: "add")
     }
 
-    func update(_ source: BookSource) {
+    /// Throws when the edit gives the source the URL of another one here. One of the two would be
+    /// gone at the next read, which keeps one source of each URL, and the books on the shelf that
+    /// know it by its id would have no source (FB-400: 複製源 on one, 貼上 over another).
+    func update(_ source: BookSource) throws {
         var current = sources
         if let idx = current.firstIndex(where: { $0.id == source.id }) {
             // Nothing to save when only the clock would move: the save rewrites the whole
             // library, and the clock would churn the sync.
             guard !source.hasSameContent(as: current[idx]) else { return }
+            if !source.bookSourceUrl.isEmpty, source.bookSourceUrl != current[idx].bookSourceUrl,
+               let holder = current.first(where: { $0.id != source.id && $0.bookSourceUrl == source.bookSourceUrl }) {
+                throw ImportError.urlInUse(holder.bookSourceName)
+            }
             var updated = source
             // Advance the sync clock so an in-app edit wins the last-write-wins merge and isn't
             // resurrected to the cloud copy on the next sync.
@@ -725,8 +752,8 @@ class BookSourceStore: @MainActor ObservableObject {
 
     /// `sources` with the 置頂 ones first and the 置底 ones last, each group newest pin first, as
     /// pinning leaves them. A list from a sync or a backup knows nothing of this device's pins.
-    private func arrangedByPins(_ sources: [BookSource]) -> [BookSource] {
-        let records = pinRecords
+    private func arrangedByPins(_ sources: [BookSource], pins: [UUID: SourcePinRecord]? = nil) -> [BookSource] {
+        let records = pins ?? pinRecords
         guard !records.isEmpty else { return sources }
         func pinned(_ position: SourcePinPosition) -> [BookSource] {
             sources.enumerated()
@@ -748,6 +775,127 @@ class BookSourceStore: @MainActor ObservableObject {
         guard gathered.map(\.id) != current.map(\.id) else { return }
         setLibrary(gathered)
         save(reason: "pinsRead")
+    }
+
+    /// `records` with each pin under the id its source has in `held`: a sync or a restore may
+    /// have kept a source of `library` under another copy's id (`dedupedByURL`).
+    ///
+    /// Also where the id a source had is now another's, when the source got one made from it: two
+    /// devices that left a shared id to different sources agree on one of them, and on the other
+    /// device the pin would pass to the source that has the id now.
+    private static func pins(
+        _ records: [UUID: SourcePinRecord], movedFrom library: [BookSource], arriving: [BookSource], to held: [BookSource]
+    ) -> [UUID: SourcePinRecord] {
+        guard !records.isEmpty else { return records }
+        let heldIDs = Set(held.map(\.id))
+        let here = Set(library.map(\.id))
+        // A source that only arrived: its pin is waiting for it, the library having been lost.
+        let pinned = library.filter { records[$0.id] != nil }
+            + arriving.filter { records[$0.id] != nil && !here.contains($0.id) && !heldIDs.contains($0.id) }
+        let pinnedURLs = Set(pinned.map(\.bookSourceUrl)).subtracting([""])
+        var idByURL: [String: UUID] = [:]
+        for source in held where pinnedURLs.contains(source.bookSourceUrl) { idByURL[source.bookSourceUrl] = source.id }
+        let moves = pinned.compactMap { source -> (from: UUID, to: UUID)? in
+            guard let id = idByURL[source.bookSourceUrl], id != source.id,
+                  !heldIDs.contains(source.id) || isMade(id, from: source) else { return nil }
+            return (source.id, id)
+        }
+        var moved = records
+        for move in moves { moved[move.from] = nil }
+        for move in moves where moved[move.to] == nil { moved[move.to] = records[move.from] }
+        return moved
+    }
+
+    private func movePins(from replaced: [BookSource], arriving: [BookSource]) {
+        let moved = Self.pins(pinRecords, movedFrom: replaced, arriving: arriving, to: library)
+        guard moved != pinRecords else { return }
+        updatePins { $0 = moved }
+        savePins()
+    }
+
+    // MARK: Ids that went
+
+    /// The id each source that went from the library had, and the id its URL's source has now.
+    /// A sync keeps one copy of a URL (`dedupedByURL`), and the shelf's books here, and those
+    /// another device still sends, name the source by the other copy's id. Kept in a file: such
+    /// a book can arrive after a relaunch.
+    private nonisolated let movedIDs = OSAllocatedUnfairLock<[UUID: UUID]>(initialState: [:])
+
+    private nonisolated var movedIDsFileURL: URL {
+        pinsFileURL.deletingLastPathComponent().appendingPathComponent("book_source_moved_ids.json")
+    }
+
+    /// Notes the ids of a merge that had nothing to change here. Not once the library has changed
+    /// since `expectedMutationRevision`: where the merge kept another device's copy of a URL and
+    /// this library still has its own, the move noted would be the other way round, and the
+    /// shelf's merge would send the books to the id about to go.
+    func noteMovedIDs(of merged: [BookSource], expectedMutationRevision: Int) {
+        guard expectedMutationRevision == mutationRevision else { return }
+        noteMovedIDs(of: merged)
+    }
+
+    /// Notes the sources of `merged` whose id is not in the library while their URL is, under
+    /// another id.
+    private func noteMovedIDs(of merged: [BookSource]) {
+        let live = snapshot.withLock { $0.positions } ?? Self.positions(of: library)
+        let gone = merged.filter { live[$0.id] == nil && !$0.bookSourceUrl.isEmpty }
+        guard !gone.isEmpty else { return }
+        let goneURLs = Set(gone.map(\.bookSourceUrl))
+        let idByURL = Dictionary(library.filter { goneURLs.contains($0.bookSourceUrl) }.map { ($0.bookSourceUrl, $0.id) },
+                                 uniquingKeysWith: { first, _ in first })
+        let isChanged = movedIDs.withLock { moved in
+            let before = moved
+            for source in gone {
+                if let id = idByURL[source.bookSourceUrl] { moved[source.id] = id }
+            }
+            return moved != before
+        }
+        // Unread, they are still in the file; what was noted here is saved once it is read.
+        if isChanged, loadState.withLock({ $0.pinsRead }) { saveMovedIDs() }
+    }
+
+    private nonisolated func saveMovedIDs() {
+        let moved = movedIDs.withLock { $0 }
+        do {
+            try JSONEncoder().encode(moved).write(to: movedIDsFileURL, options: .atomic)
+        } catch {
+            AppLogger.error("Book source moved ids could not be saved", error: error, context: ["count": moved.count])
+        }
+    }
+
+    /// False when the file is there and cannot be read yet.
+    private nonisolated func readMovedIDsFile() -> Bool {
+        let read = StoredFile<[UUID: UUID]>.load(movedIDsFileURL, named: "Book source moved ids") {
+            try JSONDecoder().decode([UUID: UUID].self, from: $0)
+        }
+        switch read {
+        case .unreadable: return false
+        case .read(let saved):
+            // What was noted before this read is newer.
+            let hasNew = movedIDs.withLock { moved in
+                let noted = moved
+                moved = saved.merging(noted) { _, new in new }
+                return !noted.isEmpty
+            }
+            if hasNew { saveMovedIDs() }
+        case .missing, .undecodable:
+            if !movedIDs.withLock({ $0.isEmpty }) { saveMovedIDs() }
+        }
+        return true
+    }
+
+    /// The id the source that had `id` has now: `id` itself while a source here has it, or when
+    /// none is known to have taken its place.
+    nonisolated func currentID(for id: UUID) -> UUID {
+        let moved = movedIDs.withLock { $0 }
+        guard moved[id] != nil else { return id }
+        var current = id
+        var passed: Set<UUID> = []
+        while source(id: current) == nil {
+            guard passed.insert(current).inserted, let next = moved[current] else { return id }
+            current = next
+        }
+        return current
     }
 
     /// Drops pins whose source no longer exists, once a sync or a restore has replaced the
@@ -1199,6 +1347,10 @@ class BookSourceStore: @MainActor ObservableObject {
         // time would shift every index behind the 置底 group per source — quadratic again.
         var additions: [BookSource] = []
         var additionIndexByURL: [String: Int] = [:]
+        // Our own export writes each source's id, so a pack can bring one that a source under
+        // another URL already has: exported, its URL edited here, then imported again; or copied
+        // inside the pack by hand. The source already here keeps it (FB-400).
+        var takenIDs = Set(merged.map(\.id))
         // What the import changed in sources the library already had: how many, and which
         // fields — their names only, read from the first few (`changedFieldSampleLimit`).
         var changedCount = 0
@@ -1237,6 +1389,10 @@ class BookSourceStore: @MainActor ObservableObject {
                 candidate.lastUpdateTime = nowMillis
                 if !candidate.bookSourceUrl.isEmpty {
                     additionIndexByURL[candidate.bookSourceUrl] = additions.count
+                }
+                if !takenIDs.insert(candidate.id).inserted {
+                    candidate.id = Self.unusedID(for: candidate, taken: takenIDs)
+                    takenIDs.insert(candidate.id)
                 }
                 additions.append(candidate)
             }
@@ -1295,8 +1451,17 @@ class BookSourceStore: @MainActor ObservableObject {
     /// Two devices with the same pack on the same clock emptied each other's libraries by their
     /// third sync. The tie is real: imports before 2026-07-16 kept the pack's own clock, the same
     /// on every device that imported it, and an unchanged re-import keeps the clock it has.
+    ///
+    /// Which id it is kept under is decided apart from that: where its id was made from another
+    /// copy's (`withUniqueIDs`), that other id. Two devices that held the same two sources under
+    /// one id, in the other order, each left that id to another source; the sync then brings both
+    /// ids for one URL, and by the clock or the smaller id the first could go from both devices,
+    /// with the books on the shelf and the pin under it (FB-400). The sync uploads the copy put
+    /// together here (`resolveMerge(keptIsUploaded:)`).
     nonisolated static func dedupedByURL(_ input: [BookSource]) -> [BookSource] {
         var indexByURL: [String: Int] = .init(minimumCapacity: input.count)
+        // The copies of each URL that has several, in no matter what order.
+        var copiesByURL: [String: [BookSource]] = [:]
         var result: [BookSource] = []
         result.reserveCapacity(input.count)
         for source in input {
@@ -1307,6 +1472,7 @@ class BookSourceStore: @MainActor ObservableObject {
             }
             if let idx = indexByURL[key] {
                 let kept = result[idx]
+                copiesByURL[key, default: [kept]].append(source)
                 if source.lastUpdateTime > kept.lastUpdateTime
                     || (source.lastUpdateTime == kept.lastUpdateTime && source.id.uuidString < kept.id.uuidString) {
                     result[idx] = source   // keep the winning copy in the earlier slot
@@ -1316,8 +1482,95 @@ class BookSourceStore: @MainActor ObservableObject {
                 result.append(source)
             }
         }
+        for (url, copies) in copiesByURL {
+            guard let idx = indexByURL[url] else { continue }
+            // More than once: an id can be made from a made one.
+            while let original = copies.first(where: { isMade(result[idx].id, from: $0) }) {
+                if original.lastUpdateTime == result[idx].lastUpdateTime {
+                    result[idx] = original
+                } else {
+                    result[idx].id = original.id
+                }
+            }
+        }
         return result
     }
+
+    /// A list of sources as the store holds it, whatever it came from: one copy of each URL
+    /// (`dedupedByURL`), each under an id of its own (`withUniqueIDs`).
+    nonisolated static func normalized(_ input: [BookSource]) -> [BookSource] {
+        withUniqueIDs(dedupedByURL(input))
+    }
+
+    /// Gives a source that shares its `id` with one before it an id of its own. No source is
+    /// removed.
+    ///
+    /// Two sources under two URLs could end up with one id (see `importSources`), and
+    /// `dedupedByURL` keys on the URL only. The search that a work's page starts by itself then
+    /// trapped on the second of them (FB-400), and the iCloud merge, which keys on the id, kept
+    /// one of the two and dropped the other.
+    ///
+    /// The first in the list keeps the id: it is the one `source(id:)` has been answering with, so
+    /// every book on the shelf, pin and cache under that id goes on meaning the same source. The
+    /// other's new id comes from its old id and its URL, so each launch, and each device that
+    /// holds the same two, gives it the same one.
+    nonisolated static func withUniqueIDs(_ input: [BookSource]) -> [BookSource] {
+        var takenIDs = Set(input.map(\.id))
+        guard takenIDs.count < input.count else { return input }
+        let repeats = input.count - takenIDs.count
+        var seenIDs = Set<UUID>(minimumCapacity: input.count)
+        var result = input
+        for index in result.indices where !seenIDs.insert(result[index].id).inserted {
+            let id = unusedID(for: result[index], taken: takenIDs)
+            takenIDs.insert(id)
+            seenIDs.insert(id)
+            result[index].id = id
+        }
+        AppLogger.cache("⟐ book sources: \(repeats) shared an id with another source and got their own", level: .notice)
+        return result
+    }
+
+    /// The id a source gets when its own is another's: from its id and its URL, never random (see
+    /// `withUniqueIDs`), the first one not in `taken`.
+    private nonisolated static func unusedID(for source: BookSource, taken: Set<UUID>) -> UUID {
+        var attempt = 0
+        while true {
+            let id = madeID(for: source, attempt: attempt)
+            if !taken.contains(id) { return id }
+            attempt += 1
+        }
+    }
+
+    private nonisolated static func madeID(for source: BookSource, attempt: Int) -> UUID {
+        madeID(seed: madeIDSeed(for: source), attempt: attempt)
+    }
+
+    private nonisolated static func madeIDSeed(for source: BookSource) -> SHA256 {
+        var hasher = SHA256()
+        hasher.update(data: Data("bookSource/\(source.id.uuidString)/\(source.bookSourceUrl)/".utf8))
+        return hasher
+    }
+
+    private nonisolated static func madeID(seed: SHA256, attempt: Int) -> UUID {
+        var hasher = seed
+        hasher.update(data: Data("\(attempt)".utf8))
+        let digest = Array(hasher.finalize())
+        return UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+                           digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
+    }
+
+    /// Whether `id` is one `withUniqueIDs` or an import makes for `source`.
+    ///
+    /// Any attempt, not the first alone: a source under the first made id whose URL is then edited
+    /// keeps that id, and the next import of the URL it had gets the second. Each attempt takes
+    /// one more such source, made from the same id and URL and edited away since.
+    private nonisolated static func isMade(_ id: UUID, from source: BookSource) -> Bool {
+        guard id != source.id else { return false }
+        let seed = madeIDSeed(for: source)
+        return (0..<madeIDAttempts).contains { madeID(seed: seed, attempt: $0) == id }
+    }
+
+    private nonisolated static let madeIDAttempts = 16
 
     // MARK: YDS (.yds) Format Parsing
 
@@ -1492,9 +1745,11 @@ class BookSourceStore: @MainActor ObservableObject {
         // Collapse any cross-device duplicates (same bookSourceUrl, different random id) the merge
         // couldn't unify, so an old cloud copy can't resurface next to a freshly imported one.
         let synced = SourcePerfTrace.span("sync.prepare.sources", "count=\(syncedSources.count)") {
-            arrangedByPins(Self.dedupedByURL(syncedSources))
+            let held = Self.normalized(syncedSources)
+            return arrangedByPins(held, pins: Self.pins(pinRecords, movedFrom: sources, arriving: syncedSources, to: held))
         }
-        return try await replaceLibrary(with: synced, reason: "sync", expectedMutationRevision: expectedMutationRevision)
+        return try await replaceLibrary(with: synced, from: syncedSources, reason: "sync",
+                                        expectedMutationRevision: expectedMutationRevision)
     }
 
     /// The sources, when nothing changed them since `revision`.
@@ -1516,8 +1771,9 @@ class BookSourceStore: @MainActor ObservableObject {
             try requireLibrary()
             guard expectedMutationRevision == mutationRevision else { throw ChangedDuringRestore() }
         }
-        let restored = arrangedByPins(Self.dedupedByURL(backup))
-        guard try await replaceLibrary(with: restored, reason: "restore", expectedMutationRevision: expectedMutationRevision) else {
+        let held = Self.normalized(backup)
+        let restored = arrangedByPins(held, pins: Self.pins(pinRecords, movedFrom: sources, arriving: backup, to: held))
+        guard try await replaceLibrary(with: restored, from: backup, reason: "restore", expectedMutationRevision: expectedMutationRevision) else {
             throw ChangedDuringRestore()
         }
     }
@@ -1526,7 +1782,8 @@ class BookSourceStore: @MainActor ObservableObject {
     /// checks that the library is still the one it was made for, puts it in the file's place and
     /// publishes it: no edit falls between the check and either. False, with file and memory as
     /// they were, when it is not.
-    private func replaceLibrary(with replacement: [BookSource], reason: String, expectedMutationRevision: Int?) async throws -> Bool {
+    /// - Parameter arriving: what `replacement` was made of, a source's other copies included.
+    private func replaceLibrary(with replacement: [BookSource], from arriving: [BookSource], reason: String, expectedMutationRevision: Int?) async throws -> Bool {
         let url = fileURL
         let (temporaryURL, bytes): (URL, Int) = try await withCheckedThrowingContinuation { continuation in
             Self.persistQueue.async {
@@ -1547,8 +1804,11 @@ class BookSourceStore: @MainActor ObservableObject {
         // Timed: when this turn of the main thread also encoded and wrote the file, it killed a
         // device.
         SourcePerfTrace.span("sources.replace", "\(reason) count=\(replacement.count)") {
+            let replaced = library
             library = replacement
             if isUnread { isUnread = false }
+            noteMovedIDs(of: replaced + arriving)
+            movePins(from: replaced, arriving: arriving)
             prunePins()
         }
         releaseLoadWaiters()
@@ -1778,6 +2038,8 @@ class BookSourceStore: @MainActor ObservableObject {
         case libraryUnreadable
         /// Sources the import list had ticked were changed while it was open.
         case importListOutdated
+        /// An edit gave a source the URL of another one, named here.
+        case urlInUse(String)
 
         var errorDescription: String? {
             switch self {
@@ -1790,6 +2052,7 @@ class BookSourceStore: @MainActor ObservableObject {
             case .notUTF8: return localized("檔案不是 UTF-8 編碼，無法讀取來源配置。")
             case .libraryUnreadable: return localized("BookSource.Error.LibraryUnreadable")
             case .importListOutdated: return localized("BookSource.Error.ImportListOutdated")
+            case .urlInUse(let name): return String(format: localized("BookSource.Error.URLInUse"), name)
             case .invalidData: return localized("無法讀取來源配置資料")
             case .parseError: return localized("無法解析來源配置資料")
             // The decoder's own words name the key or value a source's author has to fix.

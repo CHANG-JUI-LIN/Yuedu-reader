@@ -586,10 +586,14 @@ class SearchAggregator: ObservableObject {
         currentQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         mergeRule = SearchMergeRule(origin)
         allSources = activeSources
+        // The first of two sources under one id, as `WorkSourceFinder` and `BookSourceStore.source(id:)`
+        // take it. The store gives every source its own; `uniqueKeysWithValues` ended the app when a
+        // library did not (FB-400).
         coverDecodeSourcesById = Dictionary(
-            uniqueKeysWithValues: activeSources
+            activeSources
                 .filter { !$0.coverDecodeJs.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                .map { ($0.id, $0) }
+                .map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
         )
 
         autoPausePolicy = .configured

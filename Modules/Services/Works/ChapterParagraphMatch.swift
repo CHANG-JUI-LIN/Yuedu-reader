@@ -16,6 +16,8 @@ enum ChapterParagraphMatch {
 
     /// The chapter's own paragraphs, folded, with where each is in `paragraphs` (the chapter's
     /// paragraphs' text, in order): without the chapter's title, which stands before the text.
+    /// One of punctuation alone (「……」, 「***」) folds to nothing and is a paragraph all the same,
+    /// with an empty key: a site numbers it (FB-392). A blank one, or a picture's, is none.
     static func body(of paragraphs: [String], title: String) -> [(position: Int, key: String)] {
         split(paragraphs, title: title).body
     }
@@ -30,25 +32,47 @@ enum ChapterParagraphMatch {
         let titleKey = fold(title)
         var titleEnd: Int?
         var body: [(position: Int, key: String)] = []
+        // Lines of punctuation before the first with words: an ornament of the title when more of
+        // it follows, else the chapter's first paragraphs.
+        var leading: [(position: Int, key: String)] = []
         for (position, paragraph) in paragraphs.enumerated() {
             let key = fold(paragraph)
-            guard !key.isEmpty else { continue }
+            guard !key.isEmpty else {
+                guard hasVisibleText(paragraph) else { continue }
+                if body.isEmpty { leading.append((position, key)) } else { body.append((position, key)) }
+                continue
+            }
             // The title block: the first lines, each all of it or a part of it (number and name
             // on two lines).
             if body.isEmpty, !titleKey.isEmpty, titleKey.contains(key) {
                 titleEnd = position
+                leading = []
                 continue
             }
+            if body.isEmpty { body = leading }
             body.append((position, key))
         }
-        return (titleEnd, body)
+        return (titleEnd, body.isEmpty ? leading : body)
+    }
+
+    /// Whether anything of the text is seen: not only blanks, marks of no width and the character
+    /// that stands for a picture.
+    private static func hasVisibleText(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            switch scalar.properties.generalCategory {
+            case .spaceSeparator, .lineSeparator, .paragraphSeparator, .control, .format: false
+            default: scalar != "\u{FFFC}"
+            }
+        }
     }
 
     /// Where `reference`'s paragraph is in `body` (an index into it), nil when it cannot be told.
     ///
     /// - By its `quote`: the one paragraph that is it, or begins with it. None, or several
     ///   (a line a character says twice), is no match.
-    /// - Without a quote, by its `index`, when `remoteCount` is `body`'s own count.
+    /// - Without a quote, by its `index`, when `remoteCount` is `body`'s own count, or its count
+    ///   without the paragraphs of punctuation alone: a site that leaves those out leaves them out
+    ///   of its numbers too.
     static func index(of reference: ModuleParagraphReference, in body: [String], remoteCount: Int?) -> Int? {
         if !reference.quote.isEmpty {
             guard reference.quote.count >= minimumQuoteLength else { return nil }
@@ -59,9 +83,10 @@ enum ChapterParagraphMatch {
             }
             return found
         }
-        guard let number = reference.index, let remoteCount, remoteCount == body.count, body.indices.contains(number - 1) else {
-            return nil
-        }
-        return number - 1
+        guard let number = reference.index, let remoteCount else { return nil }
+        if remoteCount == body.count { return body.indices.contains(number - 1) ? number - 1 : nil }
+        let worded = body.indices.filter { !body[$0].isEmpty }
+        guard remoteCount == worded.count, worded.indices.contains(number - 1) else { return nil }
+        return worded[number - 1]
     }
 }
